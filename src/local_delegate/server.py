@@ -4264,25 +4264,36 @@ class _RoleParams:
         with self.lock:
             if self.rejected:
                 return body
-        thinking_allowed = self._reasoning_fits(model, body)
+        # code-role-inkling (REQ-004): the values of the role's model follow the real target.
+        values = backend_params.values_for_model(self.values, self.source, model)
+        if not values:
+            return body
+        # A model that always reasons is never switched off by the context check: `enable_thinking`
+        # false would not stop it reasoning, it would only take the budget off the cap (and with
+        # the estimated 8 192 of a machine without the llama-swap config, almost every call).
+        thinking_allowed = model in backend_params.MODEL_DEFAULTS or self._reasoning_fits(
+            model, body, values
+        )
         if not thinking_allowed:
             with self.lock:
                 self.reasoning_skipped = "context"
-        return self.apply(body, thinking_allowed=thinking_allowed)
+        return self.apply(body, thinking_allowed=thinking_allowed, values=values)
 
-    def _reasoning_fits(self, model: str, body: dict) -> bool:
+    def _reasoning_fits(self, model: str, body: dict, values: dict | None = None) -> bool:
         """REQ-023: `ceil(chars × MARGIN / CHARS_PER_TOKEN) + tool cap + budget ≤ n_ctx`.
 
         `chars` are the system prompt plus the whole user message. Without reasoning on there is
-        nothing to check, and `vision` is left out: its input is an image, not characters.
+        nothing to check, and `vision` is left out: its input is an image, not characters. The
+        budget is the one of this call (`values`, the target's), the operation's without them.
         """
-        if self.budget is None or self.role == "vision":
+        budget = self.budget if values is None else _budget_of(values)
+        if budget is None or self.role == "vision":
             return True
         texts = [message.get("content") for message in body.get("messages", ())]
         chars = sum(len(text) for text in texts if isinstance(text, str))
         estimate = math.ceil(chars * config.REASONING_CONTEXT_MARGIN / config.CHARS_PER_TOKEN)
         n_ctx, _estimated = llamaswap_config.model_context_size(model)
-        return estimate + body["max_tokens"] + self.budget <= n_ctx
+        return estimate + body["max_tokens"] + budget <= n_ctx
 
     def claim_probe(self) -> bool:
         """True for the first `http_400` of the operation only (REQ-015: one probe, at most)."""
@@ -4297,15 +4308,18 @@ class _RoleParams:
         with self.lock:
             self.rejected = True
 
-    def apply(self, body: dict, *, thinking_allowed: bool = True) -> dict:
+    def apply(
+        self, body: dict, *, thinking_allowed: bool = True, values: dict | None = None
+    ) -> dict:
         """Layer 2 of REQ-012 on a NEW dict, keeping the key order of `body` (REQ-022).
 
         `temperature` and `max_tokens` are replaced in place (the role's temperature wins over the
         tool's, REQ-010; the budget is added to the tool's cap, REQ-011); the role's other keys go
         at the end. A key already in `body` is a contract key (layer 3) and is never replaced.
+        `values` are the ones of this call's target (`body_for`); the operation's without them.
         """
         overrides, extra = backend_params.to_body(
-            self.values,
+            self.values if values is None else values,
             tool_temperature=body["temperature"],
             tool_max_tokens=body["max_tokens"],
             thinking_allowed=thinking_allowed,
@@ -4319,6 +4333,12 @@ class _RoleParams:
         return merged
 
 
+def _budget_of(values: dict) -> int | None:
+    """The reasoning budget that `values` turn on, or `None` (the rule of `_RoleParams`)."""
+    budget = values.get("reasoning_budget_tokens")
+    return budget if values.get("enable_thinking") is True and isinstance(budget, int) else None
+
+
 def _role_params_for(role: str | None, explicit: bool) -> _RoleParams | None:
     """The parameters of one operation, or `None`: then the body is exactly today's (REQ-022).
 
@@ -4326,10 +4346,19 @@ def _role_params_for(role: str | None, explicit: bool) -> _RoleParams | None:
     effective key. Read on every operation; `backend_params` caches by the file's stat and the
     variable, so a change is seen by the next operation without a restart (REQ-009).
     """
+    # code-role-inkling (REQ-004): a model that brings its own values (`MODEL_DEFAULTS`) gets them
+    # wherever the call lands, also as the fallback of a role without values or as the explicit
+    # model of `local_delegate`. Those calls carry no ROLE value (REQ-013): only the target's, and
+    # a target without its own values gets exactly today's body (`body_for`).
+    # A call can only land on a configured or allowed model (roles, chains, `local_delegate`):
+    # without one that brings values, nothing changes (`None`, today's body).
+    reachable = any(model in config.ALLOWED_MODELS for model in backend_params.MODEL_DEFAULTS)
     if explicit or role is None:
-        return None
+        if not reachable:
+            return None
+        return _RoleParams(role or "", backend_params.Effective({}, {}, []))
     resolved = backend_params.effective(role)
-    if not resolved.values:
+    if not resolved.values and not reachable:
         return None
     return _RoleParams(role, resolved)
 
@@ -4341,16 +4370,18 @@ def _backend_params_log_fields(role_params: _RoleParams | None) -> dict:
     values that were tried). Only accepted values reach `_RoleParams`, so a dropped entry (and its
     value) can never be here (REQ-006).
     """
-    if role_params is None:
-        return {}
+    if role_params is None or not role_params.values:
+        return {}  # no role values: the event is today's, a hop's own model values included
     with role_params.lock:
         rejected = role_params.rejected
         skipped = role_params.reasoning_skipped
     params: dict = {"role": role_params.role, "values": dict(role_params.values)}
+    # The file is the implicit source; the variable and the model are named (code-role-inkling).
     from_env = {
-        key: backend_params.SOURCE_ENV
+        key: origin
         for key, origin in role_params.source.items()
-        if origin == backend_params.SOURCE_ENV and key in role_params.values
+        if origin in (backend_params.SOURCE_ENV, backend_params.SOURCE_MODEL)
+        and key in role_params.values
     }
     if from_env:
         params["source"] = from_env
@@ -11107,6 +11138,7 @@ def _describe_backend_params() -> list[str]:
     origin = {
         backend_params.SOURCE_ENV: i18n.t("mcp.status.backend_params.from_env"),
         backend_params.SOURCE_FILE: i18n.t("mcp.status.backend_params.from_file"),
+        backend_params.SOURCE_MODEL: i18n.t("mcp.status.backend_params.from_model"),
     }
     for row in rows:
         if row.values:

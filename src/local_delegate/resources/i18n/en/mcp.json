@@ -152,6 +152,7 @@
   "mcp.status.backend.up": "up",
   "mcp.status.backend_params.from_env": "(variable)",
   "mcp.status.backend_params.from_file": "(file)",
+  "mcp.status.backend_params.from_model": "(model)",
   "mcp.status.backend_params.line": "Per-role parameters: {path}",
   "mcp.status.backend_params.role": "  {role}: {params}",
   "mcp.status.backend_params.warning": "    warning: {detail}",

@@ -152,6 +152,7 @@
   "mcp.status.backend.up": "arriba",
   "mcp.status.backend_params.from_env": "(variable)",
   "mcp.status.backend_params.from_file": "(fichero)",
+  "mcp.status.backend_params.from_model": "(modelo)",
   "mcp.status.backend_params.line": "Parámetros por rol: {path}",
   "mcp.status.backend_params.role": "  {role}: {params}",
   "mcp.status.backend_params.warning": "    aviso: {detail}",

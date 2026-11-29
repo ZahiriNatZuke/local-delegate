@@ -47,7 +47,9 @@ delegated.
 
 The model ids in the catalog (mechanical/long/code/vision) are configurable through
 env and can change between machines: check `local_status` to see the active catalog
-instead of assuming fixed names. Vision defaults to `qwen36-35b-a3b-vision`; on a machine with
+instead of assuming fixed names. Code defaults to `inkling2-mini`, which reasons before it answers
+(explaining code takes ~40 s); without that entry, `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b`.
+Vision defaults to `qwen36-35b-a3b-vision`; on a machine with
 less VRAM, `LOCAL_DELEGATE_MODEL_VISION=gemma4-12b`. `local_describe_image` is **image→text only**
 (describe, read visible text, answer a specific question) — it never generates or edits
 images. And it **does not measure**: use it for content and overall layout, not to verify

@@ -297,7 +297,12 @@ MODEL_MECHANICAL = _env(
 )  # clasificar, extraer, resumen corto
 # Defectos de largo, código y visión: los ganadores de la medición de F2 (P-16, 2026-09-15).
 MODEL_LONG = _env("LOCAL_DELEGATE_MODEL_LONG", "gemma4-26b-a4b")  # documentos largos (ctx amplio)
-MODEL_CODE = _env("LOCAL_DELEGATE_MODEL_CODE", "qwen36-35b-a3b")  # código / boilerplate
+# Código / boilerplate. Por defecto Inkling 2 Mini (SDD code-role-inkling, 2026-11-29, llama.cpp
+# b12845): explicar código 10 de 11 frente a 3 de 11 de Qwen3.6 35B-A3B. Razona siempre: sus
+# valores de razonamiento viajan con el modelo (`backend_params.MODEL_DEFAULTS`).
+MODEL_CODE = _env("LOCAL_DELEGATE_MODEL_CODE", "inkling2-mini")
+#: El defecto anterior del rol `code`: `doctor` lo propone si el backend lo sirve y no el nuevo.
+MODEL_CODE_PREVIOUS = "qwen36-35b-a3b"
 # Rol de visión (imagen->texto). Fuera de ALLOWED_MODELS a propósito: ese set es para el
 # escape genérico local_delegate (texto->texto puro), que no arma payload multimodal.
 # Por defecto Qwen3.6 35B-A3B con `--mmproj` (#699, 2026-11-23: inventó 0 de 9 defectos de layout
@@ -306,7 +311,9 @@ MODEL_VISION = _env("LOCAL_DELEGATE_MODEL_VISION", "qwen36-35b-a3b-vision")
 #: La alternativa ligera documentada (~10 GB de RAM y ~9 GB de VRAM) para máquinas con menos VRAM
 #: o catálogos sin la entrada nueva: `doctor` la propone si el backend la sirve y no el defecto.
 MODEL_VISION_LIGHT = "gemma4-12b"
-ALLOWED_MODELS: set[str] = {MODEL_MECHANICAL, MODEL_LONG, MODEL_CODE}
+# The previous `code` default stays allowed (code-role-inkling): `local_delegate(model=...)`, the
+# affinity of `local_translate` and a fallback chain that name it keep working after the change.
+ALLOWED_MODELS: set[str] = {MODEL_MECHANICAL, MODEL_LONG, MODEL_CODE, MODEL_CODE_PREVIOUS}
 
 # --- Variables con nombre obsoleto ------------------------------------------
 # Se leen por la puerta registrada (constan en el inventario y la suite las aísla) para que el

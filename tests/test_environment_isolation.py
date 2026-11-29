@@ -13,7 +13,7 @@ import os
 import re
 from pathlib import Path
 
-from conftest import SUITE_LANGUAGE
+from conftest import SUITE_CODE_MODEL, SUITE_LANGUAGE
 
 from local_delegate import config
 
@@ -41,7 +41,12 @@ def test_the_variable_inventory_is_not_empty():
 
 #: Las que la suite fija a propósito en vez de quitarlas (REQ-043), con el valor que deben tener.
 def _pinned_by_the_suite(tmp_path: Path) -> dict[str, str]:
-    return {"LOCAL_DELEGATE_LANG": SUITE_LANGUAGE, "LOCAL_DELEGATE_LOG_DIR": str(tmp_path)}
+    return {
+        "LOCAL_DELEGATE_LANG": SUITE_LANGUAGE,
+        "LOCAL_DELEGATE_LOG_DIR": str(tmp_path),
+        # code-role-inkling: the suite keeps the previous `code` model (conftest).
+        "LOCAL_DELEGATE_MODEL_CODE": SUITE_CODE_MODEL,
+    }
 
 
 def test_the_suite_runs_without_package_variables_defined(tmp_path):
