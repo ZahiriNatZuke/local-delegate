@@ -6,7 +6,17 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-11-29
+
 ### Cambiado
+
+Versión menor: cambia el modelo de código por defecto (#740).
+
+**Cómo actualizar.** El rol `code` pasa a `inkling2-mini`, que necesita **llama.cpp b12828 o
+posterior** y la entrada `inkling2-mini` en el catálogo de llama-swap (`config.yaml`). Si no la
+tienes, vuelve al modelo anterior con `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b`; `doctor` lo
+propone en «modelo de cada rol» cuando tu backend sirve `qwen36-35b-a3b` y no el nuevo. La versión
+de llama.cpp recomendada por `doctor` pasa de b10909 a b12845.
 
 - **El rol `code` usa por defecto `inkling2-mini` (Inkling 2 Mini), en lugar de `qwen36-35b-a3b`**
   (SDD `code-role-inkling`). Medido el 2026-11-29 con llama.cpp b12845: explicar código, 10 de 11
@@ -5521,7 +5531,8 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.55.0...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.56.0...HEAD
+[0.56.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.55.0...v0.56.0
 [0.55.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.52.0...v0.53.0

@@ -4,9 +4,9 @@
   "title": "Rol code con Inkling 2 Mini y razonamiento por modelo",
   "mode": "standard",
   "traceability": "strict",
-  "status": "closing",
+  "status": "closed",
   "createdAt": "2026-11-29T16:24:20.295Z",
-  "updatedAt": "2026-11-29T17:55:57.445Z",
+  "updatedAt": "2026-11-29T18:08:11.714Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -33,10 +33,10 @@
       "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-11-29T18:08:11.456Z",
+      "evidence": "nota del vault projects/local-delegate/jornada-2026-11-29-strata-inkling-y-b12845.md; seguimientos F-1 a F-5 en tarjeta del Project 3",
+      "actor": "user"
     }
   },
   "history": [
@@ -134,6 +134,21 @@
       "to": "closing",
       "at": "2026-11-29T17:55:57.445Z",
       "reason": "conformance aprobada; listo para mezclar #740"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-11-29T18:08:11.456Z",
+      "evidence": "nota del vault projects/local-delegate/jornada-2026-11-29-strata-inkling-y-b12845.md; seguimientos F-1 a F-5 en tarjeta del Project 3",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-11-29T18:08:11.714Z",
+      "reason": "publicado en la 0.56.0; nota del vault al día"
     }
   ]
 }
