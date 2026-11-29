@@ -57,7 +57,7 @@ Daemon instalado desde la rama (`uv tool install --force --reinstall --no-cache 
 
 - [x] Project-native tests pass.
 - [x] Lint, formatting, type checking, and build checks pass where applicable.
-- [ ] Secret scanning passes.
+- [x] Secret scanning passes. (checks `secrets` y GitGuardian del PR #740 en verde)
 - [x] No unrelated changes are present.
 
 ## Deviations and residual risk

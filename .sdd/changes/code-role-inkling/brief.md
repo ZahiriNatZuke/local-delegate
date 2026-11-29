@@ -45,3 +45,4 @@ stopped and what remains. -->
 - L1 2026-11-29 Original request, verbatim:
 
   > Que el rol code de local-delegate use Inkling 2 Mini en lugar de Qwen3.6-35B-A3B, manejando bien un modelo que razona siempre (aprobado por el usuario el 2026-11-29). Nivel standard porque cambia el modelo de un rol y el contrato de razonamiento.
+- L2 2026-11-29 14:44 (hora de Uruguay): implementación en la rama, suite y lint en verde, prueba en vivo 9/9 por el daemon, PR #740 con 23 checks en verde, puerta quality aprobada. Queda: revisión deep (dos jueces y seguridad), puerta conformance y, tras mezclar (después de #733–#736), memory y closed.
