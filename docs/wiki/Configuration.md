@@ -38,7 +38,7 @@ RAM van más rápidos, pero Windows desaloja al modelo pequeño de la VRAM para 
 |---|---|---|
 | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | clasificar, extraer, resumen corto |
 | `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | documentos largos |
-| `LOCAL_DELEGATE_MODEL_CODE` | `qwen36-35b-a3b` | código |
+| `LOCAL_DELEGATE_MODEL_CODE` | `inkling2-mini` | código: Inkling 2 Mini IQ3_S, que razona siempre (llama.cpp ≥ b12828, ~10 GB de RAM y ~13 GB de VRAM de pico). Trae sus [valores de modelo](#valores-de-modelo). Sin esa entrada en tu catálogo, el anterior: `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b`; `doctor` lo propone si tu backend lo sirve y no el otro |
 | `LOCAL_DELEGATE_MODEL_VISION` | `qwen36-35b-a3b-vision` | visión (imagen→texto, `local_describe_image`): Qwen3.6 35B-A3B con `--mmproj`, ~14 GB de RAM y ~11 GB de VRAM. Alternativa ligera (~10 GB de RAM, ~9 GB de VRAM) para máquinas con menos VRAM: `LOCAL_DELEGATE_MODEL_VISION=gemma4-12b`; `doctor` la propone si tu backend la sirve y no la otra |
 | `LOCAL_DELEGATE_LONG_INPUT_CHARS` | `6000` | umbral mecánico↔largo |
 | `LOCAL_DELEGATE_EXTRACT_TABLE_LONG` | `1` | `local_extract` manda al rol `long` una entrada por debajo del umbral que trae una tabla (HTML, ARIA, Markdown/GFM, CSV o TSV), también con un solo campo, y lo dice en `role_reason` (respuesta, con el `format` visto, y log). Tarda más, puede cargar el modelo largo y su respaldo es el de `code`; `0` lo apaga. Lo lee el servidor al arrancar; ver [Tools](Tools#local_extract) |
@@ -506,6 +506,34 @@ Dos casos aparte:
 Ojo con las cuatro que cambian de rol: un `local_summarize` corto usa los parámetros de
 `mechanical` y uno largo los de `long`. Si quieres el mismo ajuste en las dos, ponlo en los dos
 roles.
+
+### Valores de modelo
+
+Un modelo que **razona siempre** trae sus propios valores, por debajo del fichero y de la variable
+(clave a clave). Hoy solo `inkling2-mini`, el modelo por defecto de `code`:
+
+| Clave | Valor | Por qué |
+|---|---|---|
+| `enable_thinking` | `on` | razona aunque se le pida que no |
+| `reasoning_budget_tokens` | `4096` | el máximo medido al explicar código (mediana 2 156): se suma al tope de la tool |
+| `reasoning_effort` | `minimal` | acierta lo mismo que `low` y tarda igual |
+| `temperature` | `1.0` | el muestreo con el que se midió (10 de 11 al explicar código), por encima del 0,1–0,2 de las tools |
+
+- `backend-params show`, `doctor` y `local_status` los muestran con origen **modelo**; el panel
+  también.
+- Viajan con el **modelo destino** de cada llamada: si `code` salta al respaldo, el otro modelo no
+  los recibe; si un rol sin valores (p. ej. `long`) salta a `inkling2-mini`, o `local_delegate` lo
+  pide por nombre, sí.
+- Se **pisan**, no se borran: `local-delegate backend-params set code temperature 0.2` manda ese
+  valor y el resto sigue. Con `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b` no viaja ninguno.
+- Un modelo que razona siempre **no se manda sin razonamiento** cuando la llamada no cabe en el
+  contexto (mandar `enable_thinking: false` no lo pararía y solo quitaría el presupuesto del tope),
+  tampoco con el contexto estimado de 8 192 de una máquina sin la config de llama-swap.
+- Si aun así se queda sin tope razonando, la tool devuelve el error de configuración
+  («agotó `max_tokens` razonando»), nunca un texto vacío como éxito, y no salta al respaldo.
+- Explicar código con Inkling tarda unos 40 s por llamada (unas 4 veces lo de Qwen3.6). Su entrada
+  de llama-swap, con llama.cpp ≥ b12828: `--jinja --reasoning-format deepseek --reasoning-effort
+  minimal --reasoning-budget 4096 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0`.
 
 ### Razonamiento
 

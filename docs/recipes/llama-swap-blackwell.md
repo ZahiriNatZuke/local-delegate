@@ -23,7 +23,7 @@ VRAM real medida (ctx 8k, incluye ~1,5 GB de Windows): `gemma3-4b` ~4,8 GB · `l
 |---|---|---|
 | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | Gemma 3 4B Q4_K_M |
 | `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | Gemma 4 26B-A4B (MoE, con `-ncmoe`) |
-| `LOCAL_DELEGATE_MODEL_CODE` | `qwen36-35b-a3b` | Qwen3.6 35B-A3B (MoE, con `-ncmoe`) |
+| `LOCAL_DELEGATE_MODEL_CODE` | `inkling2-mini` | Inkling 2 Mini IQ3_S, razona siempre (llama.cpp ≥ b12828; anterior: `qwen36-35b-a3b`, Qwen3.6 35B-A3B, con `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b`) |
 | `LOCAL_DELEGATE_MODEL_VISION` | `qwen36-35b-a3b-vision` | Qwen3.6 35B-A3B + `--mmproj` (desde la 0.55.0; ligera: `gemma4-12b`, Gemma 4 12B, con `LOCAL_DELEGATE_MODEL_VISION=gemma4-12b`) |
 
 Son los defaults del paquete desde la 0.28.0: con estos ids no necesitas configurar nada.

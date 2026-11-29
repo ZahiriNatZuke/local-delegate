@@ -3858,7 +3858,8 @@ function eventRows(e){
       // Booleans as `on`/`off`, like the CLI, `doctor` and `local_status` (`format_param_value`).
       const shown = typeof v === 'boolean' ? (v ? 'on' : 'off')
         : (v !== null && typeof v === 'object') ? JSON.stringify(v) : String(v);
-      const origin = T(source[k] === 'env' ? 'event.source.env' : 'event.source.file');
+      const origin = T(source[k] === 'env' ? 'event.source.env'
+        : source[k] === 'model' ? 'event.source.model' : 'event.source.file');
       return `<div>${chip('paramschip', origin)}${escHooks(k)} = ${escHooks(shown)}</div>`;
     }).join(''));
   }

@@ -656,7 +656,7 @@ Cuatro perfiles, todos cambiables por entorno (ver [Configuration](Configuration
 |---|---|---|---|
 | mecánico | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | resumir, clasificar, extraer, traducir, delegar |
 | contexto largo | `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | los mismos, cuando la entrada es grande |
-| código | `LOCAL_DELEGATE_MODEL_CODE` | `qwen36-35b-a3b` | boilerplate, commit-msg, explicar código |
+| código | `LOCAL_DELEGATE_MODEL_CODE` | `inkling2-mini` (anterior: `qwen36-35b-a3b`) | boilerplate, commit-msg, explicar código, campos de líneas de `local_extract` en código |
 | visión | `LOCAL_DELEGATE_MODEL_VISION` | `qwen36-35b-a3b-vision` (ligera: `gemma4-12b`) | describir imágenes |
 
 Visión usa por defecto Qwen3.6 35B-A3B con `--mmproj` desde la 0.55.0: en la medición de #699 no

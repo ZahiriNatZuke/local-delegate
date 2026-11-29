@@ -19,6 +19,7 @@
   "cli.backend_params.saved": "{role}.{key} saved in {path}",
   "cli.backend_params.source.env": "variable",
   "cli.backend_params.source.file": "file",
+  "cli.backend_params.source.model": "model",
   "cli.backend_params.warning": "  warning: {detail}",
   "cli.benchmark.bad_case_id": "empty or duplicate case id: {case}",
   "cli.benchmark.bad_reasoning_budget": "must be an integer between {minimum} and {maximum}",

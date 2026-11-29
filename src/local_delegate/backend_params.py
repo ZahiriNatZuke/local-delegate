@@ -392,6 +392,52 @@ LOCK_TIMEOUT = 10.0
 #: Where an effective value comes from (`Effective.source`, `show --json`).
 SOURCE_FILE = "file"
 SOURCE_ENV = "env"
+#: SDD code-role-inkling: the values a model brings with it (`MODEL_DEFAULTS`), the lowest source.
+SOURCE_MODEL = "model"
+
+#: Values that travel with a model id, below the file and the variable, key by key (SDD
+#: code-role-inkling, REQ-002/004). Only for models that always reason: without the budget added
+#: to the tool's cap, the reasoning eats it and no answer comes. Inkling 2 Mini, measured on
+#: 2026-11-29 with llama.cpp b12845: reasoning median 2 156 tokens on code, max 4 096 (the one case
+#: without an answer); `minimal` is as good as `low` and as fast; the measurement ran with the
+#: model's own sampling (temperature 1.0), so that is what goes, over the tools' 0.1-0.2.
+MODEL_DEFAULTS: dict[str, dict[str, object]] = {
+    "inkling2-mini": {
+        "temperature": 1.0,
+        "enable_thinking": True,
+        "reasoning_budget_tokens": 4096,
+        "reasoning_effort": "minimal",
+    },
+}
+
+
+def _role_model(role: str) -> str:
+    """The model id configured for `role` (the text roles and vision), `""` if unknown."""
+    if role == "vision":
+        return (config.MODEL_VISION or "").strip()
+    return (config.models_by_role().get(role) or "").strip()
+
+
+def _role_models() -> tuple[str, ...]:
+    """The configured model of every role, in `ROLES` order: part of the cache key of `effective`."""
+    return tuple(_role_model(role) for role in ROLES)
+
+
+def values_for_model(
+    values: dict[str, object], source: dict[str, str], model: str
+) -> dict[str, object]:
+    """The values of ONE real call to `model` (REQ-004): the model's own values follow the target.
+
+    The keys that came from the role's model (`SOURCE_MODEL`) are dropped, and those of `model`
+    (`MODEL_DEFAULTS`) fill what the file and the variable left unset. A hop to a fallback model
+    does not carry the sampling and reasoning of the role's model; the file's and the variable's
+    keys travel as always. Catalog order, after REQ-011.
+    """
+    kept = {key: value for key, value in values.items() if source.get(key) != SOURCE_MODEL}
+    for key, value in MODEL_DEFAULTS.get(model, {}).items():
+        kept.setdefault(key, value)
+    kept, _warnings = apply_thinking_rule("", kept)
+    return _catalog_order(kept)
 
 
 def path(log_dir: Path | None = None) -> Path:
@@ -406,7 +452,7 @@ class LoadResult(NamedTuple):
 
 class Effective(NamedTuple):
     values: dict[str, object]  # in catalog order
-    source: dict[str, str]  # key -> SOURCE_FILE | SOURCE_ENV
+    source: dict[str, str]  # key -> SOURCE_MODEL | SOURCE_FILE | SOURCE_ENV
     warnings: list[Warning]
 
 
@@ -698,8 +744,12 @@ def _compute(log_dir: Path | None) -> _Resolved:
     every = loaded.warnings + env_warnings
     roles: dict[str, Effective] = {}
     for role in ROLES:
-        values = dict(loaded.roles.get(role, {}))
-        source = dict.fromkeys(values, SOURCE_FILE)
+        # The lowest source: the values of the role's model (SDD code-role-inkling, REQ-002).
+        values = dict(MODEL_DEFAULTS.get(_role_model(role), {}))
+        source = dict.fromkeys(values, SOURCE_MODEL)
+        for key, value in loaded.roles.get(role, {}).items():  # the file wins key by key
+            values[key] = value
+            source[key] = SOURCE_FILE
         for key, value in env_entries.get(role, {}).items():  # the variable wins key by key
             values[key] = value
             source[key] = SOURCE_ENV
@@ -721,8 +771,9 @@ def _resolved(log_dir: Path | None = None) -> _Resolved:
     """
     file = path(log_dir)
     raw = config.backend_params_override().raw
+    models = _role_models()  # a role that changes model changes its `SOURCE_MODEL` values
     try:
-        key = (str(file), _file_key(file), raw)
+        key = (str(file), _file_key(file), raw, models)
     except OSError:
         return _compute(log_dir)  # cannot stat it: no cache, `load` reports the problem
     with _cache_lock:
@@ -733,7 +784,7 @@ def _resolved(log_dir: Path | None = None) -> _Resolved:
         failures = _transient_reads
     result = _compute(log_dir)
     try:
-        still = (str(file), _file_key(file), raw) == key
+        still = (str(file), _file_key(file), raw, models) == key
     except OSError:
         still = False
     with _cache_lock:
@@ -751,7 +802,7 @@ def _forget() -> None:
 
 
 def effective(role: str, log_dir: Path | None = None) -> Effective:
-    """The values a role sends (REQ-008): variable > file, key by key, after REQ-011.
+    """The values a role sends (REQ-008): variable > file > its model's, key by key, after REQ-011.
 
     `source[key]` is `"env"` only for the keys that come from the variable. `enable_thinking=true`
     without an effective budget is dropped with `thinking_without_budget`. The warnings are the
@@ -789,7 +840,9 @@ def context_warnings(role: str, log_dir: Path | None = None) -> list[Warning]:
     warnings: list[Warning] = []
     if estimated:
         warnings.append(Warning(role, "", "context_estimated"))
-    if needed > n_ctx:
+    # A model that always reasons is never sent without reasoning (`server._RoleParams.body_for`):
+    # «the call goes without reasoning» would be false for it.
+    if needed > n_ctx and model not in MODEL_DEFAULTS:
         warnings.append(Warning(role, "", "context_overflow"))
     return warnings
 

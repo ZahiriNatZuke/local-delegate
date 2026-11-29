@@ -151,6 +151,7 @@
   "panel.event.skipped.context": "no reasoning: context",
   "panel.event.source.env": "variable",
   "panel.event.source.file": "file",
+  "panel.event.source.model": "model",
   "panel.foot.tokens": "Claude tokens by family and content type; local model ~{cpt} chars/token",
   "panel.foot.tz": "times in {tz} ({offset})",
   "panel.header.subtitle": "savings dashboard",

@@ -151,6 +151,7 @@
   "panel.event.skipped.context": "sin razonamiento: contexto",
   "panel.event.source.env": "variable",
   "panel.event.source.file": "fichero",
+  "panel.event.source.model": "modelo",
   "panel.foot.tokens": "tokens de Claude por familia y tipo de contenido; modelo local ~{cpt} chars/token",
   "panel.foot.tz": "horas en {tz} ({offset})",
   "panel.header.subtitle": "panel de ahorro",

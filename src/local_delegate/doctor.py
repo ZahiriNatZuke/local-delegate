@@ -83,10 +83,14 @@ def backend_params_lines() -> list[str]:
         lines.append(i18n.t("doctor.backend_params.env_in_shell"))
     for row in rows:
         if row.values:
-            from_env = i18n.t("doctor.backend_params.from_env")
+            # The file is the implicit source; the variable and the model are named.
+            named = {
+                backend_params.SOURCE_ENV: " " + i18n.t("doctor.backend_params.from_env"),
+                backend_params.SOURCE_MODEL: " " + i18n.t("doctor.backend_params.from_model"),
+            }
             params = ", ".join(
                 f"{key}={backend_params.format_param_value(value)}"
-                + (f" {from_env}" if row.source.get(key) == backend_params.SOURCE_ENV else "")
+                + named.get(row.source.get(key, ""), "")
                 for key, value in row.values.items()
             )
             lines.append(i18n.t("doctor.backend_params.role", role=row.role, params=params))

@@ -19,6 +19,7 @@
   "cli.backend_params.saved": "{role}.{key} guardado en {path}",
   "cli.backend_params.source.env": "variable",
   "cli.backend_params.source.file": "fichero",
+  "cli.backend_params.source.model": "modelo",
   "cli.backend_params.warning": "  aviso: {detail}",
   "cli.benchmark.bad_case_id": "id de caso vacío o duplicado: {case}",
   "cli.benchmark.bad_reasoning_budget": "tiene que ser un entero entre {minimum} y {maximum}",

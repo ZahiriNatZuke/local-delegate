@@ -2130,6 +2130,15 @@ def _probe_role_models(ctx: Context) -> Result:
         fixes.append(
             i18n.t("doctor.probe.role_models.fix", variables=variables, url=config.BASE_URL)
         )
+    # code-role-inkling (REQ-006): the `code` default moved to `inkling2-mini`. A backend that
+    # still serves the previous default is a catalog from before the update: name the way back.
+    previous = (config.MODEL_CODE_PREVIOUS or "").strip()
+    if (
+        previous
+        and any(role == "code" and model != previous for role, model, _variable in required)
+        and _is_served(previous, served)
+    ):
+        fixes.append(i18n.t("doctor.probe.role_models.code_previous", model=previous))
     if light_served:
         fixes.append(vision_remedy)
     if fixes:

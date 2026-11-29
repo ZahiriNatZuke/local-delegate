@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "slug": "code-role-inkling",
+  "title": "Rol code con Inkling 2 Mini y razonamiento por modelo",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "implementing",
+  "createdAt": "2026-11-29T16:24:20.295Z",
+  "updatedAt": "2026-11-29T17:01:03.183Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-11-29T16:27:38.960Z",
+      "evidence": "spec.md con 11 REQ verificables, cada uno con cita o derived y metodo; respaldado por research.md (fichero:linea) y la evidencia P4 de b12845-e-inkling.md",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-11-29T17:00:58.426Z",
+      "evidence": "Plan review round 1: 4 blockers (fallback without budget, chunked times, ALLOWED_MODELS, estimated context), all fixed in spec/plan/code. Round 2: no blocking findings, 4 minor items applied (spec edge case limited to models without MODEL_DEFAULTS; T10 expanded to REQ-009 with plan B; REQ-013/T12 verify via test_the_previous_default_is_one_constant; production-default untouched-body test and allowed test changes named in plan T7 and verification.md). sdd check green.",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-11-29T16:24:20.295Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-11-29T16:27:29.983Z",
+      "reason": "Nivel standard: cambia el modelo por defecto de un rol y el contrato de razonamiento del cuerpo de la peticion"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-11-29T16:27:30.063Z",
+      "reason": "research.md con fichero:linea"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-11-29T16:27:38.960Z",
+      "evidence": "spec.md con 11 REQ verificables, cada uno con cita o derived y metodo; respaldado por research.md (fichero:linea) y la evidencia P4 de b12845-e-inkling.md",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-11-29T16:27:39.042Z",
+      "reason": "spec aprobada"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-11-29T17:00:58.199Z",
+      "reason": "plan T1-T12 written; two adversarial reviews done"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-11-29T17:00:58.426Z",
+      "evidence": "Plan review round 1: 4 blockers (fallback without budget, chunked times, ALLOWED_MODELS, estimated context), all fixed in spec/plan/code. Round 2: no blocking findings, 4 minor items applied (spec edge case limited to models without MODEL_DEFAULTS; T10 expanded to REQ-009 with plan B; REQ-013/T12 verify via test_the_previous_default_is_one_constant; production-default untouched-body test and allowed test changes named in plan T7 and verification.md). sdd check green.",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-11-29T17:01:03.183Z",
+      "reason": "plan approved; implementation already on branch feat/code-role-inkling (T1-T9, T11, T12); T10 live pending"
+    }
+  ]
+}

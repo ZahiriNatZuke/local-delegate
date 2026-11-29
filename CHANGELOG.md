@@ -8,6 +8,20 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Cambiado
 
+- **El rol `code` usa por defecto `inkling2-mini` (Inkling 2 Mini), en lugar de `qwen36-35b-a3b`**
+  (SDD `code-role-inkling`). Medido el 2026-11-29 con llama.cpp b12845: explicar código, 10 de 11
+  frente a 3 de 11; generar funciones y JSON con schema, igual. Es unas 4 veces más lento al
+  explicar (~38 s frente a ~9 s) y necesita llama.cpp ≥ b12828. **Si tu catálogo no tiene esa
+  entrada**, vuelve al anterior con `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b`; `doctor` lo propone
+  si tu backend lo sirve. `qwen36-35b-a3b` sigue permitido en `local_delegate`, la afinidad y las
+  cadenas de respaldo.
+- **Valores de modelo** (origen `model`): un modelo que razona siempre trae los suyos, por debajo del
+  fichero y de la variable. `inkling2-mini` trae `enable_thinking on`, `reasoning_budget_tokens
+  4096`, `reasoning_effort minimal` y `temperature 1.0`; el presupuesto se suma al tope de cada
+  llamada (`local_explain_code` pasa de 700 a 4 796), viaja con el modelo destino (el respaldo no
+  lo recibe; `long` → `code` sí) y no se apaga por el control de contexto. `backend-params show`,
+  `doctor`, `local_status` y el panel muestran el origen.
+
 - **El ruleset de `main` ya no exige `test (macos-latest)` por nombre**: lo cubre `ci-gate`, que lo
   da por bueno con aviso solo cuando GitHub no le asigna máquina. `scripts/setup_repo_security.sh`
   deja de añadirlo por defecto.
