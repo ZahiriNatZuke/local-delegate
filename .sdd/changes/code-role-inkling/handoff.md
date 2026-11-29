@@ -2,8 +2,8 @@
 
 ## Current state
 
-- SDD status: closing (falta la puerta `memory` tras mezclar)
-- Last completed gate: conformance (2026-11-29)
+- SDD status: closed (2026-11-29, release 0.56.0)
+- Last completed gate: memory (2026-11-29)
 - Current revision: rama `feat/code-role-inkling`, PR #740
 
 ## What changed
@@ -19,9 +19,9 @@
 
 ## Next action
 
-- Mezclar #740, publicar 0.56.0 y pasar la puerta `memory`. Seguimientos F-1 a F-5 de `review.md` a una tarjeta del Project 3.
+- Ninguna: #740 mezclado, 0.56.0 publicada, puerta `memory` aprobada; F-1 a F-5 en la tarjeta «Seguimientos del rol code con Inkling 2 Mini (F-1 a F-5)» del Project 3.
 
 ## Memory
 
 - Canonical note: vault `projects/local-delegate/jornada-2026-11-29-strata-inkling-y-b12845.md`
-- Indexes updated: pendiente al cerrar
+- Indexes updated: 2026-11-29 (nota creada al cerrar; release 0.56.0)

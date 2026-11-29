@@ -735,7 +735,7 @@ _PROMPT_BOUNDARY_FIELDS = frozenset({"system", "max_tokens"})
 # vision-default-qwen36 (#699): el rol `vision` pasa a Qwen3.6 35B-A3B con `--mmproj`.
 MODEL_BOUNDARIES: dict[str, dict[str, tuple[str, str]]] = {
     "0.55.0": {"vision": ("gemma4-12b", "qwen36-35b-a3b-vision")},
-    # SDD code-role-inkling (unreleased, next version): `code` moves to Inkling 2 Mini.
+    # SDD code-role-inkling (#740): `code` moves to Inkling 2 Mini.
     "0.56.0": {"code": ("qwen36-35b-a3b", "inkling2-mini")},
 }
 

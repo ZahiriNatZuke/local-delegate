@@ -10,7 +10,7 @@ carpetas con las que el autor verifica cada release. Ni requisito ni obligación
 | Componente | Versión probada | Verificado | Notas |
 |---|---|---|---|
 | `local-delegate` | 0.14.0 | 2026-07-30 | esta release |
-| `llama-server` (llama.cpp) | **b10909** | 2026-09-15 | RTX 5060 (Blackwell/sm_120), runtime **CUDA 13.3**; `--version` pasa a semver (`0.4.0-dev (build 10909, ...)`) y trae `--fit on` por defecto: fija `--fit off -ngl 99` si quieres un OOM claro en vez de capas recortadas en silencio |
+| `llama-server` (llama.cpp) | **b12845** | 2026-11-29 | RTX 5060 (Blackwell/sm_120), runtime **CUDA 13.3**; el modelo por defecto de `code` (`inkling2-mini`) necesita **b12828 o posterior** (desde la 0.56.0). Desde b10909 `--version` es semver (`0.4.0-dev (build 10909, ...)`) y trae `--fit on` por defecto: fija `--fit off -ngl 99` si quieres un OOM claro en vez de capas recortadas en silencio |
 | `llama-swap` | **v255** | 2026-09-15 | acepta la misma config que v238 (`groups`, `apiKeys` con `${env...}`); sin la variable de la clave **no arranca**, en vez de quedar abierto |
 
 > Fuente de verdad: `RECOMMENDED_VERSIONS` en
@@ -48,8 +48,8 @@ D:\Projects\llms\              ← raíz único, autocontenido
   │   └─ config.yaml           (modelos + groups; ver recipes)
   ├─ llama-swap-v255\
   │   └─ llama-swap.exe        (v255)
-  ├─ llamacpp-b10909\
-  │   ├─ llama-server.exe      (b10909)
+  ├─ llamacpp-b12845\
+  │   ├─ llama-server.exe      (b12845)
   │   └─ *.dll                 (ggml-*, cudart64_13, cublas64_13, cublasLt64_13)
   └─ models\                   (una subcarpeta por modelo)
       ├─ gemma3-4b\*.gguf

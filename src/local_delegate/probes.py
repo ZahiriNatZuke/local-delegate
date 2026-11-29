@@ -28,9 +28,10 @@ from . import autostart, config, failures, i18n
 # Versiones del backend verificadas en vivo con esta release de local-delegate. La doc
 # (docs/wiki/Backend-versions.md) las referencia desde aquí para no divergir.
 RECOMMENDED_VERSIONS: dict[str, str] = {
-    # llama.cpp y llama-swap probados 2026-09-15 en RTX 5060 (Blackwell/sm_120) con runtime CUDA
-    # 13.3: medidos en la tanda de F2 y migrada la produccion del autor (F3, tarea 22).
-    "llama-server": "b10909",
+    # llama-swap probado 2026-09-15 en RTX 5060 (Blackwell/sm_120) con runtime CUDA 13.3 (F3,
+    # tarea 22). llama.cpp b12845 desde 2026-11-29 (SDD code-role-inkling): el modelo por defecto
+    # de `code`, Inkling 2 Mini, necesita b12828 o posterior.
+    "llama-server": "b12845",
     "llama-swap": "v255",
 }
 

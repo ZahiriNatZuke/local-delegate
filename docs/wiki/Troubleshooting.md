@@ -113,6 +113,12 @@ defecto pasó de `gemma4-12b` a `qwen36-35b-a3b-vision` (Qwen3.6 35B-A3B con `--
 catálogo no tiene esa entrada, pon `LOCAL_DELEGATE_MODEL_VISION=gemma4-12b` o añádela (ver la receta
 `docs/recipes/llama-swap-vision.md`). `doctor` lo avisa en «modelo de cada rol».
 
+**Si `local_explain_code`, `local_boilerplate` o `local_commit_msg` empezaron a fallar al
+actualizar a la 0.56.0:** el modelo de código por defecto pasó de `qwen36-35b-a3b` a
+`inkling2-mini` (Inkling 2 Mini), que necesita llama.cpp b12828 o posterior y su entrada en el
+catálogo de llama-swap. Si no la tienes, pon `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b`. `doctor`
+lo avisa en «modelo de cada rol».
+
 ## `Error executing tool <nombre>` sin más texto
 
 Desde la 0.48.0 (issue #552) un error de validación de la entrada (sin `text` ni `path`,
