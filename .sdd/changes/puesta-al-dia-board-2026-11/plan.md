@@ -476,7 +476,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — escritor stdlib y cuatro lectores con plan claro
   - Estimación: 7 h
   - Depends on: T19, T22, T56, T60
-- [ ] T58 — `doctor` de la Mac: clientes de prueba aparte, sello viejo, restos con nombres antiguos y credencial en dos servicios; log del LaunchAgent en `~/Library/Logs` (REQ-070, REQ-071, REQ-072, REQ-073)
+- [x] T58 — `doctor` de la Mac: clientes de prueba aparte, sello viejo, restos con nombres antiguos y credencial en dos servicios; log del LaunchAgent en `~/Library/Logs` (REQ-070, REQ-071, REQ-072, REQ-073)
   - Files or modules: src/local_delegate/checks.py, src/local_delegate/install_state.py, src/local_delegate/legacy_names.py, src/local_delegate/keychain.py, src/local_delegate/clients.py, src/local_delegate/cli.py, src/local_delegate/resources/i18n/es/doctor.json, src/local_delegate/resources/i18n/en/doctor.json, tests/test_doctor_mac_audit.py
   - Verification: tests/test_doctor_mac_audit.py con Llavero y `runner` simulados y con la forma real del fichero `clients.jsonl` pedida a Yohan antes de darlo por bueno (regla de #511); `doctor` real en esta PC sin falsos avisos; en la Mac, «Para Yohan»
   - Agente: Opus/medium — varios sondeos de `doctor` con datos reales de la Mac que no se pueden reproducir aquí
