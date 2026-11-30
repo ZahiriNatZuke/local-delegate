@@ -325,5 +325,7 @@
   "mcp.status.switch.plugin_disabled": "Delegación: apagada en Claude Code porque el plugin está desactivado (/plugin); las local_* responden sin delegar",
   "mcp.status.warn.host": "Aviso: LOCAL_DELEGATE_WEB_HOST es {host}, fuera de loopback, y no hay token del panel; pon LOCAL_DELEGATE_WEB_TOKEN o vuelve a 127.0.0.1",
   "mcp.status.warn.number_written": "Aviso: {name}={written} no es un número ({expected}); se usa {used}",
-  "mcp.status.warn.number_hidden": "Aviso: {name} no es un número ({expected}); se usa {used}"
+  "mcp.status.warn.number_hidden": "Aviso: {name} no es un número ({expected}); se usa {used}",
+  "mcp.citations.header": "Datos con su línea:",
+  "mcp.citations.entry": "- L{line}: «{token}» → {text}"
 }

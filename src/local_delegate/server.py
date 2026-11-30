@@ -47,6 +47,7 @@ from . import (
     backend_params,
     cancellation,
     chains,
+    citations,
     clients,
     concurrency,
     config,
@@ -1229,6 +1230,17 @@ def _input_encoding_notice() -> str:
     if encoding is None:
         return ""
     return f"{WARNING_MARKER}{i18n.t('mcp.warning.input_not_utf8', encoding=encoding)}]"
+
+
+def _with_citations(summary: str, content: str, path: str | None) -> str:
+    """T65, REQ-083: the summary closed with the block «Data with their line» (by program).
+
+    Only an input read by `path` has lines to cite; `LOCAL_DELEGATE_CITATIONS=0` turns it off.
+    """
+    if not path or not citations.enabled():
+        return summary
+    block = citations.summary_block(summary, content)
+    return f"{summary.rstrip()}\n\n{block}" if block else summary
 
 
 def _with_input_encoding_notice(result: str) -> str:
@@ -9108,8 +9120,12 @@ def local_summarize(
             focus_terms=terms,
             focus_literal=literal,
         )
-        return _with_input_encoding_notice(
-            _truncation_prefix(content, truncated_in, raw_len) + structured_result
+        return _with_citations(
+            _with_input_encoding_notice(
+                _truncation_prefix(content, truncated_in, raw_len) + structured_result
+            ),
+            content,
+            path,
         )
 
     # Sin estructura (o con el interruptor apagado): el camino de siempre. Desde la 0.36.0 lleva
@@ -9159,7 +9175,7 @@ def local_summarize(
             # #580: the same margin as the single call, in the map, the regroup and the reduce.
             max_tokens_for=_summary_max_tokens,
         )
-        return _with_input_encoding_notice(mapped)
+        return _with_citations(_with_input_encoding_notice(mapped), content, path)
 
     user = _build_with_note(content)
     result = _chat(
@@ -9182,7 +9198,11 @@ def local_summarize(
         focus=clean_focus is not None,
         postprocess=_notices,
     )
-    return _with_input_encoding_notice(_truncation_prefix(content, truncated_in, raw_len) + result)
+    return _with_citations(
+        _with_input_encoding_notice(_truncation_prefix(content, truncated_in, raw_len) + result),
+        content,
+        path,
+    )
 
 
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_classify"]))
@@ -10280,6 +10300,11 @@ def local_extract(
     if fallback_info:
         # Con el resto de metadatos, nunca dentro de los campos que el agente usa tal cual.
         meta["fallback"] = fallback_info
+    if path and citations.enabled():
+        # T65, REQ-084: the line of each scalar value found literally in the file, by program.
+        cited = citations.for_extract(data, content, skip=location_fields)
+        if cited:
+            meta["citations"] = cited
     if meta:
         data["_local_delegate"] = meta
     if program_only:

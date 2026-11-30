@@ -325,5 +325,7 @@
   "mcp.status.switch.plugin_disabled": "Delegation: off in Claude Code because the plugin is disabled (/plugin); the local_* tools answer without delegating",
   "mcp.status.warn.host": "Warning: LOCAL_DELEGATE_WEB_HOST is {host}, beyond loopback, and there is no panel token; set LOCAL_DELEGATE_WEB_TOKEN or go back to 127.0.0.1",
   "mcp.status.warn.number_written": "Warning: {name}={written} is not a number ({expected}); {used} is used",
-  "mcp.status.warn.number_hidden": "Warning: {name} is not a number ({expected}); {used} is used"
+  "mcp.status.warn.number_hidden": "Warning: {name} is not a number ({expected}); {used} is used",
+  "mcp.citations.header": "Data with their line:",
+  "mcp.citations.entry": "- L{line}: «{token}» → {text}"
 }
