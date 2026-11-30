@@ -190,7 +190,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — defectos localizados
   - Estimación: 8 h
   - Depends on: T4, T8, T9
-- [ ] T12 — `benchmark --n-cpu-moe` renombrado a `--label-n-cpu-moe` con aviso; el nombre viejo se acepta una versión (REQ-007)
+- [x] T12 — `benchmark --n-cpu-moe` renombrado a `--label-n-cpu-moe` con aviso; el nombre viejo se acepta una versión (REQ-007)
   - Files or modules: src/local_delegate/benchmark.py, tests/test_benchmark_n_cpu_moe.py
   - Verification: tests/test_benchmark_n_cpu_moe.py (el nombre viejo funciona y avisa de que solo etiqueta); tests/test_benchmark.py intacto
   - Decidido 2026-11-29 (opción 1): «`benchmark --n-cpu-moe`: aplicarlo o solo etiquetar»
