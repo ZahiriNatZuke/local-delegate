@@ -41,3 +41,21 @@ T2 entero; REQ-008 y REQ-009; en T4 `stop --at`, `remove`, `no_data`, `recompute
 en T6 `first_at`, token fuera de la línea de comandos, `--agents` no UTF-8, OpenCode y el nombre de la copia
 de Desktop; en T8 `checks.py` y el aviso de `http`/proxy; en T10 la banda de `record-read`, la ruta
 normalizada, los 8 KB Python/JS, plazos, `./null`, el espejo de `_accounting` y el latido.
+
+## Segundo juez (Sonnet/medium, solo lectura): lo que el primero no revisó
+
+Sin bloqueantes. REQ-020 cumple; REQ-015, REQ-012 y REQ-008 con notas; REQ-018, REQ-016 y REQ-013 parciales.
+
+| Id | Severidad | Hallazgo | Destino |
+|---|---|---|---|
+| S-7 | importante | el rol `long` se probó con prosa, no con entrada densa | hecho: `uv.lock` de 48 000 caracteres pasa en 48 s (`verification.md`) |
+| S-1 | importante | `release.py` inspecciona el sdist después de construir; no se niega a construir con ficheros ignorados por git | T88: comprobación previa con `git ls-files --others --ignored --exclude-standard` sobre lo que empaqueta |
+| S-2 | importante | `test-window stop --at` acepta una fecha futura y aparta el uso real posterior | T88: rechazar `--at` posterior a ahora |
+| S-3 | menor | `remove` no borra una entrada mal formada; la poda de copias ordena por hora local | T88 |
+| S-4 | menor | la copia de la entrada ajena de Desktop tiene nombre fijo y una segunda sustitución pisa la primera (puede llevar un token) | T88: no pisar una copia existente |
+| S-5 | menor | `first_at` toma `min()` de cadenas sin validar el formato | T88: parsear y descartar lo que no es una fecha |
+| S-6 | menor | el test de troceado con Inkling no comprueba que ninguna función quede partida | T88 |
+| S-8 | menor | `LD_HOOK_READ_SUGGEST_KB` admite `nan`/`inf`; redondeo distinto en Python y JS | T88 |
+
+Sin revisar por presupuesto: parte de T4 (`json_state`, arnés, `version` en eventos), T6 (`update --python`),
+T10 (espejo JS de `_accounting`, latido, `readNormalize`), T8 (aviso `http`/proxy). Lo cubre T37.

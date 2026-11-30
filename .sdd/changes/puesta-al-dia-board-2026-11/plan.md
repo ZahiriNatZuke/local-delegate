@@ -396,7 +396,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — revisor de solo lectura (`personal-sdd-result-reviewer`)
   - Estimación: 3 h
   - Depends on: T42
-- [ ] T44 — Revisión de resultado del bloque «defectos» (T2, T4, T6, T8, T10, T11, T12, T13 y T14) (REQ-006 a REQ-021)
+- [x] T44 — Revisión de resultado del bloque «defectos» (T2, T4, T6, T8, T10, T11, T12, T13 y T14) (REQ-006 a REQ-021)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/review-bloque-defectos.md
   - Verification: un juez `standard` de solo lectura; con atención a `Origin`, token del panel, tope de `path` y la copia de hooks; sin hallazgos bloqueantes abiertos; lo confirmado vuelve a su tarea
   - Agente: Opus/medium — revisor de solo lectura (`personal-sdd-result-reviewer`)
@@ -659,6 +659,12 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Verification: un test por hallazgo que falla sin su arreglo (Origin de otro puerto local da 403; `urlopen` sin proxy; cliente MCP de la CLI sin proxy; resto `.old` tolerado); huellas de hooks regeneradas
   - Agente: Sonnet/medium — hallazgos localizados con arreglo decidido en `evidence/review-bloque-defectos.md`
   - Estimación: 4 h
+  - Depends on: T44
+- [ ] T88 — Arreglos del segundo juez del bloque de defectos (T44): S-1 a S-6 y S-8 (REQ-008, REQ-012, REQ-015, REQ-016, REQ-018, REQ-020)
+  - Files or modules: scripts/release.py, src/local_delegate/test_windows.py, src/local_delegate/residency.py, src/local_delegate/desktop_config.py, src/local_delegate/install_state.py, src/local_delegate/resources/hooks/read_classifier.py, src/local_delegate/resources/claude-plugin/local-delegate/mod/read.js, tests/test_code_role_inkling.py, tests/
+  - Verification: un test por hallazgo que falla sin su arreglo; huellas de hooks regeneradas
+  - Agente: Sonnet/medium — hallazgos localizados con arreglo decidido en `evidence/review-bloque-defectos.md`
+  - Estimación: 3 h
   - Depends on: T44
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors

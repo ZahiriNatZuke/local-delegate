@@ -133,3 +133,10 @@ encuentra. Probé una nota de reintento que nombra los campos null y no cambió 
 así que no se queda. Se deja anotado como límite del modelo, no como arreglo pendiente.
 Suite entera de la rama: 9 496 pasan; el único rojo (`test_cached_check_is_fast`, que medía con
 reloj) se cambió por un conteo de resoluciones.
+
+### T42, rol `long` con entrada densa (2026-11-30, 03:17 hora de Uruguay; S-7 del segundo juez de T44)
+
+`local_summarize` sobre los primeros 48 000 caracteres de `uv.lock` (lockfile, muchos tokens por carácter)
+dentro de `test-window`: respondió en 48 s, sin rechazo por contexto ni respaldo. Salió un aviso de
+grounding por «Windows», que la entrada no trae tal cual: el lockfile dice `sys_platform == 'win32'` y el
+modelo lo nombra. Falso positivo menor del detector de nombres; queda como nota.
