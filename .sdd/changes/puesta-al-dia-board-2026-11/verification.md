@@ -112,8 +112,8 @@
 | REQ-099 | tests/test_subagent_nudge.py; comprobar updatedInput en la versión instalada; sesión real en T78 | skip | parcial: hecho T76 (d7272ef3); pendiente: T78,T80, Prueba en vivo de las funciones del Backlog con el daemon y test-window |
 | REQ-100 | tests/test_subagent_nudge.py; comprobar updatedInput en la versión instalada; sesión real en T78 | pass | T76; commit d7272ef3; test tests/test_hook_entry.py, tests/test_install.py |
 | REQ-101 | veredicto con datos; las descargas y corridas las hace la sesión principal en T78 | skip | parcial: hecho T77 (6855f2da); pendiente: T78,T79, Prueba en vivo de las funciones del Backlog con el daemon y test-window |
-| REQ-102 | test con una config de llama-swap donde un modelo sirve a vision (y otro caso con un modelo en dos roles): la… | skip | pendiente: T93, Panel: un modelo que sirve a un rol (p. ej. vision) se muestra con ese rol, nunca «sin… |
-| REQ-103 | con nombres de modelo largos, varias tools en curso y llamadas troceadas, la fila de la cola (tool, modelo,… | skip | pendiente: T94, Panel: ajuste visual de la cola de delegaciones y casos borde de ancho |
+| REQ-102 | test con una config de llama-swap donde un modelo sirve a vision (y otro caso con un modelo en dos roles): la… | pass | 98af293a: tests/test_panel_role_aliases.py (5 tests, rojos sin el arreglo); capturas evidence/t93/; en vivo la fila «sin rol» era qwen36-35b-a3b, quitada de la config de llama-swap por decisión de Yohan (decisiones.md) |
+| REQ-103 | con nombres de modelo largos, varias tools en curso y llamadas troceadas, la fila de la cola (tool, modelo,… | pass | 4e1161ef + 8e5b7b8a: test_dashboard_ui.py::test_inflight_rows_with_long_names_are_not_cut_or_overlapping (claro/oscuro, 390-2560; rojo con el CSS viejo, comprobado por la sesión principal); capturas antes/después en evidence/t94/ |
 
 ## Commands
 
