@@ -553,7 +553,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/low — medición sobre datos que ya existen
   - Estimación: 3 h
   - Depends on: T20
-- [ ] T70 — Pasada de basedpyright por `uvx`, arreglos de lo que salga y workflow aparte que solo informa (REQ-092)
+- [x] T70 — Pasada de basedpyright por `uvx`, arreglos de lo que salga y workflow aparte que solo informa (REQ-092)
   - Files or modules: evidence/typecheck-once.md, pyproject.toml (solo la sección de configuración de la herramienta), .github/workflows/typecheck.yml (nuevo; `on: pull_request`, `permissions: contents: read`, `uvx basedpyright@1.40.2`; escribe el recuento en `$GITHUB_STEP_SUMMARY`, lo compara con la línea base de `evidence/typecheck-once.md` y siempre sale con 0), src/local_delegate/ (arreglos de tipos sin cambiar el comportamiento), tests/ (solo anotaciones)
   - Verification: `bash ~/.claude/scripts/pesado.sh uvx basedpyright@1.40.2 src/` con recuento y versión en la evidencia y sin errores sin justificar; la suite completa sigue igual (`-n 2`); `tests/test_ci_gate.py` y `scripts/ci_gate.py` intactos (el workflow no está en `ci.yml` ni en `EXPECTED_JOBS` ni en el ruleset, se comprueba con `gh api` del ruleset); `gh pr checks` muestra `typecheck` en verde aunque haya diferencias
   - Decidido 2026-11-29 (opción 1 con cambio): «Comprobador de tipos»
@@ -690,13 +690,13 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — interruptor entre procesos y turno común
   - Estimación: 4 h
   - Depends on: T46
-- [ ] T93 — Panel: un modelo que sirve a un rol (p. ej. `vision`) se muestra con ese rol, nunca «sin rol», también cuando el mismo modelo sirve a varios roles o a un rol con otro nombre de entrada en llama-swap (pedido de Yohan del 2026-11-30)
+- [ ] T93 — Panel: un modelo que sirve a un rol (p. ej. `vision`) se muestra con ese rol, nunca «sin rol», también cuando el mismo modelo sirve a varios roles o a un rol con otro nombre de entrada en llama-swap (REQ-102; pedido de Yohan del 2026-11-30)
   - Files or modules: src/local_delegate/web/metrics.py, src/local_delegate/web/ (vista de modelos), tests/
   - Verification: test con una config de llama-swap donde un modelo sirve a `vision` (y otro caso con un modelo en dos roles): la API y la vista dan el rol; captura del panel en claro y oscuro con los modelos que salgan de T78
   - Agente: Sonnet/medium — causa en el emparejamiento modelo → rol
   - Estimación: 2 h
   - Depends on: T78 (modelos nuevos definidos)
-- [ ] T94 — Panel: ajuste visual de la cola de delegaciones y casos borde de ancho (pedido de Yohan del 2026-11-30)
+- [ ] T94 — Panel: ajuste visual de la cola de delegaciones y casos borde de ancho (REQ-103; pedido de Yohan del 2026-11-30)
   - Files or modules: src/local_delegate/web/ (plantilla, CSS y JS del panel), tests/ de UI (Playwright)
   - Verification: con nombres de modelo largos, varias tools en curso y llamadas troceadas, la fila de la cola (tool, modelo, qué hace y tiempo a la derecha) no se corta ni se solapa; más ancho útil (todo el ancho o más que hoy) y responsive revisado en 3 anchos (móvil, portátil, monitor ancho); capturas en claro y oscuro antes/después; sin rediseño: mismo lenguaje visual (el panel es un dashboard, sin prosa)
   - Agente: Sonnet/medium — ajuste de diseño acotado con capturas

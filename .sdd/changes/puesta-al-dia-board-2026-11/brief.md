@@ -36,3 +36,10 @@ stopped and what remains. -->
   >
   > Alcance decidido por el usuario: entran todas las tarjetas de difusión y producto; entra todo el bloque de nube y setup; lo que depende de la Mac o de una fecha se prepara y queda abierto.
   > Regla añadida: ningún agente con más esfuerzo que la sesión principal (Opus 5.5 medio); modelo y esfuerzo por tarea.
+- L2 2026-11-30 Jornada larga: integradas por cherry-pick las tareas de código del plan (deuda, nube,
+  producto y funciones del Backlog), cerradas las revisiones de bloque (T45, T46) con T91 y T92, y
+  T70 (basedpyright, 262 → 15). Pausa pedida por Yohan con el PR #742 abierto y sin mezclar. Se
+  retoma por T78 empezando por el laboratorio de modelos (T77 preparado; recorte de candidatos
+  pendiente de su visto bueno, ver `evidence/decisiones.md`), luego T93 y T94 (panel, REQ-102 y
+  REQ-103) y el resto del plan. Los pendientes de la prueba en vivo están en
+  `evidence/pendientes-integracion.md`.

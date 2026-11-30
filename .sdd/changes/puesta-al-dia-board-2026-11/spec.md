@@ -526,6 +526,15 @@ en inglés) si conserva el criterio observable.
   con datos, y el veredicto queda en `benchmarks/modelos-2026-11/`.
   - Request: "añadir al MISMO PR las funciones nuevas del Backlog del board"
   - Verify: review del veredicto en T78
+- **REQ-102** — El panel muestra cada modelo con el rol o los roles que sirve (también `vision` y un
+  modelo que sirve a varios roles); ninguno aparece «sin rol» si sirve a alguno.
+  - Request: "aparece en el dashboard como ese mismo modelo sin el de eso de la visión, como sin rol. Entonces, ese fallo hay que corregirlo"
+  - Verify: test con una config de llama-swap de ese caso y captura del panel (T93)
+- **REQ-103** — La fila de la cola de delegaciones (tool, modelo, qué hace y tiempo) no se corta ni se
+  solapa con nombres de modelo largos, varias tools en curso o llamadas troceadas; el panel usa más
+  ancho útil y el responsive se revisa en tres anchos, sin rediseño.
+  - Request: "Hacerle no un rediseño brutal, pero sí un ajuste visual al dashboard. A lo mejor que ocupe todo el ancho"
+  - Verify: test de UI y capturas en claro y oscuro antes y después (T94)
 
 ### Cierre
 

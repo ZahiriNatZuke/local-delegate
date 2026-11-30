@@ -276,3 +276,12 @@ Gemma 4 E4B y Ministral 3 8B en `mechanical`, Qwen3.8 27B y Nemotron 3.5 Lightni
 Tras definir los modelos, dos arreglos del panel que pidió: el modelo de `vision` aparece «sin rol»
 (T93) y la fila de la cola de delegaciones se corta con nombres largos y varias tools (T94: ajuste
 visual, más ancho útil y responsive, sin rediseño). Después, el resto del plan como estaba.
+
+## Otras decisiones de la jornada del 2026-11-30
+
+- **SDD suelto `text-tools-common-cause`:** se mueve a `.sdd/reference/` como referencia (elección de
+  Yohan, «Moverla a referencias»); cubre REQ-049 en T35.
+- **`code` en el perfil de OpenRouter:** Inkling 2 Mini, por la medición del 2026-11-29 (10/11 frente a
+  3/11 de Qwen); el laboratorio de T78 no repite `code` salvo que Yohan lo pida.
+- **Turno común:** el tope de 30 s es de espera añadida, no de ventana (elección de Yohan, «Tope real de
+  espera»); cerrado en T92 (H5 de `review-bloque-producto.md`).
