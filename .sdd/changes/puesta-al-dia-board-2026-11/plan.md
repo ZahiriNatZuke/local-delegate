@@ -157,7 +157,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — defectos acotados, con prueba instalada
   - Estimación: 6 h
   - Depends on: none
-- [ ] T7 — Grupo C: validación en los dos sentidos, foco que el texto no trata (con el cuerpo de un encabezado contando el de sus subtítulos hijos), trozos vacíos y plantilla de «no hay texto» (REQ-003, REQ-064)
+- [x] T7 — Grupo C: validación en los dos sentidos, foco que el texto no trata (con el cuerpo de un encabezado contando el de sus subtítulos hijos), trozos vacíos y plantilla de «no hay texto» (REQ-003, REQ-064)
   - Files or modules: src/local_delegate/grounding.py, src/local_delegate/sections.py, src/local_delegate/server.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_summarize_grounding_both_ways.py, tests/test_focus_heading_children.py
   - Verification: tests nuevos (incluido tests/test_focus_heading_children.py de REQ-064: un encabezado con solo subtítulos hijos con texto no avisa, uno sin texto ni en sus hijos sigue avisando, #593 intacto, caso añadido a la batería de fidelidad); tests/test_summarize_grounding.py y `tests/test_summarize_grounding*.py` intactos; ruido del detector de nombres medido sobre resúmenes guardados (como en #630) en verification.md
   - Agente: Sonnet/medium — el diseño está fijado en la investigación; la medición de ruido decide el ajuste
