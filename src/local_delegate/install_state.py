@@ -85,6 +85,22 @@ def _stored_first_at(target: Path) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _oldest_instant(values: list) -> str | None:
+    """The earliest of ``values`` compared as dates; whatever is not a date is dropped (S-5)."""
+    parsed = []
+    for value in values:
+        if not isinstance(value, str):
+            continue
+        try:
+            moment = datetime.fromisoformat(value)
+        except ValueError:
+            continue
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        parsed.append((moment, value))
+    return min(parsed, key=lambda pair: pair[0])[1] if parsed else None
+
+
 def _legacy_first_at(state: dict) -> str | None:
     """Best guess for a state written before ``first_at``: its oldest recorded instant."""
     found = []
@@ -94,7 +110,7 @@ def _legacy_first_at(state: dict) -> str | None:
             found.append(entry["at"])
     if isinstance(state.get("updated_at"), str):
         found.append(state["updated_at"])
-    return min(found) if found else None
+    return _oldest_instant(found)
 
 
 def with_first_at(state: dict, stored: str | None = None) -> dict:
@@ -104,8 +120,7 @@ def with_first_at(state: dict, stored: str | None = None) -> dict:
     last ran, not when it first did. ``first_at`` keeps the first one: the earliest of the state's
     own, the one already on disk and, for a state from before the field, its oldest record.
     """
-    candidates = [v for v in (state.get("first_at"), stored) if isinstance(v, str) and v]
-    first = min(candidates) if candidates else _legacy_first_at(state) or now_iso()
+    first = _oldest_instant([state.get("first_at"), stored]) or _legacy_first_at(state) or now_iso()
     return {**state, "first_at": first}
 
 
