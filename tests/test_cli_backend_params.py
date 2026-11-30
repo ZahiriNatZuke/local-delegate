@@ -20,7 +20,7 @@ SENTINELS = ("SENTINEL-7Q", "SENTINEL-8R")
 
 
 @pytest.fixture(autouse=True)
-def _clean(monkeypatch):
+def _clean(monkeypatch, code_model_without_values):
     monkeypatch.delenv(VARIABLE, raising=False)
     # The context check reads the llama-swap config; a known context keeps it deterministic.
     monkeypatch.setattr(llamaswap_config, "model_context_size", lambda model: (32768, False))

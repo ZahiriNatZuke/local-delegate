@@ -30,7 +30,7 @@ pytestmark = pytest.mark.real_io
 
 CHAT = "http://test-backend/v1/chat/completions"
 RUNNING = "http://test-backend/running"
-ASKED = "qwen36-35b-a3b"
+ASKED = config.MODEL_CODE
 BODY = {"model": ASKED, "messages": [{"role": "user", "content": "hola"}]}
 
 

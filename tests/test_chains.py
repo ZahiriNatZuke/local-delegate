@@ -27,7 +27,7 @@ from local_delegate import chains, checks, config, server, topology
 
 MECHANICAL = "gemma3-4b"
 LONG = "gemma4-26b-a4b"
-CODE = "qwen36-35b-a3b"
+CODE = config.MODEL_CODE
 #: El modelo del rol `fast`, retirado en la 0.30.0. Se conserva como caso de «esto ya NO está en el
 #: catálogo», que es exactamente lo que pasó a ser.
 RETIRED = "qwen35-2b"
@@ -344,7 +344,7 @@ def test_capacity_failure_with_nothing_loaded(reload_config, attempts):
 
     output = server.local_explain_code(code="x = 1")
 
-    assert [i.model for i in attempts] == ["qwen36-35b-a3b"]
+    assert [i.model for i in attempts] == [CODE]
     assert output.startswith("[local-delegate error]")
 
 
@@ -445,9 +445,9 @@ def test_with_ttl_0_in_persistent_group_describe_names_resident(
         "models:\n"
         "  gemma3-4b:\n    ttl: 0\n"
         "  gemma4-26b-a4b: {}\n"
-        "  qwen36-35b-a3b: {}\n"
+        f"  {CODE}: {{}}\n"
         "groups:\n"
-        "  swap:\n    swap: true\n    members: [gemma4-26b-a4b, qwen36-35b-a3b]\n"
+        f"  swap:\n    swap: true\n    members: [gemma4-26b-a4b, {CODE}]\n"
         "  resident:\n    persistent: true\n    exclusive: false\n    members: [gemma3-4b]\n",
         encoding="utf-8",
     )
@@ -484,7 +484,7 @@ def test_without_topology_resident_states_reason(reload_config, monkeypatch, tmp
     """Con una config legible pero `matrix`, «no se sabe: matrix», como «Turno: no (matrix)»."""
     reload_config()
     matrix = (
-        "models:\n  gemma4-26b-a4b: {}\n  qwen36-35b-a3b: {}\n"
+        f"models:\n  gemma4-26b-a4b: {{}}\n  {CODE}: {{}}\n"
         "routing:\n  router:\n    use: matrix\n    settings:\n      matrix: {}\n"
     )
     monkeypatch.setenv("LLAMASWAP_CONFIG", str(_config_llamaswap(tmp_path, matrix)))

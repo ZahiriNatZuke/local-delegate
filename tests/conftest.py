@@ -21,8 +21,6 @@ from local_delegate import config, i18n, install, shell_profiles
 #: Idioma con el que corre la suite (REQ-043): los asserts en español valen en cualquier máquina.
 #: Los tests de inglés y los de detección lo sobrescriben con su `monkeypatch`.
 SUITE_LANGUAGE = "es"
-#: El modelo de `code` con el que corre la suite (code-role-inkling): el defecto anterior.
-SUITE_CODE_MODEL = "qwen36-35b-a3b"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -46,11 +44,6 @@ def env_without_package_variables():
         # La única que se fija en vez de quitarse: sin ella, el idioma saldría del sistema de quien
         # corre la suite (REQ-043).
         mp.setenv("LOCAL_DELEGATE_LANG", SUITE_LANGUAGE)
-        # code-role-inkling: the suite keeps the previous `code` model, which ~80 tests of chains,
-        # fallback, affinity, turn and per-role parameters name as the role's model. The new
-        # default (`inkling2-mini`, with its own values) has its tests in
-        # `tests/test_code_role_inkling.py`, which take this variable off.
-        mp.setenv("LOCAL_DELEGATE_MODEL_CODE", SUITE_CODE_MODEL)
         importlib.reload(config)
         yield
     importlib.reload(config)  # deja el proceso como estaba para lo que venga después
@@ -388,6 +381,18 @@ def new_page(browser_locale):
         return browser.new_page(**kwargs)
 
     return make
+
+
+@pytest.fixture
+def code_model_without_values(monkeypatch):
+    """The `code` role on a model that brings no values of its own (code-role-inkling).
+
+    The tests of the parameters mechanism (file, variable, `show`, `doctor`, `status`) count the
+    values of the role exactly. Inkling 2 Mini brings its own (`backend_params.MODEL_DEFAULTS`), so
+    they run the role on the previous default, which brings none; the model's own values have
+    their tests in `tests/test_code_role_inkling.py`.
+    """
+    monkeypatch.setattr(config, "MODEL_CODE", config.MODEL_CODE_PREVIOUS)
 
 
 @pytest.fixture

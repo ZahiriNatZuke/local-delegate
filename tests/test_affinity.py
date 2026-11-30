@@ -42,7 +42,7 @@ CHAT = f"{BASE}/chat/completions"
 LLAMASWAP = "http://127.0.0.1:9292"
 MECH = "gemma3-4b"
 LONG = "gemma4-26b-a4b"
-CODE = "qwen36-35b-a3b"
+CODE = config.MODEL_CODE
 VERDICT_DIR = Path(__file__).parent.parent / "benchmarks" / "afinidad-2026-10"
 CAP_S = 3.0
 

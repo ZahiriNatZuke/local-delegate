@@ -28,7 +28,7 @@ START = datetime(2026, 10, 23, 10, 0, tzinfo=UTC)
 
 
 @pytest.fixture(autouse=True)
-def _clean(monkeypatch):
+def _clean(monkeypatch, code_model_without_values):
     monkeypatch.delenv("LOCAL_DELEGATE_BACKEND_PARAMS", raising=False)
     monkeypatch.setattr(llamaswap_config, "model_context_size", lambda model: (32768, False))
     bp._forget()

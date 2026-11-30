@@ -29,15 +29,21 @@ BASE = "http://127.0.0.1:9292/v1"
 URL = f"{BASE}/chat/completions"
 MECHANICAL = "gemma3-4b"
 LONG = "gemma4-26b-a4b"
-CODE = "qwen36-35b-a3b"
+CODE = config.MODEL_CODE
 TODAY = Path(__file__).parent / "fixtures" / "topology" / "today.yaml"
+
+
+def _today_with_the_code_model() -> str:
+    """The topology of today, with the role's model where the fixture has the old `code` default."""
+    return TODAY.read_text(encoding="utf-8").replace("qwen36-35b-a3b", CODE)
+
 
 #: Una config en la que el 26B y Qwen3.6 NO chocan: cada uno en su grupo, ninguno exclusivo.
 SEPARATE = """\
 models:
   gemma3-4b: {}
   gemma4-26b-a4b: {}
-  qwen36-35b-a3b: {}
+  __CODE__: {}
 groups:
   largo:
     swap: true
@@ -46,24 +52,24 @@ groups:
   codigo:
     swap: true
     exclusive: false
-    members: [qwen36-35b-a3b]
+    members: [__CODE__]
   mecanico:
     swap: true
     exclusive: false
     members: [gemma3-4b]
-"""
+""".replace("__CODE__", CODE)
 
 #: Router `matrix`: sin turno (REQ-002).
 MATRIX = """\
 models:
   gemma4-26b-a4b: {}
-  qwen36-35b-a3b: {}
+  __CODE__: {}
 routing:
   router:
     use: matrix
     settings:
       matrix: {}
-"""
+""".replace("__CODE__", CODE)
 
 
 # --- piezas comunes ---------------------------------------------------------------------------
@@ -154,7 +160,7 @@ def _text(chars: int) -> str:
 def with_topology(tmp_path, monkeypatch) -> Path:
     """La topología de hoy (todo en un grupo `swap`), en una copia, con el backend en loopback."""
     copy = tmp_path / "llamaswap.yaml"
-    copy.write_bytes(TODAY.read_bytes())
+    copy.write_text(_today_with_the_code_model(), encoding="utf-8")
     monkeypatch.setenv("LLAMASWAP_CONFIG", str(copy))
     monkeypatch.setattr(config, "BASE_URL", BASE)
     monkeypatch.setattr(server, "_chat_slots", threading.BoundedSemaphore(2))
@@ -205,7 +211,7 @@ def test_two_parallel_tools_no_longer_steal_the_model(tmp_path, monkeypatch):
     assert no_turn.changes >= 3, f"el guion no intercala: {no_turn.served}"
 
     copy = tmp_path / "llamaswap.yaml"
-    copy.write_bytes(TODAY.read_bytes())
+    copy.write_text(_today_with_the_code_model(), encoding="utf-8")
     monkeypatch.setenv("LLAMASWAP_CONFIG", str(copy))
     with_turn, events = _two_tools(monkeypatch, tmp_path)
 
@@ -549,14 +555,14 @@ def test_local_status_shows_turn_and_no_topology_reason(tmp_path, monkeypatch):
     assert "Turno: no (sin LLAMASWAP_CONFIG)" in text
 
     copy = tmp_path / "llamaswap.yaml"
-    copy.write_bytes(TODAY.read_bytes())
+    copy.write_text(_today_with_the_code_model(), encoding="utf-8")
     monkeypatch.setenv("LLAMASWAP_CONFIG", str(copy))
     text = server.local_status()
     line = next((x for x in text.splitlines() if x.startswith("Turno:")), "")
     assert line.startswith("Turno: sí (choques: ")
     # Por grupos de la config (REQ-008), con sus banderas; el grupo `(default)` vacío no sale.
     assert (
-        "choques: swap [swap, no exclusivo]: gemma3-4b, gemma4-26b-a4b, qwen36-35b-a3b, "
+        f"choques: swap [swap, no exclusivo]: gemma3-4b, gemma4-26b-a4b, {CODE}, "
         "qwen35-2b, gemma4-12b;"
     ) in line
     assert "(default)" not in line

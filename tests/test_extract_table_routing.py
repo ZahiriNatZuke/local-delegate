@@ -24,7 +24,7 @@ from local_delegate import cancellation, config, failures, i18n, server
 FIXTURES = Path(__file__).parent / "fixtures" / "extract_table_routing"
 MECHANICAL = "gemma3-4b"
 LONG = "gemma4-26b-a4b"
-CODE = "qwen36-35b-a3b"
+CODE = config.MODEL_CODE
 
 
 def _cases() -> dict[str, dict]:
