@@ -222,7 +222,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — seguridad y migración de secretos
   - Estimación: 8 h
   - Depends on: T6
-- [ ] T17 — Panel y `local_status` según el tipo de backend, con gasto y precios remotos (REQ-032)
+- [x] T17 — Panel y `local_status` según el tipo de backend, con gasto y precios remotos (REQ-032)
   - Files or modules: src/local_delegate/server.py, src/local_delegate/valuation.py, src/local_delegate/cost.py, src/local_delegate/web/metrics.py, src/local_delegate/resources/data/cloud-prices.json, src/local_delegate/resources/i18n/es/panel.json, src/local_delegate/resources/i18n/en/panel.json, tests/test_backend_kind_panel.py
   - Verification: tests/test_backend_kind_panel.py; capturas del panel en claro y oscuro con backend local y simulado
   - Agente: Sonnet/medium — función con criterio definido
