@@ -539,7 +539,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — concurrencia y contabilidad en varias superficies
   - Estimación: 10 h
   - Depends on: T11, T15, T26
-- [ ] T68 — Transcript JSONL condensado por programa en summarize y laboratorio crudo frente a condensado (REQ-088, REQ-089)
+- [x] T68 — Transcript JSONL condensado por programa en summarize y laboratorio crudo frente a condensado (REQ-088, REQ-089)
   - Files or modules: src/local_delegate/transcript_digest.py, src/local_delegate/server.py, scripts/transcript_lab.py, tests/test_transcript_digest.py
   - Verification: tests/test_transcript_digest.py con transcripts sintéticos de Claude Code y Codex; laboratorio en T78
   - Decidido 2026-11-29 (opción 1): «Transcript: cómo se activa»
