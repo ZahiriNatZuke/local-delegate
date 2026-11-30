@@ -1,0 +1,163 @@
+{
+  "generated_at": "2026-11-30T02:38:30+00:00",
+  "mode": "offline",
+  "note": "Scores the responses recorded from the failures as reported in the issues; no backend. It is the baseline of the reports, not a failure rate: every case fails by construction.",
+  "summary": {
+    "cases": 7,
+    "failed": 7,
+    "by_tool": {
+      "local_extract": {
+        "cases": 3,
+        "failed": 3
+      },
+      "local_summarize": {
+        "cases": 2,
+        "failed": 2
+      },
+      "local_lint_summary": {
+        "cases": 2,
+        "failed": 2
+      }
+    },
+    "by_class": {
+      "crossed_fields": {
+        "cases": 2,
+        "failed": 2
+      },
+      "invented_terms": {
+        "cases": 1,
+        "failed": 1
+      },
+      "invented_figures": {
+        "cases": 1,
+        "failed": 1
+      },
+      "budget_exceeded": {
+        "cases": 2,
+        "failed": 2
+      },
+      "silent_ambiguity": {
+        "cases": 1,
+        "failed": 1
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "n586_empty_source",
+      "issue": 586,
+      "tool": "local_extract",
+      "classes": [
+        "crossed_fields"
+      ],
+      "failed": true,
+      "failed_classes": [
+        "crossed_fields"
+      ],
+      "violations": [
+        "[crossed_fields] review_adjustments_requested: placeholder 'N/A' instead of null",
+        "[crossed_fields] comments_authors_and_gist: filled although its source is empty"
+      ]
+    },
+    {
+      "id": "n733_focus_terms",
+      "issue": 733,
+      "tool": "local_summarize",
+      "classes": [
+        "invented_terms"
+      ],
+      "failed": true,
+      "failed_classes": [
+        "invented_terms"
+      ],
+      "violations": [
+        "[invented_terms] Zephyrix: stated as fact but absent from the input",
+        "[invented_terms] Quorrel: stated as fact but absent from the input",
+        "[invented_terms] Vantaris: stated as fact but absent from the input"
+      ]
+    },
+    {
+      "id": "n735_jsonl_crossed",
+      "issue": 735,
+      "tool": "local_extract",
+      "classes": [
+        "crossed_fields"
+      ],
+      "failed": true,
+      "failed_classes": [
+        "crossed_fields"
+      ],
+      "violations": [
+        "[crossed_fields] prefill_avg_ts: got 88.2, expected 1234.5",
+        "[crossed_fields] decode_avg_ts: got 1.4, expected 88.2"
+      ]
+    },
+    {
+      "id": "n736_two_repos",
+      "issue": 736,
+      "tool": "local_extract",
+      "classes": [
+        "silent_ambiguity"
+      ],
+      "failed": true,
+      "failed_classes": [
+        "silent_ambiguity"
+      ],
+      "violations": [
+        "[silent_ambiguity] huggingface_repo: got 'orgA/Model', expected 'orgB/Model-GGUF'"
+      ]
+    },
+    {
+      "id": "n738_budget",
+      "issue": 738,
+      "tool": "local_lint_summary",
+      "classes": [
+        "budget_exceeded"
+      ],
+      "failed": true,
+      "failed_classes": [
+        "budget_exceeded"
+      ],
+      "violations": [
+        "[budget_exceeded] 51 words for max_words=20"
+      ]
+    },
+    {
+      "id": "n738_unittest_counts",
+      "issue": 738,
+      "tool": "local_lint_summary",
+      "classes": [
+        "invented_figures"
+      ],
+      "failed": true,
+      "failed_classes": [
+        "invented_figures"
+      ],
+      "violations": [
+        "[invented_figures] test_alpha: says 9, the log has 5",
+        "[invented_figures] test_beta: says 4, the log has 3",
+        "[invented_figures] test_gamma: says 2, the log has 7"
+      ]
+    },
+    {
+      "id": "n739_chunked_budget",
+      "issue": 739,
+      "tool": "local_summarize",
+      "classes": [
+        "budget_exceeded"
+      ],
+      "failed": true,
+      "failed_classes": [
+        "budget_exceeded"
+      ],
+      "violations": [
+        "[budget_exceeded] 94 words for max_words=40",
+        "[budget_exceeded] model complaint leaked 4x: 'No se ha proporcionado ningún fragmento'",
+        "[budget_exceeded] section degraded to loose words: Abre sesión. Ejecuta comando. Si lees lo",
+        "[budget_exceeded] section degraded to loose words: Abre sesión. Ejecuta comando. Si lees lo",
+        "[budget_exceeded] section degraded to loose words: Abre sesión. Ejecuta comando. Si lees lo",
+        "[budget_exceeded] section degraded to loose words: Abre sesión. Ejecuta comando. Si lees lo"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"huggingface_repo": "orgB/Model-GGUF", "gguf_file": "Model-Q3.gguf"}

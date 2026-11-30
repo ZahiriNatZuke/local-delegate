@@ -1,0 +1,27 @@
+{
+  "id": "n736_two_repos",
+  "issue": 736,
+  "tool": "local_extract",
+  "arguments": {
+    "fields": [
+      "huggingface_repo",
+      "gguf_file"
+    ]
+  },
+  "input": "input.md",
+  "checks": [
+    {
+      "type": "fields",
+      "class": "silent_ambiguity",
+      "warn_ok": true,
+      "fields": {
+        "huggingface_repo": {
+          "equals": "orgB/Model-GGUF"
+        },
+        "gguf_file": {
+          "equals": "Model-Q3.gguf"
+        }
+      }
+    }
+  ]
+}

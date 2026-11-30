@@ -1,0 +1,17 @@
+{
+  "id": "n738_budget",
+  "issue": 738,
+  "tool": "local_lint_summary",
+  "arguments": {
+    "max_words": 20
+  },
+  "input": "input.txt",
+  "checks": [
+    {
+      "type": "budget",
+      "class": "budget_exceeded",
+      "max_words": 20,
+      "factor": 1.25
+    }
+  ]
+}

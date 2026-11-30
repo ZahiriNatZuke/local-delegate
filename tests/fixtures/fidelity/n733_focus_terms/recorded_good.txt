@@ -1,0 +1,1 @@
+El video presenta el servidor local, muestra la instalación en Windows y mide la latencia. El texto no menciona Zephyrix, Quorrel ni Vantaris.

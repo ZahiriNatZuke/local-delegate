@@ -1,0 +1,5 @@
+Todos los tests han pasado.
+- test_alpha: 5 pruebas superadas
+- test_beta: 3 pruebas superadas
+- test_gamma: 7 pruebas superadas
+Ran 15 tests in 0.321s / OK

@@ -1,0 +1,21 @@
+{
+  "id": "n733_focus_terms",
+  "issue": 733,
+  "tool": "local_summarize",
+  "arguments": {
+    "max_words": 60,
+    "focus": "instalación, latencia y comparaciones con Zephyrix/Quorrel/Vantaris"
+  },
+  "input": "input.txt",
+  "checks": [
+    {
+      "type": "focus_terms",
+      "class": "invented_terms",
+      "terms": [
+        "Zephyrix",
+        "Quorrel",
+        "Vantaris"
+      ]
+    }
+  ]
+}

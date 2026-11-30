@@ -1,0 +1,26 @@
+{
+  "id": "n735_jsonl_crossed",
+  "issue": 735,
+  "tool": "local_extract",
+  "arguments": {
+    "fields": [
+      "prefill_avg_ts",
+      "decode_avg_ts"
+    ]
+  },
+  "input": "input.jsonl",
+  "checks": [
+    {
+      "type": "fields",
+      "class": "crossed_fields",
+      "fields": {
+        "prefill_avg_ts": {
+          "equals": 1234.5
+        },
+        "decode_avg_ts": {
+          "equals": 88.2
+        }
+      }
+    }
+  ]
+}
