@@ -37,7 +37,7 @@
 // A piece of the mod: `scripts/build_mod.py` pastes it into `register.js`. It only declares at
 // load, and every top-level name carries `read`, so it cannot clash with another piece's.
 
-import { engineCommon, readModOn, toolResultText } from './common.js'
+import { delegationOff, engineCommon, readModOn, toolResultText } from './common.js'
 
 // REQ-020: ranges that cover this share of the file's lines count as reading it whole.
 export const READ_WHOLE_SHARE = 0.8
@@ -1183,6 +1183,11 @@ async function readOnToolCall($, common, e, next) {
     return readGuardRefusal(common, readNormalize(e[writeKey], cwd), e[writeKey]) || next(e)
   }
   if (!(await readWorthClassifying($, e, cwd))) {
+    return next(e)
+  }
+  // REQ-027: with the general switch off, or `/mcp` turning our server off in this project, the
+  // read goes through as it is: steering it to a tool that will not answer helps nobody.
+  if (await delegationOff($, cwd)) {
     return next(e)
   }
   const classified = await readClassify($, common, e, sessionId, cwd)

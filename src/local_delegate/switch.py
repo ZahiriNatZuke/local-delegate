@@ -1,0 +1,121 @@
+"""The general delegation switch (REQ-027): one file that every reader looks at.
+
+`local-delegate off` writes `LOG_DIR/delegation-off.json` and `local-delegate on` deletes it. Its
+presence is the state: what it holds (`{"off": true, "since": ...}`) is only for `doctor` and
+`local_status`. One file in the data folder works the same for Claude Code, Codex, opencode and
+Desktop, and never moves an MCP entry (decision «Forma del interruptor coherente», option 1).
+
+Who reads it, each without importing this module where that would cost too much:
+
+- the hooks (`hook_common.enabled`, stdlib, its own mirror of the path);
+- the read hook's cheap layer and the classifier the mod asks (`read_switch.enabled`);
+- the mod (`common.js` `delegationOff`, its own mirror);
+- the server (`off_reason`, before any backend call) and `local_status`;
+- `doctor` (`checks._probe_delegation_switch`).
+
+Besides the file, the server follows Claude Code's own plugin switch: with `enabledPlugins` saying
+`false` for our plugin, a call that comes from Claude Code answers with a notice and delegates
+nothing (`plugin_disabled`). And the hooks and the mod follow `/mcp` → disable of the session's
+project (`hook_common.claude_mcp_disabled`, `common.js`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+
+from . import read_switch
+
+#: The file's name inside `LOG_DIR`; `read_switch` owns it so its cheap reader needs nothing else.
+FILE_NAME = read_switch.DELEGATION_OFF_FILE
+
+#: The id Claude Code gives the plugin in `enabledPlugins` (`claude_plugin.PLUGIN_ID`), repeated so
+#: the server does not import the plugin installer; a test ties the two.
+PLUGIN_ID = "local-delegate@local-delegate"
+
+#: The `clientInfo.name` Claude Code sends: only its calls follow `enabledPlugins`.
+CLAUDE_CODE_CLIENT = "claude-code"
+
+#: What `off_reason` answers.
+REASON_SWITCH = "switch"
+REASON_PLUGIN = "plugin"
+
+
+def path(environ=None) -> Path:
+    """Where the switch file lives."""
+    return read_switch.delegation_off_path(environ)
+
+
+def is_off(environ=None) -> bool:
+    """Whether delegation is switched off: the file exists."""
+    return read_switch.delegation_off(environ)
+
+
+def read_since(target: Path) -> str | None:
+    """The `since` of the switch file at `target`, or `None` (missing, or a file someone touched)."""
+    try:
+        data = json.loads(target.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    value = data.get("since") if isinstance(data, dict) else None
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def since(environ=None) -> str | None:
+    """When it was switched off (ISO 8601, UTC), or `None` if it is on or the file says nothing."""
+    return read_since(path(environ))
+
+
+def turn_off() -> tuple[Path, bool]:
+    """Writes the file, atomically. `(path, changed)`: `changed` is false if it was already off,
+    and then the old `since` stays."""
+    target = path()
+    if target.exists():
+        return target, False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    body = json.dumps({"off": True, "since": datetime.now(UTC).isoformat(timespec="seconds")})
+    temporary = target.with_name(f".{FILE_NAME}.{os.getpid()}.tmp")
+    temporary.write_text(body, encoding="utf-8")
+    os.replace(temporary, target)
+    return target, True
+
+
+def turn_on() -> tuple[Path, bool]:
+    """Deletes the file. `(path, changed)`: `changed` is false if it was already on."""
+    target = path()
+    try:
+        target.unlink()
+    except FileNotFoundError:
+        return target, False
+    return target, True
+
+
+def _claude_settings_path(environ=None) -> Path:
+    """Claude Code's user `settings.json`: under `CLAUDE_CONFIG_DIR`, else `~/.claude`."""
+    env = os.environ if environ is None else environ
+    base = str(env.get("CLAUDE_CONFIG_DIR") or "").strip()
+    root = Path(base) if base else read_switch.home(env) / ".claude"
+    return root / "settings.json"
+
+
+def plugin_disabled(environ=None) -> bool:
+    """Whether `/plugin` turned our plugin off: `enabledPlugins` says `false` for it.
+
+    Only an explicit `false`: a missing entry is the settings delivery, which has no plugin."""
+    try:
+        data = json.loads(_claude_settings_path(environ).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return False
+    enabled = data.get("enabledPlugins") if isinstance(data, dict) else None
+    return isinstance(enabled, dict) and enabled.get(PLUGIN_ID) is False
+
+
+def off_reason(client: str | None = None, environ=None) -> str | None:
+    """Why a call must not delegate: `switch`, `plugin` (only for Claude Code) or `None`."""
+    if is_off(environ):
+        return REASON_SWITCH
+    if client == CLAUDE_CODE_CLIENT and plugin_disabled(environ):
+        return REASON_PLUGIN
+    return None

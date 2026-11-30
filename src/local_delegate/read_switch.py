@@ -27,6 +27,13 @@ from pathlib import Path
 #: Nombre del fichero de estado dentro de `LOG_DIR`.
 FILE_NAME = "read-hook.json"
 
+#: REQ-027: el interruptor GENERAL de la delegación, en `LOG_DIR`. Si existe, la delegación está
+#: apagada en todos los clientes: hooks, mod y servidor lo leen (`switch.py` lo escribe con
+#: `local-delegate on|off`). Lo que diga dentro es informativo; manda que exista. Va aquí porque
+#: este módulo es el lector barato del paquete; `hook_common` y el mod llevan su espejo, atado
+#: por `tests/test_switch.py`.
+DELEGATION_OFF_FILE = "delegation-off.json"
+
 #: El argumento con el que la entrega por settings enciende el script.
 ENABLED_FLAG = "--enabled"
 
@@ -65,6 +72,19 @@ def path(environ=None) -> Path:
     return log_dir(environ) / FILE_NAME
 
 
+def delegation_off_path(environ=None) -> Path:
+    """Dónde vive el interruptor general de la delegación (REQ-027)."""
+    return log_dir(environ) / DELEGATION_OFF_FILE
+
+
+def delegation_off(environ=None) -> bool:
+    """¿Está apagada la delegación entera? Basta con que el fichero exista."""
+    try:
+        return delegation_off_path(environ).exists()
+    except OSError:
+        return False
+
+
 def _load(environ=None) -> dict | None:
     try:
         data = json.loads(path(environ).read_text(encoding="utf-8"))
@@ -97,10 +117,15 @@ def write(active: bool) -> Path:  # firma fijada por el contrato del plan
 
 
 def enabled(argv: list[str] | tuple[str, ...] = (), environ: dict | None = None) -> bool:
-    """La capa «activo» entera: el fichero, la variable o el argumento de settings."""
+    """La capa «activo» entera: el fichero, la variable o el argumento de settings.
+
+    El interruptor general (REQ-027) gana a las tres: con la delegación apagada, el hook de lectura
+    no está activo aunque lo encienda la variable o el argumento."""
+    env = os.environ if environ is None else environ
+    if delegation_off(env):
+        return False
     if ENABLED_FLAG in argv:
         return True
-    env = os.environ if environ is None else environ
     if str(env.get("LD_HOOK_READ_ENABLED", "")).strip().lower() in _TRUTHY:
         return True
     return active(env)

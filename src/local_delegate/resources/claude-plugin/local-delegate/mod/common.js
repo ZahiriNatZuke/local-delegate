@@ -608,6 +608,128 @@ export async function heartbeat($, fields = {}) {
   }
 }
 
+// REQ-027 (T25): the general delegation switch. `local-delegate off` writes this file in the
+// data folder (`LOG_DIR`) and `on` deletes it; the hooks (`hook_common.delegation_off`), the server
+// (`switch.py`) and this mod read the same file. The folder is resolved as `read_switch.log_dir`
+// does, from the variables the read piece already sends to the classifier; `tests/test_switch.py`
+// runs this with `node` and ties it to the Python.
+export const DELEGATION_OFF_FILE = 'delegation-off.json'
+export const MCP_SERVER_NAME = 'local-delegate'
+const CLAUDE_DISABLED_KEYS = ['disabledMcpServers', 'disabledMcpjsonServers']
+
+// `~/.claude.json`, kept while its size and mtime stay: it is read on every large read.
+const DELEGATION_STATE = { claudeJson: null, claudeJsonKey: null }
+
+// The variables these helpers read, each a literal `$.env.get` (`test_mod_static.py`); a blank or
+// unreadable one is `null`.
+async function delegationVars($) {
+  const vars = { logDir: null, localAppData: null, profile: null, home: null, xdg: null }
+  try { vars.logDir = await $.env.get('LOCAL_DELEGATE_LOG_DIR') } catch { vars.logDir = null }
+  try { vars.localAppData = await $.env.get('LOCALAPPDATA') } catch { vars.localAppData = null }
+  try { vars.profile = await $.env.get('USERPROFILE') } catch { vars.profile = null }
+  try { vars.home = await $.env.get('HOME') } catch { vars.home = null }
+  try { vars.xdg = await $.env.get('XDG_DATA_HOME') } catch { vars.xdg = null }
+  for (const key of Object.keys(vars)) {
+    vars[key] = isText(vars[key]) ? vars[key].trim() : null
+  }
+  return vars
+}
+
+function delegationTrim(path) {
+  return path.replace(/[\\/]+$/, '')
+}
+
+/**
+ * `LOG_DIR` as `read_switch.log_dir` resolves it, or `null`. The mod has no platform noun: Windows
+ * is told by `USERPROFILE`, macOS by a `HOME` under `/Users/`, anything else is Linux.
+ */
+export function delegationLogDir(vars) {
+  if (vars.logDir) return vars.logDir
+  if (vars.profile) {
+    return `${delegationTrim(vars.localAppData || `${delegationTrim(vars.profile)}/AppData/Local`)}/local-delegate`
+  }
+  if (!vars.home) return null
+  if (/^\/Users\/[^/]+/.test(vars.home)) {
+    return `${delegationTrim(vars.home)}/Library/Application Support/local-delegate`
+  }
+  return `${delegationTrim(vars.xdg || `${delegationTrim(vars.home)}/.local/share`)}/local-delegate`
+}
+
+/** Where the switch file lives, or `null`; `vars` as `delegationVars` reads them. */
+export function delegationOffPath(vars) {
+  const dir = delegationLogDir(vars)
+  if (!dir) return null
+  return `${delegationTrim(dir)}/${DELEGATION_OFF_FILE}`
+}
+
+/** A path as a comparable key: one kind of slash, no trailing one, and lower case on Windows. */
+export function delegationComparable(path, windows) {
+  const slashed = String(path).replace(/\\/g, '/').replace(/\/+$/, '')
+  return windows ? slashed.toLowerCase() : slashed
+}
+
+async function delegationClaudeJson($, vars) {
+  const home = vars.profile || vars.home
+  if (!home) return null
+  const path = `${delegationTrim(home)}/.claude.json`
+  try {
+    const stat = await $.fs.stat(path)
+    if (!stat || stat.kind !== 'file') return null
+    const key = `${stat.size}:${stat.mtimeMs}`
+    if (DELEGATION_STATE.claudeJsonKey !== key) {
+      const data = JSON.parse(String(await $.fs.read(path)))
+      DELEGATION_STATE.claudeJson = data && typeof data === 'object' ? data : null
+      DELEGATION_STATE.claudeJsonKey = key
+    }
+    return DELEGATION_STATE.claudeJson
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether `/mcp` turned our server off in the project of `cwd`, as `~/.claude.json` writes it: the
+ * entry of `cwd` itself or, without one, of its nearest ancestor that has one (`hook_common`).
+ */
+export function delegationMcpDisabled(data, cwd, windows) {
+  const projects = data && data.projects
+  if (!projects || typeof projects !== 'object' || !isText(cwd)) return false
+  const byPath = new Map()
+  for (const [key, value] of Object.entries(projects)) {
+    if (value && typeof value === 'object') byPath.set(delegationComparable(key, windows), value)
+  }
+  let candidate = delegationComparable(cwd, windows)
+  const seen = new Set()
+  while (!seen.has(candidate)) {
+    seen.add(candidate)
+    const entry = byPath.get(candidate)
+    if (entry) {
+      return CLAUDE_DISABLED_KEYS.some(name => Array.isArray(entry[name]) && entry[name].includes(MCP_SERVER_NAME))
+    }
+    const cut = candidate.lastIndexOf('/')
+    if (cut > 0) candidate = candidate.slice(0, cut)
+    else if (cut === 0) candidate = ''
+  }
+  return false
+}
+
+/**
+ * Why the mod must not steer this call: `'switch'` (the general switch is off), `'mcp_disabled'`
+ * (`/mcp` turned our server off in this project) or `null`. Never throws: an engine that cannot
+ * answer leaves the mod as it was.
+ */
+export async function delegationOff($, cwd) {
+  const vars = await delegationVars($)
+  try {
+    const path = delegationOffPath(vars)
+    if (path && (await $.fs.exists(path))) return 'switch'
+  } catch {
+    // no `$.fs.exists`: the classifier, which reads the same file, still decides
+  }
+  const data = await delegationClaudeJson($, vars)
+  return delegationMcpDisabled(data, cwd, Boolean(vars.profile)) ? 'mcp_disabled' : null
+}
+
 // The backend's VISIBLE state (REQ-028 of the web panel, issue #612 for the band): one slow
 // probe is not «down». `web/metrics.py` serves this very block in the panel (without `export`),
 // so the panel and the band decide the same from the same probes. Keep it plain ES: no imports.

@@ -821,5 +821,12 @@
   "cli.help.setup.tls": "with --serve: tailscale (default, tailnet only) or caddy (needs --domain)",
   "cli.help.setup.domain": "with --serve --tls caddy: public domain of the server",
   "cli.help.setup.key_env": "with --join: NAME of the environment variable that holds the key (not the key); if missing, it is asked on the keyboard",
-  "cli.setup.exclusive": "Use only one of --serve and --join."
+  "cli.setup.exclusive": "Use only one of --serve and --join.",
+  "cli.help.switch.on": "switch delegation on in every installed client (deletes the general switch)",
+  "cli.help.switch.off": "switch delegation off in every installed client: hooks, mod and server stop delegating",
+  "cli.switch.on.done": "Delegation on: hooks, mod and server delegate again in every client. (Deleted {path})",
+  "cli.switch.on.already": "Delegation was already on ({path} does not exist).",
+  "cli.switch.on.plugin_disabled": "Note: the local-delegate plugin is still disabled in Claude Code; enable it with /plugin so it delegates there too.",
+  "cli.switch.off.done": "Delegation off: hooks, mod and server stop delegating in every client until `local-delegate on`. (Wrote {path})",
+  "cli.switch.off.already": "Delegation was already off ({path}). To switch it on: local-delegate on"
 }

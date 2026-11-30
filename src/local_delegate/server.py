@@ -74,6 +74,7 @@ from . import (
     remote_turn,
     runner_totals,
     sections,
+    switch,
     table_detect,
     test_windows,
     topology,
@@ -4183,6 +4184,24 @@ def _note_backend_reach(result: ChatResult) -> None:
         breaker.record_success(cooldown.backend_key())
 
 
+def _delegation_off_text() -> str | None:
+    """REQ-027: with delegation switched off, the answer a tool gives AT ONCE, without calling the
+    backend or logging a delegation; `None` if it may delegate. Off is the general switch
+    (`local-delegate off`, every client) or, for a call from Claude Code, our plugin disabled in
+    `/plugin` (`enabledPlugins`). Reading it can never break a tool: a failure lets it delegate.
+    """
+    try:
+        reason = switch.off_reason(clients.current_client())
+    except Exception:
+        return None
+    if reason is None:
+        return None
+    key = (
+        "mcp.error.plugin_disabled" if reason == switch.REASON_PLUGIN else "mcp.error.switched_off"
+    )
+    return ERROR_PREFIX + i18n.t(key)
+
+
 def _backend_down_text() -> str | None:
     """Con el corte abierto, el error que devuelve la tool AL MOMENTO, sin llamar al backend ni
     registrar una delegación; `None` si hay que llamarlo (cerrado, o vencido: la llamada es la
@@ -4915,7 +4934,7 @@ def _chat(
     OpenAI-compatible (p. ej. `[{"type":"text",...},{"type":"image_url",...}]` para
     local_describe_image).
     """
-    down = _backend_down_text()
+    down = _delegation_off_text() or _backend_down_text()
     if down is not None:
         return down
     entry_id = _inflight_start(tool=tool, model=model, source=source, chars_in=chars_in)
@@ -5946,7 +5965,7 @@ def _chat_chunked(
     el trozo en proceso. Si un trozo aun así sale truncado, se vuelve a partir y se reintenta:
     el resultado final llega completo en vez de con el aviso `[salida truncada]`.
     """
-    down = _backend_down_text()
+    down = _delegation_off_text() or _backend_down_text()
     if down is not None:
         return down
     chunk_chars = chunk_chars or config.CHUNK_CHARS
@@ -6419,7 +6438,7 @@ def _chat_map_reduce(
     once, in the same operation (`kind: "sections_retry"` in `steps`); `merge(answer)` gives the
     new text. A failed retry is not an error: the joined partials stay as they were.
     """
-    down = _backend_down_text()
+    down = _delegation_off_text() or _backend_down_text()
     if down is not None:
         return down
     budget = _map_budget(max_chars)
@@ -11565,6 +11584,20 @@ def _llamaswap_running() -> str | None:
     return ", ".join(parts) if parts else i18n.t("mcp.status.running_none")
 
 
+def _describe_switch() -> str:
+    """REQ-027: the general switch and, for Claude Code, the plugin's own, in one line."""
+    try:
+        reason = switch.off_reason(clients.current_client())
+        since = switch.since() if reason == switch.REASON_SWITCH else None
+    except Exception:
+        return i18n.t("mcp.status.switch.on")
+    if reason == switch.REASON_SWITCH:
+        return i18n.t("mcp.status.switch.off", since=since or "?")
+    if reason == switch.REASON_PLUGIN:
+        return i18n.t("mcp.status.switch.plugin_disabled")
+    return i18n.t("mcp.status.switch.on")
+
+
 def _describe_backend_breaker() -> list[str]:
     """El corte por backend inalcanzable (issue #436): su configuración y, si está abierto, cuánto
     le queda. `local_status` sondea antes, así que con el backend de vuelta ya sale cerrado."""
@@ -11745,6 +11778,7 @@ def local_status() -> str:
     lines.extend(_describe_remote_turn())
     lines.extend(_describe_cooldown())
     lines.extend(_describe_backend_breaker())
+    lines.append(_describe_switch())
 
     current_log = _current_log_path()
     n_events = 0

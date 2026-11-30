@@ -317,5 +317,10 @@
   "mcp.error.rate_limited_wait": " and asks to wait {seconds} s",
   "mcp.status.kind.paid": "  backend: paid API (no VRAM or residency; spend below)",
   "mcp.status.spend": "backend spend: ${total} ({reported} calls with real cost, {estimated} priced from the table)",
-  "mcp.status.spend.unpriced": "  without price or real cost: {n} calls ({ids})"
+  "mcp.status.spend.unpriced": "  without price or real cost: {n} calls ({ids})",
+  "mcp.error.switched_off": "delegation is switched off on purpose (local-delegate off), so this call was not made and it is not a failure. Do this task yourself; local-delegate on switches it back on.",
+  "mcp.error.plugin_disabled": "the local-delegate plugin is disabled in Claude Code (/plugin), so this call was not made and it is not a failure. Do this task yourself; enable it again from /plugin.",
+  "mcp.status.switch.on": "Delegation: on (local-delegate off switches it off in every client)",
+  "mcp.status.switch.off": "Delegation: OFF since {since} (local-delegate on switches it on); the local_* tools answer without delegating",
+  "mcp.status.switch.plugin_disabled": "Delegation: off in Claude Code because the plugin is disabled (/plugin); the local_* tools answer without delegating"
 }

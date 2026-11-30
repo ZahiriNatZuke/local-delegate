@@ -95,13 +95,15 @@ def enabled() -> bool:
     inerte, en silencio. Esa es la historia que hay detras de `is_enabled()` en
     `suggest_delegate_read.py`, y la razon de que ningun hook nuevo deba mirar aqui para saber
     si nacio encendido.
+
+    Tambien apaga el interruptor general de la delegacion (REQ-027, `delegation_off`) y el
+    `/mcp` → disable del proyecto de Claude Code (`claude_mcp_disabled`): con el servidor
+    apagado, avisar o bloquear hacia sus tools solo mandaria al agente a un error.
     """
-    return str(current_environ().get("LD_HOOK_ENABLED", "1")).strip().lower() not in {
-        "0",
-        "false",
-        "no",
-        "off",
-    }
+    env = current_environ()
+    if str(env.get("LD_HOOK_ENABLED", "1")).strip().lower() in {"0", "false", "no", "off"}:
+        return False
+    return not (delegation_off(env) or claude_mcp_disabled(env))
 
 
 def new_id() -> str:
@@ -840,6 +842,107 @@ def block_state(environ: Mapping[str, str] | None = None) -> str:
     if str(env.get("LD_HOOK_READ_BLOCK") or "0").strip().lower() in TRUTHY:
         return "on"
     return "off_variable"
+
+
+# --- El interruptor general de la delegacion (REQ-027, T25) --------------------------------------
+#
+# `local-delegate on|off` borra o escribe `LOG_DIR/delegation-off.json`; con el fichero puesto no
+# delega nadie: ni los hooks (aqui), ni el mod (`common.js`), ni el servidor (`switch.py`). Este
+# modulo es stdlib suelto y no puede importar `read_switch`: lleva su espejo del nombre y de
+# `LOG_DIR` segun el entorno, y `tests/test_switch.py` ata los tres.
+
+#: El fichero del interruptor general, en `LOG_DIR` (`read_switch.DELEGATION_OFF_FILE`).
+DELEGATION_OFF_FILE = "delegation-off.json"
+
+#: El nombre del servidor en `~/.claude.json` (`install.SERVER_NAME`).
+MCP_SERVER_NAME = "local-delegate"
+
+#: Las listas donde `/mcp` → disable deja el servidor, por proyecto (`checks._CLAUDE_DISABLED_KEYS`).
+CLAUDE_DISABLED_KEYS = ("disabledMcpServers", "disabledMcpjsonServers")
+
+
+def _log_dir_of(environ: Mapping[str, str]) -> Path:
+    """`LOG_DIR` segun `environ`, como `read_switch.log_dir` (el daemon decide con el entorno que
+    manda el mod, no con el suyo)."""
+    target = str(environ.get("LOCAL_DELEGATE_LOG_DIR") or "").strip()
+    if target:
+        return Path(target)
+    if sys.platform == "win32":
+        base = Path(environ.get("LOCALAPPDATA") or _home(environ) / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = _home(environ) / "Library" / "Application Support"
+    else:
+        xdg = str(environ.get("XDG_DATA_HOME") or "").strip()
+        base = Path(xdg) if xdg else _home(environ) / ".local" / "share"
+    return base / "local-delegate"
+
+
+def delegation_off_path(environ: Mapping[str, str] | None = None) -> Path:
+    """Donde vive el interruptor general."""
+    env = current_environ() if environ is None else environ
+    return _log_dir_of(env) / DELEGATION_OFF_FILE
+
+
+def delegation_off(environ: Mapping[str, str] | None = None) -> bool:
+    """¿Esta apagada la delegacion entera? Basta con que el fichero exista."""
+    try:
+        return delegation_off_path(environ).exists()
+    except OSError:
+        return False
+
+
+def _path_key(path: str) -> str:
+    return os.path.normcase(os.path.normpath(os.path.abspath(path)))
+
+
+#: `~/.claude.json` ya leido, por `(ruta, mtime, tamaño)`: un hook llama a `enabled` varias veces.
+_CLAUDE_JSON_CACHE: dict[tuple[str, int, int], dict] = {}
+
+
+def _claude_json(environ: Mapping[str, str]) -> dict:
+    target = _home(environ) / ".claude.json"
+    try:
+        info = target.stat()
+        key = (str(target), info.st_mtime_ns, info.st_size)
+        cached = _CLAUDE_JSON_CACHE.get(key)
+        if cached is None:
+            data = json.loads(target.read_text(encoding="utf-8-sig"))
+            cached = data if isinstance(data, dict) else {}
+            _CLAUDE_JSON_CACHE.clear()
+            _CLAUDE_JSON_CACHE[key] = cached
+        return cached
+    except (OSError, ValueError):
+        return {}
+
+
+def claude_mcp_disabled(environ: Mapping[str, str] | None = None) -> bool:
+    """¿Apago `/mcp` nuestro servidor en el proyecto de esta sesion de Claude Code?
+
+    Solo dentro de un hook de Claude Code, que es quien pone `CLAUDE_PROJECT_DIR`: Codex y el
+    daemon no lo tienen, y alli no aplica. El proyecto es la entrada de esa carpeta en
+    `~/.claude.json` o, sin ella, la de su antecesor mas cercano que tenga una (como `doctor`)."""
+    env = current_environ() if environ is None else environ
+    project = str(env.get("CLAUDE_PROJECT_DIR") or "").strip()
+    if not project:
+        return False
+    projects = _claude_json(env).get("projects")
+    if not isinstance(projects, dict):
+        return False
+    by_path = {
+        _path_key(key): value
+        for key, value in projects.items()
+        if isinstance(key, str) and isinstance(value, dict)
+    }
+    start = Path(_path_key(project))
+    for candidate in (start, *start.parents):
+        entry = by_path.get(_path_key(str(candidate)))
+        if entry is None:
+            continue
+        return any(
+            isinstance(entry.get(name), list) and MCP_SERVER_NAME in entry[name]
+            for name in CLAUDE_DISABLED_KEYS
+        )
+    return False
 
 
 # --- El modelo del resumen en enfriamiento (REQ-F1-10) -------------------------------------------

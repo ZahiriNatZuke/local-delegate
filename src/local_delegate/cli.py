@@ -2008,6 +2008,32 @@ def _add_install_parsers(sub) -> None:
     token.add_argument("--header", action="store_true", help=t("cli.help.token.header"))
     token.set_defaults(func=cmd_token)
 
+    # REQ-027 (T25): the general switch, the same file for every installed client.
+    switch_on = sub.add_parser("on", help=t("cli.help.switch.on"))
+    switch_on.set_defaults(func=cmd_switch_on)
+    switch_off = sub.add_parser("off", help=t("cli.help.switch.off"))
+    switch_off.set_defaults(func=cmd_switch_off)
+
+
+def cmd_switch_on(args: argparse.Namespace) -> int:
+    """`on`: deletes the switch file; hooks, mod and server delegate again in every client."""
+    from . import switch
+
+    target, changed = switch.turn_on()
+    print(t("cli.switch.on.done" if changed else "cli.switch.on.already", path=target))
+    if switch.plugin_disabled():
+        print(t("cli.switch.on.plugin_disabled"))
+    return 0
+
+
+def cmd_switch_off(args: argparse.Namespace) -> int:
+    """`off`: writes the switch file; nothing delegates until `on`, in any client."""
+    from . import switch
+
+    target, changed = switch.turn_off()
+    print(t("cli.switch.off.done" if changed else "cli.switch.off.already", path=target))
+    return 0
+
 
 def cmd_token(args: argparse.Namespace) -> int:
     """`token --header`: the header JSON from the system store on stdout, and nothing else.

@@ -374,5 +374,9 @@
   "doctor.probe.daemon_auth.helper_without_token": "{client} pide la cabecera a `local-delegate token --header`, pero el almacén no tiene el token: el puerto le responderá 401",
   "doctor.hint.helper_without_token": "local-delegate install --web-token-env genera el token y lo guarda en el almacén",
   "doctor.probe.privacy.zero_retention": "El contenido de las delegaciones sale de esta máquina hacia {host}, con retención cero activa (solo proveedores que no guardan ni entrenan con él)",
-  "doctor.probe.privacy.no_guarantee": "El contenido de las delegaciones sale de esta máquina hacia {host} y no hay garantía de retención cero: revisa la política del proveedor"
+  "doctor.probe.privacy.no_guarantee": "El contenido de las delegaciones sale de esta máquina hacia {host} y no hay garantía de retención cero: revisa la política del proveedor",
+  "doctor.check.config.delegation_switch": "interruptor general de la delegación",
+  "doctor.probe.delegation_switch.on": "delegación encendida: hooks, mod y servidor delegan en todos los clientes",
+  "doctor.probe.delegation_switch.off": "delegación APAGADA desde {since} ({path}): ni hooks, ni mod, ni servidor delegan en ningún cliente",
+  "doctor.hint.delegation_switch_on": "local-delegate on la vuelve a encender"
 }
