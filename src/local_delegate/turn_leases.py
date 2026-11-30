@@ -226,7 +226,12 @@ class LeaseTable:
             self._by_op[op_id] = lease.id
             result = turn_state.enqueue(
                 turn.PendingRequest(
-                    op_id, frozenset({real}), real, chain_order=chain, direct=frozenset({real})
+                    op_id,
+                    frozenset({real}),
+                    real,
+                    chain_order=chain,
+                    direct=frozenset({real}),
+                    tool=request.tool,
                 )
             )
             self._take(lease, result)

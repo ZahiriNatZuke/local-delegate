@@ -625,7 +625,9 @@ TURN_YIELD_S = max(0.0, _env_float("LOCAL_DELEGATE_TURN_YIELD_S", 120.0))
 # Common turn (REQ-028), on by default: a call for the model that is already loaded may go ahead of
 # an earlier one that would force a model switch. Fairness cap: a waiting call is overtaken at most
 # `TURN_OVERTAKE_MAX` times, and no new overtake happens once `TURN_OVERTAKE_EXTRA_S` seconds have
-# passed since its first one. `off` (or either cap at 0) gives back the 0.56.0 order exactly.
+# passed since its first one. `TURN_OVERTAKE_EXTRA_S` also caps the ADDED wait (T92): an overtake
+# whose estimated length (recent median of its tool) would take the delayed call past it does not
+# happen, nor one without history. `off` (or either cap at 0) gives back the 0.56.0 order exactly.
 TURN_OVERTAKE = _env_flag("LOCAL_DELEGATE_TURN_OVERTAKE", True)
 TURN_OVERTAKE_MAX = max(0, _env_int("LOCAL_DELEGATE_TURN_OVERTAKE_MAX", 2))
 TURN_OVERTAKE_EXTRA_S = max(0.0, _env_float("LOCAL_DELEGATE_TURN_OVERTAKE_EXTRA_S", 30.0))

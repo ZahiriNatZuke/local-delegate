@@ -3606,6 +3606,7 @@ class _OperationTurn:
             self.role,
             chain_order=tuple(chain),
             direct=frozenset({model}),
+            tool=self.tool,
         )
         self._grant(request, snapshot, chain, requested=model)
 
@@ -3622,7 +3623,7 @@ class _OperationTurn:
         if not isinstance(snapshot, topology.Snapshot) or not known:
             return False
         request = turn.PendingRequest(
-            self.op_id, frozenset(known), self.role, chain_order=tuple(chain)
+            self.op_id, frozenset(known), self.role, chain_order=tuple(chain), tool=self.tool
         )
         self._loaded_hop = True
         self._grant(request, snapshot, chain, requested=None)

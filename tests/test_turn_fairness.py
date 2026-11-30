@@ -4,6 +4,10 @@ Una llamada al modelo ya cargado puede adelantarse a otra que obligaría a cambi
 a ninguna espera se le adelantan más de 2 veces ni se le adelanta nada pasados 30 s desde el
 primer adelanto. Con el ajuste apagado el reparto es el de la 0.56.0.
 
+T92, H5 (decisión del usuario del 2026-11-30): los 30 s son un tope REAL de espera añadida. Antes de
+un adelanto se estima lo que va a durar (la mediana reciente de su tool) y, si la espera añadida
+acumulada de la adelantada pasaría de 30 s, no hay adelanto; sin historia, tampoco.
+
 Todo con reloj falso: el núcleo puro recibe `now` y la envoltura un `clock` inyectado, así que
 ningún test duerme. El del endpoint usa la app real con la espera larga recortada a 0,2 s.
 """
@@ -24,6 +28,7 @@ from local_delegate.turn import (
     Overtake,
     PendingRequest,
     State,
+    ToolDurations,
     Turn,
     Wait,
 )
@@ -53,8 +58,16 @@ class FakeClock:
         self.now += seconds
 
 
-def _evaluate(state: State, now: float, overtake: Overtake | None) -> Decision:
-    return turn.evaluate(state, clashes_today, now, None, 600.0, overtake)
+#: Lo que se estima que dura cualquier adelanto en los tests del núcleo: cabe dos veces en 30 s.
+EST_S = 10.0
+
+
+def _estimate(_request: PendingRequest) -> float:
+    return EST_S
+
+
+def _evaluate(state: State, now: float, overtake: Overtake | None, estimate=_estimate) -> Decision:
+    return turn.evaluate(state, clashes_today, now, None, 600.0, overtake, estimate)
 
 
 def _queue_ids(state: State) -> list[str]:
@@ -138,11 +151,67 @@ def test_waits_that_lose_nothing_are_not_counted():
 
     a = Active(Wait(req("a", LOADED), 0.0), frozenset({LOADED}))
     queue = (Wait(req("b", OTHER), 0.0), Wait(req("s", SMALL), 0.0), Wait(req("c", LOADED), 0.0))
-    decision = turn.evaluate(State((a,), queue), clashes, 0.0, None, 600.0, Overtake())
+    decision = turn.evaluate(State((a,), queue), clashes, 0.0, None, 600.0, Overtake(), _estimate)
 
     assert [g.id for g in decision.grants] == ["c"]
     assert decision.state.queued("b").overtaken == 1
     assert decision.state.queued("s").overtaken == 0  # SMALL no choca con LOADED: no pierde nada
+
+
+# --- T92, H5: tope real de espera añadida -------------------------------------------------------
+
+
+def test_without_history_nobody_overtakes():
+    """Sin estimación de lo que va a durar el adelanto, no hay adelanto."""
+    decision = _evaluate(_blocked_state("c"), 0.0, Overtake(), estimate=lambda _r: None)
+
+    assert decision.grants == ()
+    assert decision.state.queued("b").overtaken == 0
+    # Control: con estimación, el mismo estado sí deja pasar a `c`.
+    assert _evaluate(_blocked_state("c"), 0.0, Overtake()).grant_for("c") is not None
+
+
+def test_an_overtake_that_would_pass_30_s_of_added_wait_does_not_happen():
+    """Con 20 s estimados cabe uno (20 ≤ 30) y no el segundo (40 > 30), aunque `max_in_row` deje
+    dos; con 31 s no cabe ninguno."""
+    decision = _evaluate(_blocked_state("c", "d"), 0.0, Overtake(), estimate=lambda _r: 20.0)
+
+    assert [g.id for g in decision.grants] == ["c"]
+    head = decision.state.queued("b")
+    assert (head.overtaken, head.extra_s) == (1, 20.0)
+    assert _evaluate(_blocked_state("c"), 0.0, Overtake(), estimate=lambda _r: 31.0).grants == ()
+
+
+def test_the_estimate_is_the_recent_median_of_the_tool():
+    durations = ToolDurations({"local_summarize": [5.0, 50.0, 8.0]}, window=3)
+    summarize = PendingRequest("x", frozenset({LOADED}), LOADED, tool="local_summarize")
+    extract = PendingRequest("y", frozenset({LOADED}), LOADED, tool="local_extract")
+
+    assert durations.estimate(summarize) == 8.0
+    assert durations.estimate(extract) is None  # otra tool: sin historia
+    durations.record("local_summarize", 9.0)  # sale el 5.0: la ventana es de 3
+    assert durations.estimate(summarize) == 9.0
+    assert ToolDurations({"local_summarize": [5.0, 6.0]}).estimate(summarize) is None
+
+
+def test_the_turn_learns_the_durations_from_its_own_releases():
+    """`Turn` apunta lo que duró cada turno al soltarlo; con tres, ya estima y deja adelantar."""
+    clock = FakeClock(0.0)
+    t = Turn(clashes_today, clock=clock, overtake=Overtake())
+    for n in range(3):
+        t.enqueue(PendingRequest(f"w{n}", frozenset({LOADED}), LOADED, tool="local_summarize"))
+        clock.advance(4.0)
+        t.release_slot(f"w{n}")
+    t.enqueue(req("a", LOADED))
+    t.enqueue(req("b", OTHER))
+    late = t.enqueue(PendingRequest("c", frozenset({LOADED}), LOADED, tool="local_summarize"))
+
+    assert isinstance(late, Grant)
+    assert t.snapshot().queued("b").extra_s == 4.0
+    # Control: una tool sin historia no se adelanta.
+    assert isinstance(
+        t.enqueue(PendingRequest("d", frozenset({LOADED}), LOADED, tool="local_extract")), tuple
+    )
 
 
 # --- reparto de la 0.56.0 con el ajuste apagado -----------------------------------------------
@@ -222,7 +291,7 @@ def test_off_is_exactly_the_0_56_0_evaluate(clashes):
 def test_overtake_changes_something_in_the_same_states():
     """Control positivo: con el turno común encendido, los mismos estados SÍ dan otro reparto."""
     differs = sum(
-        turn.evaluate(s, clashes_today, now, np, 600.0, Overtake()).grants
+        turn.evaluate(s, clashes_today, now, np, 600.0, Overtake(), _estimate).grants
         != _evaluate_0_56(s, clashes_today, now, np, 600.0).grants
         for s, now, np in _random_states(seed=26, n=400)
     )
@@ -276,20 +345,34 @@ def test_config_reads_the_environment(monkeypatch):
 # --- envoltura: nadie espera sin fin ----------------------------------------------------------
 
 
-def _simulate(overtake: Overtake | None, *, arrive_every: float, run_s: float, horizon: float):
+def _simulate(
+    overtake: Overtake | None,
+    *,
+    arrive_every: float,
+    run_s: float,
+    horizon: float,
+    first_arrival: float = 0.0,
+):
     """Un flujo sin fin de llamadas al modelo cargado y UNA que pide otro modelo.
 
-    Cada llamada al cargado dura `run_s`; llega una nueva cada `arrive_every`. Devuelve cuándo se
-    concedió la que pide otro modelo (o `None` si no llegó en `horizon`) y cuántos adelantos
-    llevaba al concederse.
+    Cada llamada al cargado dura `run_s`; la primera del flujo llega en `first_arrival` y después
+    una cada `arrive_every`. La historia de duraciones ya conoce `run_s` (T92, H5). Devuelve
+    cuándo se concedió la que pide otro modelo (o `None` si no llegó en `horizon`) y cuántos
+    adelantos llevaba al concederse. Sin adelantos se concedería en `run_s`: lo que pase de ahí es
+    la espera añadida.
     """
     clock = FakeClock(0.0)
-    t = Turn(clashes_today, clock=clock, overtake=overtake)
+    t = Turn(
+        clashes_today,
+        clock=clock,
+        overtake=overtake,
+        durations=ToolDurations({None: [run_s] * 3}),
+    )
     running: dict[str, float] = {}  # id -> fin
     t.enqueue(req("first", LOADED))
     running["first"] = run_s
     assert isinstance(t.enqueue(req("switch", OTHER)), tuple)  # guarda: queda en cola
-    next_arrival, n = 0.0, 0
+    next_arrival, n = first_arrival, 0
     switch_granted_at: float | None = None
     overtaken = 0
     step = 0.5
@@ -322,19 +405,58 @@ def test_nobody_waits_without_end_under_an_endless_stream():
 
     assert granted_at is not None
     assert 1 <= overtaken <= 2  # guarda: hubo adelantos de verdad
-    # Lo que ya corría (10 s) + como mucho 2 adelantos de 10 s, dentro de la ventana de 30 s.
-    assert granted_at <= 10.0 + 30.0 + 10.0
+    assert granted_at - 10.0 <= 30.0  # espera añadida sobre lo que ya corría
 
 
-def test_the_extra_wait_is_bounded_by_the_window():
-    """Con adelantos muy largos solo cabe el primero: los 30 s cortan el segundo."""
-    granted_at, overtaken = _simulate(
-        Overtake(max_in_row=5, max_extra_s=30.0), arrive_every=1.0, run_s=40.0, horizon=600.0
+#: Flujos en los que el tope de antes (solo ventana) dejaba esperas añadidas de más de 30 s: el
+#: primer adelanto llega tarde y los siguientes caben en la ventana aunque duren mucho.
+LATE_STREAMS = [
+    # (run_s, first_arrival, arrive_every)
+    (40.0, 20.0, 5.0),
+    (25.0, 15.0, 5.0),
+    (60.0, 1.0, 28.0),
+    (10.0, 5.0, 2.0),
+    (8.0, 0.0, 1.0),
+]
+
+
+@pytest.mark.parametrize(("run_s", "first_arrival", "arrive_every"), LATE_STREAMS)
+def test_the_added_wait_never_passes_30_s(run_s, first_arrival, arrive_every):
+    """T92, H5: con cualquier flujo, la que pide otro modelo nunca espera más de 30 s añadidos."""
+    granted_at, _ = _simulate(
+        Overtake(max_in_row=5, max_extra_s=30.0),
+        arrive_every=arrive_every,
+        run_s=run_s,
+        horizon=600.0,
+        first_arrival=first_arrival,
     )
 
     assert granted_at is not None
-    assert overtaken <= 5
-    assert granted_at <= 40.0 + 30.0 + 40.0
+    assert granted_at - run_s <= 30.0
+
+
+def test_the_late_streams_did_pass_30_s_with_the_window_alone():
+    """Control positivo: con un tope de espera que no corta (solo `max_in_row` y la ventana de
+    30 s del primer adelanto, que era el tope antes de T92), esos mismos flujos SÍ pasan de 30 s
+    añadidos en algún caso. Sin esto, el test de arriba no distinguiría."""
+
+    class WindowOnly(Overtake):
+        def allows(self, wait: Wait, now: float, estimate_s: float) -> bool:
+            if wait.overtaken >= self.max_in_row:
+                return False
+            return wait.overtaken_since is None or now - wait.overtaken_since < self.max_extra_s
+
+    added = []
+    for run_s, first_arrival, arrive_every in LATE_STREAMS:
+        granted_at, _ = _simulate(
+            WindowOnly(max_in_row=5, max_extra_s=30.0),
+            arrive_every=arrive_every,
+            run_s=run_s,
+            horizon=600.0,
+            first_arrival=first_arrival,
+        )
+        added.append(granted_at - run_s)
+    assert max(added) > 30.0, added
 
 
 def test_without_the_cap_the_switch_would_wait_forever():
@@ -357,7 +479,12 @@ def test_turned_off_the_stream_does_not_pass_the_switch():
 
 def test_overtake_status_reports_the_count():
     clock = FakeClock()
-    t = Turn(clashes_today, clock=clock, overtake=Overtake())
+    t = Turn(
+        clashes_today,
+        clock=clock,
+        overtake=Overtake(),
+        durations=ToolDurations({None: [EST_S] * 3}),
+    )
     t.enqueue(req("a", LOADED))
     t.enqueue(req("b", OTHER))
     t.enqueue(req("c", LOADED))
@@ -397,7 +524,10 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "TURN_LEASE_S", 30.0)
     monkeypatch.setattr(config, "TURN_MAX_LEASES", 16)
     monkeypatch.setattr(turn_leases, "MAX_HEARTBEAT_S", 0.2)
-    shared = Turn(lambda _a, _b: False, overtake=Overtake())
+    # Con historia de duraciones (T92, H5): sin ella nadie se adelantaría.
+    shared = Turn(
+        lambda _a, _b: False, overtake=Overtake(), durations=ToolDurations({None: [5.0] * 3})
+    )
     monkeypatch.setattr(server, "_turn", shared)
     monkeypatch.setattr(server._turn_version, "value", None)
     server._topology()  # la foto pone los choques reales en ESTE turno
