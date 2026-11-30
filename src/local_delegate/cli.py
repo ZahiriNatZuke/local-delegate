@@ -122,6 +122,10 @@ def _install_options(
     )
 
 
+#: `install --backend-kind`: what the entry declares in `LOCAL_DELEGATE_BACKEND_KIND`.
+BACKEND_KINDS = ("auto", "llama-swap", "other")
+
+
 def _provider_key(profile, dry_run: bool) -> tuple[str | None, int]:
     """La clave del proveedor: la del almacén (no se pide), la de la sesión o la de teclado.
 
@@ -459,6 +463,10 @@ def _run_install(args: argparse.Namespace, uninstall: bool) -> int:
         opts, code = _apply_provider(args, opts, args.dry_run)
         if code:
             return code
+    kind = getattr(args, "backend_kind", None)
+    if kind and kind != "auto" and not uninstall:
+        # T91, H3/H12: the declared kind wins over the profile's and over detection by host.
+        opts = replace(opts, extra_env={**opts.extra_env, "LOCAL_DELEGATE_BACKEND_KIND": kind})
     if opts.codex_direct_tools is not None and (
         "codex" not in targets or skip_codex_mcp or "mcp" not in opts.components
     ):
@@ -1943,6 +1951,12 @@ def _add_install_parsers(sub) -> None:
         "--base-url",
         default=None,
         help=t("cli.help.install.base_url"),
+    )
+    install.add_argument(
+        "--backend-kind",
+        choices=BACKEND_KINDS,
+        default=None,
+        help=t("cli.help.install.backend_kind"),
     )
     install.add_argument(
         "--provider",

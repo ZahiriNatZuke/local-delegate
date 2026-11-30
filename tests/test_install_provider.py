@@ -58,7 +58,8 @@ def test_openrouter_profile_writes_url_and_one_model_per_role(home, monkeypatch,
     assert env["LOCAL_DELEGATE_MODEL_MECHANICAL"] == "google/gemma-3-4b-it"
     assert env["LOCAL_DELEGATE_MODEL_LONG"] == "google/gemma-4-26b-a4b-it"
     assert env["LOCAL_DELEGATE_MODEL_CODE"] == "qwen/qwen3.6-35b-a3b"
-    assert env["LOCAL_DELEGATE_MODEL_VISION"] == "google/gemma-4-26b-a4b-it"
+    # T91, H7: decision 7 says Qwen3.6 with vision; OpenRouter lists it with image input.
+    assert env["LOCAL_DELEGATE_MODEL_VISION"] == "qwen/qwen3.6-35b-a3b"
     assert "LOCAL_DELEGATE_API_KEY" not in env
     assert FAKE_KEY not in capsys.readouterr().out
 
@@ -256,3 +257,84 @@ def test_doctor_warns_that_content_leaves_the_machine(monkeypatch):
 
     monkeypatch.setattr(config, "BACKEND_KIND_OVERRIDE", "auto")
     assert checks._with_content_leaves_machine(base) is base  # sin declarar: como antes
+
+
+# --- T91: H2 (doctor reads the installed entry), H3/H12 (declared backend kind) ------------------
+
+
+def test_doctor_reads_the_installed_entry_after_install_provider(home, monkeypatch):
+    """H2: `doctor` runs in a shell without the entry's variables, and still warns."""
+    from local_delegate import checks, config
+
+    monkeypatch.setenv("LOCAL_DELEGATE_API_KEY", FAKE_KEY)
+    assert _install(home, "--provider", "scaleway") == 0
+    monkeypatch.setattr(config, "BACKEND_KIND_OVERRIDE", "auto")
+    monkeypatch.setattr(config, "BASE_URL", "http://127.0.0.1:9292/v1")
+    base = checks.Result(checks.UNKNOWN, "sin turno")
+
+    warned = checks._with_content_leaves_machine(base, checks.Context(home=home))
+
+    assert warned.status == checks.WARN
+    assert "no hay garantía" in warned.detail and "api.scaleway.ai" in warned.detail
+
+
+def test_doctor_reads_the_zero_retention_of_the_installed_openrouter_entry(home, monkeypatch):
+    from local_delegate import checks, config
+
+    monkeypatch.setenv("LOCAL_DELEGATE_API_KEY", FAKE_KEY)
+    assert _install(home, "--provider", "openrouter") == 0
+    monkeypatch.setattr(config, "BACKEND_KIND_OVERRIDE", "auto")
+    base = checks.Result(checks.UNKNOWN, "sin turno")
+
+    kept = checks._with_content_leaves_machine(base, checks.Context(home=home))
+
+    assert kept.status == checks.UNKNOWN and "retención cero activa" in kept.detail
+
+
+def test_doctor_without_a_paid_entry_says_what_it_said(home, monkeypatch):
+    from local_delegate import checks, config
+
+    monkeypatch.setattr(config, "BACKEND_KIND_OVERRIDE", "auto")
+    base = checks.Result(checks.UNKNOWN, "sin turno")
+
+    assert checks._with_content_leaves_machine(base, checks.Context(home=home)) is base
+
+
+def test_custom_is_not_marked_as_a_paid_api_unless_declared(home, monkeypatch):
+    """H12: `custom` gets no kind (detected by its host) unless `--backend-kind` says it."""
+    monkeypatch.delenv("LOCAL_DELEGATE_API_KEY", raising=False)
+    monkeypatch.setattr(cli, "_has_terminal", lambda: False)
+    url = ["--provider", "custom", "--base-url", "https://llm.example.org/v1"]
+
+    assert _install(home, *url) == 0
+    assert "LOCAL_DELEGATE_BACKEND_KIND" not in _claude_env(home)
+
+    assert _install(home, *url, "--backend-kind", "other") == 0
+    assert _claude_env(home)["LOCAL_DELEGATE_BACKEND_KIND"] == "other"
+
+
+def test_backend_kind_llama_swap_is_written_for_a_plain_base_url(home):
+    """H3: what `setup --join` passes so a public domain is not a paid API."""
+    code = cli.run(
+        [
+            "install",
+            "--home",
+            str(home),
+            *BASE,
+            "--base-url",
+            "https://gpu.example.net/v1",
+            "--backend-kind",
+            "llama-swap",
+        ]
+    )
+
+    assert code == 0
+    env = _claude_env(home)
+    assert env["LOCAL_DELEGATE_BACKEND_KIND"] == "llama-swap"
+    assert env["LOCAL_DELEGATE_BASE_URL"] == "https://gpu.example.net/v1"
+
+
+def test_vision_is_qwen36_in_every_provider_profile():
+    """H7 (decision 7): `vision` is Qwen3.6 with vision in both catalogs (checked 2026-11-30)."""
+    assert providers.PROFILES["openrouter"].models["vision"] == "qwen/qwen3.6-35b-a3b"
+    assert providers.PROFILES["scaleway"].models["vision"] == "qwen3.6-35b-a3b"

@@ -206,7 +206,16 @@ def test_join_pairs_stores_key_and_installs_without_key_in_argv(backend):
     assert code == 0
     # T91, H1: the key is stored bound to the backend's host.
     assert store.data == {keychain.api_key_service(backend): KEY}
-    assert calls[0][1:] == ["-m", "local_delegate", "install", "--base-url", backend + "/v1"]
+    # T91, H3: the joined server is declared a llama-swap (no paid-API mode on a public domain).
+    assert calls[0][1:] == [
+        "-m",
+        "local_delegate",
+        "install",
+        "--base-url",
+        backend + "/v1",
+        "--backend-kind",
+        "llama-swap",
+    ]
     assert KEY not in " ".join(calls[0]) and not any(KEY in ln for ln in lines)
     assert _Backend.seen == ["/v1/models"]
 

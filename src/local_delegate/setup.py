@@ -5,7 +5,7 @@ installed and at the ports, and proposes a profile from the table in `resources/
 (all local by VRAM tier, or an API, or a rented GPU). Nothing is changed.
 
 `run_local` chains the pinned downloads (llama.cpp, llama-swap, the models), the llama-swap config,
-`init-llamaswap`, `service install`, `install`, `doctor` and one real call. It can be resumed:
+`init-llamaswap`, the port token, `service install`, `install`, `doctor` and one real call. It can be resumed:
 a finished step is recorded in a state file and a half-downloaded file continues where it stopped.
 Every artifact has a fixed URL and a SHA-256 in the profiles file; a hash that does not match
 (or one still marked pending) is refused and what was downloaded is deleted.
@@ -508,6 +508,8 @@ def run_local(opts: LocalOptions) -> int:
     steps += [
         ("config", make_config),
         ("init-llamaswap", command(init, "init-llamaswap")),
+        # T91, H6: the port token before the service, so the daemon starts with it in the store.
+        ("token", command([*cli, "install", "--web-token-env"], "install --web-token-env")),
         ("service", command([*cli, "service", "install"], "service install")),
         ("install", command([*cli, "install"], "install")),
         ("doctor", command([*cli, "doctor"], "doctor")),
@@ -796,7 +798,17 @@ def run_join(opts: JoinOptions) -> int:
     except SetupError as exc:
         opts.say(str(exc))
         return 2
-    cli = [sys.executable, "-m", "local_delegate", "install", "--base-url", base]
+    # T91, H3: a joined server is a llama-swap even on a public domain (no paid-API mode).
+    cli = [
+        sys.executable,
+        "-m",
+        "local_delegate",
+        "install",
+        "--base-url",
+        base,
+        "--backend-kind",
+        "llama-swap",
+    ]
     if opts.dry_run:
         opts.say(t("setup.join.plan_check", url=base))
         opts.say(t("setup.join.plan_store", service=keychain.api_key_service(base)))

@@ -835,5 +835,6 @@
   "cli.install.agents.pick_hint": "Para añadírselas, repite la orden con --agent NOMBRE (una vez por agente).",
   "cli.install.agents.question": "Números separados por coma, «todos» o Enter para ninguno: ",
   "cli.install.agents.unknown": "No es un subagente candidato (se ignora): {names}",
-  "cli.install.agents.none_picked": "Ningún subagente elegido: solo se actualizan los que ya delegan."
+  "cli.install.agents.none_picked": "Ningún subagente elegido: solo se actualizan los que ya delegan.",
+  "cli.help.install.backend_kind": "declara el tipo de backend en la entrada: llama-swap (servidor propio, también en un dominio público), other (API de pago) o auto (por el host)"
 }

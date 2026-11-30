@@ -40,8 +40,18 @@ class Profile:
     models: dict[str, str] = field(default_factory=dict)
     privacy: str = PRIVACY_UNKNOWN
     needs_key: bool = True
+    # `LOCAL_DELEGATE_BACKEND_KIND` for the entry: "other" (a paid API: no `/running`, spend
+    # panel) for the known providers; None for `custom`, whose kind is detected by its host or
+    # declared with `install --backend-kind` (T91, H12).
+    kind: str | None = "other"
 
 
+# Catalogs checked on 2026-11-30 (T91, H7): OpenRouter's public `GET /models` lists
+# `qwen/qwen3.6-35b-a3b` with `image` among its input modalities, and Scaleway's supported-models
+# page (scaleway/docs-content, `pages/generative-apis/reference-content/supported-models.mdx`)
+# lists `qwen3.6-35b-a3b` as "Text, Code, Vision": so `vision` is Qwen3.6 as decided. Scaleway has
+# no Gemma 3 4B (its only Gemma 3 is the 27B, end of life on 2026-08-01), so its `mechanical` is the
+# smallest Gemma it serves, Gemma 4 26B A4B, the same model as `long`.
 PROFILES: dict[str, Profile] = {
     "openrouter": Profile(
         name="openrouter",
@@ -50,7 +60,7 @@ PROFILES: dict[str, Profile] = {
             "mechanical": "google/gemma-3-4b-it",
             "long": "google/gemma-4-26b-a4b-it",
             "code": "qwen/qwen3.6-35b-a3b",
-            "vision": "google/gemma-4-26b-a4b-it",
+            "vision": "qwen/qwen3.6-35b-a3b",
         },
         privacy=PRIVACY_ZERO_RETENTION,
     ),
@@ -61,12 +71,12 @@ PROFILES: dict[str, Profile] = {
             "mechanical": "gemma-4-26b-a4b-it",
             "long": "gemma-4-26b-a4b-it",
             "code": "qwen3.6-35b-a3b",
-            "vision": "gemma-4-26b-a4b-it",
+            "vision": "qwen3.6-35b-a3b",
         },
         privacy=PRIVACY_EU,
     ),
     # Any OpenAI-compatible endpoint: URL and models come from the command line.
-    "custom": Profile(name="custom", base_url=None, needs_key=False),
+    "custom": Profile(name="custom", base_url=None, needs_key=False, kind=None),
 }
 
 PROVIDER_NAMES = tuple(PROFILES)
@@ -101,12 +111,16 @@ def resolve(
         models=chosen,
         privacy=profile.privacy,
         needs_key=profile.needs_key,
+        kind=profile.kind,
     )
 
 
 def client_env(profile: Profile) -> dict[str, str]:
-    """Variables for the MCP entry: endpoint kind, one model per role. Never the key."""
-    env = {"LOCAL_DELEGATE_BACKEND_KIND": "other"}
+    """Variables for the MCP entry: endpoint kind (if the profile has one), one model per role.
+
+    Never the key.
+    """
+    env = {"LOCAL_DELEGATE_BACKEND_KIND": profile.kind} if profile.kind else {}
     for role in ROLES:
         model = profile.models.get(role)
         if model:

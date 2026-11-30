@@ -835,5 +835,6 @@
   "cli.install.agents.pick_hint": "To add them, repeat the command with --agent NAME (once per agent).",
   "cli.install.agents.question": "Comma-separated numbers, 'all' or Enter for none: ",
   "cli.install.agents.unknown": "Not a candidate subagent (ignored): {names}",
-  "cli.install.agents.none_picked": "No subagent picked: only the ones that already delegate are updated."
+  "cli.install.agents.none_picked": "No subagent picked: only the ones that already delegate are updated.",
+  "cli.help.install.backend_kind": "declares the backend kind in the entry: llama-swap (your own server, also on a public domain), other (paid API) or auto (by host)"
 }

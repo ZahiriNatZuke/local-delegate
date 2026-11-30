@@ -2467,13 +2467,32 @@ def _probe_topology(ctx: Context) -> Result:
     status, why = ctx.llamaswap_daemon()
     result, config_path = _local_turn(ctx, status, why)
     result = _with_remote_turn(ctx, result, config_path, daemon_silent=status is None)
-    return _with_content_leaves_machine(result)
+    return _with_content_leaves_machine(result, ctx)
 
 
 _PAID_KINDS = {"other", "paid", "api"}
+_CODEX_ENV_RE = re.compile(r'(?<![A-Za-z0-9_"])"?(LOCAL_DELEGATE_[A-Z_]+)"?\s*=\s*"([^"]*)"')
 
 
-def _with_content_leaves_machine(result: Result) -> Result:
+def _installed_backend_env(ctx: Context | None) -> dict[str, str]:
+    """T91, H2: el `env` de la entrada instalada (Claude Code y, si no, Codex), o vacío.
+
+    `doctor` corre en un shell sin las variables que `install --provider` puso en la entrada: el
+    tipo de backend y la URL que usa el cliente están ahí, no en el entorno de este proceso.
+    """
+    if ctx is None:
+        return {}
+    entry = _claude_mcp_entry(ctx)
+    env = entry.get("env") if isinstance(entry, dict) else None
+    if isinstance(env, dict) and env.get("LOCAL_DELEGATE_BACKEND_KIND"):
+        return {str(k): str(v) for k, v in env.items()}
+    section = _codex_mcp_section(ctx)
+    if section:
+        return dict(_CODEX_ENV_RE.findall(section))
+    return {}
+
+
+def _with_content_leaves_machine(result: Result, ctx: Context | None = None) -> Result:
     """REQ-031: con una API de pago el contenido sale de la máquina, y el diagnóstico lo dice.
 
     Con retención cero activa (OpenRouter con las preferencias por defecto) es una nota y el
@@ -2481,11 +2500,21 @@ def _with_content_leaves_machine(result: Result) -> Result:
     el aviso pero un cambio posterior (`LOCAL_DELEGATE_PROVIDER_PREFS=off`) no lo avisa.
     """
     # Solo con el tipo declarado (`install --provider` lo escribe): un host público sin declarar
-    # sigue diciendo exactamente lo que decía antes.
-    if config.BACKEND_KIND_OVERRIDE not in _PAID_KINDS or config.backend_is_llamaswap():
+    # sigue diciendo exactamente lo que decía antes. Se mira el entorno de este proceso y, si no
+    # lo declara, la entrada instalada del cliente (T91, H2).
+    url = None
+    if config.BACKEND_KIND_OVERRIDE not in _PAID_KINDS:
+        installed = _installed_backend_env(ctx)
+        if installed.get("LOCAL_DELEGATE_BACKEND_KIND", "").strip().lower() not in _PAID_KINDS:
+            return result
+        url = installed.get("LOCAL_DELEGATE_BASE_URL") or config.BASE_URL
+        prefs_off = installed.get("LOCAL_DELEGATE_PROVIDER_PREFS", "").strip().lower() == "off"
+    elif config.backend_is_llamaswap():
         return result
-    host = config.backend_host()
-    if config.provider_preferences() is not None:
+    else:
+        prefs_off = False
+    host = config.backend_host(url)
+    if not prefs_off and config.provider_preferences(url) is not None:
         return _appended(
             result, result.status, i18n.t("doctor.probe.privacy.zero_retention", host=host)
         )

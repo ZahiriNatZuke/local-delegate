@@ -239,6 +239,10 @@ def test_chain_dry_run_lists_steps_and_runs_nothing(tmp_path):
     )
     assert code == 0 and ran == [] and list(tmp_path.iterdir()) == []
     assert any("download:llama_cpp" in line for line in lines)
+    # T91, H6: the port token is a step of its own, between init-llamaswap and the service.
+    order = [lines.index(setup.t("setup.local.step", step=n)) for n in ("init-llamaswap", "token")]
+    order.append(lines.index(setup.t("setup.local.step", step="service")))
+    assert order == sorted(order)
 
 
 def test_chain_with_pending_hashes_stops_at_the_first_download(tmp_path):
@@ -323,6 +327,10 @@ def test_chain_resumes_and_skips_finished_steps(tmp_path, monkeypatch):
     assert setup.run_local(opts()) == 0  # resumes: nothing is downloaded again
     assert len(opened) == first_downloads
     assert [a[3] for a in ran if a[3:4] == ["init-llamaswap"]] == ["init-llamaswap"]
+    # T91, H6: the port token step runs once, before the service is installed.
+    commands = [a[3:] for a in ran]
+    assert commands.count(["install", "--web-token-env"]) == 1
+    assert commands.index(["install", "--web-token-env"]) < commands.index(["service", "install"])
     assert any(line.startswith(("Ya hecho", "Already done")) for line in lines)
 
 
