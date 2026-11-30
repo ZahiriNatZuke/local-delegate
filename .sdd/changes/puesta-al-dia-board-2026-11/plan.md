@@ -586,7 +586,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/low — script de conteo
   - Estimación: 2 h
   - Depends on: none
-- [ ] T75 — Unir delegaciones idénticas en vuelo, según la medición (REQ-098)
+- [x] T75 — Unir delegaciones idénticas en vuelo, según la medición (REQ-098)
   - Files or modules: src/local_delegate/coalesce.py, src/local_delegate/server.py, src/local_delegate/attribution.py, tests/test_coalesce.py
   - Verification: tests/test_coalesce.py (cancelación con otro esperando, fallo a todos, sin doble ahorro); si la decisión lo cierra sin construir, evidencia de T74
   - Decidido 2026-11-29 (opción 1): «Coalescencia»
