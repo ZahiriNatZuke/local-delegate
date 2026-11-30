@@ -22,6 +22,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import backend_mock
+import hook_telemetry_view
 import httpx2
 import pytest
 
@@ -164,9 +165,9 @@ def test_hooks_go_quiet_with_the_switch_off(data_dir, capsys, monkeypatch):
     common.emit("UserPromptSubmit", "use local_summarize")
     common.deny("PreToolUse", "blocked")
     assert capsys.readouterr().out == ""
-    lines_before = telemetry.read_text(encoding="utf-8").count("\n")
+    lines_before = hook_telemetry_view.read_text(telemetry).count("\n")
     common.record("UserPromptSubmit", suggested=False)
-    assert telemetry.read_text(encoding="utf-8").count("\n") == lines_before
+    assert hook_telemetry_view.read_text(telemetry).count("\n") == lines_before
 
     _run_cli("on")
     assert common.enabled()

@@ -28,6 +28,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import hook_telemetry_view
 import pytest
 
 from local_delegate import config
@@ -135,9 +136,9 @@ def _read(base: Path, env: dict[str, str], **extra) -> subprocess.CompletedProce
 
 def _events(base: Path) -> list[dict]:
     path = base / "blocks.jsonl"
-    if not path.exists():
+    if not hook_telemetry_view.exists(path):
         return []
-    return [json.loads(line) for line in path.read_text("utf-8").splitlines() if line]
+    return [json.loads(line) for line in hook_telemetry_view.read_text(path).splitlines() if line]
 
 
 def _denied(done: subprocess.CompletedProcess) -> bool:
