@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 
 HOOKS = Path(__file__).parents[1] / "src" / "local_delegate" / "resources" / "hooks"
@@ -87,7 +88,7 @@ def test_the_block_is_recorded_and_told_apart_from_the_warning(capsys, monkeypat
     common.deny("PreToolUse", "bloqueo", category="read")
     capsys.readouterr()
 
-    events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    events = [json.loads(line) for line in view.read_text(log).splitlines()]
     assert [e.get("blocked", False) for e in events] == [False, True]
     assert all(e["suggested"] is True for e in events)
 
@@ -101,7 +102,7 @@ def test_the_switch_off_neither_blocks_nor_records(capsys, monkeypatch, tmp_path
     common.deny("PreToolUse", "bloqueo", category="read")
 
     assert capsys.readouterr().out == ""
-    assert not log.exists()
+    assert not view.exists(log)
 
 
 def test_the_script_fingerprint_changes_when_the_script_changes(tmp_path):

@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import unicodedata
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlsplit
@@ -336,6 +338,40 @@ LOG_DIR: Path = Path(_log_dir_env) if _log_dir_env else _default_log_dir()
 # distinto de «está activada y no hay eventos». El dashboard tiene que poder decir cuál de las dos.
 _hook_log_env = _env("LD_HOOK_TELEMETRY_LOG", "").strip()
 HOOK_TELEMETRY_LOG: Path | None = Path(_hook_log_env) if _hook_log_env else None
+
+
+def hook_telemetry_files(
+    base: Path | None, start: datetime | None = None, end: datetime | None = None
+) -> list[Path]:
+    """Files holding the hook telemetry for `base` (the configured `LD_HOOK_TELEMETRY_LOG`).
+
+    The hooks write `<stem>-AAAAMM<suffix>` (REQ-068); the old single file `base` is still read
+    (its rows carry no month, so it is always a candidate). With `start`/`end` (aware datetimes,
+    either may be `None`) a month file that does not overlap the interval is left out, so the
+    caller never opens it; with neither, every month. Only existing files, old one first.
+    """
+    if base is None:
+        return []
+    files: list[Path] = [base] if base.is_file() else []
+    pattern = re.compile(rf"^{re.escape(base.stem)}-(\d{{4}})(\d{{2}}){re.escape(base.suffix)}$")
+    try:
+        candidates = sorted(base.parent.glob(f"{base.stem}-*{base.suffix}"))
+    except OSError:
+        return files
+    for path in candidates:
+        match = pattern.match(path.name)
+        if not match or not path.is_file():
+            continue
+        year, month = int(match.group(1)), int(match.group(2))
+        if not 1 <= month <= 12:
+            continue
+        month_start = datetime(year, month, 1, tzinfo=UTC)
+        month_end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=UTC)
+        if (end is not None and month_start > end) or (start is not None and month_end <= start):
+            continue
+        files.append(path)
+    return files
+
 
 # Las otras cuatro que ya leían los hooks y no constaban aquí. Las destapó el guardián nuevo de
 # `tests/test_environment_isolation.py`, que escanea los scripts en vez de fiarse de una lista a

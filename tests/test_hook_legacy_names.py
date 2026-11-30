@@ -24,6 +24,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 from test_deprecations import SEVEN_RETIRED
 
@@ -203,13 +204,13 @@ def _run_installed_hook(home: Path, variables: dict[str, str]) -> subprocess.Com
 
 
 def _last_event(log: Path) -> dict:
-    return json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+    return json.loads(view.read_text(log).splitlines()[-1])
 
 
 def _installed_event(home: Path, variables: dict[str, str]) -> dict:
     """Último evento del hook de prompt instalado, con la telemetría en el HOME simulado."""
     log = home / "telemetry.jsonl"
-    log.unlink(missing_ok=True)
+    view.remove(log)
     _run_installed_hook(home, {"LD_HOOK_TELEMETRY_LOG": str(log), **variables})
     return _last_event(log)
 

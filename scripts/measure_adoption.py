@@ -105,6 +105,19 @@ def hook_telemetry() -> Path:
     return Path(dest) if dest else Path.home() / ".claude" / "hooks" / "telemetry.jsonl"
 
 
+def hook_telemetry_files(since: str | None) -> list[Path]:
+    """The old single telemetry file plus the month files from `since` on (REQ-068, REQ-069)."""
+    start = None
+    if since:
+        try:
+            start = datetime.fromisoformat(since)
+        except ValueError:
+            start = None
+        if start is not None and start.tzinfo is None:
+            start = start.replace(tzinfo=UTC)
+    return config.hook_telemetry_files(hook_telemetry(), start)
+
+
 def logs_dir() -> Path:
     """`config.LOG_DIR`: el mismo directorio que leen el panel y el daemon, y por tanto el mismo
     `test-windows.json` (test-windows-out-of-metrics, REQ-022). Lo usa tambien
@@ -119,7 +132,8 @@ def usage_logs() -> list[Path]:
 def read(path: Path, since: str | None) -> list[dict]:
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
+    except OSError as error:
+        print(f"warning: cannot read {path}: {error}", file=sys.stderr)
         return []
     events = []
     for line in lines:
@@ -256,7 +270,11 @@ def measure(
     projects: Path | None = None,
 ) -> dict:
     # Claves y valores viejos (`motivo`, `bloqueo`, `camino`…) y nuevos dan lo mismo (REQ-006).
-    hooks = [legacy_names.normalize("hook_telemetry", e) for e in read(hook_telemetry(), since)]
+    hooks = [
+        legacy_names.normalize("hook_telemetry", e)
+        for path in hook_telemetry_files(since)
+        for e in read(path, since)
+    ]
     usages = merged_usages(since)
     outside = {"hooks": 0, "usage": 0}
     applied: list[dict] = []

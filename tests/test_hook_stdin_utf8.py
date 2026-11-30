@@ -19,6 +19,7 @@ import sys
 import time
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 
 from local_delegate import config
@@ -89,9 +90,9 @@ def _run(script: str, payload: dict, env: dict[str, str]) -> bytes:
 
 def _telemetry(base: Path) -> list[dict]:
     log = base / "telemetry.jsonl"
-    if not log.exists():
+    if not view.exists(log):
         return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line]
+    return [json.loads(line) for line in view.read_text(log).splitlines() if line]
 
 
 def _prose(path: Path) -> Path:

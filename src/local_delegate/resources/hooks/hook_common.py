@@ -354,6 +354,16 @@ def record_or_raise(function, *args):
         _RECORD_STRICT.reset(token)
 
 
+def month_telemetry_path(destination: str, when: datetime) -> Path:
+    """The month's file for the configured telemetry log: `telemetry.jsonl` -> `telemetry-202611.jsonl`.
+
+    The configured name is the base and the value of `LD_HOOK_TELEMETRY_LOG` itself never changes
+    (REQ-068). The readers (`config.hook_telemetry_files`) know the same shape; a test ties both.
+    """
+    path = Path(destination)
+    return path.with_name(f"{path.stem}-{when:%Y%m}{path.suffix}")
+
+
 def record(event: str, step_aside: str | None = None, **metadata: object) -> None:
     """Una linea de telemetria. Con ``step_aside`` (por que se aparto el hook, p. ej.
     ``STEP_ASIDE_READ_MOD``) la linea dice que el hook NO actuo y por que: ``reason`` pasa a
@@ -370,12 +380,13 @@ def record(event: str, step_aside: str | None = None, **metadata: object) -> Non
             "reason": "step_aside",
             "step_aside": step_aside,
         }
-    payload = {"ts": datetime.now(UTC).isoformat(), "event": event, **metadata}
+    now = datetime.now(UTC)
+    payload = {"ts": now.isoformat(), "event": event, **metadata}
     # On the mod's road the same decision can arrive by two roads at once (a late daemon and the
     # process fallback): the `id` check and the write are one locked step (`append_line(unless=)`).
     record_id = mod_record_id(payload) if _RECORD_STRICT.get() else None
     try:
-        path = Path(destination)
+        path = month_telemetry_path(destination, now)
         path.parent.mkdir(parents=True, exist_ok=True)
         append_line(
             path,
@@ -464,7 +475,7 @@ def already_recorded(record_id: str) -> bool:
         return False
     needle = _id_needle(record_id)
     try:
-        with Path(destination).open("rb") as stream:
+        with month_telemetry_path(destination, datetime.now(UTC)).open("rb") as stream:
             stream.seek(0, os.SEEK_END)
             size = stream.tell()
             stream.seek(max(0, size - RECORD_ID_TAIL_BYTES))

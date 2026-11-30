@@ -24,6 +24,7 @@ import sys
 import time
 from pathlib import Path
 
+import hook_telemetry_view as view
 import perf
 import pytest
 
@@ -360,16 +361,16 @@ def _script(script: str, stdin: bytes, env: dict[str, str], *args: str):
 
 def _telemetry(base: Path) -> list[dict]:
     path = base / "telemetry.jsonl"
-    if not path.exists():
+    if not view.exists(path):
         return []
-    return [json.loads(line) for line in path.read_text("utf-8").splitlines() if line]
+    return [json.loads(line) for line in view.read_text(path).splitlines() if line]
 
 
 def _block_notes(base: Path) -> list[dict]:
     path = base / "tmp" / common.FILE_NAMES["block_notes"][1]
-    if not path.exists():
+    if not view.exists(path):
         return []
-    return [json.loads(line) for line in path.read_text("utf-8").splitlines() if line]
+    return [json.loads(line) for line in view.read_text(path).splitlines() if line]
 
 
 def _prose(directory: Path, name: str = "report.md", kb: int = 20) -> Path:

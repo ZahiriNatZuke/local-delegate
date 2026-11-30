@@ -23,6 +23,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 
 from local_delegate import config
@@ -64,9 +65,9 @@ def hook_env(tmp_path, monkeypatch):
 
 def _events(tmp_path: Path) -> list[dict]:
     log = tmp_path / "telemetry.jsonl"
-    if not log.exists():
+    if not view.exists(log):
         return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    return [json.loads(line) for line in view.read_text(log).splitlines()]
 
 
 def _run(hook, monkeypatch, capsys, payload: dict) -> str:

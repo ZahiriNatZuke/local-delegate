@@ -2761,7 +2761,21 @@ def deprecated_names_in_hook_telemetry(
     """
     if path is None:
         return set()
-    cutoff = (now or datetime.now(UTC)) - timedelta(days=days)
+    from . import config as config_module
+
+    until = now or datetime.now(UTC)
+    cutoff = until - timedelta(days=days)
+    found: set[str] = set()
+    # El fichero único viejo y los meses que tocan los últimos `days` días (REQ-068, REQ-069).
+    for candidate in config_module.hook_telemetry_files(path, cutoff, until):
+        found |= _deprecated_names_in_file(candidate, cutoff, migrated)
+    return found
+
+
+def _deprecated_names_in_file(
+    path: Path, cutoff: datetime, migrated: Mapping[str, datetime] | None
+) -> set[str]:
+    """Lo de `deprecated_names_in_hook_telemetry` para UN fichero; ilegible, no hay nada."""
     found: set[str] = set()
     try:
         with path.open("rb") as stream:

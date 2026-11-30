@@ -14,6 +14,7 @@ import sys
 import time
 from pathlib import Path
 
+import hook_telemetry_view as view
 import jsonschema
 import pytest
 
@@ -479,7 +480,7 @@ def test_a_missing_interpreter_fails_without_exit_code_2(tmp_path, folder_exists
 def test_no_telemetry_and_a_bare_dispatch_marker(tmp_path, name, fixture):
     env = _sandbox(tmp_path)
     assert _hook(name, _bytes(fixture), env).returncode == 0
-    assert not (tmp_path / "telemetry.jsonl").exists()
+    assert not view.exists(tmp_path / "telemetry.jsonl")
     seen = json.loads(
         (Path(env["LOCAL_DELEGATE_LOG_DIR"]) / codex_hooks.SEEN_FILE_NAME).read_text()
     )
@@ -492,4 +493,4 @@ def test_the_claude_prompt_hook_does_write_telemetry(tmp_path):
     env = _sandbox(tmp_path)
     payload = json.dumps({"session_id": "s", "prompt": "Resume este informe"}).encode()
     assert _hook("prompt", payload, env).returncode == 0
-    assert (tmp_path / "telemetry.jsonl").exists()
+    assert view.exists(tmp_path / "telemetry.jsonl")

@@ -147,7 +147,9 @@ def _read_file_cached(path) -> list[dict]:
                         rows.append(legacy_names.normalize("usage", row))
                 except json.JSONDecodeError:
                     continue
-    except OSError:
+    except OSError as error:
+        # Un fichero ilegible se salta con aviso y no tumba el panel (REQ-069).
+        logger.warning("unreadable log file %s: %s", path, error)
         return []
     _FILE_CACHE[key] = (st.st_mtime, st.st_size, rows)
     return rows
@@ -916,9 +918,11 @@ def hooks(
         )
 
     range_from, range_to = _resolve_range(from_, to)
+    # El fichero único viejo y solo los meses que toca el rango (REQ-068, REQ-069).
     rows = [
         row
-        for row in _read_file_cached(path)
+        for file in config.hook_telemetry_files(path, range_from, range_to)
+        for row in _read_file_cached(file)
         if (ts := _parse_ts(row.get("ts"))) is not None and range_from <= ts <= range_to
     ]
     # La telemetría no lleva `client`: de la regla de pruebas solo le aplican las ventanas (REQ-013).

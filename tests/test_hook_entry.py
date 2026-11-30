@@ -21,6 +21,7 @@ import sys
 import time
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 
 from local_delegate import config, hook_entry
@@ -102,9 +103,9 @@ def _payload(**fields: object) -> bytes:
 
 def _telemetry(base: Path) -> list[dict]:
     path = base / "telemetry.jsonl"
-    if not path.exists():
+    if not view.exists(path):
         return []
-    events = [json.loads(line) for line in path.read_text("utf-8").splitlines() if line]
+    events = [json.loads(line) for line in view.read_text(path).splitlines() if line]
     return [{k: v for k, v in e.items() if k not in {"ts", "id"}} for e in events]
 
 

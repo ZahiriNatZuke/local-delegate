@@ -18,6 +18,7 @@ import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
@@ -262,7 +263,7 @@ def _record_line(tmp_path: Path, monkeypatch, strong_kb: str | None) -> dict:
         "id": "0123456789ab",
     }
     hook_entry.record_read(entry, env)
-    (line,) = [json.loads(x) for x in telemetry.read_text(encoding="utf-8").splitlines() if x]
+    (line,) = [json.loads(x) for x in view.read_text(telemetry).splitlines() if x]
     return line
 
 

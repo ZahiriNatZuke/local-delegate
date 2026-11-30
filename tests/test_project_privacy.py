@@ -34,6 +34,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import backend_mock
+import hook_telemetry_view as view
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
@@ -169,9 +170,9 @@ def _delegate_now(world, transcript: Path, session: str, tool_use_id: str) -> No
 
 
 def _lines(path: Path) -> list[dict]:
-    if not path.is_file():
+    if not view.exists(path):
         return []
-    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    return [json.loads(x) for x in view.read_text(path).splitlines() if x.strip()]
 
 
 def _run_prompt_hook(world, transcript: Path) -> None:
@@ -288,7 +289,7 @@ def test_neither_the_name_nor_the_list_entry_reaches_any_surface(world):
     _record_mod_line(world)
     events = _lines(world.telemetry)
     assert len(events) == 2, "guard: the hook and the mod each wrote their line"
-    _assert_no_marker(world.telemetry.read_text(encoding="utf-8"), "the hook telemetry")
+    _assert_no_marker(view.read_text(world.telemetry), "the hook telemetry")
     for event in events:
         assert event.get("project_kind") == "self", "guard: the event carries the kind"
         assert event.get("project") == own_hash, "guard: the event carries the row's hash"
