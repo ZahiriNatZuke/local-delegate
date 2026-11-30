@@ -420,7 +420,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: sesión principal (Opus/medium) — recurso único (daemon y backend)
   - Estimación: 2 h
   - Depends on: T37
-- [ ] T48 — Filtro por versión en el corte P-4 y comprobación de que cada fila lleva la versión (REQ-047, REQ-054)
+- [x] T48 — Filtro por versión en el corte P-4 y comprobación de que cada fila lleva la versión (REQ-047, REQ-054)
   - Files or modules: scripts/measure_cooldown.py, tests/test_measure_cooldown_version.py, .sdd/changes/puesta-al-dia-board-2026-11/evidence/p4-corte.md
   - Verification: tests/test_measure_cooldown_version.py (una fila del log de uso y una de `cooldown-events.jsonl` escritas por el código real llevan `version`; el filtro deja fuera las de versión 0.57.0 o mayor y cuenta las anteriores y las sin versión); `uv run python scripts/measure_cooldown.py --help` muestra la opción nueva; `cooldown-events.jsonl` con filas recientes de la versión instalada; el comando del corte del 2026-12-14 (con el filtro `< 0.57.0` y la ventana `--exclude` del tramo en que la rama corrió como 0.56.0) queda escrito en `evidence/p4-corte.md`
   - Agente: Sonnet/medium — script pequeño con test
@@ -546,7 +546,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — lector de una forma conocida
   - Estimación: 6 h
   - Depends on: T5, T75
-- [ ] T69 — Tabla de ofrecidas, aceptadas y rechazadas por vía, (REQ-091)
+- [x] T69 — Tabla de ofrecidas, aceptadas y rechazadas por vía, (REQ-091)
   - Files or modules: scripts/measure_adoption.py, tests/test_measure_adoption.py
   - Verification: tests/test_measure_adoption.py con eventos sintéticos de cada vía
   - Decidido 2026-11-29 (opción 1): «Clasificador»
