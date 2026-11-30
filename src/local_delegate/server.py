@@ -228,7 +228,8 @@ def _new_client() -> httpx2.Client:
         timeout=httpx2.Timeout(
             config.HTTP_TIMEOUT,
             connect=min(config.DELEGATION_CONNECT_TIMEOUT, config.HTTP_TIMEOUT),
-        )
+        ),
+        trust_env=False,
     )
 
 
@@ -400,35 +401,50 @@ _read_inflight_data = json_state.read_json
 _atomic_write_json = json_state.write_json_atomic
 
 
+_INFLIGHT_LOCK_TIMEOUT_S = 2
+_INFLIGHT_LOCK_RETRY_TIMEOUT_S = 8
+
+
 def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
     """Aplica mutate_fn(dict) al archivo compartido de inflight bajo lock exclusivo.
 
     Solo escribe si mutate_fn cambió algo: el dashboard sondea cada 2 s y antes reescribía el
     archivo en cada sondeo, generando contención inútil con las delegaciones reales.
 
-    Best-effort como el resto del logging: nunca bloquea ni rompe una delegación. Si no
-    consigue el lock a tiempo, `write_on_timeout=True` (alta/baja de una delegación) aplica
-    igual sin lock —el peor caso es una entrada duplicada que se autolimpia por TTL/pid-muerto—
-    y `write_on_timeout=False` (solo lectura/poda) se salta la escritura para no pisar con
-    datos viejos una entrada que otro proceso acaba de registrar.
+    Best-effort como el resto del logging: nunca bloquea ni rompe una delegación. Se escribe
+    SIEMPRE con el lock: si no se consigue a tiempo, `write_on_timeout=True` (alta/baja de una
+    delegación) espera una vez más con un plazo largo y, si aun así no llega, se salta la
+    escritura (una entrada que falta se nota menos que una pisada: la de otro proceso se
+    perdería). `write_on_timeout=False` (solo lectura/poda) lee y aplica sin escribir.
+
+    Un fichero roto (ilegible o que no es un objeto JSON) NO se toma por vacío: no se funde ni se
+    reescribe, y queda como está para que alguien lo mire.
     """
     path = _inflight_file()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        lock = FileLock(str(path) + ".lock", timeout=2)
-        try:
-            with lock:
-                data = _read_inflight_data(path)
-                before = json.dumps(data, sort_keys=True)
-                mutate_fn(data)
-                if json.dumps(data, sort_keys=True) != before:
-                    _atomic_write_json(path, data)
-        except Timeout:
-            data = _read_inflight_data(path)
-            before = json.dumps(data, sort_keys=True)
-            mutate_fn(data)
-            if write_on_timeout and json.dumps(data, sort_keys=True) != before:
-                _atomic_write_json(path, data)
+        timeouts = (
+            _INFLIGHT_LOCK_TIMEOUT_S,
+            _INFLIGHT_LOCK_RETRY_TIMEOUT_S if write_on_timeout else None,
+        )
+        for lock_timeout in timeouts:
+            if lock_timeout is None:
+                state = json_state.read_json_state(path)
+                mutate_fn(state.data)
+                return
+            try:
+                with FileLock(str(path) + ".lock", timeout=lock_timeout):
+                    state = json_state.read_json_state(path)
+                    if state.broken:
+                        return
+                    data = state.data
+                    before = json.dumps(data, sort_keys=True)
+                    mutate_fn(data)
+                    if json.dumps(data, sort_keys=True) != before:
+                        _atomic_write_json(path, data)
+                    return
+            except Timeout:
+                continue
     except OSError:
         pass  # el tracking de inflight es best-effort; jamás rompe una delegación
 
@@ -1029,6 +1045,13 @@ def _validate_target(target: str, overwrite: bool) -> Path:
     _check_path(target, path_guard.WRITE)
     if p.is_dir():
         raise InputError(i18n.t("mcp.input.target_is_dir", target=target))
+    # `mkdir(parents=True)` would fail only after the inference was paid: a file standing where a
+    # directory has to be is known now.
+    for ancestor in p.parents:
+        if ancestor.is_file():
+            raise InputError(
+                i18n.t("mcp.input.target_ancestor_is_file", target=target, ancestor=str(ancestor))
+            )
     if p.exists() and not overwrite:
         raise InputError(i18n.t("mcp.input.target_exists", target=target))
     return p
@@ -1217,6 +1240,20 @@ def _with_input_encoding_meta(meta: dict) -> dict:
     }
 
 
+def _probe_len(text: str | None, path: str | None) -> int:
+    """Size used to pick the role before reading: the file's, or the text's.
+
+    The folder control (`_check_path`) runs BEFORE any `is_file()` or `stat()` on the path, so a
+    denied path is never touched.
+    """
+    if path:
+        _check_path(path, path_guard.READ)
+        p = Path(path)
+        if p.is_file():
+            return p.stat().st_size
+    return len(text or "")
+
+
 def _read_input(text: str | None, path: str | None, max_chars: int) -> tuple[str, bool, int]:
     """Devuelve (contenido, truncado, raw_len). Si viene 'path', lo lee server-side.
 
@@ -1230,6 +1267,16 @@ def _read_input(text: str | None, path: str | None, max_chars: int) -> tuple[str
         p = Path(path)
         if not p.is_file():
             raise InputError(i18n.t("mcp.input.missing_file", path=path))
+        if config.MAX_INPUT_MB > 0:
+            size = p.stat().st_size
+            if size > config.MAX_INPUT_MB * 1024 * 1024:
+                raise InputError(
+                    i18n.t(
+                        "mcp.input.file_too_large",
+                        size=_machine(size / 1024 / 1024, 1),
+                        max=config.MAX_INPUT_MB,
+                    )
+                )
         raw = p.read_bytes()
         _reject_binary(raw, path)
         content, encoding = _decode_input_bytes(raw)
@@ -1895,6 +1942,27 @@ def claude_tokens(amount: int, *, kind: str, event: dict) -> int:
     return amount * 100 // int(cell[0])
 
 
+_INTEGER_TEXT = re.compile(r"\s*-?[0-9]+\s*")
+
+
+def _num(value: Any) -> int:
+    """A numeric field of a usage row as an integer; anything that is not a number counts as 0.
+
+    A row can carry a text where a number belongs (`"abc"`, `"12 KB"`, `null`) after a hand edit or
+    a bad write; one such row must not take down `/api/stats`. A whole number written as text
+    (`"12"`) is its number. Mirror of `num` in `acct` (web/metrics.py), which the parity test ties.
+    """
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) else 0
+    if isinstance(value, str) and _INTEGER_TEXT.fullmatch(value):
+        return int(value)
+    return 0
+
+
 def _accounting(row: dict) -> dict:
     """Contabilidad normalizada de UN evento. Única fuente de las cuentas del panel.
 
@@ -1918,8 +1986,8 @@ def _accounting(row: dict) -> dict:
     `chars_returned`) es el contrato con `coste-api-y-cuota`: no depende de la conversión.
     """
     failed = row.get("ok") is False
-    chars_in = int(row.get("chars_in", 0) or 0)
-    chars_out = int(row.get("chars_out", 0) or 0)
+    chars_in = _num(row.get("chars_in"))
+    chars_out = _num(row.get("chars_out"))
     # `chunks` es el número REAL de llamadas al backend y se omite cuando vale 1 (ver
     # `_log_event`). Lo ha sido desde el commit que introdujo el chunking, así que esto
     # contabiliza bien también el histórico ya grabado. También en los fallos: se gastaron.
@@ -1928,7 +1996,7 @@ def _accounting(row: dict) -> dict:
     # `chunks` cuenta las que sí se hicieron antes (`len(attempts)`), y esas se mantienen; omitido
     # (≤ 1) se lee como 0, que es el caso del backend inalcanzable desde el primer intento.
     connection_failed = failed and bool(row.get("connection_failure"))
-    chunks = int(row.get("chunks") or 0)
+    chunks = _num(row.get("chunks"))
     backend_calls = chunks if connection_failed else (chunks or 1)
     if row.get("program_only"):
         # #687: the program answered alone (`local_extract` over a diff): no backend call.
@@ -1948,16 +2016,16 @@ def _accounting(row: dict) -> dict:
     if failed:
         # Solo lo que reportó el backend: estimar sobre el texto de un error inventaría
         # generación, y un fallo no es una estimación.
-        tokens_in = int(raw_in) if raw_in is not None else 0
-        tokens_out = int(raw_out) if raw_out is not None else 0
+        tokens_in = _num(raw_in)
+        tokens_out = _num(raw_out)
         estimated = False
     else:
         tokens_in = (
-            int(raw_in)
+            _num(raw_in)
             if raw_in is not None
             else (chars_in // config.CHARS_PER_TOKEN if estimable else 0)
         )
-        tokens_out = int(raw_out) if raw_out is not None else chars_out // config.CHARS_PER_TOKEN
+        tokens_out = _num(raw_out) if raw_out is not None else chars_out // config.CHARS_PER_TOKEN
         estimated = raw_in is None or raw_out is None
 
     from_path = row.get("source") == "path"
@@ -1980,7 +2048,7 @@ def _accounting(row: dict) -> dict:
         claims = (
             from_path
             and not to_file
-            and ((estimable and chars_in > 0) or (not estimable and int(raw_in or 0) > 0))
+            and ((estimable and chars_in > 0) or (not estimable and _num(raw_in) > 0))
         )
         if claims:
             chars_returned = chars_out
@@ -2054,6 +2122,9 @@ class ChatResult:
     #: Issue #572: on a `read_timeout`, ms from the send to the moment its watch saw the
     #: requested model `ready` after seeing it load; `None` when no load was seen.
     read_timeout_load_ms: int | None = None
+    #: The start of the body of an HTTP error answer (never of an ok one), so the caller can tell WHY
+    #: a 400 happened. `None` otherwise. It is not logged.
+    error_body: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2209,7 +2280,7 @@ def _running_photo() -> dict[str, str | None] | None:
     when it does not answer in `_PROBE_QUERY_CAP_S` or is not llama-swap."""
     base = config.BASE_URL.removesuffix("/v1")
     try:
-        with httpx2.Client(timeout=_PROBE_QUERY_CAP_S) as c:
+        with httpx2.Client(timeout=_PROBE_QUERY_CAP_S, trust_env=False) as c:
             r = c.get(f"{base}/running", headers=config.backend_headers())
             if not r.is_success:
                 return None
@@ -2644,6 +2715,7 @@ def _post_chat(model: str, payload: dict) -> ChatResult:
                     ok=False,
                     error=f"http_{e.response.status_code}",
                     error_class=error_class,
+                    error_body=e.response.text[:2000],
                 )
             if isinstance(e, httpx2.ReadTimeout):
                 # El backend SÍ aceptó la conexión. Arrancar otro backend no arregla nada aquí.
@@ -2661,7 +2733,7 @@ def _post_chat(model: str, payload: dict) -> ChatResult:
                     read_timeout_load_ms=load_ms,
                 )
             return ChatResult(
-                text=ERROR_PREFIX + i18n.t("mcp.error.endpoint", url=config.BASE_URL, error=e),
+                text=ERROR_PREFIX + i18n.t("mcp.error.endpoint", url=config.display_url(), error=e),
                 ok=False,
                 error="http_error",
                 error_class=error_class,
@@ -3830,7 +3902,12 @@ def _call_model(
             role_params.mark_rejected()
             request_body, result = tool_body, retry
     json_schema_status = "used" if "response_format" in request_body else None
-    if json_schema_status and not result.ok and result.error == "http_400":
+    if (
+        json_schema_status
+        and not result.ok
+        and result.error == "http_400"
+        and _400_asks_for_free_mode(result.error_body)
+    ):
         if json_schema_fallback:
             # El backend no soporta response_format con schema: reintenta en modo libre.
             request_body.pop("response_format", None)
@@ -3843,6 +3920,22 @@ def _call_model(
     if counted and sum(counted) != result.reasoning_chars:
         result = replace(result, reasoning_chars=sum(counted))
     return result, json_schema_status, int((time.monotonic() - t0) * 1000)
+
+
+#: What a 400 body says when the backend rejects the structured-output part of the request.
+_SCHEMA_REJECTION_HINTS = ("response_format", "schema", "grammar")
+
+
+def _400_asks_for_free_mode(body: str | None) -> bool:
+    """True when the body of a 400 blames the schema (`response_format`, grammar...).
+
+    Any other 400 (a bad `model`, a malformed body, a context that does not fit) would fail the same
+    without the schema: retrying it only wastes a call and, worse, shows up as `fallback`.
+    """
+    if body is None:  # no body to read (a result built without one): today's behavior
+        return True
+    lowered = body.lower()
+    return any(hint in lowered for hint in _SCHEMA_REJECTION_HINTS)
 
 
 def _attempt(
@@ -4683,7 +4776,10 @@ def _chat(
     # cuenta como ahorro una salida que nunca llegó a disco. El error se relanza tras registrar.
     receipt: str | None = None
     write_error: Exception | None = None
-    if write_to is not None and result.ok:
+    # A model that answers with nothing (or only fences or reasoning) must not leave an empty file
+    # behind that looks like a success: nothing is written and the row is a failure.
+    empty_write = write_to is not None and result.ok and not text.strip()
+    if write_to is not None and result.ok and not empty_write:
         try:
             receipt = _write_target(
                 write_to,
@@ -4701,8 +4797,14 @@ def _chat(
         chars_out=len(text),
         chars_out_raw=len(result.text) if result.ok else None,
         latency_ms=latency_ms,
-        ok=result.ok,
-        error=result.error,
+        ok=result.ok and write_error is None and not empty_write,
+        error=(
+            "write_failed"
+            if write_error is not None
+            else "empty_output"
+            if empty_write
+            else result.error
+        ),
         finish_reason=result.finish_reason,
         tokens_in=result.tokens_in,
         tokens_out=result.tokens_out,
@@ -4729,6 +4831,8 @@ def _chat(
     )
     if write_error is not None:
         raise write_error
+    if empty_write:
+        return ERROR_PREFIX + i18n.t("mcp.error.empty_output", target=str(write_to))
     if receipt is not None:
         return receipt + (truncation_notice if truncated_out else "") + fallback_notice
     # `feedback=False` lo usa quien va a PARSEAR el resultado: anexar la línea de ahorro al texto
@@ -8704,8 +8808,7 @@ def local_summarize(
         focus: Optional. What you care about in the document (e.g. "configuration figures",
             "risks"): the summary prioritizes it and keeps its concrete data verbatim.
     """
-    probe = path and Path(path).is_file()
-    probe_len = Path(path).stat().st_size if probe else len(text or "")
+    probe_len = _probe_len(text, path)
     content, truncated_in, raw_len = _read_input(text, path, _NO_TRUNCATE)
     # #650: the role is decided after reading, because the table rule needs the content.
     role, model, table_format = _table_role(probe_len, content, config.SUMMARIZE_TABLE_LONG)
@@ -9344,8 +9447,7 @@ def local_extract(
     if not any(isinstance(name, str) and name.strip() for name in fields or []):
         # Nothing to extract: fail before reading the input or calling the backend.
         raise InputError(i18n.t("mcp.input.fields_required"))
-    probe = path and Path(path).is_file()
-    probe_len = Path(path).stat().st_size if probe else len(text or "")
+    probe_len = _probe_len(text, path)
     # Entera (B2c): lo que no cabe en una llamada se trocea en vez de truncarse.
     started = time.monotonic()
     content, _truncated_in, raw_len = _read_input(text, path, _NO_TRUNCATE)
@@ -10033,8 +10135,7 @@ def local_lint_summary(
         max_words: Maximum length of the summary in words. The figure lines the program reads
             from the log and puts first are outside it; above 1.5 times, it warns.
     """
-    probe = path and Path(path).is_file()
-    probe_len = Path(path).stat().st_size if probe else len(text or "")
+    probe_len = _probe_len(text, path)
     role, model = _role_for_size(probe_len)
     content, truncated_in, raw_len = _read_input(text, path, _NO_TRUNCATE)
     log = content
@@ -10390,8 +10491,7 @@ def local_translate(
         text: Text to translate (use this or 'path').
         path: Path to a file whose content is translated (read server-side).
     """
-    probe = path and Path(path).is_file()
-    probe_len = Path(path).stat().st_size if probe else len(text or "")
+    probe_len = _probe_len(text, path)
     role, model = _role_for_size(probe_len)
     content, truncated_in, raw_len = _read_input(text, path, config.max_chars_for_role(role))
     system = _translate_system(target_lang)
@@ -11088,7 +11188,7 @@ def probe_backend() -> BackendState:
     # Todo dentro del `try`, también armar la lista: un `id` que no se puede ordenar, o cualquier
     # otra sorpresa del cuerpo, sale como causa y no como excepción hacia el panel o `local_status`.
     try:
-        with httpx2.Client(timeout=_probe_timeout()) as c:
+        with httpx2.Client(timeout=_probe_timeout(), trust_env=False) as c:
             r = c.get(endpoint, headers=config.backend_headers())
         if not r.is_success:
             cause = failures.connection_cause(r.status_code, loopback=_backend_on_loopback())
@@ -11109,7 +11209,9 @@ def probe_backend() -> BackendState:
         models.sort(key=lambda x: x["id"])
     except Exception as exc:  # el sondeo nunca lanza: lo que no se espera también tiene causa
         cause = failures.connection_cause(exc, loopback=_backend_on_loopback())
-        return _failed_probe(url, cause, endpoint=endpoint, exception=exc)
+        return _failed_probe(
+            url, cause, endpoint=f"{config.display_url(url)}/models", exception=exc
+        )
     _LAST_GOOD_LISTS[url] = models
     # El sondeo barato que cierra el corte (issue #436): `local_status` o el panel ven el backend.
     cooldown.backend_breaker().record_success(cooldown.backend_key())
@@ -11150,7 +11252,7 @@ def _llamaswap_running() -> str | None:
     """Modelos montados vía GET {base sin /v1}/running de llama-swap (best-effort)."""
     base = config.BASE_URL.removesuffix("/v1")
     try:
-        with httpx2.Client(timeout=_probe_timeout()) as c:
+        with httpx2.Client(timeout=_probe_timeout(), trust_env=False) as c:
             r = c.get(f"{base}/running", headers=config.backend_headers())
             if not r.is_success:
                 return None
@@ -11312,7 +11414,9 @@ def local_status() -> str:
         else "mcp.status.origin.remote"
     )
     lines.append(
-        i18n.t("mcp.status.backend.line", url=config.BASE_URL, state=_backend_state_text(state))
+        i18n.t(
+            "mcp.status.backend.line", url=config.display_url(), state=_backend_state_text(state)
+        )
     )
     lines.append(i18n.t("mcp.status.compute", origin=origin, host=config.backend_host()))
     if backend_up:

@@ -214,7 +214,8 @@ def test_the_race_does_not_record_output_savings(tmp_path, monkeypatch):
 
     event = json.loads(log.read_text(encoding="utf-8").strip().splitlines()[-1])
     assert event["tool"] == "local_boilerplate"  # guarda: la fila de esta llamada sí se registró
-    assert event["ok"] is True  # el backend respondió; lo que falló fue la escritura
+    # REQ-011: la escritura falló, así que la fila es un fallo con su causa (el backend sí respondió).
+    assert event["ok"] is False and event["error"] == "write_failed"
     assert not event.get("output_to_file")
 
 

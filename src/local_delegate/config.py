@@ -247,7 +247,9 @@ def _default_log() -> Path:
     return _default_log_dir() / "usage.jsonl"
 
 
-_log_env = _read("LOCAL_DELEGATE_LOG")
+# Empty or whitespace-only counts as unset: a client entry with "${LOCAL_DELEGATE_LOG}" that expands to
+# nothing must not turn rotation off and point the log at the working directory.
+_log_env = (_read("LOCAL_DELEGATE_LOG") or "").strip() or None
 USAGE_LOG: Path = Path(_log_env) if _log_env else _default_log()  # legado (sin rotación) o default
 LOG_ROTATION_ENABLED: bool = _log_env is None
 
@@ -662,6 +664,11 @@ JSON_SCHEMA_MODE = _json_schema_raw if _json_schema_raw in {"auto", "on", "off"}
 
 # --- Tope de tamaño de imagen para local_describe_image (F6) -----------------
 MAX_IMAGE_MB = _env_int("LOCAL_DELEGATE_MAX_IMAGE_MB", 8)
+
+# --- Size cap for a text file read through `path` ----------------------------
+# Large legitimate inputs (logs, dumps) are read whole and then chunked, so the default is high; the
+# cap only stops a file that would exhaust the memory of the daemon. 0 or less turns it off.
+MAX_INPUT_MB = _env_int("LOCAL_DELEGATE_MAX_INPUT_MB", 200)
 
 
 # --- Web de métricas embebida -----------------------------------------------

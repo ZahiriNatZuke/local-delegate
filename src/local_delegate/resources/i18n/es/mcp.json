@@ -305,5 +305,8 @@
   "mcp.warning.ungrounded_focus_terms": "términos que solo vienen del enfoque y la entrada no trata ({items}): el resumen los da por hechos",
   "mcp.warning.no_text_replies": "el modelo respondió que no recibió texto en {count} trozo(s); esa respuesta se quitó del resultado y esa parte puede faltar",
   "mcp.warning.degraded_sections": "secciones reducidas a fragmentos sueltos ({items}): el resumen de esa parte se degradó; léela en la fuente",
-  "mcp.warning.extract_ambiguous_keys": "el valor de estos campos no lo decide la fuente: sale de una etiqueta repetida en varios registros o hay otro valor de la misma forma; revísalos (candidatos en `ambiguous_keys`): {fields}"
+  "mcp.warning.extract_ambiguous_keys": "el valor de estos campos no lo decide la fuente: sale de una etiqueta repetida en varios registros o hay otro valor de la misma forma; revísalos (candidatos en `ambiguous_keys`): {fields}",
+  "mcp.error.empty_output": "el modelo no devolvió contenido: no se escribió nada en {target}",
+  "mcp.input.target_ancestor_is_file": "la ruta '{ancestor}' es un archivo, no una carpeta, así que no se puede crear {target}",
+  "mcp.input.file_too_large": "Archivo demasiado grande: {size} MB (máximo {max} MB; se cambia con LOCAL_DELEGATE_MAX_INPUT_MB)"
 }

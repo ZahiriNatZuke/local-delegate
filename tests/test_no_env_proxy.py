@@ -25,8 +25,6 @@ CALLS = {
     "request",
     "stream",
 }
-# Provisional: the clients of server.py are replaced in T11 (puesta-al-dia-board-2026-11).
-PROVISIONAL_EXCEPTIONS = {"server.py"}
 
 
 def _offenders(source: str) -> list[int]:
@@ -55,8 +53,6 @@ def _offenders(source: str) -> list[int]:
 def test_every_client_turns_the_environment_proxy_off() -> None:
     problems = []
     for path in sorted(SRC.rglob("*.py")):
-        if path.name in PROVISIONAL_EXCEPTIONS and path.parent == SRC:
-            continue
         for line in _offenders(path.read_text(encoding="utf-8")):
             problems.append(f"{path.relative_to(SRC)}:{line}")
     assert not problems, f"httpx2 call without trust_env=False: {problems}"
