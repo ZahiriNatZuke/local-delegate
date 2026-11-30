@@ -31,6 +31,8 @@ const CONFIG = {
   prose_extensions: ['.markdown', '.md', '.rst', '.txt'],
   min_bytes: 8192,
   harmless_first: ['cd', 'date', 'echo', 'git', 'ls', 'printf', 'pwd'],
+  text_keep_verbs: ['bash', 'node', 'powershell', 'python', 'python3', 'sh'],
+  text_keep_flags: ['-file', '-filepath', '-literalpath', '-path'],
 }
 const CLASSIFY_ARGS = ['-I', '-m', 'local_delegate.hook', 'classify']
 const RECORD_ARGS = ['-I', '-m', 'local_delegate.hook', 'record-read']
@@ -65,6 +67,10 @@ type Env = {
   asked: boolean
   refuseProcessAfterAsk: boolean
   recordStatus: number | null | 'slow'
+  // The roads that take `record-failure` (REQ-065): the daemon's route, the process, both by default.
+  failureRoads: ('daemon' | 'process')[]
+  // `hook record-read` in a process that exits with 1 (the line is not written), unlike a refused one.
+  recordProcessFails: boolean
   // F4-live-fixes: the lines that reached the telemetry file, by either road, written the way
   // `hook_common.already_recorded` keeps them (an `id` already written is not written again), and
   // the daemon's record answers still to come (`recordStatus: 'slow'`).
@@ -95,6 +101,8 @@ function makeEnv(opts: {
   vars?: Record<string, string> | null
   refuseProcessAfterAsk?: boolean
   recordStatus?: number | null | 'slow'
+  failureRoads?: ('daemon' | 'process')[]
+  recordProcessFails?: boolean
 } = {}): Env {
   const env: Env = {
     $: null,
@@ -125,6 +133,8 @@ function makeEnv(opts: {
     refuseProcessAfterAsk: opts.refuseProcessAfterAsk ?? false,
     recordStatus: opts.recordStatus === undefined ? 204 : opts.recordStatus,
     telemetry: [],
+    failureRoads: opts.failureRoads ?? ['daemon', 'process'],
+    recordProcessFails: opts.recordProcessFails ?? false,
     slowRecords: [],
   }
   // `$.fs.stat` takes either slash and either case of the drive.
@@ -208,7 +218,14 @@ function makeEnv(opts: {
         if (answer === 'fail') return { exitCode: 1, stdout: 'not json', stderr: 'boom' }
         return { exitCode: 0, stdout: JSON.stringify(answer), stderr: '' }
       }
-      if (args.includes('record-read')) writeTelemetry(env, parsed)
+      if (args.includes('record-read')) {
+        if (env.recordProcessFails) return { exitCode: 1, stdout: '', stderr: 'no' }
+        writeTelemetry(env, parsed)
+      }
+      if (args.includes('record-failure')) {
+        if (env.failureRoads.includes('process')) writeFailure(env, parsed)
+        else return { exitCode: 1, stdout: '', stderr: 'no' }
+      }
       return { exitCode: 0, stdout: '', stderr: '' }
     },
   }
@@ -245,6 +262,12 @@ async function daemonAnswer(env: Env, path: string, init: any) {
   }
   if (path === '/api/hook/classify-config') {
     return ok(typeof env.config === 'string' ? env.config : JSON.stringify(env.config))
+  }
+  if (path === '/api/hook/record-failure') {
+    // Python writes the failure line (REQ-065); the fake keeps it where the test looks for it.
+    if (!env.failureRoads.includes('daemon')) return { status: 500, ok: false, text: '', json: null }
+    writeFailure(env, body.payload)
+    return { status: 204, ok: true, text: '', json: null }
   }
   if (path === '/api/hook/record-read') {
     // `'slow'`: the daemon takes longer than the mod's limit, and writes the line when it answers.
@@ -327,6 +350,13 @@ function byInput(input: any): Classified {
     return { kind: 'write', path: BIG, scope: 'whole', bytes: null, range: null, via: 'shell_redirect', read_switch: 'on' }
   }
   return { kind: 'other', path: null, scope: 'unclassifiable', bytes: null, range: null, via: 'other', read_switch: 'on' }
+}
+
+// What `hook_entry.record_failure` appends to `hook-failures.jsonl`: `{ts, hook, error, decision}`.
+function writeFailure(env: Env, payload: any) {
+  const line = JSON.stringify({ ts: new Date().toISOString(), hook: 'record-read', error: 'ModRecordLost', decision: payload.decision })
+  env.files.set(FAILURES, `${env.files.get(FAILURES) ?? ''}${line}
+`)
 }
 
 // A `record-read` line reaching the file, as `record_decision` writes it (F4-live-fixes): one whose
@@ -752,6 +782,21 @@ test('prefilter_drops_small_non_prose_reads', async () => {
   expect(decisions(env)[0]).toBe('not_prose')
 })
 
+test('prefilter_ignores_heredocs_and_quoted_option_values', async () => {
+  // REQ-066: a commit message or a PR body that quotes a prose file's name reads nothing.
+  const env = makeEnv({ classify: byInput })
+  await onSessionStart(env.$, { cwd: CWD, isInteractive: false }, env.common)
+  await call(env, { tool: 'Bash', command: `git commit -m "$(cat <<'EOF'NLfix: CHANGELOG.mdNLNLSee docs/NOTES.mdNLEOFNL)"`.replaceAll('NL', '\n') })
+  await call(env, { tool: 'Bash', command: 'gh pr create --title "Update README.md" --body "Touches CHANGELOG.md"' })
+  expect(classifyRuns(env)).toHaveLength(0)
+  // What is read still goes to the classifier, a quoted path and code included.
+  await call(env, { tool: 'Bash', command: 'cat CHANGELOG.md' })
+  await call(env, { tool: 'Bash', command: ['cd d', 'cat ../CHANGELOG.md'].join('\n') })
+  await call(env, { tool: 'Bash', command: 'cat "docs/CHANGELOG.md"' })
+  await call(env, { tool: 'Bash', command: `python -c "open('a.md')"` })
+  expect(classifyRuns(env)).toHaveLength(4)
+})
+
 test('prefilter_takes_its_data_from_python', async () => {
   // Another prose list, threshold and harmless list from `--config`: the mod follows them.
   const config = { ...CONFIG, prose_extensions: ['.prose'], min_bytes: 1 << 30, harmless_first: ['cat'] }
@@ -1013,7 +1058,9 @@ test('a_lost_decision_leaves_a_trace_and_is_retried', async () => {
   expect(daemonDecisions(env)).toEqual(['summarized', 'summarized'])
 })
 
-test('the_failure_log_is_capped', async () => {
+test('the_mod_never_writes_the_failure_log_itself', async () => {
+  // REQ-065: the file is Python's (locked append, size cap); with neither road answering, the
+  // debug line is all that is left and the file stays as it was.
   const env = makeEnv({
     dialog: true,
     answer: 'read.ask.whole',
@@ -1022,12 +1069,30 @@ test('the_failure_log_is_capped', async () => {
     vars: RECORD_VARS,
     refuseProcessAfterAsk: true,
     recordStatus: null,
+    failureRoads: [],
   })
   env.files.set(FAILURES, 'x')
   env.sizes.set(FAILURES, 300 * 1024)
   await call(env, { tool: 'Read', file_path: BIG })
   expect(env.files.get(FAILURES)).toBe('x')
   expect(env.logs).toHaveLength(1)
+  expect(env.daemonCalls.some(c => c.path === '/api/hook/record-failure')).toBe(true)
+})
+
+test('the_failure_line_is_asked_of_the_daemon_and_then_of_the_process', async () => {
+  const viaDaemon = makeEnv({ dialog: true, answer: 'read.ask.whole', classify: byInput, daemon: 'up', vars: RECORD_VARS, recordStatus: null, recordProcessFails: true, failureRoads: ['daemon'] })
+  await call(viaDaemon, { tool: 'Read', file_path: BIG })
+  const sent = viaDaemon.daemonCalls.find(c => c.path === '/api/hook/record-failure')!
+  // Only the decision's name travels: no path, no content, no variables.
+  expect(sent.body).toEqual({ payload: { decision: 'read_whole' }, env: {} })
+  expect(failureLines(viaDaemon)).toHaveLength(1)
+  expect(viaDaemon.ldRuns.filter(r => r.args.includes('record-failure'))).toHaveLength(0)
+
+  const viaProcess = makeEnv({ dialog: true, answer: 'read.ask.whole', classify: byInput, daemon: 'up', vars: RECORD_VARS, recordStatus: null, recordProcessFails: true, failureRoads: ['process'] })
+  await call(viaProcess, { tool: 'Read', file_path: BIG })
+  expect(viaProcess.ldRuns.filter(r => r.args.includes('record-failure'))).toHaveLength(1)
+  expect(failureLines(viaProcess)).toHaveLength(1)
+  expect(JSON.stringify(failureLines(viaProcess)[0]).includes('big.md')).toBe(false)
 })
 
 // --- F4-live-fixes: one decision, one line ----------------------------------------------------------

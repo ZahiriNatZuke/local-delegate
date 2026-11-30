@@ -26,7 +26,8 @@
 // writes in `blocks.jsonl`, and the session's heartbeat says `read_mod_active`. The line goes first
 // to the daemon (`POST /api/hook/record-read`, F4-read-fixes), else through the process: in 0.41.0
 // it only went through the process, and no decision taken in the dialog ever reached the log. A
-// line neither road takes leaves a trace (`$.ui.log` to debug, `hook-failures.jsonl`) and is tried
+// line neither road takes leaves a trace (`$.ui.log` to debug, and `hook-failures.jsonl` through
+// `record-failure`, never written by the mod itself, REQ-065) and is tried
 // again at the start of the next tool call. Each decision carries one `id`, made here once and sent
 // on every road (F4-live-fixes), and `record-read` drops an id already in the log: in the live test
 // of 2026-10-23 the daemon wrote the line after the mod's limit, the mod called it lost and the
@@ -82,11 +83,11 @@ const READ_DAEMON_RECORD = '/api/hook/record-read'
 const READ_DAEMON_RECORD_TIMEOUT_MS = 1000
 // What `readWithin` resolves when the time limit runs out first: the request may still complete.
 const READ_TIMED_OUT = Symbol('timed out')
-// The hooks' failure log (`hook_entry.FAILURE_LOG`, capped at `FAILURE_LOG_MAX_BYTES`), in the
-// package's data folder: where a decision that reached neither the daemon nor the process is noted.
-const READ_FAILURE_LOG = 'hook-failures.jsonl'
-const READ_FAILURE_LOG_MAX_BYTES = 256 * 1024
-const READ_FAILURE_ERROR = 'ModRecordLost'
+// The line of a lost decision in the hooks' failure log (`hook_entry.FAILURE_LOG`) is not written
+// here: the mod asks Python for it (REQ-065), the daemon first and the process after, so the append
+// is locked, capped and shaped like the hooks' own, and a second writer loses nothing.
+const READ_RECORD_FAILURE = ['-I', '-m', 'local_delegate.hook', 'record-failure']
+const READ_DAEMON_RECORD_FAILURE = '/api/hook/record-failure'
 // Lost lines kept for one more try at the next tool call; beyond this many the oldest go.
 const READ_PENDING_MAX = 20
 // The most a tool call waits for the lines lost earlier (`readFlushPending`): each try can take the
@@ -296,13 +297,178 @@ function readMayTouchFile(e) {
   return true
 }
 
+// The prefilter's reading of a shell command (REQ-066), the twin of `read_classifier.prefilter_words`
+// (`tests/test_read_prefilter_heredoc.py` holds the two to the same corpus). One pass, no
+// backtracking: the command is untrusted input.
+const READ_HEREDOC = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/g
+const READ_WORD_SPLIT = /[\s|;&<>()]+/
+const READ_BOUNDARY = '|;&()<>'
+const READ_VERB_WINDOW = 5
+
+/** Where the PowerShell here-strings are (`@'…'@`, `@"…"@`), as `read_classifier.herestring_spans`. */
+function readHerestringSpans(command) {
+  const spans = []
+  const done = { "'": false, '"': false }
+  let i = 0
+  for (;;) {
+    const start = command.indexOf('@', i)
+    if (start < 0 || start + 1 >= command.length) {
+      return spans
+    }
+    const kind = command[start + 1]
+    if (!(kind in done) || done[kind]) {
+      i = start + 1
+      continue
+    }
+    const end = command.indexOf(`${kind}@`, start + 2)
+    if (end < 0) {
+      done[kind] = true
+      i = start + 1
+      continue
+    }
+    spans.push([start, end + 2])
+    i = end + 2
+  }
+}
+
+/** The command without the text of its heredocs and here-strings, as `read_classifier.strip_heredocs`. */
+function readStripHeredocs(command) {
+  const spans = readHerestringSpans(command)
+  let text = command
+  if (spans.length > 0) {
+    const pieces = []
+    let last = 0
+    for (const [a, b] of spans) {
+      pieces.push(text.slice(last, a), "@''@")
+      last = b
+    }
+    pieces.push(text.slice(last))
+    text = pieces.join('')
+  }
+  const out = []
+  const lines = text.split('\n')
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i]
+    out.push(line)
+    const delimiters = [...line.matchAll(READ_HEREDOC)].map(m => m[2])
+    i += 1
+    for (const delimiter of delimiters) {
+      while (i < lines.length && lines[i].trim() !== delimiter) {
+        i += 1
+      }
+      i += 1
+    }
+  }
+  return out.join('\n')
+}
+
+function readIsBoundary(c) {
+  return /\s/.test(c) || READ_BOUNDARY.includes(c)
+}
+
+/** Past the closing quote of the string that opens at `start`, or the end when it has none. */
+function readClosing(command, start) {
+  const quote = command[start]
+  let i = start + 1
+  while (i < command.length && command[i] !== quote) {
+    i += quote === '"' && command[i] === '\\' ? 2 : 1
+  }
+  return Math.min(i + 1, command.length)
+}
+
+/** The command in segments (cut at `| ; & ( )` and line breaks) of `[text, quoted]`; as `_shell_items`. */
+function readShellItems(command) {
+  const segments = [[]]
+  const n = command.length
+  let i = 0
+  while (i < n) {
+    const ch = command[i]
+    if ('|;&()\n\r'.includes(ch)) {
+      if (segments[segments.length - 1].length > 0) {
+        segments.push([])
+      }
+      i += 1
+      continue
+    }
+    if (/\s/.test(ch) || ch === '<' || ch === '>') {
+      i += 1
+      continue
+    }
+    const start = i
+    if (ch === "'" || ch === '"') {
+      const end = readClosing(command, i)
+      if (end >= n || readIsBoundary(command[end])) {
+        const closed = end - start >= 2 && command[end - 1] === ch
+        segments[segments.length - 1].push([command.slice(start + 1, closed ? end - 1 : end), true])
+        i = end
+        continue
+      }
+    }
+    while (i < n && !readIsBoundary(command[i])) {
+      i = command[i] === "'" || command[i] === '"' ? readClosing(command, i) : i + 1
+    }
+    segments[segments.length - 1].push([command.slice(start, i), false])
+  }
+  return segments
+}
+
+/** The words of `text` that may name a file: no options (`-x`), the quotes at the ends taken off. */
+function readPlainWords(text) {
+  return text
+    .split(READ_WORD_SPLIT)
+    .map(word => word.replace(/^['"`]+/, '').replace(/['"`,]+$/, ''))
+    .filter(word => word !== '' && !word.startsWith('-'))
+}
+
+/**
+ * The words of a shell command the prefilter looks at, without the text of heredocs and without the
+ * quoted values of options that carry spaces (`-m "…"`, `--body "…"`): a commit message or a PR body
+ * that quotes `CHANGELOG.md` names no file that is read. A quoted argument that is a path
+ * (`cat "a.md"`), the value of a path option (`keepFlags`) and the whole command when a segment runs
+ * code (`keepVerbs`: `python -c "open('a.md')"`, `python - <<'EOF'`) stay. Without those two lists
+ * (an older Python) nothing is dropped, as before.
+ */
+export function readShellWords(command, keepVerbs, keepFlags) {
+  if (!Array.isArray(keepVerbs) || !Array.isArray(keepFlags)) {
+    return readPlainWords(command)
+  }
+  const segments = readShellItems(readStripHeredocs(command))
+  for (const segment of segments) {
+    for (const [text] of segment.slice(0, READ_VERB_WINDOW)) {
+      const verb = text.toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, '')
+      if (keepVerbs.includes(verb)) {
+        return readPlainWords(command)
+      }
+    }
+  }
+  const words = []
+  for (const segment of segments) {
+    let previous = ''
+    for (const [text, quoted] of segment) {
+      if (quoted) {
+        const afterFlag = previous.length > 1 && previous[0] === '-' && previous !== '--'
+        if (!(afterFlag && !keepFlags.includes(previous.toLowerCase()) && /\s/.test(text))) {
+          words.push(...readPlainWords(text))
+        }
+        previous = '"'
+      } else {
+        // An option, with its value attached or not (`--body="x y"`), names no file.
+        if (!text.startsWith('-')) {
+          words.push(...readPlainWords(text))
+        }
+        previous = text
+      }
+    }
+  }
+  return words
+}
+
 /** The words of a call that may name a file: the shell command's words, or the string arguments. */
 function readWords(e) {
   if (READ_SHELL_TOOLS.includes(e.tool)) {
-    return (typeof e.command === 'string' ? e.command : '')
-      .split(/[\s|;&<>()]+/)
-      .map(word => word.replace(/^['"`]+|['"`,]+$/g, ''))
-      .filter(word => word !== '' && !word.startsWith('-'))
+    const config = READ_STATE.config
+    return readShellWords(typeof e.command === 'string' ? e.command : '', config && config.keepVerbs, config && config.keepFlags)
   }
   return Object.values(readToolInput(e)).filter(readText)
 }
@@ -632,63 +798,54 @@ function readRecordId() {
 }
 
 /**
- * The package's data folder (`LOG_DIR`), as `hook_common.log_dir` finds it, from the variables the
- * classifier already reads: `LOCAL_DELEGATE_LOG_DIR`; on Windows (a `USERPROFILE`) `LOCALAPPDATA`;
- * on macOS (a `HOME` of `/Users/<account>`) `Library/Application Support`; else `XDG_DATA_HOME` or
- * `~/.local/share`. `null` when none of them is there.
+ * The line of a decision neither road took, asked of Python (REQ-065): the daemon's
+ * `POST /api/hook/record-failure` first, else `hook record-failure` in a process. Python appends
+ * `{ts, hook, error, decision}` to `hook-failures.jsonl` under the lock and its size cap; the mod
+ * sends only the decision's name and never reads or writes that file. `true` when a road took it.
  */
-function readLogDir(vars) {
-  const pick = name => (vars && readText(vars[name]) ? vars[name].trim().replace(/[\\/]+$/, '') : null)
-  const explicit = pick('LOCAL_DELEGATE_LOG_DIR')
-  if (explicit) {
-    return explicit
+async function readAskFailureLine($, common, decision) {
+  const body = { decision }
+  try {
+    if (typeof common.daemonFetch === 'function' && typeof common.token === 'function' && (await common.token())) {
+      const now = await readNow($)
+      if (now >= READ_STATE.daemonDownUntil) {
+        const init = {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload: body, env: {} }),
+        }
+        const done = await readWithin($, common.daemonFetch(READ_DAEMON_RECORD_FAILURE, init), READ_DAEMON_RECORD_TIMEOUT_MS)
+        if (done === READ_TIMED_OUT || (done && (done.status === 204 || done.status === 200))) {
+          // took it, or may still be writing it: the process would race it
+          return true
+        }
+      }
+    }
+  } catch {
+    // the process is next
   }
-  const profile = pick('USERPROFILE')
-  if (profile) {
-    return `${pick('LOCALAPPDATA') || `${profile}/AppData/Local`}/local-delegate`
+  try {
+    const done = await common.runLd(READ_RECORD_FAILURE, JSON.stringify(body), READ_RECORD_TIMEOUT_MS)
+    return Boolean(done && done.exitCode === 0)
+  } catch {
+    return false
   }
-  const home = pick('HOME')
-  if (home && /^\/Users\/[^/]+$/.test(home)) {
-    return `${home}/Library/Application Support/local-delegate`
-  }
-  const xdg = pick('XDG_DATA_HOME')
-  if (xdg) {
-    return `${xdg}/local-delegate`
-  }
-  return home ? `${home}/.local/share/local-delegate` : null
 }
 
 /**
- * The trace of a line neither road took: a debug line and one in the hooks' failure log, the shape
- * `hook_entry._log_failure` writes (time, hook, type of failure) plus the decision's name. Neither
- * carries the file's path or content. Best effort: a trace that fails is not retried.
+ * The trace of a line neither road took: a debug line and, asked of Python, one in the hooks'
+ * failure log (`readAskFailureLine`). Neither carries the file's path or content. Best effort: a
+ * trace that fails is not retried, and if no road answers the debug line is all that is left.
  */
-async function readRecordLost($, entry) {
+async function readRecordLost($, common, entry) {
   const decision = String(entry.decision)
   try {
     await $.ui.log(`local-delegate: record-read lost (decision=${decision}, via=${String(entry.via)})`, { to: 'debug' })
   } catch {
-    // no debug log here: the failure log below still counts
+    // no debug log here: the failure line below still counts
   }
   try {
-    const dir = readLogDir(await readClassifierVars($))
-    if (!dir) {
-      return
-    }
-    const path = `${dir}/${READ_FAILURE_LOG}`
-    let before = ''
-    try {
-      const stat = await $.fs.stat(path)
-      if (stat && typeof stat.size === 'number' && stat.size > READ_FAILURE_LOG_MAX_BYTES) {
-        return
-      }
-      before = await $.fs.read(path)
-    } catch {
-      before = ''
-    }
-    const line = JSON.stringify({ ts: new Date().toISOString(), hook: 'record-read', error: READ_FAILURE_ERROR, decision })
-    const head = typeof before === 'string' && before !== '' && !before.endsWith('\n') ? `${before}\n` : before || ''
-    await $.fs.write(path, `${head}${line}\n`)
+    await readAskFailureLine($, common, decision)
   } catch {
     // the debug line is all that is left
   }
@@ -711,7 +868,7 @@ async function readRecord($, common, classified, decision, sessionId) {
     return
   }
   if (done === 'lost') {
-    await readRecordLost($, entry)
+    await readRecordLost($, common, entry)
     item.traced = true
   }
   readKeepPending(item)
@@ -747,7 +904,7 @@ async function readFlushPending($, common) {
     if (done === 'late') {
       readKeepPending(item)
     } else if (done === 'lost' && !item.traced) {
-      await readRecordLost($, item.entry)
+      await readRecordLost($, common, item.entry)
     }
   }
 }
@@ -775,6 +932,10 @@ function readParseConfig(stdout) {
     tools,
     prose: prose.map(ext => ext.toLowerCase()),
     harmless: harmless.map(word => word.toLowerCase()),
+    // The text a command may keep for the prefilter (`prefilter_words`); an older Python sends none
+    // and then nothing is dropped from a command's words.
+    keepVerbs: list(parsed.text_keep_verbs),
+    keepFlags: Array.isArray(parsed.text_keep_flags) ? list(parsed.text_keep_flags).map(word => word.toLowerCase()) : null,
     // Truncated, as `read_classifier._suggest_bytes` does: both sides decide with `bytes > minBytes`.
     minBytes: Math.trunc(minBytes),
   }

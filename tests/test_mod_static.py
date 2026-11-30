@@ -342,11 +342,14 @@ def test_read_piece_sends_exactly_the_record_variables():
     assert len(sent) == len(read) == len(set(read))
 
 
-def test_read_piece_notes_lost_lines_where_the_hooks_do():
-    """The failure log the read piece writes when a decision is lost is the hooks' own
-    (`hook_entry.FAILURE_LOG`), with the same cap (`FAILURE_LOG_MAX_BYTES`)."""
+def test_read_piece_asks_python_for_lost_lines_and_never_writes_the_log():
+    """REQ-065: the failure log is the hooks' own (`hook_entry.FAILURE_LOG`) and Python's: the read
+    piece asks for the `ModRecordLost` line (daemon route, then the `record-failure` subcommand)
+    and holds neither the file's name nor a way to write it."""
     code = _code(_sources()["read.js"])
-    assert f"const READ_FAILURE_LOG = '{hook_entry.FAILURE_LOG}'" in code
-    cap = re.search(r"const READ_FAILURE_LOG_MAX_BYTES = (\d+) \* (\d+)", code)
-    assert cap, "READ_FAILURE_LOG_MAX_BYTES not found"
-    assert int(cap.group(1)) * int(cap.group(2)) == hook_entry.FAILURE_LOG_MAX_BYTES
+    assert hook_entry.FAILURE_LOG not in code
+    assert "$.fs.write" not in code or "hook-failures" not in code
+    assert "'record-failure'" in code
+    assert "record-failure" in hook_entry.COMMANDS
+    assert "'/api/hook/record-failure'" in code
+    assert hook_entry.MOD_RECORD_LOST == "ModRecordLost"

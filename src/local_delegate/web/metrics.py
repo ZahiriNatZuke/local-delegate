@@ -1500,6 +1500,26 @@ async def hook_record_read(request: Request):
     return Response(status_code=204)
 
 
+@app.post("/api/hook/record-failure", dependencies=_HOOK_CHECKS)
+async def hook_record_failure(request: Request):
+    """The `ModRecordLost` line of `hook-failures.jsonl` for a decision the mod could not record
+    (REQ-065): the mod does not rewrite that file, it asks here. 204 when written (or the file is
+    at its cap); 500 when it could not be, so the mod tries the process. Only the decision's name
+    is taken from `payload`; no environment is read from the request."""
+    from starlette.concurrency import run_in_threadpool
+
+    from .. import hook_entry
+
+    payload, _env = await _hook_body(request, ())
+    if not _record_entry_ok(payload):
+        raise HTTPException(status_code=400)
+    try:
+        await run_in_threadpool(hook_entry.record_failure, payload)
+    except Exception:
+        raise HTTPException(status_code=500) from None
+    return Response(status_code=204)
+
+
 # Icono de marca: un corchete de terminal abrazando el chevrón de delegación — «lo que entra
 # aquí, se queda aquí». El corchete de cierre va a menos opacidad para que el chevrón sea lo
 # primero que se lee; a 16px la silueta son dos formas con aire entre ellas, que es lo que

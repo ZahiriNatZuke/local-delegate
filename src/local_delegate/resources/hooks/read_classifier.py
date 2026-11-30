@@ -779,7 +779,132 @@ def prefilter_config(environ=None) -> dict:
         "prose_extensions": sorted(PROSE_EXTENSIONS),
         "min_bytes": _suggest_bytes(env),
         "harmless_first": list(HARMLESS_FIRST),
+        "text_keep_verbs": sorted(TEXT_KEEP_VERBS),
+        "text_keep_flags": sorted(TEXT_KEEP_FLAGS),
     }
+
+
+# --- El prefiltro del mod: qué palabras de un comando pueden nombrar un fichero (REQ-066) -----------
+
+#: Verbos que ejecutan código: el texto de sus argumentos entrecomillados y de sus heredocs es
+#: lo que leen (`python -c "open('a.md')"`, `python - <<'EOF'`), así que el prefiltro no los ignora.
+TEXT_KEEP_VERBS = frozenset(
+    {
+        "python", "python3", "py", "node", "deno", "bun", "perl", "ruby", "php",
+        "pwsh", "powershell", "bash", "sh", "zsh", "cmd", "awk", "eval",
+    }
+)  # fmt: skip
+#: Opciones cuyo valor entrecomillado es una ruta aunque lleve espacios (`Get-Content -Path "a b.md"`).
+TEXT_KEEP_FLAGS = frozenset({"-path", "-literalpath", "-filepath", "-file", "-lp"})
+
+_WORD_SPLIT = re.compile(r"[\s|;&<>()]+")
+_WORD_EDGE_START = re.compile(r"^['\"`]+")
+_WORD_EDGE_END = re.compile(r"['\"`,]+$")
+#: Cuántas palabras del comienzo de un segmento se miran para hallar su verbo (`sudo env X=1 python`).
+_VERB_WINDOW = 5
+
+
+def _plain_words(text: str) -> list[str]:
+    """Las palabras de `text` que pueden nombrar un fichero: sin opciones (`-x`) ni comillas de los extremos."""
+    out = []
+    for word in _WORD_SPLIT.split(text):
+        word = _WORD_EDGE_END.sub("", _WORD_EDGE_START.sub("", word))
+        if word and not word.startswith("-"):
+            out.append(word)
+    return out
+
+
+_BOUNDARY = "|;&()<>"
+
+
+def _closing(command: str, start: int) -> int:
+    """Where the string that opens at `start` ends: past its closing quote, or the end if it has none."""
+    quote = command[start]
+    n = len(command)
+    i = start + 1
+    while i < n and command[i] != quote:
+        i += 2 if quote == '"' and command[i] == "\\" else 1
+    return min(i + 1, n)
+
+
+def _shell_items(command: str) -> list[list[tuple[str, bool]]]:
+    """El comando en segmentos (corta en `| ; & ( )` y salto de línea) de (texto, entrecomillado).
+
+    Un elemento entrecomillado es una palabra que ES una cadena entera, `"…"` o `'…'`; cualquier
+    otra palabra (también `--body="x y"` o `it's`) va entera, sin quitar comillas. Un solo
+    recorrido, sin retroceso: una comilla sin cierre llega hasta el final.
+    """
+    segments: list[list[tuple[str, bool]]] = [[]]
+    n = len(command)
+    i = 0
+    while i < n:
+        ch = command[i]
+        if ch in "|;&()\n\r":
+            if segments[-1]:
+                segments.append([])
+            i += 1
+            continue
+        if ch.isspace() or ch in "<>":
+            i += 1
+            continue
+        start = i
+        if ch in "'\"":
+            end = _closing(command, i)
+            if end >= n or command[end].isspace() or command[end] in _BOUNDARY:
+                closed = end - start >= 2 and command[end - 1] == ch
+                segments[-1].append(
+                    (command[start + 1 : end - 1] if closed else command[start + 1 : end], True)
+                )
+                i = end
+                continue
+        while i < n and not (command[i].isspace() or command[i] in _BOUNDARY):
+            i = _closing(command, i) if command[i] in "'\"" else i + 1
+        segments[-1].append((command[start:i], False))
+    return segments
+
+
+def _verb_of(word: str) -> str:
+    return re.sub(r"\.exe$", "", re.sub(r"^.*[\\/]", "", word.lower()))
+
+
+def prefilter_words(
+    command: str,
+    keep_verbs: Sequence[str] | None = None,
+    keep_flags: Sequence[str] | None = None,
+) -> list[str]:
+    """Las palabras de un comando de shell que el prefiltro del mod mira (REQ-066).
+
+    Sin el texto de los heredocs (`strip_heredocs`) y sin los argumentos entrecomillados que son
+    el valor de una opción y llevan espacios (`-m "…"`, `--body "…"`): un mensaje de commit o el
+    cuerpo de un PR que cita `CHANGELOG.md` no nombra un fichero que se lea. Se mantienen un
+    argumento entrecomillado que es una ruta (`cat "a.md"`), el valor de una opción de ruta
+    (`keep_flags`) y todo el comando si algún segmento ejecuta código (`keep_verbs`): ahí el texto
+    ES lo que se lee. El JS (`readShellWords`) hace lo mismo; `tests/test_read_prefilter_heredoc.py`
+    ata las dos con el corpus.
+    """
+    verbs = TEXT_KEEP_VERBS if keep_verbs is None else frozenset(keep_verbs)
+    flags = TEXT_KEEP_FLAGS if keep_flags is None else frozenset(keep_flags)
+    stripped, _bodies = strip_heredocs(command)
+    segments = _shell_items(stripped)
+    for segment in segments:
+        if any(_verb_of(text) in verbs for text, _q in segment[:_VERB_WINDOW]):
+            return _plain_words(command)
+    words: list[str] = []
+    for segment in segments:
+        previous = ""
+        for text, quoted in segment:
+            if quoted:
+                after_flag = len(previous) > 1 and previous[0] == "-" and previous != "--"
+                if after_flag and previous.lower() not in flags and any(c.isspace() for c in text):
+                    previous = '"'
+                    continue
+                words += _plain_words(text)
+                previous = '"'
+            else:
+                # An option, with its value attached or not (`--body="x y"`), names no file.
+                words += [] if text.startswith("-") else _plain_words(text)
+                previous = text
+    return words
 
 
 # --- Comandos de tests y lint para la sugerencia de volcar a fichero (REQ-023) ----------------
