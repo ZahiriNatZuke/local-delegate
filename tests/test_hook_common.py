@@ -218,10 +218,11 @@ def test_a_401_means_the_backend_IS_there(monkeypatch, tmp_path):
         def __init__(self):
             super().__init__("http://x/v1/models", 401, "Unauthorized", {}, None)
 
-    def _raises_401(request, timeout=None):
+    def _raises_401(self, request, data=None, timeout=None):
         raise _Http401()
 
-    monkeypatch.setattr(urllib.request, "urlopen", _raises_401)
+    # La sonda abre por un `OpenerDirector` sin proxy (T87, H2), no por `urlopen`.
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _raises_401)
 
     assert common.backend_available(marker=tmp_path / "health.json") is True
 
@@ -238,7 +239,7 @@ def test_a_500_does_not_count_as_a_healthy_backend(monkeypatch, tmp_path):
         def __exit__(self, *a):
             return False
 
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: _Response())
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", lambda *a, **k: _Response())
 
     assert common.backend_available(marker=tmp_path / "health.json") is False
 
