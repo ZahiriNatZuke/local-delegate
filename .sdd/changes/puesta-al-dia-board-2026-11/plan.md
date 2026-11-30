@@ -573,7 +573,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — script de medición con plan claro
   - Estimación: 4 h
   - Depends on: T23
-- [ ] T73 — Prefiltro estructural de JSON y YAML de bloque en `local_extract` (REQ-095, REQ-096)
+- [x] T73 — Prefiltro estructural de JSON y YAML de bloque en `local_extract` (REQ-095, REQ-096)
   - Files or modules: src/local_delegate/structured_prefilter.py, src/local_delegate/server.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_structured_prefilter.py
   - Verification: tests/test_structured_prefilter.py; prueba en vivo con el caso de #473 en T78
   - Decidido 2026-11-29 (opción 1): «Prefiltro: cómo se emparejan campos y claves»
