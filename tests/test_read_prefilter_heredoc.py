@@ -16,9 +16,9 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-import time
 from pathlib import Path
 
+import perf
 import pytest
 from test_read_classifier import ALL_ROWS, _deanonymise, classifier
 
@@ -164,19 +164,31 @@ def test_the_config_carries_the_lists_and_they_are_plain_names():
     json.dumps(config)
 
 
-def test_hostile_input_stays_linear(tmp_path):
-    """Untrusted text: thousands of unclosed quotes, escapes and heredoc openers take no time."""
-    hostile = [
-        '"' * 50000,
-        "'" * 50000,
-        'a "' + "\\" * 50000,
-        "cat <<EOF " * 5000 + "\n" + "x\n" * 5000,
-        "@'" * 20000,
-        "-m " + '"x ' * 20000,
+def _hostile(n: int) -> list[str]:
+    """Untrusted text: unclosed quotes, escapes and heredoc openers, scaled by `n`."""
+    return [
+        '"' * n,
+        "'" * n,
+        'a "' + "\\" * n,
+        "cat <<EOF " * (n // 10) + "\n" + "x\n" * (n // 10),
+        "@'" * (n // 2),
+        "-m " + '"x ' * (n // 2),
     ]
-    started = time.perf_counter()
-    for command in hostile:
-        _py(command)
-    assert time.perf_counter() - started < 5
-    out = _js(tmp_path, hostile)
+
+
+@pytest.mark.perf
+def test_hostile_input_stays_linear():
+    small, big = _hostile(5_000), _hostile(50_000)
+    perf.assert_linear(
+        lambda: [_py(c) for c in small],
+        lambda: [_py(c) for c in big],
+        size_ratio=10,
+        label="prefilter_words",
+    )
+
+
+@pytest.mark.real_io
+def test_hostile_input_stays_fast_in_the_mod(tmp_path):
+    # A real `node` process: its own clock, with room for the start of the process.
+    out = _js(tmp_path, _hostile(50_000))
     assert out["ms"] < 5000
