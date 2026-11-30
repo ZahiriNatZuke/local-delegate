@@ -157,7 +157,7 @@ Recuento: 0 ya hechas del todo; 1 cubierta (6); 3 en parte o con la premisa cadu
   - Request: "dependencias nuevas solo con Socket ≥0.7 ... propón la opción sin dependencia"
   - Verify: review del fichero de evidencia (versión, comando y recuento)
 - **REQ-093** — Evaluación a ciegas de mensajes de commit `inkling2-mini` frente a `gemma4-26b-a4b`
-  con el umbral escrito en `benchmarks/commits-2026-11/criterio.md` antes de la primera corrida; el
+  con el umbral escrito en `benchmarks/commits-2026-11/criteria.md` antes de la primera corrida; el
   modelo por defecto de `local_commit_msg` solo cambia si el 26B gana según ese umbral.
   - derived: la tarjeta, con la premisa actualizada a la 0.56.0
   - Verify: review del veredicto y, si cambia, test tests/test_commit_role.py

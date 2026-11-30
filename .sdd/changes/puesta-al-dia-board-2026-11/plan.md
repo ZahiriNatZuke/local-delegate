@@ -289,7 +289,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — cambia el reparto del backend compartido
   - Estimación: 9 h
   - Depends on: none
-- [ ] T27 — Puente de Claude Desktop en macOS preparado (REQ-038)
+- [x] T27 — Puente de Claude Desktop en macOS preparado (REQ-038)
   - Files or modules: src/local_delegate/desktop_config.py, tests/test_desktop_config.py
   - Verification: tests/test_desktop_config.py con HOME simulado de macOS
   - Agente: Sonnet/medium — ruta por SO y lectura del Llavero ya existente
