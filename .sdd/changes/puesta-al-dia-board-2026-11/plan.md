@@ -183,7 +183,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — acotado; la parte de `Origin` y del token la revisa T37
   - Estimación: 7 h
   - Depends on: T8
-- [ ] T11 — Tools MCP y entradas: boilerplate vacío, control de carpetas antes del `stat`, tope de tamaño, 400 sin schema, cerrojo de «En curso» y lectura de `inflight.json` que distingue «roto» de «vacío», `LOCAL_DELEGATE_LOG` vacío, URL sin credenciales, `_accounting` tolerante, `trust_env=False` de los clientes de `server.py` (REQ-011, REQ-012, REQ-014)
+- [x] T11 — Tools MCP y entradas: boilerplate vacío, control de carpetas antes del `stat`, tope de tamaño, 400 sin schema, cerrojo de «En curso» y lectura de `inflight.json` que distingue «roto» de «vacío», `LOCAL_DELEGATE_LOG` vacío, URL sin credenciales, `_accounting` tolerante, `trust_env=False` de los clientes de `server.py` (REQ-011, REQ-012, REQ-014)
   - Files or modules: src/local_delegate/server.py, src/local_delegate/failures.py, src/local_delegate/config.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_mcp_input_defects.py, tests/test_no_env_proxy.py
   - Verification: tests nuevos (un `inflight.json` roto no se toma por vacío: `server.py` ~397-431, `_read_inflight_data` e `_inflight_mutate`, con la función aparte de T4); `tests/test_no_env_proxy.py` sin la excepción de `server.py`; test de paridad Python/JS de `_accounting` intacto
   - Decidido 2026-11-29 (opción 1, 200 MB con variable de entorno): «Tope de tamaño por defecto al leer `path`»
