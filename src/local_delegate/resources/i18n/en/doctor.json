@@ -378,5 +378,12 @@
   "doctor.check.config.delegation_switch": "general delegation switch",
   "doctor.probe.delegation_switch.on": "delegation on: hooks, mod and server delegate in every client",
   "doctor.probe.delegation_switch.off": "delegation OFF since {since} ({path}): no hook, mod or server delegates in any client",
-  "doctor.hint.delegation_switch_on": "local-delegate on switches it back on"
+  "doctor.hint.delegation_switch_on": "local-delegate on switches it back on",
+  "doctor.check.config.warnings": "configuration warnings",
+  "doctor.probe.config_warnings.ok": "no warnings: the panel is not open to the network without a token and no number is misspelled",
+  "doctor.probe.config_warnings.host": "LOCAL_DELEGATE_WEB_HOST is {host}, beyond loopback, and there is no panel token: anyone who reaches the port delegates with the backend credential",
+  "doctor.hint.config_warnings.host": "set LOCAL_DELEGATE_WEB_TOKEN (local-delegate install --web-token-env stores it) or go back to LOCAL_DELEGATE_WEB_HOST=127.0.0.1",
+  "doctor.probe.config_warnings.number_written": "{name}={written} is not a number ({expected}); {used} is used",
+  "doctor.probe.config_warnings.number_hidden": "{name} is not a number ({expected}); {used} is used",
+  "doctor.hint.config_warnings.number": "write the number without units or text (for example 30, not 30s)"
 }

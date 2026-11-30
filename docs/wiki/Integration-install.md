@@ -341,7 +341,7 @@ legítimos (el CLI fuera del PATH si se instaló con `uvx`, o un cliente que no 
 
 Reinicia el cliente. Verifica con:
 
-- `local-delegate doctor` → comprueba de una vez las treinta y ocho piezas (ver abajo), incluidos el
+- `local-delegate doctor` → comprueba de una vez las treinta y nueve piezas (ver abajo), incluidos el
   daemon y el backend, que el reporte de `install` no mira a propósito.
 - `local_status` → backend, catálogo y si el cómputo es local o remoto.
 - Un prompt tipo "resume este archivo en cinco viñetas" → debe aparecer la sugerencia del hook.
@@ -657,6 +657,7 @@ local-delegate doctor --home /tmp/x  # diagnostica contra un HOME simulado (solo
 | Entorno | CLI local-delegate | que el comando exista en el PATH — con `uvx` **no queda instalado** |
 | Entorno | versión publicada | la instalada vs la última en PyPI, para que una instalación vieja no pase el diagnóstico en silencio |
 | Entorno | clientes | si existen `~/.claude`, `~/.codex` y `~/.config/opencode` |
+| Entorno | avisos de configuración | si el panel escucha fuera de loopback (`LOCAL_DELEGATE_WEB_HOST`) sin token del panel, y si alguna variable numérica de `config` está mal escrita (`LOCAL_DELEGATE_TIMEOUT=30s`) y cayó en silencio al valor por defecto. Solo lee la configuración; da aviso con el nombre de la variable y el valor que se usa (nunca el valor escrito si el nombre lleva `KEY`, `TOKEN` o `PASSWORD`). `local_status` muestra los mismos avisos |
 | Entorno | clientes MCP observados | con qué clientes se ha **hablado** de verdad: versión, revisión de protocolo negociada y si declaran `elicitation` (o sea, si las tools pueden preguntarles en vez de fallar). Sale de `clients.jsonl`, en `LOG_DIR`, y es **informativo**: nunca sube el exit code |
 | Entorno | nombres obsoletos | nombres del registro de obsoletos que siguen puestos: variables en la shell o en el `env` de `~/.claude/settings.json`, ficheros interruptor viejos en `~/.claude` y lo que la telemetría de los hooks dice que leyeron. El aviso dice el nombre por el que cambiarlo: sin él, quien lo tuviera puesto seguiría creyendo que configura algo. Es un aviso, no un fallo. Lo que solo ve el daemon lo dice `local_status`. Desde la 0.41.0 el registro está vacío: los siete nombres retirados en la 0.38.0 dejaron de avisarse (ver [Configuración](Configuration.md#nombres-retirados-en-la-0380)), así que hoy da siempre `OK` |
 | Entorno | settings.json de Claude Code | dos avisos sobre `~/.claude/settings.json`, que solo aparecen si hay algo que avisar. `warn` si el fichero **no es UTF-8 válido** aunque su contenido sea un JSON correcto, con la ruta y el byte que falla: los demás checks lo leen sustituyendo los caracteres que no entienden y no lo notarían (un UTF-8 con BOM sí es válido). Y `warn` si queda la **copia que deja la migración de nombres retirados** (`settings.json.retired-names.bak` o sus variantes con fecha, `….retired-names.<AAAAMMDDhhmmss>.bak`): da su ruta, avisa de que puede contener claves del `env` y sugiere borrarla cuando compruebes que la migración quedó bien; nunca muestra su contenido, y el aviso desaparece al borrarla. Sin `~/.claude`, `unknown` como los demás checks de Claude Code |
@@ -706,7 +707,7 @@ Cuatro estados, y la diferencia entre los dos últimos importa:
 como «falta», un arreglo automático posterior sobrescribiría configuración que no es nuestra. El
 exit code es **0** sin avisos y **1** con al menos uno.
 
-De las treinta y ocho comprobaciones, **«versión publicada» es la única que consulta PyPI**, con un timeout
+De las treinta y nueve comprobaciones, **«versión publicada» es la única que consulta PyPI**, con un timeout
 de dos segundos y degradando a `[ -- ]` si no hay red. Y lo hace **solo en `doctor`**: ni el
 reporte de `install` ni el diagnóstico interno de `update` salen a internet por ella —el primero
 porque instalar unos hooks no es motivo para hacerlo, y el segundo porque ya pregunta la versión

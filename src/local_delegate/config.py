@@ -66,10 +66,37 @@ def _env_model(name: str, default: str) -> str:
     return _env(name, default).strip()
 
 
+class IgnoredVariable(NamedTuple):
+    """A numeric variable whose value could not be read (REQ-063): the name, the kind it should
+    have been, what was written (`None` when the name says it may be a secret) and what is used."""
+
+    name: str
+    expected: str
+    written: str | None
+    used: str
+
+
+_IGNORED: list[IgnoredVariable] = []
+_SECRET_NAME = re.compile(r"KEY|TOKEN|PASSWORD", re.IGNORECASE)
+_WRITTEN_MAX = 40
+
+
+def _note_ignored(name: str, expected: str, default: object) -> None:
+    raw = (_read(name) or "").strip()
+    written = None if _SECRET_NAME.search(name) else raw[:_WRITTEN_MAX]
+    _IGNORED.append(IgnoredVariable(name, expected, written, str(default)))
+
+
+def ignored_variables() -> tuple[IgnoredVariable, ...]:
+    """Numeric variables that were written badly and fell back to their default, in read order."""
+    return tuple(_IGNORED)
+
+
 def _env_int(name: str, default: int) -> int:
     try:
         return int(_env(name, str(default)))
     except ValueError:
+        _note_ignored(name, "int", default)
         return default
 
 
@@ -84,6 +111,7 @@ def _env_float(name: str, default: float) -> float:
     try:
         return float(_env(name, str(default)))
     except ValueError:
+        _note_ignored(name, "float", default)
         return default
 
 
@@ -184,6 +212,11 @@ def _split_host_port(url: str) -> tuple[str, str]:
     host = parts.hostname or ""
     port = f":{parts.port}" if parts.port else ""
     return host, port
+
+
+def web_host_open_without_token(token: str) -> bool:
+    """REQ-062: the panel listens beyond loopback and nothing asks for a token."""
+    return not _is_loopback_host(WEB_HOST) and not token
 
 
 def _is_loopback_host(host: str) -> bool:

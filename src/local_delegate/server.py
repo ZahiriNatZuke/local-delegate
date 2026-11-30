@@ -77,6 +77,7 @@ from . import (
     switch,
     table_detect,
     test_windows,
+    token_source,
     topology,
     turn,
 )
@@ -11598,6 +11599,30 @@ def _describe_switch() -> str:
     return i18n.t("mcp.status.switch.on")
 
 
+def _describe_config_warnings() -> list[str]:
+    """REQ-062, REQ-063: panel open beyond loopback without a token, and numeric variables that
+    were written badly and fell back to their default. Warns only; never prints a secret's value."""
+    lines: list[str] = []
+    try:
+        token = token_source.web_token()
+    except Exception:
+        token = config.WEB_TOKEN
+    if config.web_host_open_without_token(token):
+        lines.append(i18n.t("mcp.status.warn.host", host=config.WEB_HOST))
+    for item in config.ignored_variables():
+        key = "written" if item.written is not None else "hidden"
+        lines.append(
+            i18n.t(
+                f"mcp.status.warn.number_{key}",
+                name=item.name,
+                expected=item.expected,
+                written=item.written,
+                used=item.used,
+            )
+        )
+    return lines
+
+
 def _describe_backend_breaker() -> list[str]:
     """El corte por backend inalcanzable (issue #436): su configuración y, si está abierto, cuánto
     le queda. `local_status` sondea antes, así que con el backend de vuelta ya sale cerrado."""
@@ -11779,6 +11804,7 @@ def local_status() -> str:
     lines.extend(_describe_cooldown())
     lines.extend(_describe_backend_breaker())
     lines.append(_describe_switch())
+    lines.extend(_describe_config_warnings())
 
     current_log = _current_log_path()
     n_events = 0

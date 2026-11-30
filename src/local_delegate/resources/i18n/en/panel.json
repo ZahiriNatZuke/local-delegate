@@ -467,5 +467,6 @@
   "panel.spend.line.prices": "Price table consulted on {consulted}, in dollars per million tokens.",
   "panel.spend.line.no_prices": "The price table has no model: only the real cost the provider reports counts.",
   "panel.spend.dialog_empty": "No spend to explain: the backend is local.",
-  "panel.backend.kind_paid": "Paid API"
+  "panel.backend.kind_paid": "Paid API",
+  "panel.dev.refuse_open_host": "Refusing to listen on {host} (beyond loopback) without a panel token: set LOCAL_DELEGATE_WEB_TOKEN or use LOCAL_DELEGATE_WEB_HOST=127.0.0.1"
 }

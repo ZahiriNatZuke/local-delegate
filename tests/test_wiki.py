@@ -58,6 +58,7 @@ _CHECK_COUNT_WORDS = {
     36: "treinta y seis",
     37: "treinta y siete",
     38: "treinta y ocho",
+    39: "treinta y nueve",
 }
 
 # `[texto](destino)`, quedándose con el destino.

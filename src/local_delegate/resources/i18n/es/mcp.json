@@ -322,5 +322,8 @@
   "mcp.error.plugin_disabled": "el plugin local-delegate está desactivado en Claude Code (/plugin), así que esta llamada no se ha hecho y no es un fallo. Haz tú esta tarea; se reactiva desde /plugin.",
   "mcp.status.switch.on": "Delegación: encendida (local-delegate off la apaga en todos los clientes)",
   "mcp.status.switch.off": "Delegación: APAGADA desde {since} (local-delegate on la enciende); las local_* responden sin delegar",
-  "mcp.status.switch.plugin_disabled": "Delegación: apagada en Claude Code porque el plugin está desactivado (/plugin); las local_* responden sin delegar"
+  "mcp.status.switch.plugin_disabled": "Delegación: apagada en Claude Code porque el plugin está desactivado (/plugin); las local_* responden sin delegar",
+  "mcp.status.warn.host": "Aviso: LOCAL_DELEGATE_WEB_HOST es {host}, fuera de loopback, y no hay token del panel; pon LOCAL_DELEGATE_WEB_TOKEN o vuelve a 127.0.0.1",
+  "mcp.status.warn.number_written": "Aviso: {name}={written} no es un número ({expected}); se usa {used}",
+  "mcp.status.warn.number_hidden": "Aviso: {name} no es un número ({expected}); se usa {used}"
 }

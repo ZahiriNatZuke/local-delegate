@@ -378,5 +378,12 @@
   "doctor.check.config.delegation_switch": "interruptor general de la delegación",
   "doctor.probe.delegation_switch.on": "delegación encendida: hooks, mod y servidor delegan en todos los clientes",
   "doctor.probe.delegation_switch.off": "delegación APAGADA desde {since} ({path}): ni hooks, ni mod, ni servidor delegan en ningún cliente",
-  "doctor.hint.delegation_switch_on": "local-delegate on la vuelve a encender"
+  "doctor.hint.delegation_switch_on": "local-delegate on la vuelve a encender",
+  "doctor.check.config.warnings": "avisos de configuración",
+  "doctor.probe.config_warnings.ok": "sin avisos: el panel no está abierto a la red sin token y ningún número está mal escrito",
+  "doctor.probe.config_warnings.host": "LOCAL_DELEGATE_WEB_HOST es {host}, fuera de loopback, y no hay token del panel: cualquiera que llegue al puerto delega con la credencial del backend",
+  "doctor.hint.config_warnings.host": "pon LOCAL_DELEGATE_WEB_TOKEN (local-delegate install --web-token-env lo guarda en el almacén) o vuelve a LOCAL_DELEGATE_WEB_HOST=127.0.0.1",
+  "doctor.probe.config_warnings.number_written": "{name}={written} no es un número ({expected}); se usa {used}",
+  "doctor.probe.config_warnings.number_hidden": "{name} no es un número ({expected}); se usa {used}",
+  "doctor.hint.config_warnings.number": "escribe el número sin unidades ni texto (por ejemplo 30, no 30s)"
 }

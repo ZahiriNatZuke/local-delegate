@@ -4264,6 +4264,9 @@ HTML = HTML.replace("__BACKEND_VIEW__", _backend_view_js())
 if __name__ == "__main__":
     _port = int(os.environ.get("PORT") or os.environ.get("METRICS_PORT") or str(config.WEB_PORT))
     _reload = os.environ.get("METRICS_RELOAD") == "1"
+    if config.web_host_open_without_token(token_source.daemon_token()):
+        # REQ-062: this entry point is for development; beyond loopback it needs a token.
+        raise SystemExit(i18n.t("panel.dev.refuse_open_host", host=config.WEB_HOST))
     print(f"local-delegate metrics -> http://{config.WEB_HOST}:{_port}  (reload={_reload})")
     if _reload:
         uvicorn.run(

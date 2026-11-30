@@ -2,7 +2,7 @@
 
 Antes de este módulo cada subcomando sabía un pedazo del sistema: ``doctor`` solo miraba el
 backend, ``install`` escribía sin verificar y nadie miraba el daemon. Aquí vive **una sola
-definición de «estar a punto»**: los treinta y ocho elementos del andamiaje, cada uno con un
+definición de «estar a punto»**: los treinta y nueve elementos del andamiaje, cada uno con un
 ``probe`` que responde en qué estado está. Los cinco de la entrega por plugin de Claude Code
 viven en ``checks_plugin``, pero se registran aquí como los demás.
 
@@ -13,7 +13,7 @@ Tres reglas ordenan el módulo:
 2. **Lo que no se pudo comprobar es ``unknown``, nunca ``missing``.** Un cliente que no está
    instalado o un fichero ilegible por permisos no significan «falta»: si se reportaran así,
    un ``fix`` posterior sobrescribiría configuración ajena.
-3. **Es una lista, no un framework.** Treinta y ocho checks son una tupla de objetos con una
+3. **Es una lista, no un framework.** Treinta y nueve checks son una tupla de objetos con una
    función; no hay registro dinámico, ni entry points, ni herencia. Si hiciera falta algo de eso,
    el diseño se revisa antes de seguir.
 
@@ -3502,8 +3502,35 @@ def _probe_delegation_switch(ctx: Context) -> Result:
     )
 
 
+def _probe_config_warnings(ctx: Context) -> Result:
+    """REQ-062, REQ-063 (T53): a panel open beyond loopback without a token, and numeric variables
+    written badly that silently fell back to their default. Warns, never blocks; never prints a
+    value whose variable name says it may be a secret."""
+    notes: list[str] = []
+    hints: list[str] = []
+    if config.web_host_open_without_token(ctx.bridge_token()):
+        notes.append(i18n.t("doctor.probe.config_warnings.host", host=config.WEB_HOST))
+        hints.append(i18n.t("doctor.hint.config_warnings.host"))
+    for item in config.ignored_variables():
+        key = "written" if item.written is not None else "hidden"
+        notes.append(
+            i18n.t(
+                f"doctor.probe.config_warnings.number_{key}",
+                name=item.name,
+                expected=item.expected,
+                written=item.written,
+                used=item.used,
+            )
+        )
+    if not notes:
+        return Result(OK, i18n.t("doctor.probe.config_warnings.ok"))
+    if config.ignored_variables():
+        hints.append(i18n.t("doctor.hint.config_warnings.number"))
+    return Result(WARN, "; ".join(notes), "; ".join(hints))
+
+
 # --- El registro --------------------------------------------------------------
-# Treinta y ocho elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
+# Treinta y nueve elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
 # solo, el problema no sería el registro sino el diseño.
 #
 # El número se dice en cinco sitios de este módulo y llegó a decir «once» con doce checks ya
@@ -3540,6 +3567,13 @@ CHECKS: tuple[Check, ...] = (
         "environment",
         "doctor.check.config.delegation_switch",
         _probe_delegation_switch,
+    ),
+    # REQ-062, REQ-063: reads config only.
+    Check(
+        "config.warnings",
+        "environment",
+        "doctor.check.config.warnings",
+        _probe_config_warnings,
     ),
     Check(
         "metrics.test_windows",
@@ -3647,7 +3681,7 @@ CHECKS: tuple[Check, ...] = (
 
 
 def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tuple[Check, Result]]:
-    """Corre los treinta y ocho probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
+    """Corre los treinta y nueve probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
 
     Con ``groups`` se corren solo los de esos grupos, en el mismo orden del registro. Lo pide
     ``install``: su reporte final habla del andamiaje que acaba de escribir, y correr también
@@ -3661,7 +3695,7 @@ def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tupl
             continue
         try:
             result = check.probe(ctx)
-        except Exception as exc:  # un check roto no debe impedir ver los otros treinta y siete
+        except Exception as exc:  # un check roto no debe impedir ver los otros treinta y ocho
             result = Result(UNKNOWN, i18n.t("doctor.probe.failed", error=exc))
         results.append((check, result))
     return results

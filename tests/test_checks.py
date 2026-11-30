@@ -114,8 +114,8 @@ def test_registry_ids_are_unique_and_groups_are_known():
 
 
 def test_check_ids_exact():
-    """A6 (REQ-011), REQ-009 and #668: the 38 exact ids, in English. An id is a contract with its readers."""
-    assert len(checks.CHECKS) == 38
+    """A6 (REQ-011), REQ-009 and #668: the 39 exact ids, in English. An id is a contract with its readers."""
+    assert len(checks.CHECKS) == 39
     assert {check.id for check in checks.CHECKS} == {
         "cli.path",
         "cli.published",
@@ -126,6 +126,7 @@ def test_check_ids_exact():
         "config.claude_settings",
         "config.cost",
         "config.delegation_switch",
+        "config.warnings",
         "metrics.test_windows",
         "claude.delivery",
         "scaffold.hook_files",
@@ -1387,6 +1388,7 @@ _NUMBER_WORDS = {
     36: "treinta y seis",
     37: "treinta y siete",
     38: "treinta y ocho",
+    39: "treinta y nueve",
 }
 _NUMBER_WORDS_WITHOUT_NOUN = {**_NUMBER_WORDS, 21: "veintiuno", 31: "treinta y uno"}
 
