@@ -506,7 +506,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — revisión adversarial de seguridad (T52, T55) y de efectos laterales (T56)
   - Estimación: 3 h
   - Depends on: T49, T50, T51, T52, T53, T55, T56, T57, T58, T59, T60, T61, T70
-- [ ] T63 — Inventario de la superficie de Desktop y vista de dashboard del mod allí, o límite escrito (REQ-080, REQ-081)
+- [x] T63 — Inventario de la superficie de Desktop y vista de dashboard del mod allí, o límite escrito (REQ-080, REQ-081)
   - Files or modules: evidence/desktop-mod-surfaces.md, src/local_delegate/resources/claude-plugin/local-delegate/mod/desktop-panel.js, mod/desktop-panel.test.ts, register.js, mod/i18n/es.json, mod/i18n/en.json
   - Verification: tests del mod; capturas en claro y oscuro de Desktop en T78
   - Decidido 2026-11-29 (opción 1): «Contenido del panel de Desktop»
