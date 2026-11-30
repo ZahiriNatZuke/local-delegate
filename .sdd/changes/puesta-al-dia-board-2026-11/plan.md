@@ -295,7 +295,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — ruta por SO y lectura del Llavero ya existente
   - Estimación: 3 h
   - Depends on: T16
-- [ ] T28 — Guía de la wiki «local, API o GPU alquilada», método de la batería y páginas de las funciones nuevas (REQ-037, REQ-005)
+- [x] T28 — Guía de la wiki «local, API o GPU alquilada», método de la batería y páginas de las funciones nuevas (REQ-037, REQ-005)
   - Files or modules: docs/wiki/Cloud-or-local.md, docs/wiki/Integration-install.md, docs/wiki/Tools.md, docs/wiki/_Sidebar.md
   - Verification: revisión; `scripts/sync_wiki.py --check` si existe; los comandos citados existen en `local-delegate --help`
   - Agente: Haiku/medium — documentación con material ya investigado
