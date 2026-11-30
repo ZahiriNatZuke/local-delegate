@@ -45,7 +45,7 @@ import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -1034,7 +1034,7 @@ def plan_pin(
 
 
 def _now() -> datetime:
-    return datetime.now().astimezone()
+    return datetime.now(UTC)
 
 
 #: Cuántas copias fechadas de un mismo config se conservan; las más viejas se borran al hacer otra.
@@ -1046,7 +1046,8 @@ def prune_dated_copies(
 ) -> list[Path]:
     """Borra las copias `<config>.<AAAAMMDD-HHMMSS>[-n].bak` de `path` salvo las `keep` más nuevas.
 
-    El orden es el del nombre (la fecha va en él, y es la hora local de cada copia), no el `mtime`:
+    El orden es el del nombre (la fecha va en él, en UTC: la hora local se repite al cambiar de
+    huso o de horario y reordenaría las copias), no el `mtime`:
     `shutil.copystat` deja en la copia el `mtime` del original. Solo toca nombres con ese patrón
     exacto y jamás `protect` (la que se acaba de escribir). Un fallo al borrar se ignora.
     """
@@ -1070,7 +1071,7 @@ def _copy_order(p: Path) -> tuple[str, int]:
 
 
 def dated_copy(path: Path, content: bytes | None = None) -> Path:
-    """`<config>.<AAAAMMDD-HHMMSS>.bak` sin pisar ninguna (REQ-033). Con `content`, guarda esos
+    """`<config>.<AAAAMMDD-HHMMSS>.bak` (hora UTC) sin pisar ninguna (REQ-033). Con `content`, guarda esos
     bytes (los que se acaban de comprobar) en vez de volver a leer el fichero."""
     base = f"{path.name}.{_now():%Y%m%d-%H%M%S}"
     if content is None:

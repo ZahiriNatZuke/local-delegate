@@ -472,7 +472,11 @@ def remove(
             if isinstance(entry, dict) and entry.get("id") == window_id:
                 w = _window_from(entry)
                 if w is None:
-                    raise TestWindowError(i18n.t("cli.test_window.error.malformed", id=window_id))
+                    # Una entrada mal formada (fecha rota, fin anterior al inicio) se puede borrar
+                    # por su id; no hay otro modo de quitarla (S-3, T88).
+                    w = Window(
+                        id=window_id, start=datetime.fromtimestamp(0, UTC), end=None, label=""
+                    )
                 del f.entries[i]
                 _write(f.path, f.entries)
                 return w
