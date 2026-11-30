@@ -648,7 +648,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — adaptación mecánica de tests con criterio claro
   - Estimación: 2 h
   - Depends on: T13
-- [ ] T86 — Arreglos de la revisión del bloque de texto (T43 y su parte de T11): H1, H2, H3, H4, H8, I-1, I-2, M-1, M-3, M-5 (REQ-002, REQ-004, REQ-005, REQ-011, REQ-012)
+- [x] T86 — Arreglos de la revisión del bloque de texto (T43 y su parte de T11): H1, H2, H3, H4, H8, I-1, I-2, M-1, M-3, M-5 (REQ-002, REQ-004, REQ-005, REQ-011, REQ-012)
   - Files or modules: scripts/fidelity_suite.py, src/local_delegate/server.py, src/local_delegate/facts.py, src/local_delegate/lint_patterns.py, src/local_delegate/cross_fill.py, src/local_delegate/grounding.py, src/local_delegate/json_state.py, src/local_delegate/extract_schema.py, tests/
   - Verification: un test por hallazgo que falla sin su arreglo; batería offline; la batería en vivo se repite en T29
   - Agente: Sonnet/medium — hallazgos localizados con arreglo decidido en `evidence/review-bloque-texto.md`
