@@ -136,7 +136,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — diseño de la capa común que sustituye a dos lectores repartidos
   - Estimación: 8 h
   - Depends on: T1
-- [ ] T4 — Estado JSON y costes: reintento, «roto» frente a «vacío» en `cooldown.json`, `no_data`, `test-window stop --at` y `remove`, poda, arnés aparte, y `version` en cada fila del registro de episodios (REQ-012, REQ-054)
+- [x] T4 — Estado JSON y costes: reintento, «roto» frente a «vacío» en `cooldown.json`, `no_data`, `test-window stop --at` y `remove`, poda, arnés aparte, y `version` en cada fila del registro de episodios (REQ-012, REQ-054)
   - Files or modules: src/local_delegate/json_state.py, src/local_delegate/cooldown.py, src/local_delegate/recompute.py, src/local_delegate/pricing.py, src/local_delegate/test_windows.py, src/local_delegate/cli.py, src/local_delegate/residency.py, src/local_delegate/benchmark.py, src/local_delegate/resources/i18n/es/cli.json, src/local_delegate/resources/i18n/en/cli.json, tests/test_state_and_cost_defects.py
   - Verification: tests/test_state_and_cost_defects.py (contrato nuevo de `json_state` que no rompe a quien lo llama hoy: una función aparte avisa si el fichero está roto; cada fila nueva de `cooldown-events.jsonl` lleva `version`); tests/test_test_windows.py y tests/test_test_windows_cli.py intactos. La parte de `inflight.json` (`server.py`) NO es de esta tarea: es de T11. La lectura propia de `hook_common.py` (`cooldown.json`, stdlib) se deja como está y se anota en el commit
   - Agente: Sonnet/medium — defectos localizados con causa y fichero
@@ -161,7 +161,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — el diseño está fijado en la investigación; la medición de ruido decide el ajuste
   - Estimación: 6 h
   - Depends on: T5
-- [ ] T8 — `doctor` y sondas: `display_url`, «JSON ilegible», aviso de `http`, binario desde `cmd`, `trust_env=False` en todos los clientes salvo los de `server.py` (T11), test que recorre el código y aviso de proxy (REQ-013, REQ-014)
+- [x] T8 — `doctor` y sondas: `display_url`, «JSON ilegible», aviso de `http`, binario desde `cmd`, `trust_env=False` en todos los clientes salvo los de `server.py` (T11), test que recorre el código y aviso de proxy (REQ-013, REQ-014)
   - Files or modules: src/local_delegate/config.py, src/local_delegate/checks.py, src/local_delegate/doctor.py, src/local_delegate/probes.py, src/local_delegate/llamaswap_api.py, src/local_delegate/concurrency.py, src/local_delegate/web/metrics.py, src/local_delegate/benchmark.py, src/local_delegate/daemon.py, src/local_delegate/autostart.py, src/local_delegate/desktop_bridge.py, src/local_delegate/cli.py, src/local_delegate/resources/i18n/es/doctor.json, src/local_delegate/resources/i18n/en/doctor.json, tests/test_doctor_defects.py, tests/test_no_env_proxy.py
   - Verification: tests nuevos; `tests/test_no_env_proxy.py` recorre `src/` y falla ante cualquier `httpx2.Client`, `AsyncClient`, `get` o `post` sin `trust_env=False` (única excepción provisional: `server.py`, que T11 quita); `grep -n "httpx\.\|Client(\|AsyncClient(" -r src/` no deja clientes fuera de la lista de REQ-014; `local-delegate doctor` real sin URL con credenciales en la salida
   - Decidido 2026-11-29 (opción 1, sin variable nueva): «Proxy del entorno para llegar al backend»
@@ -632,6 +632,12 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Haiku/low — lista mecánica
   - Estimación: 1 h
   - Depends on: T66, T72
+- [ ] T83 — `doctor` y el resto de la CLI imprimen enteros aunque la salida vaya a una tubería cp1252 (#743, REQ-013)
+  - Files or modules: src/local_delegate/cli.py, tests/test_cli_output_encoding.py
+  - Verification: test que lanza `doctor` con `PYTHONIOENCODING` sin fijar y `stdout` cp1252 redirigido, sin `UnicodeEncodeError`; `local-delegate doctor > fichero` real en esta PC
+  - Agente: Sonnet/low — arreglo pequeño y mecánico con test claro
+  - Estimación: 1 h
+  - Depends on: T8
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
   - Verification: cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` en un commit aparte solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)
