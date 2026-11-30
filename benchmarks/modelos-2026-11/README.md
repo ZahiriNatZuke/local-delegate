@@ -116,7 +116,7 @@ calidad y 1 por caso techo); en `code` el control tarda ~38 s por llamada.
 ```powershell
 uv run local-delegate benchmark --endpoint $EP --model $M --label $M `
   --cases benchmarks\catalogo-2026-09\cases.json --role $R --runs 1 `
-  --probe-process llama-server --output "$D\results\resources-$M.jsonl"
+  --probe-process llama-server.exe --output "$D\results\resources-$M.jsonl"
 ```
 
 (`--label` tiene que ser el alias: `verdict.py` empareja por él. Hacer lo mismo con el control.)

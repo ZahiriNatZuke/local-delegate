@@ -271,7 +271,10 @@ Yohan pidió pausar el plan tras T70 sin mezclar el PR (abierto y en verde) y se
 empezando por el laboratorio de modelos (T77 preparado, corridas en T78). Antes de correr, decidir qué
 candidatos: la propuesta es dejar fuera `code` (Inkling 2 Mini se midió el 2026-11-29) y probar
 Gemma 4 E4B y Ministral 3 8B en `mechanical`, Qwen3.8 27B y Nemotron 3.5 Lightning en `long` y Gemma
-4 12B en `vision` (provisional: 2 casos); unos 50 GiB y 2–3 h de GPU. Pendiente de su visto bueno.
+4 12B en `vision` (provisional: 2 casos); unos 50 GiB y 2–3 h de GPU. **Aprobado por Yohan el
+2026-11-30 a las 19:20 (UY), «Sí, el recorte tal cual»**: alias `gemma4-e4b-mech`, `ministral3-8b-mech`,
+`qwen38-27b-long`, `nemotron35-lightning-long` y `gemma4-12b-vision` (44 GiB de descarga), con los
+controles `gemma3-4b`, `gemma4-26b-a4b` y `qwen36-35b-a3b-vision`.
 
 Tras definir los modelos, dos arreglos del panel que pidió: el modelo de `vision` aparece «sin rol»
 (T93) y la fila de la cola de delegaciones se corta con nombres largos y varias tools (T94: ajuste

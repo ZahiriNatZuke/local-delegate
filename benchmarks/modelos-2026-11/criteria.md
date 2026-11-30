@@ -22,7 +22,7 @@ actual se queda: el cambio exige pruebas, quedarse no (carga asimétrica de la p
   llamada de cada tanda es en frío: se registra pero no cuenta para la latencia.
 - El control (modelo actual del rol) se corre **con el mismo script, el mismo corpus y el mismo día** que
   cada candidato. Un candidato no se compara con cifras de otra jornada.
-- Recursos: pico de VRAM y de RAM del host con `local-delegate benchmark --probe-process llama-server` sobre
+- Recursos: pico de VRAM y de RAM del host con `local-delegate benchmark --probe-process llama-server.exe` sobre
   los casos del rol, **con el navegador abierto** (la PC es compartida). Son los datos del filtro G1.
 
 ## Filtros (todos obligatorios; si falla uno, el candidato queda fuera aunque la calidad sea mejor)

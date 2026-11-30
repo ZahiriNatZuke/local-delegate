@@ -9,7 +9,7 @@ The thresholds are `rules.json` (the same numbers as `criteria.md`, written befo
                         [--sheet-dir D --key-dir K]  [--output verdict.json]
 
 `--results` are the JSONL of `run_candidate.py`; `--resources` are the JSONL of
-`local-delegate benchmark --probe-process llama-server` (rows with `label` and `resources`).
+`local-delegate benchmark --probe-process llama-server.exe` (rows with `label` and `resources`).
 Sizes are compared in GiB (2**30 bytes).
 """
 

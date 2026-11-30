@@ -698,7 +698,12 @@ def list_processes() -> dict[int, str]:
 
 
 def find_pids(name: str, lister: Callable[[], dict[int, str]] = list_processes) -> list[int]:
-    return sorted(pid for pid, image in lister().items() if image.casefold() == name.casefold())
+    # Windows lists image names with their extension: `llama-server` alone never matched and the
+    # whole batch was annulled with zero samples and no warning (#747).
+    wanted = {name.casefold()}
+    if not Path(name).suffix:
+        wanted.add(f"{name}.exe".casefold())
+    return sorted(pid for pid, image in lister().items() if image.casefold() in wanted)
 
 
 def read_process_memory(pid: int) -> tuple[int, int] | None:
