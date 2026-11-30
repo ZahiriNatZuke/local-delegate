@@ -560,7 +560,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — correr la herramienta, clasificar su salida (con `local_lint_summary`) y arreglar; va sola entre las tareas de código porque toca muchos ficheros de `src/`
   - Estimación: 8 h
   - Depends on: T30, T49 a T60, T63 a T69, T71 a T79, T83
-- [ ] T71 — Evaluación a ciegas de commits Inkling frente al 26B con umbral previo (REQ-093)
+- [x] T71 — Evaluación a ciegas de commits Inkling frente al 26B con umbral previo (REQ-093)
   - Files or modules: benchmarks/commits-2026-11/, scripts/pair_sheet.py (solo si hace falta un modo nuevo), tests/test_pair_sheet.py
   - Verification: criterio escrito antes; hoja ciega; corridas reales en T78; veredicto
   - Decidido 2026-11-29 (opción 1): «Commits: qué se evalúa»

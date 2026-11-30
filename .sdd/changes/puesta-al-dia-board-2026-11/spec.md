@@ -483,7 +483,7 @@ en inglés) si conserva el criterio observable.
   - Request: derived: Yohan decidió el 2026-11-29 la pasada con arreglos y un job de CI que corre en cada PR sin bloquear
   - Verify: cmd `bash ~/.claude/scripts/pesado.sh uvx basedpyright@1.40.2 src/` sin errores sin justificar, `tests/test_ci_gate.py` y `scripts/ci_gate.py` intactos, y `gh pr checks` muestra el workflow `typecheck` en verde sin que figure entre los exigidos
 - **REQ-093** — Evaluación a ciegas de mensajes de commit `inkling2-mini` frente a `gemma4-26b-a4b`
-  con el umbral escrito en `benchmarks/commits-2026-11/criterio.md` antes de la primera corrida; el
+  con el umbral escrito en `benchmarks/commits-2026-11/criteria.md` antes de la primera corrida; el
   modelo por defecto de `local_commit_msg` solo cambia si el 26B gana según ese umbral.
   - Request: derived: la tarjeta, con la premisa actualizada a la 0.56.0
   - Verify: review del veredicto y, si cambia, test tests/test_commit_role.py
