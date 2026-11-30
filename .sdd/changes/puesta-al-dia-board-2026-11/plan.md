@@ -600,7 +600,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — hook nuevo sobre la mecánica existente
   - Estimación: 6 h
   - Depends on: T22, T24, T69
-- [ ] T77 — Laboratorio de modelos nuevos por rol (REQ-101)
+- [x] T77 — Laboratorio de modelos nuevos por rol (REQ-101)
   - Files or modules: benchmarks/modelos-2026-11/, scripts/ (solo configuración de candidatos)
   - Verification: veredicto con datos; las descargas y corridas las hace la sesión principal en T78
   - Agente: Sonnet/medium — preparar candidatos, corpus y criterio
