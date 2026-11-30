@@ -144,7 +144,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — defectos localizados con causa y fichero
   - Estimación: 5,5 h
   - Depends on: none
-- [ ] T5 — Grupo B: `plan_call` común para summarize, lint_summary y explain_code (REQ-002)
+- [x] T5 — Grupo B: `plan_call` común para summarize, lint_summary y explain_code (REQ-002)
   - Files or modules: src/local_delegate/budget.py, src/local_delegate/sections.py, src/local_delegate/server.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_budget_plan.py
   - Verification: tests/test_budget_plan.py (CHANGELOG sintético de 100 secciones con `max_words=40`, pregunta de 5 000 caracteres, fichero de 400 KB con un identificador); tests/test_summarize_word_budget.py intacto; batería sin presupuesto incumplido
   - Decidido 2026-11-29 (opción 1): «Qué hacer cuando el reparto de palabras es imposible»
@@ -176,7 +176,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — regla definida en la investigación
   - Estimación: 5 h
   - Depends on: T7
-- [ ] T10 — Panel, hooks y mod: `compare_digest`, `Origin`, banda de `record-read`, ruta normalizada, 8 KB, plazos, `./null`, espejo JS, latido, token del panel (REQ-016, REQ-017)
+- [x] T10 — Panel, hooks y mod: `compare_digest`, `Origin`, banda de `record-read`, ruta normalizada, 8 KB, plazos, `./null`, espejo JS, latido, token del panel (REQ-016, REQ-017)
   - Files or modules: src/local_delegate/web/auth.py, src/local_delegate/web/metrics.py, src/local_delegate/hook_entry.py, src/local_delegate/resources/hooks/suggest_delegate_read.py, src/local_delegate/resources/hooks/read_classifier.py, src/local_delegate/resources/hooks/hook_common.py, src/local_delegate/resources/claude-plugin/local-delegate/mod/read.js, src/local_delegate/resources/claude-plugin/local-delegate/mod/status.js, src/local_delegate/resources/claude-plugin/local-delegate/mod/commands.js, src/local_delegate/resources/claude-plugin/local-delegate/mod/common.js, src/local_delegate/resources/claude-plugin/local-delegate/register.js, tests/test_mod_static.py, tests/test_panel_hooks_mod_defects.py
   - Verification: tests nuevos y tests/test_web_auth.py intacto; el panel abre en local y por la tailnet (`https://*.ts.net`) en T29
   - Decidido 2026-11-29 (opción 1): «Token del panel hacia quien escuche en 127.0.0.1:9393»
@@ -282,7 +282,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — diseño entre cuatro clientes con riesgo medio-alto
   - Estimación: 8 h
   - Depends on: T19, T23
-- [ ] T26 — Turno común con tope de equidad, encendido por defecto y apagable en la config (REQ-028)
+- [x] T26 — Turno común con tope de equidad, encendido por defecto y apagable en la config (REQ-028)
   - Files or modules: src/local_delegate/turn.py, src/local_delegate/web/turn_api.py, src/local_delegate/config.py, tests/test_turn_fairness.py
   - Verification: tests/test_turn_fairness.py (ninguna llamada pasa el tope de 2 adelantos seguidos y 30 s extra; adelanto con modelo cargado; con el ajuste apagado el reparto es el de la 0.56.0); tests del turno existentes intactos
   - Decidido 2026-11-29 (opción 1, encendido por defecto con tope y ajuste para apagarlo): «Turno común»
