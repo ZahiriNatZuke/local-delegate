@@ -870,16 +870,25 @@ def _pairs(log_dir: Path) -> list[tuple[Path, Path]]:
     return pairs
 
 
+#: Old files a reader still needs even when the new one exists: `scripts/measure_cooldown.py`
+#: reads both cooldown event logs for the P-4 cut of 2026-12-14, so archiving the old one would
+#: drop its episodes from the measurement. Leave it out until that script is retired.
+STILL_READ = frozenset({"enfriamiento-eventos.jsonl"})
+
+
 def leftovers(log_dir: Path) -> list[tuple[Path, int]]:
     """The old-named files in `log_dir` whose new file already exists, with their size in bytes.
 
-    Raises `OSError` if the folder cannot be listed; a file that vanishes meanwhile is skipped.
+    Files in `STILL_READ` are never listed. Raises `OSError` if the folder cannot be listed; a file
+    that vanishes meanwhile is skipped.
     """
     log_dir = Path(log_dir)
     if not log_dir.is_dir():
         return []
     found: list[tuple[Path, int]] = []
     for old, new in _pairs(log_dir):
+        if old.name in STILL_READ:
+            continue
         try:
             if old.is_file() and new.is_file():
                 found.append((old, old.stat().st_size))

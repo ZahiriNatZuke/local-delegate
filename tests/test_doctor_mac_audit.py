@@ -250,10 +250,11 @@ def test_leftovers_with_their_new_file_warn_with_size_and_command(tmp_path):
         OLD_COST,
         OLD_COOL,
         f"{OLD_COOL}.lock",
-        OLD_EVENTS,
     ):
         assert name in result.detail
-    assert "3,0 MB" in result.detail  # the events file, in the person's units
+    # The old cooldown events log is still read by the P-4 measurement: never a leftover.
+    assert OLD_EVENTS not in result.detail
+    assert "2,0 KB" in result.detail  # in the person's units
     assert "local-delegate doctor --archive-legacy" in result.fix_hint
     assert "no borra nada" in result.fix_hint
 
@@ -459,3 +460,13 @@ def test_the_launch_agent_logs_go_to_their_own_log_folder(tmp_path):
     assert f"<string>{logs}/local-delegate.log</string>" in text
     assert f"<string>{logs}/local-delegate.err</string>" in text
     assert text.count("<key>Standard") == 2  # both outputs, and only into that folder
+
+
+def test_the_old_cooldown_events_log_is_never_a_leftover_while_measure_cooldown_reads_it(tmp_path):
+    # P-4 (cut on 2026-12-14) reads both cooldown event logs: archiving the old one drops episodes.
+    _write(tmp_path / OLD_EVENTS, 10)
+    _write(tmp_path / NEW_EVENTS, 10)
+    assert legacy_names.leftovers(tmp_path) == []
+    _folder, moved, _failed = legacy_names.archive_leftovers(tmp_path, stamp="p4")
+    assert moved == []
+    assert (tmp_path / OLD_EVENTS).is_file()
