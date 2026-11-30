@@ -2771,6 +2771,7 @@ def _new_turn() -> turn.Turn:
         turn_max_s=config.TURN_MAX_S,
         on_tick=_refresh_topology,
         yield_s=config.TURN_YIELD_S,
+        overtake=turn.Overtake.from_config(),
     )
 
 

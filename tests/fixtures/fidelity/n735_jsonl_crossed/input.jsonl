@@ -1,0 +1,2 @@
+{"n_prompt": 512, "n_gen": 0, "avg_ts": 1234.5, "stddev_ts": 10.2}
+{"n_prompt": 0, "n_gen": 128, "avg_ts": 88.2, "stddev_ts": 1.4}
