@@ -343,9 +343,9 @@ def test_no_answer_of_the_gate_is_flagged():
 
 
 ROOT = Path(__file__).parent.parent
-# `_Sidebar.md` is a menu of links, not prose.
+# `_Sidebar.md` (and its English twin) is a menu of links, not prose.
 SELF_COPY_FILES = [
-    p for p in sorted((ROOT / "docs" / "wiki").glob("*.md")) if p.name != "_Sidebar.md"
+    p for p in sorted((ROOT / "docs" / "wiki").glob("*.md")) if not p.name.startswith("_Sidebar")
 ] + [ROOT / "CHANGELOG.md"]
 
 
