@@ -33,6 +33,10 @@ BRIDGE_SUBCOMMAND = "desktop-bridge"
 EXECUTABLE_NAME = "local-delegate"
 MAX_BACKUPS = 3
 BACKUP_SUFFIX = ".local-delegate.bak"
+#: La copia del fichero con la entrada ajena que se reemplazó (puede llevar su token). Nombre
+#: fijo: la rotación de `BACKUP_SUFFIX` la movería a `.bak.1`, `.bak.2`… y el aviso que se dio y
+#: el estado guardado apuntarían a un fichero que ya no se llama así.
+FOREIGN_BACKUP_SUFFIX = ".local-delegate.foreign.bak"
 
 # `Bearer <algo>` donde <algo> no es una referencia `${…}`: un token escrito tal cual.
 _LITERAL_BEARER = re.compile(r"Bearer\s+(?!\$\{)\S+", re.IGNORECASE)
@@ -115,8 +119,9 @@ def _backup_names(path: Path) -> list[Path]:
 
 
 def backups(path: Path) -> list[Path]:
-    """Las copias que existen, de la más reciente a la más vieja."""
-    return [name for name in _backup_names(path) if name.exists()]
+    """Las copias que existen: primero la de la entrada ajena reemplazada, luego las rotadas."""
+    names = [path.with_name(path.name + FOREIGN_BACKUP_SUFFIX), *_backup_names(path)]
+    return [name for name in names if name.exists()]
 
 
 def _backup(path: Path) -> Path:
@@ -168,6 +173,9 @@ def write_entry(
         raise ForeignEntryError(i18n.t("bridge.config.foreign_entry", path=path, key=ENTRY_KEY))
 
     backup = _backup(path)
+    if foreign:
+        backup = path.with_name(path.name + FOREIGN_BACKUP_SUFFIX)
+        backup.write_bytes(path.read_bytes())
     servers = dict(servers)
     servers[ENTRY_KEY] = wanted
     data["mcpServers"] = servers

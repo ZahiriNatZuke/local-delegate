@@ -12,6 +12,7 @@ Shape::
       "claude_delivery_explicit": true,            # optional, see below
       "version": "<package version that wrote it>",
       "updated_at": "<ISO 8601>",
+      "first_at": "<ISO 8601>",                    # first install ever; ``save`` never moves it later
       "pieces": {"plugin": {"at": "…", …}, "marketplace": {…}, "desktop_entry": {…}}
     }
 
@@ -70,8 +71,42 @@ def save(home: Path, state: dict, data_dir: Path | None = None) -> Path | None:
     target = path(home, data_dir)
     if target is None:
         return None
-    write_json_atomic(target, state)
+    write_json_atomic(target, with_first_at(state, _stored_first_at(target)))
     return target
+
+
+def _stored_first_at(target: Path) -> str | None:
+    """The ``first_at`` of the file already on disk, or ``None`` when there is none to read."""
+    try:
+        data = json.loads(target.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    value = data.get("first_at") if isinstance(data, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
+def _legacy_first_at(state: dict) -> str | None:
+    """Best guess for a state written before ``first_at``: its oldest recorded instant."""
+    found = []
+    pieces = state.get("pieces")
+    for entry in pieces.values() if isinstance(pieces, dict) else ():
+        if isinstance(entry, dict) and isinstance(entry.get("at"), str):
+            found.append(entry["at"])
+    if isinstance(state.get("updated_at"), str):
+        found.append(state["updated_at"])
+    return min(found) if found else None
+
+
+def with_first_at(state: dict, stored: str | None = None) -> dict:
+    """A copy of ``state`` whose ``first_at`` is the oldest instant known (REQ-020).
+
+    ``install`` rewrites ``updated_at`` and each piece's ``at`` on every run, so they say when it
+    last ran, not when it first did. ``first_at`` keeps the first one: the earliest of the state's
+    own, the one already on disk and, for a state from before the field, its oldest record.
+    """
+    candidates = [v for v in (state.get("first_at"), stored) if isinstance(v, str) and v]
+    first = min(candidates) if candidates else _legacy_first_at(state) or now_iso()
+    return {**state, "first_at": first}
 
 
 def write_json_atomic(target: Path, data: dict) -> None:
@@ -89,6 +124,7 @@ def new_state(delivery: str, version: str, *, now: str | None = None) -> dict:
         "claude_delivery": delivery,
         "version": version,
         "updated_at": now or now_iso(),
+        "first_at": now or now_iso(),
         "pieces": {},
     }
 

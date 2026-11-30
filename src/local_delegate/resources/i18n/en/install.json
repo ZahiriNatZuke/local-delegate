@@ -1,5 +1,6 @@
 {
   "install.action_error": "    ERROR: {detail}",
+  "install.action_skipped": "    skipped: its copy failed ({path})",
   "install.agents.catalog": "**Catalog of `local_*` tools (MCP `local-delegate`, {n} tools):** {listing}.\n\n{rule}",
   "install.agents.catalog_action.inserted": "inserted",
   "install.agents.catalog_action.replaced": "replaced",

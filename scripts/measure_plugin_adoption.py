@@ -46,7 +46,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from local_delegate import attribution, config, cost, i18n, test_windows
+from local_delegate import attribution, config, cost, i18n, install_state, test_windows
 from local_delegate.resources.hooks import hook_common
 
 #: Desde aquí hay `tool_use_id` en el log de uso (REQ-024).
@@ -362,7 +362,9 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--log-dir", type=Path, default=Path(config.LOG_DIR))
     ap.add_argument("--projects", type=Path, default=Path.home() / ".claude" / "projects")
-    ap.add_argument("--install", help="install instant of 0.40.0 (ISO 8601)")
+    ap.add_argument(
+        "--install", help="install instant (ISO 8601); by default `first_at` of install-state.json"
+    )
     ap.add_argument("--since", help="start of the base; never before 2026-10-08")
     ap.add_argument("--now", help="the measurement's 'now' (ISO 8601); the real one by default")
     own = ap.add_mutually_exclusive_group()
@@ -382,8 +384,17 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return ap.parse_args(argv)
 
 
+def stored_install_instant(log_dir: Path) -> str | None:
+    """``first_at`` of ``install-state.json`` in ``log_dir``: the first install, not the last."""
+    state = install_state.load(Path.home(), log_dir)
+    value = state.get("first_at") if isinstance(state, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
+    if not args.install:
+        args.install = stored_install_instant(args.log_dir)
     now = test_windows.parse_instant(args.now) if args.now else datetime.now(UTC)
     since = test_windows.parse_instant(args.since) if args.since else BASE_START
     install = test_windows.parse_instant(args.install) if args.install else None

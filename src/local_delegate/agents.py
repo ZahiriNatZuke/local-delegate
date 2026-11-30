@@ -242,7 +242,7 @@ def pending(
     for path in sorted(agents_dir.glob("*.md")):
         try:
             original = path.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
         updated, added, action = process(original, catalog, lang)
         if updated != original:

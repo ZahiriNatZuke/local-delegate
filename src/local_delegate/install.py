@@ -218,6 +218,38 @@ def default_python() -> str:
     return "python" if sys.platform == "win32" else "python3"
 
 
+def installed_python(home: Path) -> str | None:
+    """The interpreter the installed hooks run with (``--python`` of the install), or ``None``.
+
+    Read from the hooks of ours in ``settings.json``, then from Codex's ``hooks.json``: what is on
+    disk is what runs, so ``update`` repairs with it instead of putting ``python`` back. ``None``
+    when no hook of ours is installed.
+    """
+    marker = f"hooks/{HOOKS_SUBDIR}/"
+    hooks = _read_json(home / ".claude" / "settings.json").get("hooks")
+    for groups in hooks.values() if isinstance(hooks, dict) else ():
+        for group in groups if isinstance(groups, list) else ():
+            for hook in group.get("hooks", []) if isinstance(group, dict) else ():
+                command = hook.get("command") if isinstance(hook, dict) else None
+                if not isinstance(command, str) or hook.get("args"):
+                    continue
+                text = command.replace("\\", "/")
+                at = text.find(marker)
+                quote = text.rfind('"', 0, at) if at > 0 else -1
+                exe = text[:quote].strip() if quote > 0 else ""
+                if len(exe) >= 2 and exe[0] == exe[-1] == '"':
+                    exe = exe[1:-1]
+                if exe:
+                    return exe
+    codex_hooks = _sibling("codex_hooks")
+    data = _read_json(home / ".codex" / codex_hooks.HOOKS_FILE_NAME).get("hooks")
+    for groups in data.values() if isinstance(data, dict) else ():
+        for group in groups if isinstance(groups, list) else ():
+            if codex_hooks.our_name(group) is not None:
+                return codex_hooks.python_of(group)
+    return None
+
+
 def _shell_exe(python_exe: str) -> str:
     """The interpreter as the first word of a hook command, safe for the shell that runs it.
 
@@ -251,6 +283,9 @@ class Action:
     # que revisar el plan antes de aplicarlo no habría avisado de nada. Un resumen dice cuántas
     # cosas se escriben; esto dice **qué** se escribe, que es lo único revisable.
     literal: str = ""
+    # Una copia de la que depende esta acción (la carpeta de los hooks, para su registro): si esa
+    # copia falló, `apply` no ejecuta esta, porque dejaría registrado lo que no existe.
+    needs: Path | None = None
 
     def describe(self) -> str:
         return f"[{self.kind}] {self.target} — {self.detail}"
@@ -1557,6 +1592,17 @@ def existing_header(home: Path, target: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def has_literal_token(entry: dict) -> bool:
+    """True when ``entry`` carries an ``Authorization`` value that is not a variable reference.
+
+    A literal token must never travel on a command line (``claude mcp add-json``, ``opencode mcp
+    add --header``): other users' ``ps`` and the shell history would see it. Such an entry is
+    written to the client's file instead.
+    """
+    value = (entry.get("headers") or {}).get("Authorization")
+    return isinstance(value, str) and bool(value) and _REFERENCE_RE.match(value) is None
+
+
 def _with_header(entry: dict, header: str | None) -> dict:
     """``entry`` con la cabecera conservada. Una entrada que no es HTTP se devuelve intacta."""
     if not header or entry.get("type") not in ("http", "remote"):
@@ -1924,7 +1970,7 @@ def read_opencode_config(path: Path) -> tuple[dict | None, str | None]:
     try:
         data = json.loads(strip_jsonc(text))
     except ValueError as exc:
-        return None, t("install.opencode.invalid_json_path", path=path, reason=exc.msg)
+        return None, t("install.opencode.invalid_json_path", path=path, reason=_json_reason(exc))
     if isinstance(data, dict):
         return data, None
     return None, t("install.opencode.not_an_object_path", path=path)
@@ -2613,11 +2659,42 @@ def _revert_agents_action(opts: Options, agents_dir: Path, piece: dict) -> Actio
     return Action("agents", agents_dir, t("plugin_install.agents.revert_plan", n=len(files)), _run)
 
 
+def _swap_tree(src: Path, dst: Path, *, ignore=None, finish=None) -> None:
+    """Copia ``src`` a ``dst`` sin dejar a ``dst`` a medias si algo falla.
+
+    Se copia a una carpeta hermana (`<dst>.new`), se completa con ``finish(carpeta)`` y solo
+    entonces se intercambian: lo viejo pasa a `<dst>.old` y se borra al final. Si la copia falla,
+    ``dst`` queda como estaba; si falla el intercambio, se devuelve lo viejo a su sitio.
+    """
+    fresh = dst.with_name(dst.name + ".new")
+    old = dst.with_name(dst.name + ".old")
+    for leftover in (fresh, old):
+        if leftover.exists():
+            shutil.rmtree(leftover)
+    try:
+        shutil.copytree(src, fresh, ignore=ignore)
+        if finish is not None:
+            finish(fresh)
+    except BaseException:
+        shutil.rmtree(fresh, ignore_errors=True)
+        raise
+    moved = False
+    try:
+        if dst.exists():
+            dst.rename(old)
+            moved = True
+        fresh.rename(dst)
+    except BaseException:
+        if moved and not dst.exists():
+            old.rename(dst)
+        shutil.rmtree(fresh, ignore_errors=True)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
+
+
 def _copy_tree_action(src: Path, dst: Path, detail: str) -> Action:
     def _run() -> str:
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(src, dst)
+        _swap_tree(src, dst)
         return t("install.copied", path=dst)
 
     return Action("copy", dst, detail, _run)
@@ -2634,10 +2711,14 @@ def _copy_skill_action(dst: Path, lang: str, detail: str) -> Action:
     src = resources_dir() / "skills" / SKILL_NAME
 
     def _run() -> str:
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(src, dst, ignore=shutil.ignore_patterns(*_LOCALIZED_VARIANTS))
-        (dst / "SKILL.md").write_bytes(skill_source(lang).read_bytes())
+        _swap_tree(
+            src,
+            dst,
+            ignore=shutil.ignore_patterns(*_LOCALIZED_VARIANTS),
+            finish=lambda folder: (folder / "SKILL.md").write_bytes(
+                skill_source(lang).read_bytes()
+            ),
+        )
         return t("install.copied", path=dst)
 
     return Action("copy", dst, detail, _run)
@@ -2725,6 +2806,7 @@ def _settings_hook_actions(opts: Options, claude: Path, warning: str | None) -> 
                 f"{e}{'/' + m if m else ''}: {json.dumps(c, ensure_ascii=False)}"
                 for e, m, c in entries
             ),
+            needs=hooks_dst,
         )
     )
     return actions
@@ -2775,9 +2857,7 @@ def _revert_to_settings_action(opts: Options, claude: Path) -> Action:
 
     def _restore(read_hook_enabled: bool) -> None:
         hooks_dst = claude / "hooks" / HOOKS_SUBDIR
-        if hooks_dst.exists():
-            shutil.rmtree(hooks_dst)
-        shutil.copytree(resources_dir() / "hooks", hooks_dst)
+        _swap_tree(resources_dir() / "hooks", hooks_dst)
         read_hook = (read_hook_enabled or opts.enable_read_hook) and not opts.disable_read_hook
         _register_settings_hooks(
             claude, _settings_hook_entries(hooks_dst, opts.python_exe, read_hook)
@@ -3039,6 +3119,18 @@ def desktop_executable(opts: Options) -> Path:
     return Path(sysconfig.get_path("scripts")) / name
 
 
+def desktop_unstable_reason(opts: Options) -> str | None:
+    """Why the running environment must not be written into the Desktop entry, or ``None``.
+
+    The entry outlives this process, so it cannot point into uv's cache (``uvx``), a checkout
+    (editable install) or a plain venv: the same rule as the plugin's hooks
+    (``claude_plugin.resolve_ld_bin``). An executable given in the options is the caller's choice.
+    """
+    if opts.desktop_executable is not None:
+        return None
+    return _sibling("claude_plugin").resolve_ld_bin().reason
+
+
 def desktop_config_path(opts: Options) -> Path:
     """`claude_desktop_config.json`: `%APPDATA%`, or the simulated HOME's own `AppData/Roaming`."""
     from . import desktop_config
@@ -3060,6 +3152,9 @@ def _desktop_action(opts: Options) -> Action:
     executable = desktop_executable(opts)
 
     def _run() -> str:
+        unstable = desktop_unstable_reason(opts)
+        if unstable:
+            return t("plugin_install.desktop.unstable_env", reason=unstable)
         state = install_state.load(opts.home, opts.data_dir)
         recorded = install_state.piece(state, "desktop_entry")
         result = desktop_config.write_entry(
@@ -3286,7 +3381,7 @@ def _register_claude_mcp(opts: Options, entry: dict) -> str:
     Se prefiere la CLI porque `~/.claude.json` es un archivo grande y vivo (estado de
     sesiones): que lo escriba el propio cliente evita pisar cambios concurrentes.
     """
-    if opts.use_cli and shutil.which("claude"):
+    if opts.use_cli and not has_literal_token(entry) and shutil.which("claude"):
         try:
             subprocess.run(
                 ["claude", "mcp", "remove", "--scope", "user", SERVER_NAME],
@@ -3335,6 +3430,14 @@ def _register_claude_mcp(opts: Options, entry: dict) -> str:
 # aviso, no un fallo: el resto de componentes sí se instala y el exit code no sube (ver `apply`).
 
 
+def _json_reason(exc: ValueError) -> str:
+    """El motivo de un JSON ilegible: `JSONDecodeError.msg`, o el texto de un `ValueError` genérico.
+
+    Un número de más de 4300 cifras no da `JSONDecodeError` sino un `ValueError` sin `.msg`.
+    """
+    return getattr(exc, "msg", None) or str(exc)
+
+
 def _read_opencode_config(path: Path) -> tuple[str, str | None]:
     """(contenido, motivo por el que no se pudo leer).
 
@@ -3373,7 +3476,7 @@ def _reason_not_to_write(text: str) -> str | None:
     try:
         data = json.loads(clean)
     except ValueError as exc:
-        return t("install.opencode.invalid_json", reason=exc.msg)
+        return t("install.opencode.invalid_json", reason=_json_reason(exc))
     if not isinstance(data, dict):
         return t("install.opencode.not_an_object")
     if not isinstance(data.get("mcp", {}), dict):
@@ -3427,7 +3530,12 @@ def _register_opencode_mcp(opts: Options, entry: dict) -> str:
     el fichero no se puede reescribir se avisa y la entrada anterior, con su plazo, queda intacta.
     """
     has_timeout = any(k in entry for k in TIMEOUT_KEYS["opencode"])
-    if opts.use_cli and not has_timeout and shutil.which("opencode"):
+    if (
+        opts.use_cli
+        and not has_timeout
+        and not has_literal_token(entry)
+        and shutil.which("opencode")
+    ):
         try:
             done = subprocess.run(
                 ["opencode", *opencode_mcp_add_args(entry)],
@@ -3781,7 +3889,13 @@ def _unregister_claude_mcp(opts: Options) -> str:
 def apply(actions: list[Action], *, dry_run: bool, out=print) -> int:
     """Ejecuta (o solo describe) las acciones. Devuelve el número de fallos."""
     failures = 0
+    failed_copies: set[Path] = set()
     for action in actions:
+        if action.needs is not None and action.needs in failed_copies:
+            failures += 1
+            out(action.describe())
+            out(t("install.action_skipped", path=action.needs))
+            continue
         if dry_run:
             out(f"[dry-run] {action.describe()}")
             # El literal SOLO aquí: al aplicar de verdad, la salida ya la escribe `action.run()`
@@ -3795,6 +3909,8 @@ def apply(actions: list[Action], *, dry_run: bool, out=print) -> int:
             result = action.run() if callable(action.run) else None
         except Exception as exc:  # una acción fallida no debe abortar el resto
             failures += 1
+            if action.kind == "copy" and isinstance(action.target, Path):
+                failed_copies.add(action.target)
             out(t("install.action_error", detail=exc))
             continue
         if result:

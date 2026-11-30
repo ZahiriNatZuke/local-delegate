@@ -268,7 +268,7 @@ def install_options(opts: Options) -> install.Options:
         home=opts.home,
         components=set(),
         targets=set(),
-        python_exe=install.default_python(),
+        python_exe=install.installed_python(opts.home) or install.default_python(),
         data_dir=opts.data_dir,
         language_probe=opts.language_probe,
     )
@@ -403,7 +403,7 @@ def repair_install_options(
         "home": opts.home,
         "components": set(components),
         "targets": set(targets),
-        "python_exe": install.default_python(),
+        "python_exe": install.installed_python(opts.home) or install.default_python(),
         # Con un HOME simulado hay que escribir el fichero a mano: el camino por CLI (`claude mcp
         # add-json --scope user`) escribe SIEMPRE en el `~/.claude.json` del usuario real,
         # ignorando `home`. Se descubrió ejecutando `update --home <tmp>` dos veces: la segunda
@@ -646,6 +646,8 @@ def plan_desktop_bridge(opts: Options) -> list[install.Action]:
     if install_state.piece(state, "desktop_entry") is None:
         return []
     install_opts = repair_install_options(opts, components=(), targets=())
+    if install.desktop_unstable_reason(install_opts):
+        return []
     path = install.desktop_config_path(install_opts)
     try:
         data = desktop_config._load(path)

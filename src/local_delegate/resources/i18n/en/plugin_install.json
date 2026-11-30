@@ -3,6 +3,7 @@
   "plugin_install.agents.revert_plan": "undoes what `install --agents` wrote in {n} subagent(s), as the installation state records it",
   "plugin_install.desktop.plan": "`local-delegate` entry of the Claude Desktop chat (`desktop-bridge`) in {path}",
   "plugin_install.desktop.replaced_foreign": "There was a `local-delegate` entry that `install` did not write; it was replaced because `--desktop` asked for it. The old one is in the copy {backup}; if it held a written token, delete it.",
+  "plugin_install.desktop.unstable_env": "The Desktop entry was not written: this `local-delegate` runs from a temporary or development environment ({reason}) that can disappear. Install it with `uv tool install local-delegate-mcp` and run `install --desktop` again.",
   "plugin_install.desktop.up_to_date": "The bridge entry was already up to date.",
   "plugin_install.desktop.written": "Bridge entry written. Restart Claude Desktop so it loads it.",
   "plugin_install.failed": "The plugin delivery stopped at the «{step}» step.",
