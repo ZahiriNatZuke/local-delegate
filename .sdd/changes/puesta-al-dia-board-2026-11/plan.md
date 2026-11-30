@@ -328,7 +328,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — necesita grabar con Playwright además de redactar
   - Estimación: 4 h
   - Depends on: T29
-- [ ] T33 — Wiki entera en inglés con selector de idioma (REQ-039)
+- [x] T33 — Wiki entera en inglés con selector de idioma (REQ-039)
   - Files or modules: docs/wiki/
   - Verification: `scripts/check_bilingual_docs.py` en verde; revisión de tono en una muestra de páginas
   - Decidido 2026-11-29 (opción 1): «Idioma principal del README»
