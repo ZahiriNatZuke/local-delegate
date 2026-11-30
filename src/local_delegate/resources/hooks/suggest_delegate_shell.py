@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -65,54 +64,15 @@ from suggest_delegate_read import (
 # umbral es `bashOutputMaxChars` (por defecto 30000); con 8000 o menos ya la guarda y avisar sería
 # repetir. Un comando que redirige a fichero o pasa por `tee` ya hizo lo que se sugiere.
 
-#: Un comando de tests o de lint que se sugiere volcar a fichero.
-DUMP_HINT_TOOLS = frozenset({"pytest", "jest", "ruff", "eslint", "tsc"})
-DUMP_HINT_PAIRS = frozenset({("cargo", "test"), ("go", "test")})
 #: Si Claude Code guarda la salida a partir de este umbral (o menos), la sugerencia sobra.
 CLAUDE_STORES_OUTPUT_AT = 8000
 DEFAULT_OUTPUT_MAX_CHARS = 30000
 
-_SEPARATORS = re.compile(r"&&|\|\||;|\||\r?\n")
-_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-#: Envoltorios que no cambian cuál es el comando: se saltan para ver el de verdad.
-_WRAPPERS = frozenset(
-    {"uv", "run", "npx", "pnpm", "exec", "dlx", "poetry", "time", "env", "bun", "bunx", "yarn"}
-)
-
-
-def _command_words(segment: str) -> list[str]:
-    words: list[str] = []
-    for raw in segment.split():
-        word = raw.strip("\"'")
-        base = os.path.basename(word.replace("\\", "/")).lower()
-        for suffix in (".exe", ".cmd", ".ps1"):
-            base = base.removesuffix(suffix)
-        words.append(base)
-    return words
-
-
-def known_test_or_lint(command: str) -> bool:
-    """¿Algún tramo del comando arranca (tras envoltorios) con un comando de tests o lint conocido?"""
-    for segment in _SEPARATORS.split(command):
-        words = [w for w in _command_words(segment) if w and not _ASSIGNMENT.match(w)]
-        index = 0
-        while index < len(words):
-            word = words[index]
-            if word in _WRAPPERS or word in {"-m", "bash", "sh"} or word.endswith(".sh"):
-                index += 1
-            elif word in {"python", "python3", "py"} and words[index + 1 : index + 2] == ["-m"]:
-                index += 2
-            else:
-                break
-        head = words[index : index + 2]
-        if head and (head[0] in DUMP_HINT_TOOLS or tuple(head) in DUMP_HINT_PAIRS):
-            return True
-    return False
-
-
-def already_to_a_file(command: str) -> bool:
-    """El comando ya manda la salida a un fichero (redirección o `tee`): no hay nada que sugerir."""
-    return ">" in command or bool(re.search(r"(^|[\s|])tee(\s|$)", command))
+# El reconocimiento del comando vive en `read_classifier`: el hook no trocea comandos por su cuenta.
+DUMP_HINT_TOOLS = read_classifier.DUMP_HINT_TOOLS
+DUMP_HINT_PAIRS = read_classifier.DUMP_HINT_PAIRS
+known_test_or_lint = read_classifier.known_test_or_lint
+already_to_a_file = read_classifier.already_to_a_file
 
 
 def _settings_files(cwd: str) -> list[Path]:

@@ -774,3 +774,51 @@ def prefilter_config(environ=None) -> dict:
         "min_bytes": _suggest_bytes(env),
         "harmless_first": list(HARMLESS_FIRST),
     }
+
+
+# --- Comandos de tests y lint para la sugerencia de volcar a fichero (REQ-023) ----------------
+
+#: Un comando de tests o de lint que se sugiere volcar a fichero.
+DUMP_HINT_TOOLS = frozenset({"pytest", "jest", "ruff", "eslint", "tsc"})
+DUMP_HINT_PAIRS = frozenset({("cargo", "test"), ("go", "test")})
+
+_DUMP_SEPARATORS = re.compile(r"&&|\|\||;|\||\r?\n")
+#: Envoltorios que no cambian cuál es el comando: se saltan para ver el de verdad.
+_DUMP_WRAPPERS = frozenset(
+    {"uv", "run", "npx", "pnpm", "exec", "dlx", "poetry", "time", "env", "bun", "bunx", "yarn"}
+)
+
+
+def _dump_command_words(segment: str) -> list[str]:
+    words: list[str] = []
+    for raw in segment.split():
+        word = raw.strip("\"'")
+        base = os.path.basename(word.replace("\\", "/")).lower()
+        for suffix in (".exe", ".cmd", ".ps1"):
+            base = base.removesuffix(suffix)
+        words.append(base)
+    return words
+
+
+def known_test_or_lint(command: str) -> bool:
+    """¿Algún tramo del comando arranca (tras envoltorios) con un comando de tests o lint conocido?"""
+    for segment in _DUMP_SEPARATORS.split(command):
+        words = [w for w in _dump_command_words(segment) if w and not _ASSIGNMENT.match(w)]
+        index = 0
+        while index < len(words):
+            word = words[index]
+            if word in _DUMP_WRAPPERS or word in {"-m", "bash", "sh"} or word.endswith(".sh"):
+                index += 1
+            elif word in {"python", "python3", "py"} and words[index + 1 : index + 2] == ["-m"]:
+                index += 2
+            else:
+                break
+        head = words[index : index + 2]
+        if head and (head[0] in DUMP_HINT_TOOLS or tuple(head) in DUMP_HINT_PAIRS):
+            return True
+    return False
+
+
+def already_to_a_file(command: str) -> bool:
+    """El comando ya manda la salida a un fichero (redirección o `tee`): no hay nada que sugerir."""
+    return ">" in command or bool(re.search(r"(^|[\s|])tee(\s|$)", command))
