@@ -4,7 +4,8 @@ Sirven para `!local-delegate summarize --path …` en Codex, que ejecuta el coma
 modelo. Llaman al **daemon** por MCP (igual que cualquier cliente), no al backend: así pasan por el
 turno, el log de uso y la contabilidad como cualquier delegación. Imprimen solo el resultado en la
 salida estándar; si la tool devuelve un error o el daemon no está, el mensaje va a la salida de
-errores y el código de salida es 1.
+errores y el código de salida es 1. Sin `--path` y sin datos en la entrada estándar (una consola, o
+ninguna entrada) no se espera nada: el error es claro y el código de salida es 2.
 """
 
 from __future__ import annotations
@@ -106,6 +107,15 @@ def _read_stdin() -> str:
     return sys.stdin.buffer.read().decode("utf-8", errors="replace")
 
 
+def _stdin_is_console_or_missing() -> bool:
+    """Una consola (nadie va a escribir ni a cerrar la entrada) o ninguna entrada: no se lee."""
+    stdin = sys.stdin
+    try:
+        return stdin is None or stdin.isatty()
+    except (AttributeError, ValueError):
+        return True
+
+
 def build_arguments(args: argparse.Namespace, read_stdin: Callable[[], str] = _read_stdin):
     """Los argumentos de la tool, o `None` si no hay entrada (ni `--path` ni stdin con datos)."""
     tool, text_param = TOOLS[args.tool_command]
@@ -113,7 +123,7 @@ def build_arguments(args: argparse.Namespace, read_stdin: Callable[[], str] = _r
     if args.path:
         # El daemon resuelve rutas relativas contra su propio directorio, no contra el nuestro.
         arguments["path"] = str(Path(args.path).expanduser().resolve())
-    elif not sys.stdin.isatty():
+    elif not _stdin_is_console_or_missing():
         text = read_stdin()
         if text.strip():
             arguments[text_param] = text

@@ -256,3 +256,28 @@ def test_real_client_daemon_down_is_exit_1(monkeypatch, out, piped):
     code = cli.run(["summarize", "--path", "x"])
     assert code == 1
     assert f"127.0.0.1:{port}" in out.err
+
+
+class _Console(_Stdin):
+    def isatty(self) -> bool:
+        return True
+
+
+def _must_not_read() -> str:
+    raise AssertionError("the console must not be read")
+
+
+@pytest.mark.parametrize("stdin", [_Console(), None])
+def test_no_path_and_no_usable_stdin_exits_2_without_reading(out, monkeypatch, stdin):
+    """T87, H9: sin `--path`, una consola o ninguna entrada no se lee: error claro y salida 2."""
+    monkeypatch.setattr(cli_tools.sys, "stdin", stdin)
+    caller = FakeCaller()
+    args = cli.build_parser().parse_args(["summarize"])
+
+    assert cli_tools.run(args, caller=caller, read_stdin=_must_not_read) == 2
+    assert caller.calls == []
+    assert i18n.t("cli.tools.no_input") in out.err
+
+
+def test_the_module_docstring_says_exit_2_for_missing_input():
+    assert "es 2" in (cli_tools.__doc__ or "")
