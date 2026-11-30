@@ -732,5 +732,22 @@
   "cli.written": "written: {path}",
   "cli.help.install.codex_direct_tools": "Codex: puts the local-delegate tools in the model's initial list, without tool_search (omit_tools_from = [\"deferred\"]; about 15.8 KB more per turn)",
   "cli.help.install.no_codex_direct_tools": "Codex: puts the local-delegate tools back behind tool_search (removes only \"deferred\" from omit_tools_from)",
-  "cli.install.codex_direct_tools_ignored": "Warning: --codex-direct-tools/--no-codex-direct-tools only changes the Codex MCP entry, which is not written this time; it has no effect."
+  "cli.install.codex_direct_tools_ignored": "Warning: --codex-direct-tools/--no-codex-direct-tools only changes the Codex MCP entry, which is not written this time; it has no effect.",
+  "cli.help.tools.summarize": "Summarizes a file or standard input with the local model (calls the daemon).",
+  "cli.help.tools.summarize._description": "Summarizes with the local model the file in --path or, without it, the text on standard input, and prints only the summary. It calls the daemon like the local_summarize tool: it goes through the turn, the log and the accounting. Meant for `!local-delegate summarize` in Codex.",
+  "cli.help.tools.commit_msg": "Drafts a commit message from a diff (calls the daemon).",
+  "cli.help.tools.commit_msg._description": "Drafts a commit message from the diff in --path or, without it, from standard input (e.g. `git diff --staged | local-delegate commit-msg`). It calls the daemon like the local_commit_msg tool. Always review the message before using it.",
+  "cli.help.tools.lint_summary": "Summarizes lint, test or CI output (calls the daemon).",
+  "cli.help.tools.lint_summary._description": "Summarizes, grouped by file, the log in --path or, without it, the one on standard input. It calls the daemon like the local_lint_summary tool.",
+  "cli.help.tools.path.text": "file to summarize; the daemon reads it server-side (without it, standard input is read)",
+  "cli.help.tools.path.diff": "file with the diff; without it, standard input is read",
+  "cli.help.tools.path.log": "file with the log; without it, standard input is read",
+  "cli.help.tools.max_words": "maximum words of the result (default {default})",
+  "cli.help.tools.focus": "what you care about in the text; the summary prioritizes it",
+  "cli.help.tools.style": "message style: conventional (Conventional Commits) or plain",
+  "cli.tools.no_input": "no input: pass --path or send the text on standard input.",
+  "cli.tools.daemon_down": "the local-delegate daemon does not answer at {url}. Start it with `local-delegate serve` or check `local-delegate doctor`.",
+  "cli.tools.token_rejected": "the daemon rejected the token. Check the {variable} variable (it must be the one the daemon uses).",
+  "cli.tools.http_error": "the daemon answered with HTTP error {status} at {url}. Check `local-delegate doctor`.",
+  "cli.tools.failed": "the daemon at {url} failed: {detail}"
 }

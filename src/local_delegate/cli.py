@@ -25,7 +25,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from . import benchmark, completion, doctor, i18n
+from . import benchmark, cli_tools, completion, doctor, i18n
 from . import llamaswap_config as lc
 from .i18n import t
 from .version import get_version
@@ -1612,6 +1612,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     _add_test_window_parser(sub)
     _add_backend_params_parser(sub)
+    cli_tools.add_parsers(sub)
 
     _add_install_parsers(sub)
     _add_completion_parser(sub)

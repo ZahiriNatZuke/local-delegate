@@ -233,7 +233,7 @@ def test_subcommands_at_every_level(ps_run):
     _, report = ps_run
     root = _texts(report, "dot", "root")
     assert root == _root_subcommands()
-    assert len(root) == 14
+    assert len(root) == 17
     assert "completion" in root
     assert _texts(report, "dot", "root_ba") == ["backend-params"]
     assert _texts(report, "dot", "bp") == ["show", "set", "unset", "reset"]

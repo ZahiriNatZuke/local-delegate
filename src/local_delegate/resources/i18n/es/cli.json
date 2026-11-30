@@ -732,5 +732,22 @@
   "cli.written": "escrito: {path}",
   "cli.help.install.codex_direct_tools": "Codex: pone las tools de local-delegate en la lista inicial del modelo, sin tool_search (omit_tools_from = [\"deferred\"]; unos 15,8 KB más por turno)",
   "cli.help.install.no_codex_direct_tools": "Codex: vuelve a dejar las tools de local-delegate detrás de tool_search (quita solo \"deferred\" de omit_tools_from)",
-  "cli.install.codex_direct_tools_ignored": "Aviso: --codex-direct-tools/--no-codex-direct-tools solo cambia la entrada MCP de Codex, que esta vez no se escribe; no tiene efecto."
+  "cli.install.codex_direct_tools_ignored": "Aviso: --codex-direct-tools/--no-codex-direct-tools solo cambia la entrada MCP de Codex, que esta vez no se escribe; no tiene efecto.",
+  "cli.help.tools.summarize": "Resume un fichero o la entrada estándar con el modelo local (llama al daemon).",
+  "cli.help.tools.summarize._description": "Resume con el modelo local el fichero de --path o, sin él, el texto que llega por la entrada estándar, y escribe solo el resumen. Llama al daemon como la tool local_summarize: pasa por el turno, el log y la contabilidad. Pensado para `!local-delegate summarize` en Codex.",
+  "cli.help.tools.commit_msg": "Redacta un mensaje de commit desde un diff (llama al daemon).",
+  "cli.help.tools.commit_msg._description": "Redacta un mensaje de commit desde el diff de --path o, sin él, desde la entrada estándar (p. ej. `git diff --staged | local-delegate commit-msg`). Llama al daemon como la tool local_commit_msg. Revisa siempre el mensaje antes de usarlo.",
+  "cli.help.tools.lint_summary": "Resume la salida de lint, tests o CI (llama al daemon).",
+  "cli.help.tools.lint_summary._description": "Resume, agrupado por fichero, el log de --path o, sin él, el que llega por la entrada estándar. Llama al daemon como la tool local_lint_summary.",
+  "cli.help.tools.path.text": "fichero a resumir; el daemon lo lee del lado del servidor (sin él, se lee la entrada estándar)",
+  "cli.help.tools.path.diff": "fichero con el diff; sin él, se lee la entrada estándar",
+  "cli.help.tools.path.log": "fichero con el log; sin él, se lee la entrada estándar",
+  "cli.help.tools.max_words": "máximo de palabras del resultado (por defecto, {default})",
+  "cli.help.tools.focus": "qué te interesa del texto; el resumen lo prioriza",
+  "cli.help.tools.style": "estilo del mensaje: conventional (Conventional Commits) o plain",
+  "cli.tools.no_input": "falta la entrada: pasa --path o envía el texto por la entrada estándar.",
+  "cli.tools.daemon_down": "el daemon de local-delegate no responde en {url}. Arráncalo con `local-delegate serve` o revisa `local-delegate doctor`.",
+  "cli.tools.token_rejected": "el daemon rechazó el token. Revisa la variable {variable} (debe ser la misma que usa el daemon).",
+  "cli.tools.http_error": "el daemon respondió con un error HTTP {status} en {url}. Revisa `local-delegate doctor`.",
+  "cli.tools.failed": "el daemon en {url} falló: {detail}"
 }
