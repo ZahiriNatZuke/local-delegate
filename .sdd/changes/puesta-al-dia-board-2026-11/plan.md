@@ -426,7 +426,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — script pequeño con test
   - Estimación: 3 h
   - Depends on: T4, T20
-- [ ] T49 — Tres tests intermitentes: reloj del fake de llama-swap, estado compartido del test de instalación sobre una 0.34.0 y respuestas del puente (REQ-055, REQ-056, REQ-057)
+- [x] T49 — Tres tests intermitentes: reloj del fake de llama-swap, estado compartido del test de instalación sobre una 0.34.0 y respuestas del puente (REQ-055, REQ-056, REQ-057)
   - Files or modules: tests/test_fake_llamaswap.py, tests/fake_llamaswap.py, tests/test_install.py, tests/test_desktop_bridge.py, src/local_delegate/desktop_bridge.py (solo si la causa está en el puente)
   - Verification: cada test falla antes con el defecto reproducido o se documenta «no reproducido»; `pesado.sh uv run pytest tests/test_fake_llamaswap.py tests/test_install.py tests/test_desktop_bridge.py -n 2` 20 veces seguidas en verde; caso negativo del fake que descarga antes de tiempo
   - Agente: Sonnet/medium — causa por medir primero; tres tests sin relación entre sí
