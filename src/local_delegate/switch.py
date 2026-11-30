@@ -123,16 +123,45 @@ def _claude_settings_path(environ=None) -> Path:
     return root / "settings.json"
 
 
+def _project_settings_paths(environ=None) -> list[Path]:
+    """The project's `.claude/settings.local.json` and `.claude/settings.json`, most specific
+    first. The project is `CLAUDE_PROJECT_DIR` or, without it, the working folder (Claude Code
+    starts a stdio MCP server in the project)."""
+    env = os.environ if environ is None else environ
+    value = str(env.get("CLAUDE_PROJECT_DIR") or "").strip()
+    try:
+        project = Path(value) if value else Path.cwd()
+    except OSError:
+        return []
+    folder = project / ".claude"
+    return [folder / "settings.local.json", folder / "settings.json"]
+
+
+def _plugin_value(target: Path) -> bool | None:
+    """What `enabledPlugins` of one settings file says of our plugin: `True`, `False` or `None`
+    (no file, no entry, or a value that is not a boolean)."""
+    try:
+        data = json.loads(target.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    enabled = data.get("enabledPlugins") if isinstance(data, dict) else None
+    value = enabled.get(PLUGIN_ID) if isinstance(enabled, dict) else None
+    return value if isinstance(value, bool) else None
+
+
 def plugin_disabled(environ=None) -> bool:
     """Whether `/plugin` turned our plugin off: `enabledPlugins` says `false` for it.
 
-    Only an explicit `false`: a missing entry is the settings delivery, which has no plugin."""
-    try:
-        data = json.loads(_claude_settings_path(environ).read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return False
-    enabled = data.get("enabledPlugins") if isinstance(data, dict) else None
-    return isinstance(enabled, dict) and enabled.get(PLUGIN_ID) is False
+    T92, H7: as Claude Code does, the most specific settings file that says something decides:
+    the project's `settings.local.json`, then the project's `settings.json`, then the user's. So a
+    plugin disabled only for one project is off there, and a project that enables it again wins
+    over the user's `false`. Only an explicit `false`: a missing entry is the settings delivery,
+    which has no plugin."""
+    for target in [*_project_settings_paths(environ), _claude_settings_path(environ)]:
+        value = _plugin_value(target)
+        if value is not None:
+            return value is False
+    return False
 
 
 def off_reason(client: str | None = None, environ=None) -> str | None:

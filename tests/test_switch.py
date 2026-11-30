@@ -373,6 +373,39 @@ def test_server_follows_the_disabled_plugin_only_for_claude_code(
     assert switch.off_reason("claude-code") is None
 
 
+@pytest.mark.parametrize(
+    ("user", "project", "local", "disabled"),
+    [
+        (None, False, None, True),
+        (None, None, False, True),
+        (False, True, None, False),
+        (False, None, True, False),
+        (None, True, False, True),
+        (False, None, None, True),
+        (None, None, None, False),
+    ],
+)
+def test_plugin_disabled_follows_the_project_settings_too(
+    data_dir, tmp_path, monkeypatch, user, project, local, disabled
+):
+    """T92, H7: `/plugin` may disable the plugin in the project's `.claude/settings*.json`; the most
+    specific file that says something decides (local, then project, then user). Before T92 only
+    the user's file counted: the first two rows were «enabled» and the next two «disabled»."""
+    folder = tmp_path / "proj"
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(folder))
+    for value, target in (
+        (user, tmp_path / "home" / ".claude" / "settings.json"),
+        (project, folder / ".claude" / "settings.json"),
+        (local, folder / ".claude" / "settings.local.json"),
+    ):
+        if value is None:
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({"enabledPlugins": {switch.PLUGIN_ID: value}}), "utf-8")
+    assert switch.plugin_disabled() is disabled
+    assert (switch.off_reason("claude-code") == switch.REASON_PLUGIN) is disabled
+
+
 def test_server_texts_exist_in_english(backend):
     _run_cli("off")
     with i18n.override("en"):
