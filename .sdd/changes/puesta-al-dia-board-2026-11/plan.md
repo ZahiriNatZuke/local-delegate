@@ -494,7 +494,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Haiku/medium — traducción y paso mecánico de literales a claves
   - Estimación: 3 h
   - Depends on: T20, T69
-- [ ] T61 — Lista de la Mac «Para Yohan»: diez arreglos locales y pruebas reales de REQ-070 a REQ-073 (REQ-077)
+- [x] T61 — Lista de la Mac «Para Yohan»: diez arreglos locales y pruebas reales de REQ-070 a REQ-073 (REQ-077)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/para-yohan-mac.md
   - Verification: review: cada paso es un comando o una acción concreta, sin secretos ni rutas privadas, y cita la tarjeta por su título
   - Agente: Haiku/medium — redacción de pasos con la tarjeta delante
