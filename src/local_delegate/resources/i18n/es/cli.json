@@ -762,5 +762,8 @@
   "cli.service.uninstall.absent": "El servicio {name} no estaba registrado; no hay nada que quitar.",
   "cli.service.uninstall.failed": "No se pudo quitar el servicio {name}: {reason}",
   "cli.service.status.installed": "El servicio {name} está registrado.",
-  "cli.service.status.absent": "El servicio {name} no está registrado."
+  "cli.service.status.absent": "El servicio {name} no está registrado.",
+  "cli.help.token": "Entrega el token del puerto, leído del almacén del sistema, al comando de cabeceras de un cliente MCP.",
+  "cli.help.token.header": "imprime solo el JSON de cabeceras que espera `headersHelper` de Claude Code (Authorization: Bearer …); sin token en el almacén sale con 1 y no imprime nada",
+  "cli.token.header_required": "error: falta `--header` (es la única forma de entregar el token, y solo la usa el helper de cabeceras del cliente)."
 }

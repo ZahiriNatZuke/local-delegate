@@ -1832,6 +1832,30 @@ def _add_install_parsers(sub) -> None:
     bridge.add_argument("--url", default=None, help=t("cli.help.desktop_bridge.url"))
     bridge.set_defaults(func=cmd_desktop_bridge)
 
+    # REQ-030 (T84): what the `headersHelper` of Claude Code's HTTP entry runs.
+    token = sub.add_parser("token", help=t("cli.help.token"))
+    token.add_argument("--header", action="store_true", help=t("cli.help.token.header"))
+    token.set_defaults(func=cmd_token)
+
+
+def cmd_token(args: argparse.Namespace) -> int:
+    """`token --header`: the header JSON from the system store on stdout, and nothing else.
+
+    Without a token it exits 1 and prints nothing at all: whatever it printed would go to the
+    client's header parser, and the token is never echoed anywhere else.
+    """
+    if not args.header:
+        print(t("cli.token.header_required"), file=sys.stderr)
+        return 2
+    from . import token_source
+
+    output = token_source.header_helper_output()
+    if output is None:
+        return 1
+    sys.stdout.write(output)
+    sys.stdout.flush()
+    return 0
+
 
 def cmd_desktop_bridge(args: argparse.Namespace) -> int:
     # Imported here: the bridge pulls the HTTP client, which no other command needs.

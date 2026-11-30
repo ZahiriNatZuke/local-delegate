@@ -368,5 +368,9 @@
   "doctor.probe.daemon_auth.plaintext_stored": "the port token is already in the Credential Manager, but still in plain text in HKCU\\Environment ({variable})",
   "doctor.probe.daemon_auth.plaintext_readers": " ({clients} read it in their header: removing the variable would give them 401)",
   "doctor.probe.credential.in_store": "the backend requires a credential and LOCAL_DELEGATE_API_KEY comes from the system credential store: graphical apps see it too",
-  "doctor.hint.plaintext_token": "local-delegate install --web-token-env copies it to the store, verifies it and removes the variable if no client reads it in its header"
+  "doctor.hint.plaintext_token": "local-delegate install --web-token-env copies it to the store, verifies it and removes the variable if no client reads it in its header",
+  "doctor.probe.daemon_auth.plaintext_no_helper": "; {clients} have no header command like Claude Code's `headersHelper`, so the variable has to stay",
+  "doctor.probe.daemon_auth.plaintext_claude_helper": "; Claude Code can switch to `headersHelper` with `local-delegate install --web-token-env`",
+  "doctor.probe.daemon_auth.helper_without_token": "{client} asks `local-delegate token --header` for the header, but the store has no token: the port will answer it 401",
+  "doctor.hint.helper_without_token": "local-delegate install --web-token-env generates the token and keeps it in the store"
 }

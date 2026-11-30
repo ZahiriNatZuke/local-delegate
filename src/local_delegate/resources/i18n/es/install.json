@@ -202,5 +202,9 @@
   "install.credential.clients_read_variable": "; {clients} lo leen de la variable {variable} en su cabecera: por eso no se borra, y sin ella en su entorno el puerto les responde 401",
   "install.credential.client.claude": "Claude Code",
   "install.credential.client.codex": "Codex",
-  "install.credential.client.opencode": "opencode"
+  "install.credential.client.opencode": "opencode",
+  "install.mcp.header_helper": "; la cabecera la pone `headersHelper` (`local-delegate token --header`, desde el almacén): Claude Code deja de leer la variable {variable}",
+  "install.mcp.header_helper_unavailable": "; AVISO: no se puede usar `headersHelper` porque este `local-delegate` corre desde un entorno temporal o de desarrollo ({reason}): Claude Code sigue leyendo la variable {variable}",
+  "install.credential.no_helper": "; {clients} no tienen un comando de cabeceras como `headersHelper` de Claude Code: mientras estén registrados, la variable se queda",
+  "install.credential.claude_can_switch": "; Claude Code puede dejar la variable: repite `local-delegate install --web-token-env` desde un `uv tool install`"
 }

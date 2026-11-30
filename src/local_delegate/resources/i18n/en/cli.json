@@ -762,5 +762,8 @@
   "cli.service.uninstall.absent": "Service {name} was not registered; nothing to remove.",
   "cli.service.uninstall.failed": "Could not remove service {name}: {reason}",
   "cli.service.status.installed": "Service {name} is registered.",
-  "cli.service.status.absent": "Service {name} is not registered."
+  "cli.service.status.absent": "Service {name} is not registered.",
+  "cli.help.token": "Hands the port token, read from the system store, to an MCP client's header command.",
+  "cli.help.token.header": "prints only the header JSON that Claude Code's `headersHelper` expects (Authorization: Bearer …); with no token in the store it exits 1 and prints nothing",
+  "cli.token.header_required": "error: `--header` is missing (it is the only way to hand out the token, and only the client's header helper uses it)."
 }

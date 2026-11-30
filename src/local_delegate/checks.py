@@ -447,6 +447,11 @@ def _default_plaintext_web_token() -> str | None:
     return "stored" if token_source.stored(TOKEN_VAR) else "not_stored"
 
 
+def _default_stored_web_token() -> bool:
+    """T84: is the port token in the system store? Only a yes or no, never the value."""
+    return token_source.stored(TOKEN_VAR) is not None
+
+
 def _port_taken(host: str, port: int) -> bool:
     """True si alguien escucha en el puerto (sea o no nuestro daemon)."""
     try:
@@ -541,6 +546,10 @@ class Context:
     # the credential store, never the network; the suite gives both an empty fake.
     plaintext_web_token: Callable[[], str | None] = field(
         default_factory=lambda f=_default_plaintext_web_token: f
+    )
+    # T84: whether the store has the port token (what `token --header` hands out). Never the value.
+    stored_web_token: Callable[[], bool] = field(
+        default_factory=lambda f=_default_stored_web_token: f
     )
     # The remote turn (PC+Mac, REQ-027): `(url, with_credential) -> verdict` of
     # `remote_turn.probe`. It asks this machine's daemon (with the port the suite points at its
@@ -1713,6 +1722,8 @@ def _probe_mcp_daemon_auth(ctx: Context) -> Result:
     if readers:
         clients = f" {i18n.t('doctor.and')} ".join(_client_name(client) for client in readers)
         note += i18n.t("doctor.probe.daemon_auth.plaintext_readers", clients=clients)
+        # T84: why each one still needs it (no header command, or not switched to the helper).
+        note += install.variable_reader_reasons(readers, "doctor.probe.daemon_auth")
     hint = i18n.t("doctor.hint.plaintext_token")
     status = WARN if result.status in (OK, UNKNOWN) else result.status
     fix_hint = f"{result.fix_hint}; {hint}" if result.fix_hint else hint
@@ -1747,8 +1758,26 @@ def _daemon_auth_verdict(ctx: Context) -> Result:
     entries: list[tuple] = []
     entry = _claude_mcp_entry(ctx)
     if entry is not None:
-        header = (entry.get("headers") or {}).get("Authorization")
-        entries.append(_entry_auth(_client_name("claude"), _entry_mode(entry), header))
+        helper = entry.get("headersHelper") if _entry_mode(entry) == "http" else None
+        if install.is_header_helper(helper):
+            # T84: the header comes from `token --header`, which reads only the store. With the
+            # store empty the helper prints nothing and the port answers 401.
+            if not ctx.stored_web_token():
+                return Result(
+                    WARN,
+                    i18n.t(
+                        "doctor.probe.daemon_auth.helper_without_token",
+                        client=_client_name("claude"),
+                    ),
+                    i18n.t("doctor.hint.helper_without_token"),
+                )
+            entries.append((_client_name("claude"), "ok"))
+        elif isinstance(helper, str) and helper.strip():
+            # Someone else's helper: it sets the header its own way; this check cannot see it.
+            entries.append((_client_name("claude"), "ok"))
+        else:
+            header = (entry.get("headers") or {}).get("Authorization")
+            entries.append(_entry_auth(_client_name("claude"), _entry_mode(entry), header))
     section = _codex_mcp_section(ctx)
     if section is not None:
         var = install.codex_bearer_variable(section)

@@ -269,7 +269,7 @@ def test_bash_subcommands_at_every_level(bash_run):
     _, cases, _ = bash_run
     root = _root_subcommands()
     assert cases["root"] == root
-    assert len(root) == 17
+    assert len(root) == 19
     assert cases["root_ba"] == ["backend-params"]
     assert cases["bp"] == ["show", "set", "unset", "reset"]
     assert cases["llamaswap"] == ["residency"]

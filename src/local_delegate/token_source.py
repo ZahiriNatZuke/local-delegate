@@ -43,6 +43,7 @@ from __future__ import annotations
 import ctypes
 import hmac
 import importlib
+import json
 import secrets
 import sys
 from types import ModuleType
@@ -254,6 +255,20 @@ def migrate_from_registry(name: str, *, remove: bool) -> str:
     if not _delete_user_environment(name):
         return STORE_REMOVE_FAILED
     return STORE_MIGRATED
+
+
+def header_helper_output() -> str | None:
+    """Lo que imprime `local-delegate token --header`: `{"Authorization": "Bearer …"}`, o ``None``.
+
+    Es el formato de `headersHelper` de Claude Code (un comando cuya salida estándar es un objeto
+    JSON de cabeceras, el mismo que ya usa `~/.claude/bin/mcp-secret-header.ps1`). El token sale
+    **solo** del almacén del sistema: el helper existe para que la variable en claro deje de hacer
+    falta, y leerla aquí escondería que el almacén está vacío hasta el día que se borre.
+    """
+    token = keychain.usable(stored(TOKEN_VARIABLE))
+    if not token:
+        return None
+    return json.dumps({"Authorization": f"Bearer {token}"}, separators=(",", ":"))
 
 
 def ensure_web_token(*, remove_plaintext: bool) -> str:

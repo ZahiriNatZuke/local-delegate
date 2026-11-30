@@ -1610,6 +1610,56 @@ def _with_header(entry: dict, header: str | None) -> dict:
     return {**entry, "headers": {"Authorization": header}}
 
 
+# --- El helper de cabeceras (REQ-030, T84) -------------------------------------
+# Claude Code admite `headersHelper` en una entrada HTTP: un comando que se ejecuta al conectar y
+# cuya salida estándar es un objeto JSON de cabeceras (el mismo formato que ya usa
+# `~/.claude/bin/mcp-secret-header.ps1` en esta máquina). Con él la cabecera sale del almacén del
+# sistema y la variable en claro deja de hacer falta. Codex (`bearer_token_env_var`,
+# `env_http_headers`) y opencode (`headers` con `{env:VAR}`) solo saben leer del entorno: para
+# ellos la variable se queda mientras estén registrados.
+HEADER_HELPER_ARGS = ("token", "--header")
+HEADER_HELPER_CLIENTS = ("claude",)
+
+
+def header_helper_command(executable: Path | str, platform: str | None = None) -> str | None:
+    """El `headersHelper` que ejecuta ``executable token --header``, o ``None`` si no se puede.
+
+    Claude Code lo pasa a un shell (cmd en Windows, sh en el resto): la ruta va entre comillas
+    dobles por si lleva espacios, y una ruta con caracteres que ese shell interpretaría dentro de
+    las comillas se rechaza antes que escribir un comando que haga otra cosa.
+    """
+    path = str(executable)
+    forbidden = '"%' if (platform or sys.platform) == "win32" else '"$`\\'
+    if not path or any(char in path for char in forbidden) or "\n" in path:
+        return None
+    return f'"{path}" ' + " ".join(HEADER_HELPER_ARGS)
+
+
+def is_header_helper(command: object) -> bool:
+    """¿Es ``command`` nuestro helper (`… token --header`)? Uno ajeno no se toca ni se cuenta."""
+    if not isinstance(command, str):
+        return False
+    return command.rstrip().endswith(" " + " ".join(HEADER_HELPER_ARGS))
+
+
+def existing_header_helper(home: Path) -> str | None:
+    """El `headersHelper` de la entrada HTTP de Claude Code ya instalada, o ``None``."""
+    servers = _read_json(home / ".claude.json").get("mcpServers")
+    entry = servers.get(SERVER_NAME) if isinstance(servers, dict) else None
+    if not isinstance(entry, dict) or entry.get("type") != "http":
+        return None
+    helper = entry.get("headersHelper")
+    return helper if isinstance(helper, str) and helper.strip() else None
+
+
+def _with_header_helper(entry: dict, helper: str | None) -> dict:
+    """``entry`` HTTP con ``helper`` en lugar de la cabecera; una entrada stdio queda intacta."""
+    if not helper or entry.get("type") != "http":
+        return entry
+    without = {key: value for key, value in entry.items() if key != "headers"}
+    return {**without, "headersHelper": helper}
+
+
 # --- Los plazos que ya tenía la entrada ---------------------------------------
 # `install` no escribe nunca un plazo, pero el usuario sí: con el turno del daemon una espera puede
 # pasar de los 60 s con los que Codex corta, y la wiki manda subirlo en la propia entrada. Hasta la
@@ -3310,11 +3360,16 @@ def plan_install(opts: Options) -> list[Action]:
             kept = _kept("claude")
             timeouts = existing_timeouts(opts.home, "claude")
             claude_entry = {**_with_header(entry, kept), **timeouts}
+            claude_detail = _detail(kept, timeouts)
+            if opts.mcp_mode == "http":
+                helper, helper_note = _claude_header_helper(opts)
+                claude_entry = _with_header_helper(claude_entry, helper)
+                claude_detail += helper_note
             actions.append(
                 Action(
                     "mcp",
                     "claude",
-                    _detail(kept, timeouts),
+                    claude_detail,
                     lambda entry=claude_entry: _register_claude_mcp(opts, entry),
                     literal=json.dumps(_without_secrets(claude_entry), ensure_ascii=False),
                 )
@@ -3380,6 +3435,31 @@ def plan_install(opts: Options) -> list[Action]:
     return actions
 
 
+def _claude_header_helper(opts: Options) -> tuple[str | None, str]:
+    """``(headersHelper, nota del plan)`` para la entrada HTTP de Claude Code (REQ-030, T84).
+
+    - `--web-token-env`: el helper del `local-delegate` que corre, si es un entorno estable (la
+      misma regla que la entrada de Desktop: ni la caché de `uvx` ni un checkout). Si no lo es,
+      se queda la cabecera con la variable y la nota lo dice.
+    - Sin flag: se conserva el helper que ya tuviera la entrada, como se conserva la cabecera.
+    - `--no-web-token-env`: nada.
+    """
+    if opts.web_token_env is None:
+        return existing_header_helper(opts.home), ""
+    if opts.web_token_env is False:
+        return None, ""
+    reason = desktop_unstable_reason(opts)
+    command = None if reason else header_helper_command(desktop_executable(opts), opts.platform)
+    if command is None:
+        note = t(
+            "install.mcp.header_helper_unavailable",
+            reason=reason or "path",
+            variable=WEB_TOKEN_VAR,
+        )
+        return None, note
+    return command, t("install.mcp.header_helper", variable=WEB_TOKEN_VAR)
+
+
 def _touches_credentials(home: Path) -> bool:
     """The system store and the registry are only touched for the real HOME (REQ-030)."""
     return not is_simulated_home(home)
@@ -3395,6 +3475,24 @@ def clients_reading_variable(home: Path, variable: str) -> list[str]:
         if header and re.search(rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])", header):
             readers.append(target)
     return readers
+
+
+def variable_reader_reasons(readers: list[str], prefix: str) -> str:
+    """Why each client in ``readers`` still needs the variable (T84), for `install` and `doctor`.
+
+    Clients with no header command keep it for good; Claude Code only until it switches to the
+    helper. ``prefix`` picks the catalogue (`install.credential` or `doctor.probe.daemon_auth`).
+    """
+    stuck = [client for client in readers if client not in HEADER_HELPER_CLIENTS]
+    text = ""
+    if stuck:
+        names = ", ".join(t(f"install.credential.client.{client}") for client in stuck)
+        key = "no_helper" if prefix == "install.credential" else "plaintext_no_helper"
+        text += t(f"{prefix}.{key}", clients=names)
+    if any(client in HEADER_HELPER_CLIENTS for client in readers):
+        key = "claude_can_switch" if prefix == "install.credential" else "plaintext_claude_helper"
+        text += t(f"{prefix}.{key}")
+    return text
 
 
 # Outcomes of `token_source.ensure_web_token` that mean the token is NOT safely in the store.
@@ -3428,6 +3526,7 @@ def _credential_action(opts: Options) -> Action:
             text += t(
                 "install.credential.clients_read_variable", clients=names, variable=WEB_TOKEN_VAR
             )
+            text += variable_reader_reasons(readers, "install.credential")
         return text
 
     detail = t(
@@ -3469,8 +3568,13 @@ def _register_claude_mcp(opts: Options, entry: dict) -> str:
             # Con un plazo conservado se comprueba que la CLI lo dejó escrito: si lo descartara,
             # el usuario lo perdería igual que antes del arreglo. Si no está, se escribe el fichero.
             timeouts = {k: entry[k] for k in TIMEOUT_KEYS["claude"] if k in entry}
-            if done.returncode == 0 and (
-                not timeouts or existing_timeouts(opts.home, "claude") == timeouts
+            # Lo mismo con el helper de cabeceras (T84): una CLI que lo descartara dejaría la
+            # entrada sin cabecera, y la variable ya podría estar borrada.
+            helper = entry.get("headersHelper")
+            if (
+                done.returncode == 0
+                and (not timeouts or existing_timeouts(opts.home, "claude") == timeouts)
+                and (not helper or existing_header_helper(opts.home) == helper)
             ):
                 return t("install.mcp.registered_with", command="claude mcp add-json --scope user")
         except (OSError, subprocess.SubprocessError):

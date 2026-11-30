@@ -1437,6 +1437,18 @@
       "text": "Application Support",
       "kind": "verbatim",
       "reason": "carpeta de sistema de macOS donde Claude Desktop guarda su configuración (REQ-038); no es texto para personas"
+    },
+    {
+      "file": "src/local_delegate/token_source.py",
+      "text": "Authorization",
+      "kind": "machine_name",
+      "reason": "nombre de cabecera HTTP que imprime `token --header` para `headersHelper`"
+    },
+    {
+      "file": "src/local_delegate/token_source.py",
+      "text": "Bearer {}",
+      "kind": "machine_name",
+      "reason": "esquema de autenticación HTTP (RFC 6750) con el token, en la salida de `token --header`"
     }
   ]
 }
