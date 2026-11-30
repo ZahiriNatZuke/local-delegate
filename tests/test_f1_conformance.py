@@ -31,6 +31,8 @@ from local_delegate import install as inst
 
 HOOKS = Path(__file__).parents[1] / "src" / "local_delegate" / "resources" / "hooks"
 sys.path.insert(0, str(HOOKS))
+#: The environment before any fixture: `conftest` points the default data folder elsewhere.
+REAL_ENVIRON = dict(os.environ)
 
 
 def _load(name: str):
@@ -233,6 +235,13 @@ def test_the_hook_defaults_are_the_config_ones():
 
 def test_the_hook_log_directory_is_the_config_one(monkeypatch):
     monkeypatch.delenv("LOCAL_DELEGATE_LOG_DIR", raising=False)
+    # The suite points these at a temporary folder (T92, H1: the switch's default folder); here
+    # the real ones are wanted, as `platformdirs` reads the system's and not the variable.
+    for name in ("LOCALAPPDATA", "XDG_DATA_HOME"):
+        if name in REAL_ENVIRON:
+            monkeypatch.setenv(name, REAL_ENVIRON[name])
+        else:
+            monkeypatch.delenv(name, raising=False)
     assert common.log_dir() == config._default_log_dir()
 
 
