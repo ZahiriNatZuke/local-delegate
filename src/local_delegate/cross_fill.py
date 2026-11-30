@@ -578,11 +578,14 @@ def _record_ambiguity(
                     for path, cells in labels.items()
                     if len({i for i, _t in cells}) >= 2
                     and any(_norm(text) == wanted for _i, text in cells)
+                    and any(_norm(text) != wanted for _i, text in cells)
                 ),
                 None,
             )
             if hit is not None:
-                cells = labels[hit][:_MAX_CANDIDATES]
+                # T86, H8: same contract as the text path: the candidates are the OTHERS, never
+                # the value the model chose.
+                cells = [(i, t) for i, t in labels[hit] if _norm(t) != wanted][:_MAX_CANDIDATES]
                 flagged[name] = {
                     "value": leaf,
                     "candidates": [f"record {i}.{hit}: {text}" for i, text in cells],

@@ -110,8 +110,15 @@ class Findings:
 #: The lines the program adds around the model's text: the warnings (`[local-delegate …]`) and the
 #: receipts (`(leído server-side: …)`, `(resumido de …)`). They are not the model's claims (T42,
 #: REQ-003, #733): a «Claude» in a receipt is not an invented name.
+# T86, H8: anchored to the exact shape of each receipt (`mcp.receipt.*`), not to any line in
+# parentheses that starts with «read»/«leído»: the model could write one and skip the check.
 _PROGRAM_LINE = re.compile(
-    r"^\[local-delegate |^\((?:le\u00eddos? |read |resumido |summarized )[^\n]*\)$", re.IGNORECASE
+    r"^\[local-delegate "
+    r"|^\((?:le\u00eddo|read) server-side: [^\n()]*\)$"
+    r"|^\((?:procesado en \d+ trozos por|processed in \d+ chunks by) local-delegate\)$"
+    r"|^\((?:resumido de \d+ partes en \d+ pasadas por|"
+    r"summarized from \d+ parts in \d+ passes by) local-delegate\)$",
+    re.IGNORECASE,
 )
 
 

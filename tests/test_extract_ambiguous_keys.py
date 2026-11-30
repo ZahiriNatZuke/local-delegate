@@ -44,10 +44,9 @@ def test_the_crossed_jsonl_answer_of_735_is_ambiguous() -> None:
     flagged = cross_fill.ambiguous(JSONL, ["prefill_avg_ts", "decode_avg_ts"], answer)
     assert set(flagged) == {"prefill_avg_ts", "decode_avg_ts"}
     assert flagged["prefill_avg_ts"]["value"] == "88.2"
-    assert flagged["prefill_avg_ts"]["candidates"] == [
-        "record 1.avg_ts: 1234.5",
-        "record 2.avg_ts: 88.2",
-    ]
+    # T86, H8: the candidates are the OTHERS (as in the text path), never the chosen value.
+    assert flagged["prefill_avg_ts"]["candidates"] == ["record 1.avg_ts: 1234.5"]
+    assert all(not c.endswith(": 1.4") for c in flagged["decode_avg_ts"]["candidates"])
 
 
 def test_a_value_of_a_label_in_one_record_only_is_not_ambiguous() -> None:
@@ -204,5 +203,9 @@ def test_the_suite_accepts_a_wrong_but_ambiguous_answer_and_rejects_a_silent_one
     wrong = (case["dir"] / "recorded_bad.txt").read_text(encoding="utf-8")
     assert suite.score_case(case, wrong)["failed"]
     warned = json.loads(wrong)
+    # T86, H1: a warning excuses a field only if it names THAT field; «x» excuses nothing.
     warned["_local_delegate"] = {"ambiguous_keys": {"x": {"value": "1", "candidates": ["2"]}}}
+    assert suite.score_case(case, json.dumps(warned))["failed"]
+    names = {n: {"value": "1", "candidates": ["2"]} for n in case["arguments"]["fields"]}
+    warned["_local_delegate"] = {"ambiguous_keys": names}
     assert not suite.score_case(case, json.dumps(warned))["failed"]

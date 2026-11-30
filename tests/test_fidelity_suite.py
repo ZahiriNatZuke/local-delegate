@@ -66,10 +66,30 @@ def test_ambiguity_warning_is_accepted_for_the_ambiguity_case() -> None:
         {
             "huggingface_repo": "orgA/Model",
             "gguf_file": "Model-Q3.gguf",
-            "_local_delegate": {"warning": "ambiguous candidates"},
+            "_local_delegate": {"ambiguous_keys": {"huggingface_repo": {"value": "orgA/Model"}}},
         }
     )
-    assert not fb.score_case(case, wrong_but_warned)["failed"]
+    result = fb.score_case(case, wrong_but_warned)
+    assert not result["failed"], result["violations"]  # the warning names the wrong field
+    assert result["output"] == wrong_but_warned  # the raw output is kept for the report
+    other = wrong_but_warned.replace('{"huggingface_repo": {"value"', '{"gguf_file": {"value"')
+    assert fb.score_case(case, other)["failed"]  # a warning on ANOTHER field excuses nothing
+
+
+def test_a_warning_that_names_another_field_excuses_nothing() -> None:
+    """T86, H1: a warning on key «x» used to excuse every wrong field of the case."""
+    case = next(c for c in CASES if c["id"] == "n736_two_repos")
+    wrong = json.dumps(
+        {
+            "huggingface_repo": "orgA/Model",
+            "gguf_file": "Model-Q3.gguf",
+            "_local_delegate": {
+                "ambiguous_keys": {"x": {"value": "1"}},
+                "warning": "something else",
+            },
+        }
+    )
+    assert fb.score_case(case, wrong)["failed"]
 
 
 def test_offline_report_counts_per_tool_and_class(tmp_path) -> None:

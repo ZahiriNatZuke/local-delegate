@@ -227,3 +227,12 @@ def test_through_the_chunked_tool_the_no_text_template_never_reaches_the_result(
     output, _seen = _summarize(monkeypatch, tmp_path, _respond)
     assert complaint not in output
     assert i18n.t("mcp.warning.no_text_replies", count=1).split("{")[0][:20] in output
+
+
+def test_a_model_line_in_parentheses_that_starts_like_a_receipt_is_still_judged():
+    """T86, H8: only the exact receipt shape is the program's; the model's «(read …)» is not."""
+    source = "El texto habla de la instalación y nada más."
+    own = "(read the docs of Zorblax for details)"
+    assert "Zorblax" in _check(f"{own}\nLa instalación va bien.", source).names
+    receipt = "(read server-side: 280 chars ≈ 140 Claude tokens that did not enter your context)"
+    assert not _check(f"La instalación va bien.\n\n{receipt}", source).names

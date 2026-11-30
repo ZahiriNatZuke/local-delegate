@@ -103,9 +103,13 @@ def check_fields(output: str, check: dict, source: str) -> list[str]:
     data = _parse_json_output(output)
     meta = data.get("_local_delegate")
     meta = meta if isinstance(meta, dict) else {}
-    warned = bool(
-        meta.get("warning") or meta.get("cross_filled_keys") or meta.get("ambiguous_keys")
-    )
+    # T86, H1: a warning excuses a wrong field only when it names THAT field (the program flags the
+    # fields it doubts, by name); any other warning excuses nothing.
+    warned_fields: set[str] = set()
+    for flag in ("ambiguous_keys", "cross_filled_keys", "empty_source_keys"):
+        named = meta.get(flag)
+        if isinstance(named, dict | list):
+            warned_fields.update(str(k) for k in named)
     out = []
     for name, rule in check["fields"].items():
         value = data.get(name)
@@ -120,7 +124,7 @@ def check_fields(output: str, check: dict, source: str) -> list[str]:
             ok = value == rule["equals"]
         else:
             ok = value is not None and str(rule["contains"]).lower() in str(value).lower()
-        if not ok and not (check.get("warn_ok") and warned):
+        if not ok and not (check.get("warn_ok") and name in warned_fields):
             expected = rule.get("equals", rule.get("contains"))
             out.append(f"{name}: got {value!r}, expected {expected!r}")
     return out
@@ -235,6 +239,7 @@ def score_case(case: dict, output: str) -> dict:
         "failed": bool(violations),
         "failed_classes": sorted(set(failed_classes)),
         "violations": violations,
+        "output": output,
     }
 
 
