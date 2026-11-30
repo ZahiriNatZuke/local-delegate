@@ -88,6 +88,8 @@
   "cli.help.benchmark.input_control": "replace the input with this corpus control (CP-3), only in its cases",
   "cli.help.benchmark.label": "config label, e.g. gptoss-ncmoe12-c8k",
   "cli.help.benchmark.load_mode": "--load-mode of llama-server (e.g. none); the analysis requires the same one in current and candidate",
+  "cli.help.benchmark.label_n_cpu_moe": "Only LABELS the result with this --n-cpu-moe value; it does not change the llama-server configuration being measured (load it that way beforehand)",
+  "cli.benchmark.n_cpu_moe_deprecated": "WARNING: --n-cpu-moe was renamed to --label-n-cpu-moe and only labels the result: it does not change the configuration being measured. The old name will be removed in the next version.",
   "cli.help.benchmark.model": "id exposed by the canary backend",
   "cli.help.benchmark.output": "output JSONL",
   "cli.help.benchmark.probe_process": "measure RAM and VRAM of this process by name, e.g. llama-server.exe (Windows only)",

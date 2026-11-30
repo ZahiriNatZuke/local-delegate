@@ -1508,6 +1508,14 @@ def run_benchmark(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+class _DeprecatedNCpuMoe(argparse.Action):
+    """`--n-cpu-moe` (nombre viejo): guarda el valor y avisa de que solo etiqueta el resultado."""
+
+    def __call__(self, parser, parsed, values, option_string=None):
+        print(t("cli.benchmark.n_cpu_moe_deprecated"), file=sys.stderr)
+        setattr(parsed, self.dest, values)
+
+
 def add_parser(sub: argparse._SubParsersAction) -> None:
     parser = sub.add_parser(
         "benchmark",
@@ -1545,7 +1553,22 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     )
     parser.add_argument("--quantization", default=None)
     parser.add_argument("--context-size", type=int, default=None)
-    parser.add_argument("--n-cpu-moe", type=int, default=None)
+    parser.add_argument(
+        "--label-n-cpu-moe",
+        dest="n_cpu_moe",
+        type=int,
+        default=None,
+        help=t("cli.help.benchmark.label_n_cpu_moe"),
+    )
+    # Nombre viejo (una version mas): igual que el nuevo, pero avisa de que solo etiqueta.
+    parser.add_argument(
+        "--n-cpu-moe",
+        dest="n_cpu_moe",
+        type=int,
+        default=None,
+        action=_DeprecatedNCpuMoe,
+        help=argparse.SUPPRESS,
+    )
     parser.add_argument(
         "--load-mode",
         default=None,

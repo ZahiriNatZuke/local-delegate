@@ -88,6 +88,8 @@
   "cli.help.benchmark.input_control": "sustituye la entrada por este control del corpus (CP-3), solo en sus casos",
   "cli.help.benchmark.label": "etiqueta de config, p. ej. gptoss-ncmoe12-c8k",
   "cli.help.benchmark.load_mode": "--load-mode de llama-server (p. ej. none); el análisis exige el mismo en vigente y candidato",
+  "cli.help.benchmark.label_n_cpu_moe": "Solo ETIQUETA el resultado con este valor de --n-cpu-moe; no cambia la configuración de llama-server que se mide (hay que cargarla así antes)",
+  "cli.benchmark.n_cpu_moe_deprecated": "AVISO: --n-cpu-moe se renombró a --label-n-cpu-moe y solo etiqueta el resultado: no cambia la configuración que se mide. El nombre viejo se retirará en la próxima versión.",
   "cli.help.benchmark.model": "id expuesto por el backend canary",
   "cli.help.benchmark.output": "JSONL de salida",
   "cli.help.benchmark.probe_process": "mide RAM y VRAM de este proceso por nombre, p. ej. llama-server.exe (solo Windows)",
