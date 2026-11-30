@@ -31,3 +31,18 @@ Leyó el código por rangos, sin ejecutar git ni pytest. T11 no le alcanzó y se
 
 Nota de diseño: hay dos detectores de «log limpio» (`lint_patterns.clean_verdict` y `facts.is_clean_run`);
 se unen en el arreglo de H3.
+
+## T11 (REQ-011, REQ-012, REQ-014), segundo juez (Sonnet/medium, solo lectura)
+
+Veredicto: conforme con notas; sin bloqueantes. Cumplen boilerplate vacío, ancestros, carpetas antes del
+`stat`, tope de 200 MB, `LOG` vacío, URL sin credenciales, `trust_env=False` en los 4 clientes.
+
+| Id | Severidad | Hallazgo | Destino |
+|---|---|---|---|
+| I-1 | importante | un `inflight.json` de 0 bytes (o truncado) cuenta como roto y «En curso» queda en blanco para siempre, sin aviso | arreglo: 0 bytes o solo espacios = ausente; un roto deja una línea de aviso en el log |
+| I-2 | importante | un 400 con cuerpo vacío ya no reintenta sin schema (la rama `None` no se da: siempre llega un `str`) | decidido: cuerpo vacío o solo espacios reintenta como antes; un cuerpo con texto solo si nombra el schema; test con `""` |
+| M-1 | menor | con el cerrojo ocupado cada alta o baja de «En curso» espera hasta 10 s | nota: el cerrojo se toma con 2 s y, si no, se salta la escritura (REQ-012 prefiere perder una marca a pisar) |
+| M-2 | menor | un fichero de hasta 200 MB se lee entero antes de truncar | nota: tope decidido; configurable con `LOCAL_DELEGATE_MAX_INPUT_MB` |
+| M-3 | menor | `_num` con más de 4300 dígitos lanza `ValueError` | arreglo: capturar y tratar como no numérico |
+| M-4 | menor | el guardián de `trust_env` no ve `from httpx2 import Client` ni alias | nota |
+| M-5 | menor | carrera entre `is_file()` y `stat()` da `OSError` crudo | arreglo: envolver como `InputError` |
