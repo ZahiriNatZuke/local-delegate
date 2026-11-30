@@ -18,6 +18,7 @@ import contextvars
 import functools
 import itertools
 import json
+import logging
 import math
 import os
 import re
@@ -402,7 +403,9 @@ _atomic_write_json = json_state.write_json_atomic
 
 
 _INFLIGHT_LOCK_TIMEOUT_S = 2
-_INFLIGHT_LOCK_RETRY_TIMEOUT_S = 8
+
+#: Warned once per run of broken states: one line in the daemon's error file, not one per delegation.
+_inflight_broken_warned = False
 
 
 def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
@@ -412,39 +415,43 @@ def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
     archivo en cada sondeo, generando contención inútil con las delegaciones reales.
 
     Best-effort como el resto del logging: nunca bloquea ni rompe una delegación. Se escribe
-    SIEMPRE con el lock: si no se consigue a tiempo, `write_on_timeout=True` (alta/baja de una
-    delegación) espera una vez más con un plazo largo y, si aun así no llega, se salta la
-    escritura (una entrada que falta se nota menos que una pisada: la de otro proceso se
-    perdería). `write_on_timeout=False` (solo lectura/poda) lee y aplica sin escribir.
+    SIEMPRE con el lock, que se espera `_INFLIGHT_LOCK_TIMEOUT_S` (2 s) como mucho: si no llega,
+    se salta la escritura (T86, M-1; una marca que falta se nota menos que una pisada: la de otro
+    proceso se perdería, y esperar más frenaba cada alta y baja). Con `write_on_timeout=False`
+    (lectura/poda), si no llega, lee y aplica sin escribir.
 
     Un fichero roto (ilegible o que no es un objeto JSON) NO se toma por vacío: no se funde ni se
-    reescribe, y queda como está para que alguien lo mire.
+    reescribe, y queda como está para que alguien lo mire; el daemon deja una línea de aviso. Uno
+    de 0 bytes o solo espacios no está roto: es lo que deja una escritura cortada, y se trata como
+    ausente (T86, I-1).
     """
+    global _inflight_broken_warned
     path = _inflight_file()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        timeouts = (
-            _INFLIGHT_LOCK_TIMEOUT_S,
-            _INFLIGHT_LOCK_RETRY_TIMEOUT_S if write_on_timeout else None,
-        )
-        for lock_timeout in timeouts:
-            if lock_timeout is None:
+        try:
+            with FileLock(str(path) + ".lock", timeout=_INFLIGHT_LOCK_TIMEOUT_S):
                 state = json_state.read_json_state(path)
-                mutate_fn(state.data)
-                return
-            try:
-                with FileLock(str(path) + ".lock", timeout=lock_timeout):
-                    state = json_state.read_json_state(path)
-                    if state.broken:
-                        return
-                    data = state.data
-                    before = json.dumps(data, sort_keys=True)
-                    mutate_fn(data)
-                    if json.dumps(data, sort_keys=True) != before:
-                        _atomic_write_json(path, data)
+                if state.broken:
+                    if not _inflight_broken_warned:
+                        _inflight_broken_warned = True
+                        logging.getLogger("local_delegate.daemon").warning(
+                            "%s is %s: the «in progress» marks are not written until it is fixed "
+                            "or deleted",
+                            path.name,
+                            state.status,
+                        )
                     return
-            except Timeout:
-                continue
+                _inflight_broken_warned = False
+                data = state.data
+                before = json.dumps(data, sort_keys=True)
+                mutate_fn(data)
+                if json.dumps(data, sort_keys=True) != before:
+                    _atomic_write_json(path, data)
+        except Timeout:
+            if not write_on_timeout:  # read/prune: apply without writing
+                mutate_fn(json_state.read_json_state(path).data)
+            # else the lock is busy: skip the write
     except OSError:
         pass  # el tracking de inflight es best-effort; jamás rompe una delegación
 
@@ -1240,6 +1247,14 @@ def _with_input_encoding_meta(meta: dict) -> dict:
     }
 
 
+def _file_size(p: Path, path: str) -> int:
+    """`p.stat().st_size`; a file gone between `is_file()` and `stat()` is `InputError` (T86, M-5)."""
+    try:
+        return p.stat().st_size
+    except OSError:
+        raise InputError(i18n.t("mcp.input.missing_file", path=path)) from None
+
+
 def _probe_len(text: str | None, path: str | None) -> int:
     """Size used to pick the role before reading: the file's, or the text's.
 
@@ -1250,7 +1265,7 @@ def _probe_len(text: str | None, path: str | None) -> int:
         _check_path(path, path_guard.READ)
         p = Path(path)
         if p.is_file():
-            return p.stat().st_size
+            return _file_size(p, path)
     return len(text or "")
 
 
@@ -1268,7 +1283,7 @@ def _read_input(text: str | None, path: str | None, max_chars: int) -> tuple[str
         if not p.is_file():
             raise InputError(i18n.t("mcp.input.missing_file", path=path))
         if config.MAX_INPUT_MB > 0:
-            size = p.stat().st_size
+            size = _file_size(p, path)
             if size > config.MAX_INPUT_MB * 1024 * 1024:
                 raise InputError(
                     i18n.t(
@@ -1962,7 +1977,10 @@ def _num(value: Any) -> int:
     if isinstance(value, float):
         return int(value) if math.isfinite(value) else 0
     if isinstance(value, str) and _INTEGER_TEXT.fullmatch(value):
-        return int(value)
+        try:
+            return int(value)
+        except ValueError:  # T86, M-3: more digits than `int` takes (4300): not a number here
+            return 0
     return 0
 
 
@@ -3984,7 +4002,9 @@ def _400_asks_for_free_mode(body: str | None) -> bool:
     Any other 400 (a bad `model`, a malformed body, a context that does not fit) would fail the same
     without the schema: retrying it only wastes a call and, worse, shows up as `fallback`.
     """
-    if body is None:  # no body to read (a result built without one): today's behavior
+    if body is None or not body.strip():
+        # No body to read (a result built without one, or a 400 that came with an empty one):
+        # today's behavior, the retry. T86, I-2: the empty `str` is the case that really arrives.
         return True
     lowered = body.lower()
     return any(hint in lowered for hint in _SCHEMA_REJECTION_HINTS)
@@ -7971,7 +7991,7 @@ def _validate_image_path(path: str) -> str:
         )
     if not p.is_file():
         raise InputError(i18n.t("mcp.input.missing_file", path=path))
-    size = p.stat().st_size
+    size = _file_size(p, path)
     max_bytes = config.MAX_IMAGE_MB * 1024 * 1024
     if size > max_bytes:
         raise InputError(

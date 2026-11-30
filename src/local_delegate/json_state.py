@@ -110,6 +110,10 @@ def read_json_state(path: Path) -> JsonState:
             if attempt + 1 < STATE_READ_ATTEMPTS:
                 _sleep(STATE_READ_FIRST_DELAY_S * 2**attempt)
             continue
+        if not raw.strip():
+            # T86, I-1: a file of 0 bytes (or only whitespace) is what a cut write leaves; there is
+            # nothing in it to lose, so it is «absent», not «broken».
+            return JsonState({}, MISSING)
         try:
             data = json.loads(raw.decode("utf-8"))
         except ValueError:  # también `UnicodeDecodeError`

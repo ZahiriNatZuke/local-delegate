@@ -82,6 +82,8 @@ def test_each_thread_writes_its_own_temporary(tmp_path, monkeypatch):
     ("content", "status", "broken"),
     [
         (None, json_state.MISSING, False),
+        ("", json_state.MISSING, False),
+        ("  \n", json_state.MISSING, False),
         ("{}", json_state.OK, False),
         ('{"a": 1}', json_state.OK, False),
         ("{not json", json_state.DAMAGED, True),

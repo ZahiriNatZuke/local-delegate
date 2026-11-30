@@ -7,6 +7,7 @@ estado» and the one of «/api/stats lanza ValueError en _accounting».
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -219,12 +220,84 @@ def test_without_the_lock_nothing_is_written(monkeypatch):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('{"keep": 1}', encoding="utf-8")
     monkeypatch.setattr(server, "_INFLIGHT_LOCK_TIMEOUT_S", 0.05)
-    monkeypatch.setattr(server, "_INFLIGHT_LOCK_RETRY_TIMEOUT_S", 0.05)
     with FileLock(str(path) + ".lock"):
         server._inflight_mutate(lambda data: data.update({"x": 1}))
     assert json.loads(path.read_text(encoding="utf-8")) == {"keep": 1}
     server._inflight_mutate(lambda data: data.update({"x": 1}))  # lock free: it does write
     assert json.loads(path.read_text(encoding="utf-8")) == {"keep": 1, "x": 1}
+
+
+@pytest.mark.parametrize("content", ["", "  \n\t"])
+def test_an_empty_inflight_file_is_absent_not_broken(content):
+    """T86, I-1: a file of 0 bytes (a cut write) used to blank «En curso» for good."""
+    path = server._inflight_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    server._inflight_mutate(lambda data: data.update({"a": 1}))
+    assert json.loads(path.read_text(encoding="utf-8")) == {"a": 1}
+
+
+def test_a_broken_inflight_file_leaves_one_warning_in_the_daemon_log(caplog, monkeypatch):
+    """T86, I-1: skipping a broken file used to be silent; now one line, not one per call."""
+    monkeypatch.setattr(server, "_inflight_broken_warned", False)
+    path = server._inflight_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{not json", encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="local_delegate.daemon"):
+        server._inflight_mutate(lambda data: data.update({"x": 1}))
+        server._inflight_mutate(lambda data: data.update({"y": 1}))
+    lines = [r.getMessage() for r in caplog.records if r.name == "local_delegate.daemon"]
+    assert len(lines) == 1 and "inflight.json" in lines[0] and str(path.parent) not in lines[0]
+
+
+def test_a_busy_lock_is_waited_once_and_the_write_is_skipped(monkeypatch):
+    """T86, M-1: one wait of 2 s at most (it used to wait 2 s and then 8 s more)."""
+    from filelock import Timeout
+
+    waits: list[float] = []
+
+    class Busy:
+        def __init__(self, _path, timeout):
+            waits.append(timeout)
+
+        def __enter__(self):
+            raise Timeout("lock")
+
+        def __exit__(self, *_a):
+            return False
+
+    path = server._inflight_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"keep": 1}', encoding="utf-8")
+    monkeypatch.setattr(server, "FileLock", Busy)
+    server._inflight_mutate(lambda data: data.update({"x": 1}))
+    assert waits == [server._INFLIGHT_LOCK_TIMEOUT_S] and server._INFLIGHT_LOCK_TIMEOUT_S <= 2
+    assert json.loads(path.read_text(encoding="utf-8")) == {"keep": 1}
+
+
+# --- T86: a number with too many digits, a file that vanishes between is_file() and stat() ----
+def test_a_text_number_with_too_many_digits_counts_as_zero():
+    assert server._num("9" * 5000) == 0  # `int()` raises ValueError over 4300 digits
+    assert server._num("12") == 12
+
+
+def test_a_file_that_vanishes_between_is_file_and_stat_is_an_input_error(tmp_path, monkeypatch):
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    ghost = allowed / "gone.txt"  # never created: `stat()` raises as if it had just been removed
+    monkeypatch.setattr(config, "ALLOWED_DIRS", [allowed.resolve()])
+    monkeypatch.setattr(Path, "is_file", lambda self, *a, **k: True)
+    with pytest.raises(server.InputError):
+        server._probe_len(None, str(ghost))
+    with pytest.raises(server.InputError):
+        server._read_input(None, str(ghost), 10**9)
+
+
+def test_a_400_with_an_empty_body_retries_without_the_schema(monkeypatch):
+    """T86, I-2: the body that really arrives is a `str`; an empty one gives no reason to skip."""
+    for body in ("", "  \n"):
+        result, status, sent = _call_with_400(monkeypatch, body)
+        assert result.ok and status == "fallback" and len(sent) == 2
 
 
 # --- LOCAL_DELEGATE_LOG empty counts as unset --------------------------------------------------
