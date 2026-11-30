@@ -179,6 +179,26 @@ def title_coverage(response: str, headings: list[str]) -> float:
 # --- Plan de corridas y veredicto (puro: se prueba sin lanzar nada) --------------------------------
 
 
+#: Variante «con citas»: v0 = sin citas (`LOCAL_DELEGATE_CITATIONS=0`), v1 = con citas.
+CITATION_VARIANTS = ("v0", "v1")
+
+
+def citations_env(offer: str, citations: bool) -> dict[str, str]:
+    """Extra env of a run: only the citations variant sets the switch (v0 off, v1 on)."""
+    if not citations:
+        return {}
+    return {"LOCAL_DELEGATE_CITATIONS": "1" if offer == "v1" else "0"}
+
+
+def estimate(pending: int, cost_per_run: float) -> dict[str, float]:
+    """Estimated spend before running anything (list price, per run)."""
+    return {
+        "runs": pending,
+        "cost_per_run_usd": cost_per_run,
+        "total_usd": round(pending * cost_per_run, 2),
+    }
+
+
 def run_plan(
     ids: list[str], repetitions: int, seed: int, variants: tuple[str, ...] = VARIANTS
 ) -> list[tuple[str, str, int]]:
@@ -271,6 +291,9 @@ def execute(args: argparse.Namespace) -> int:
             row = legacy_names.normalize("adoption_runs", json.loads(line))
             done.add((row["task"], row["offer"], row["rep"]))
     pending = [c for c in runs if c not in done]
+    if args.dry_run:
+        print(json.dumps(estimate(len(pending), args.cost_per_run), indent=2))
+        return 0
     if not bench.confirm(len(pending), args.cost_per_run, yes=args.yes):
         print("Cancelado.")
         return 1
@@ -302,7 +325,8 @@ def execute(args: argparse.Namespace) -> int:
             file.write_text(text, encoding="utf-8")
             telemetry = run_dir / "telemetry.jsonl"
             settings = bench.write_settings(
-                run_dir / "settings.json", bench.batch_env(telemetry, switch)
+                run_dir / "settings.json",
+                {**bench.batch_env(telemetry, switch), **citations_env(offer, args.citations)},
             )
             prompt = pilot_question(file) if args.pilot else question(file, task["style"])
             run = bench.run(prompt, args.bench, settings)
@@ -385,18 +409,32 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="carpeta de copias fijas (con MANIFEST.json al lado) en vez de los ficheros vivos",
     )
+    parser.add_argument(
+        "--citations",
+        action="store_true",
+        help="variante con citas: v0 sin citas contra v1 con citas (fija --variants=v0,v1)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="muestra el coste estimado y sale sin lanzar nada ni gastar cuota",
+    )
     parser.add_argument("--yes", action="store_true", help="no preguntar antes de gastar cuota")
     parser.add_argument(
         "--report-only", type=Path, help="recalcula el veredicto de un results.jsonl"
     )
     args = parser.parse_args(argv)
+    if args.citations:
+        args.variants = CITATION_VARIANTS
     if set(args.variants) - set(VARIANTS):
         parser.error(f"--variants solo admite {', '.join(VARIANTS)}")
     if args.report_only:
         return report(args.report_only)
+    if not args.bench and args.dry_run:
+        args.bench = Path(".")  # solo cuenta; no escribe ni lanza nada
     if not args.bench:
         parser.error("--bench es obligatorio para correr")
-    if ROOT in args.bench.resolve().parents or args.bench.resolve() == ROOT:
+    if not args.dry_run and (ROOT in args.bench.resolve().parents or args.bench.resolve() == ROOT):
         parser.error("--bench tiene que estar fuera del repo (sin memoria de proyecto)")
     return execute(args)
 

@@ -339,3 +339,36 @@ def test_the_excluded_windows_are_read_from_either_file_and_written_in_the_new_o
     data = json.loads((tmp_path / new_name).read_text(encoding="utf-8"))
     assert [w["batch"] for w in data["windows"]] == ["t0", "t1", "t2"]
     assert [s["session_id"] for s in data["sessions"]] == ["s1", "s2"]
+
+
+# --- Variante «con citas» y --dry-run --------------------------------------------------------------
+
+
+def test_the_citations_variant_sets_the_switch_per_offer():
+    assert exp.citations_env("v0", True) == {"LOCAL_DELEGATE_CITATIONS": "0"}
+    assert exp.citations_env("v1", True) == {"LOCAL_DELEGATE_CITATIONS": "1"}
+    assert exp.citations_env("v1", False) == {}  # control: without the flag nothing is set
+
+
+def test_estimate_is_runs_times_cost():
+    assert exp.estimate(18, 0.5) == {"runs": 18, "cost_per_run_usd": 0.5, "total_usd": 9.0}
+
+
+def test_dry_run_prints_the_estimate_and_runs_nothing(tmp_path, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise AssertionError("dry-run must not touch the network or the quota")
+
+    for name in ("run", "confirm", "precedence_control"):
+        monkeypatch.setattr(exp.bench, name, boom)
+    rc = exp.main(["--pilot", "--citations", "--dry-run", "--repetitions", "2"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    # 3 pilot tasks x 2 variants (v0, v1) x 2 repetitions
+    assert out["runs"] == 12
+    assert out["total_usd"] == round(12 * out["cost_per_run_usd"], 2)
+
+
+def test_dry_run_without_citations_counts_the_three_variants(monkeypatch, capsys):
+    monkeypatch.setattr(exp.bench, "run", lambda *a, **k: pytest.fail("launched"))
+    assert exp.main(["--pilot", "--dry-run", "--repetitions", "1"]) == 0
+    assert json.loads(capsys.readouterr().out)["runs"] == 9
