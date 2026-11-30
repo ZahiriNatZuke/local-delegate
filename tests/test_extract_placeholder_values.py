@@ -383,20 +383,22 @@ def test_field_of_an_empty_key_is_null_and_warned(backend) -> None:
     assert len(calls) == 1  # nothing else to retry: the other field has its value
 
 
-def test_other_null_field_gets_one_retry_with_the_empty_keys_note(backend) -> None:
+def test_other_null_field_is_not_retried_for_an_empty_key(backend) -> None:
+    """T86, H4: the retry of the null fields changed nothing live (3 of 3) and cost a call."""
     calls, state = backend
-
-    def answer(call):
-        if "están vacías" in call["user"]:
-            return _ok(json.dumps({"comments_text": "x", "adjustments": "se ajustó el test"}))
-        return _ok(json.dumps({"comments_text": "x", "adjustments": None}))
-
-    state["answer"] = answer
+    state["answer"] = lambda call: _ok(json.dumps({"comments_text": "x", "adjustments": None}))
     data = server.local_extract(text=_PR_JSON, fields=["comments_text", "adjustments"])
-    assert len(calls) == 2
-    assert '"comments"' in calls[1]["user"] and "body" in calls[1]["user"]
-    assert data["adjustments"] == "se ajustó el test"
-    assert data["comments_text"] is None  # the retry does not fill an empty key's field
+    assert len(calls) == 1
+    assert data["adjustments"] is None
+    assert data["comments_text"] is None  # the empty key's field stays null, with its warning
+    assert data["_local_delegate"]["empty_source_keys"] == {"comments_text": "comments"}
+
+
+def test_a_full_key_that_extends_an_empty_one_is_not_nulled() -> None:
+    """T86, H2: `labels_url` is its own full key; `labels` being empty must not null it."""
+    content = json.dumps({"labels": [], "labels_url": "https://x/labels", "milestone": None})
+    found = server._empty_source_keys(content, ["labels_url", "labels_text", "milestone"])
+    assert found == {"labels_text": "labels", "milestone": "milestone"}
 
 
 def test_non_empty_key_and_plain_text_are_untouched(backend) -> None:
