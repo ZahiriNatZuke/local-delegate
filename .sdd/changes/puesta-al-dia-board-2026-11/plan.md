@@ -432,7 +432,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — causa por medir primero; tres tests sin relación entre sí
   - Estimación: 5 h
   - Depends on: T6, T8
-- [ ] T50 — `pwsh` que muere al arrancar en `test-lang-es`: reintento solo de la caída de arranque y `LANG=C.UTF-8` en el subproceso (REQ-058)
+- [x] T50 — `pwsh` que muere al arrancar en `test-lang-es`: reintento solo de la caída de arranque y `LANG=C.UTF-8` en el subproceso (REQ-058)
   - Files or modules: tests/test_completion_powershell.py, .github/workflows/ci.yml (solo si hace falta mover el módulo a `real_io`)
   - Verification: tests con un `pwsh` simulado; `scripts/ci_gate.py` y `tests/test_ci_gate.py` intactos; el cambio de `ci.yml` pasa `tests/test_ci_gate.py`
   - Agente: Sonnet/medium — acotado, con la hipótesis ya escrita en la tarjeta
@@ -444,7 +444,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — cambio repetido en muchos sitios con una función que ya existe
   - Estimación: 6 h
   - Depends on: T17, T20, T25
-- [ ] T52 — Caché con caducidad corta de las bases resueltas de `path_rules` (REQ-061)
+- [x] T52 — Caché con caducidad corta de las bases resueltas de `path_rules` (REQ-061)
   - Files or modules: src/local_delegate/resources/hooks/path_rules.py, src/local_delegate/path_guard.py, tests/test_path_rules_cache.py
   - Verification: tests/test_path_rules_cache.py; los tests de reglas de rutas existentes intactos; micro-medida antes y después (objetivo menor de 1 ms) anotada en verification.md; la revisión T37 de seguridad mira la caducidad
   - Agente: Sonnet/medium — pieza pequeña pero de seguridad: el caché nunca puede dejar pasar una ruta protegida
@@ -580,8 +580,8 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — criterio de coincidencia con pruebas
   - Estimación: 8 h
   - Depends on: T9, T65
-- [ ] T74 — Medir las llamadas idénticas solapadas en el log real (REQ-097)
-  - Files or modules: scripts/measure_coalescible.py, tests/test_measure_coalescible.py
+- [x] T74 — Medir las llamadas idénticas solapadas en el log real (REQ-097)
+  - Files or modules: scripts/measure_mergeable.py, tests/test_measure_mergeable.py (renombrado: el detector de nombres no admite «coalescible»)
   - Verification: tests/test_measure_coalescible.py; cifra real anotada en verification.md
   - Agente: Sonnet/low — script de conteo
   - Estimación: 2 h
@@ -636,7 +636,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/low — arreglo pequeño y mecánico con test claro
   - Estimación: 1 h
   - Depends on: T8
-- [ ] T84 — El token del puerto deja de estar en claro: `local-delegate token --header` lo entrega desde el almacén y `install` configura `headersHelper` (Claude Code) y el equivalente de Codex y opencode, y después retira la variable de `HKCU\Environment` (REQ-030)
+- [x] T84 — El token del puerto deja de estar en claro: `local-delegate token --header` lo entrega desde el almacén y `install` configura `headersHelper` (Claude Code) y el equivalente de Codex y opencode, y después retira la variable de `HKCU\Environment` (REQ-030)
   - Files or modules: src/local_delegate/cli.py, src/local_delegate/token_source.py, src/local_delegate/install.py, src/local_delegate/checks.py, src/local_delegate/resources/i18n/es/cli.json, src/local_delegate/resources/i18n/en/cli.json, tests/test_token_header_helper.py
   - Verification: test con almacén simulado (el comando imprime solo la cabecera y sale 0; sin token sale 1 sin imprimir nada); `install` con HOME simulado escribe `headersHelper` y no el token literal; `doctor` deja de avisar del token en claro tras migrar; en la prueba en vivo, los clientes reales siguen autenticando sin la variable
   - Agente: Opus/medium — secretos y configuración de cuatro clientes
