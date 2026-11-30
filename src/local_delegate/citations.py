@@ -95,7 +95,11 @@ def for_extract(data: dict, content: str, skip: Iterable[str] = ()) -> dict[str,
 
 def _candidates(summary: str) -> list[str]:
     """Figures, paths and identifiers of the model's text, in order of appearance, no repeats."""
-    text = grounding._model_text(summary)
+    # The `## ` titles of a structured summary are the source's own headings, written by the
+    # server: citing them says nothing about where a datum is.
+    text = "\n".join(
+        line for line in grounding._model_text(summary).splitlines() if not line.startswith("#")
+    )
     found: list[tuple[int, str]] = []
     for pattern in (grounding._GROUPED, grounding._FIGURE):
         for m in pattern.finditer(text):

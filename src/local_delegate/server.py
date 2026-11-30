@@ -1240,7 +1240,8 @@ def _with_citations(summary: str, content: str, path: str | None) -> str:
     if not path or not citations.enabled():
         return summary
     block = citations.summary_block(summary, content)
-    return f"{summary.rstrip()}\n\n{block}" if block else summary
+    # Before the savings receipt, which stays the last paragraph of every tool's answer.
+    return _before_receipt_lines(summary.rstrip(), block) if block else summary
 
 
 def _with_input_encoding_notice(result: str) -> str:

@@ -124,10 +124,13 @@ def _prepare(monkeypatch, tmp_path, answer: str):
 
 
 @backend_mock.mock
-def test_local_summarize_with_path_ends_with_the_block(monkeypatch, tmp_path):
+def test_local_summarize_with_path_has_the_block_before_the_receipt(monkeypatch, tmp_path):
     _prepare(monkeypatch, tmp_path, "El servicio usa el puerto 9393 y 12 claves.")
     out = server.local_summarize(path=str(_write(tmp_path, SOURCE, eol="\r\n")))
-    assert out.rstrip().splitlines()[-1].startswith("- L")
+    paragraphs = out.rstrip().split("\n\n")
+    # The savings receipt stays the last paragraph; the block goes right before it.
+    assert paragraphs[-1].startswith("(")
+    assert paragraphs[-2].splitlines()[-1].startswith("- L")
     assert "L3" in out and "L4" in out
 
 
