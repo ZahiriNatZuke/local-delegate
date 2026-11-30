@@ -488,7 +488,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — regla única que ya existe (`test_reason`) y una constante nueva
   - Estimación: 5 h
   - Depends on: T14, T56
-- [ ] T60 — Catálogo es/en de los textos de `scripts/measure_adoption.py` (REQ-076)
+- [x] T60 — Catálogo es/en de los textos de `scripts/measure_adoption.py` (REQ-076)
   - Files or modules: scripts/measure_adoption.py, src/local_delegate/resources/i18n/es/cli.json, src/local_delegate/resources/i18n/en/cli.json (espacio `cli.script.measure_adoption.*` que ya existe; ningún catálogo nuevo en `src/`), tests/test_measure_adoption_i18n.py
   - Verification: el catálogo incluye también los textos de la tabla de ofrecidas, aceptadas y rechazadas de T69; tests/test_measure_adoption_i18n.py (salida en español idéntica a la corrida anterior); `tests/test_script_i18n.py` intacto; el script lee con `local_delegate.i18n.t`
   - Agente: Haiku/medium — traducción y paso mecánico de literales a claves
