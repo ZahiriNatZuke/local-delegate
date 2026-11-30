@@ -678,6 +678,12 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — dos huecos concretos que vio T89
   - Estimación: 1,5 h
   - Depends on: T89
+- [ ] T91 — Arreglos de la revisión del bloque «nube y setup»: clave atada a su host y H2 a H12 (REQ-029, REQ-031, REQ-035, REQ-036)
+  - Files or modules: src/local_delegate/keychain.py, src/local_delegate/credential_store.py, src/local_delegate/config.py, src/local_delegate/cli.py, src/local_delegate/install.py, src/local_delegate/providers.py, src/local_delegate/setup.py, src/local_delegate/checks.py, src/local_delegate/resources/setup/, tests/test_backend_key_host.py, tests/test_install_provider.py, tests/test_setup_serve.py, tests/test_setup_local.py
+  - Verification: `evidence/review-bloque-nube.md` con cada hallazgo cerrado y su test; test de cambio de proveedor (la clave de un host nunca sale hacia otro); test de redirección que no reenvía `Authorization`; `doctor` con HOME simulado tras `install --provider` avisa de la privacidad; suite verde
+  - Agente: Opus/medium — credenciales entre backends
+  - Estimación: 4 h
+  - Depends on: T45
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
   - Verification: antes de empezar se comprueba el canal de alta del directorio de plugins de Claude Code (si es un formulario con la cuenta de Yohan, pasa a T41 como «alta en el directorio de plugins»); cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` por un PR propio con CI en verde (`main` está protegido) solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)
