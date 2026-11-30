@@ -414,6 +414,9 @@ def hook_telemetry_files(
 # El valor no se usa desde el paquete; lo que importa es que el nombre entre en el inventario.
 HOOK_ENABLED: bool = _env_flag("LD_HOOK_ENABLED", True)
 HOOK_READ_ENABLED: bool = _env_flag("LD_HOOK_READ_ENABLED", False)
+#: T76: whether the `PreToolUse` hook on `Agent` appends a step to the subagent prompt. The hook reads
+#: the variable by itself on every call; this declares the name in the inventory.
+HOOK_SUBAGENT_NUDGE: bool = _env_flag("LD_HOOK_SUBAGENT_NUDGE", True)
 #: Bajado de 32 a 8 el 2026-09-08 y **medido**, no estimado: sobre las 96 lecturas registradas
 #: desde que la telemetría guarda la extensión, el hook callaba por tamaño 24 veces y **las 24 eran
 #: `.md`, `.json` o `.txt`** —ni una de código—, 17 de ellas entre 8 y 16 KB. Con 32 KB la franja

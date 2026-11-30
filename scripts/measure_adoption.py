@@ -261,6 +261,31 @@ def by_road(hooks: list[dict], delegated_ids: set[str], by_caller: Counter) -> d
     return table
 
 
+#: The modes of the subagent nudge (`attribution.NUDGE_MODES`), plus the rows that carry none.
+NUDGE_UNMARKED = "unmarked"
+
+
+def by_nudge(hooks: list[dict], delegations: list[dict]) -> dict:
+    """The subagent delegation per mode of the nudge (T76, REQ-100).
+
+    `started`: the decisions of the `Agent` hook (one per subagent about to start, from the hook
+    telemetry); `delegations`: the `local_*` rows of subagents with that mode in the usage log
+    (`unmarked` for a subagent row from before the nudge existed). Both are needed: the ratio of
+    one to the other is what tells whether a mode makes subagents delegate more."""
+    table = {
+        mode: {"started": 0, "delegations": 0}
+        for mode in (*attribution.NUDGE_MODES, NUDGE_UNMARKED)
+    }
+    for event in hooks:
+        if event.get("event") == "subagent_nudge" and event.get("nudge") in attribution.NUDGE_MODES:
+            table[event["nudge"]]["started"] += 1
+    for row in delegations:
+        if attribution.caller_column(row) == "subagent":
+            mode = row.get("nudge")
+            table[mode if mode in attribution.NUDGE_MODES else NUDGE_UNMARKED]["delegations"] += 1
+    return table
+
+
 def measure(
     since: str | None,
     include_tests: bool = False,
@@ -306,6 +331,7 @@ def measure(
     delegations = [e for e in usages if e.get("tool", "").startswith("local_")]
     by_caller = Counter(attribution.caller_column(e) for e in delegations)
     by_kind = Counter(attribution.project_kind(e) for e in delegations)
+    nudges = by_nudge(hooks, delegations)
     kinds = ("self", "other", "unknown") if include_self else ("other", "unknown")
 
     # `no_file`: the hook could not size the file (it does not exist or cannot be read), so there
@@ -364,6 +390,7 @@ def measure(
         "acceptance_rate": round(len(accepted) / len(blocks), 3) if blocks else None,
         "total_delegations": len(delegations),
         "delegations_by_caller": {column: by_caller[column] for column in CALLER_COLUMNS},
+        "delegations_by_nudge": nudges,
         "delegations_by_project_kind": {kind: by_kind[kind] for kind in kinds},
         "spontaneous_delegations": len(
             [e for e in usages if e.get("tool", "").startswith("local_") and not e.get("block_id")]
@@ -502,6 +529,11 @@ def main() -> int:
     )
     threads = result["delegations_by_caller"]
     print(i18n.t("cli.script.measure_adoption.by_thread", **threads))
+    modes = ", ".join(
+        f"{mode} {row['delegations']}/{row['started']}"
+        for mode, row in result["delegations_by_nudge"].items()
+    )
+    print(i18n.t("cli.script.measure_adoption.by_nudge", modes=modes))
     print(
         i18n.t(
             "cli.script.measure_adoption.by_project", kinds=result["delegations_by_project_kind"]

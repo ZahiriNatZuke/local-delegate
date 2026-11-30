@@ -33,6 +33,7 @@ HOOK_NAMES = {
     ("PreToolUse", "Bash|PowerShell"): "shell",
     ("SubagentStart", None): "subagent-start",
     ("SubagentStop", None): "subagent-stop",
+    ("PreToolUse", "Agent"): "subagent-nudge",
 }
 
 #: Hooks that `hooks.json` declares and the settings delivery of `install` does not write. Empty

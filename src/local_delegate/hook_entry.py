@@ -61,6 +61,7 @@ HOOKS: dict[str, tuple[str, bool]] = {
     "shell": ("suggest_delegate_shell.py", True),
     "subagent-start": ("subagent_start.py", False),
     "subagent-stop": ("subagent_stop.py", False),
+    "subagent-nudge": ("subagent_nudge.py", False),
 }
 
 #: Prefix of the Codex hooks (`codex_hooks.NAMES`), written to `~/.codex/hooks.json` by `install`.

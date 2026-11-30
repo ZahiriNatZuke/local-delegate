@@ -837,5 +837,6 @@
   "cli.install.agents.unknown": "No es un subagente candidato (se ignora): {names}",
   "cli.install.agents.none_picked": "Ningún subagente elegido: no se toca ninguno.",
   "cli.help.install.backend_kind": "declara el tipo de backend en la entrada: llama-swap (servidor propio, también en un dominio público), other (API de pago) o auto (por el host)",
-  "cli.install.agents.delegator_mark": "(ya delega: se pone al día)"
+  "cli.install.agents.delegator_mark": "(ya delega: se pone al día)",
+  "cli.script.measure_adoption.by_nudge": "  por modo de empujón: {modes}"
 }

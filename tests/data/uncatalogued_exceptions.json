@@ -882,6 +882,12 @@
     },
     {
       "file": "src/local_delegate/install.py",
+      "text": "Agent",
+      "kind": "machine_name",
+      "reason": "matcher del hook de Claude Code: el nombre de la tool `Agent` (empujón al subagente, T76)"
+    },
+    {
+      "file": "src/local_delegate/install.py",
       "text": "Bearer ${{}}",
       "kind": "machine_name",
       "reason": "valor de la cabecera Authorization con la referencia a la variable, en la sintaxis de Claude Code"

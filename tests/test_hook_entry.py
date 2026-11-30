@@ -361,6 +361,21 @@ def _cases(tmp_path: Path) -> list[tuple[str, str, bytes, tuple[str, ...], bool]
             False,
         ),
         (
+            "subagent-nudge",
+            "subagent_nudge.py",
+            _payload(
+                tool_name="Agent",
+                tool_input={
+                    "description": "revisar",
+                    "prompt": "Revisa pagos.",
+                    "subagent_type": "x",
+                },
+                permission_mode="default",
+            ),
+            (),
+            False,
+        ),
+        (
             "subagent-stop",
             "subagent_stop.py",
             _payload(
@@ -486,6 +501,7 @@ def test_hook_names_are_the_plugin_contract():
         "mcp-read",
         "subagent-start",
         "subagent-stop",
+        "subagent-nudge",
     }
     for script, _gated in hook_entry.HOOKS.values():
         assert (HOOKS / script).is_file(), script

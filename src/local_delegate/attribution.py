@@ -277,6 +277,10 @@ def foreign_instruction_flags(note: dict, *, home: Path | None = None) -> dict:
         return {}
 
 
+#: The values of the `nudge` field of a subagent row (`hook_common.NUDGE_*`).
+NUDGE_MODES = ("prompt", "start_only", "off")
+
+
 def _hook_kind(tool_use_id: str, agent: object) -> str:
     """The `caller_kind` the hook's note gives a Claude Code call (REQ-067): `subagent` with an
     `agent_id`, `mod` when the plugin's mod asked (`toolu_plugin_…`) from the main thread, `main`
@@ -318,6 +322,10 @@ def resolve_call(
     effort = note.get("effort")
     if isinstance(effort, str) and effort:
         r["caller_effort"] = effort
+    # T76 (REQ-100): how the subagent was nudged, from the note `hook_common.record_call` left.
+    nudge = note.get("nudge")
+    if agent and nudge in NUDGE_MODES:
+        r["nudge"] = nudge
     # The session as its one-way key (REQ-017 of claude-plugin-and-mods), never the id itself.
     key = _note_session_key(note)
     if key is not None:

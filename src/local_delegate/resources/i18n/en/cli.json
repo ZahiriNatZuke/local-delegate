@@ -837,5 +837,6 @@
   "cli.install.agents.unknown": "Not a candidate subagent (ignored): {names}",
   "cli.install.agents.none_picked": "No subagent picked: none is touched.",
   "cli.help.install.backend_kind": "declares the backend kind in the entry: llama-swap (your own server, also on a public domain), other (paid API) or auto (by host)",
-  "cli.install.agents.delegator_mark": "(already delegates: brought up to date)"
+  "cli.install.agents.delegator_mark": "(already delegates: brought up to date)",
+  "cli.script.measure_adoption.by_nudge": "  by nudge mode:        {modes}"
 }

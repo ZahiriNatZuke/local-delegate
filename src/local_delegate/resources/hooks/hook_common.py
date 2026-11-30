@@ -1896,6 +1896,13 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "Si necesitas el texto literal, pide solo el trozo que te hace falta (`sed -n`, "
             "`head -n`, `Get-Content -TotalCount`), que no se bloquean."
         ),
+        "subagent.nudge": (
+            "Paso 1 (antes de leer ficheros grandes): carga las tools `local_*` del MCP "
+            '`local-delegate` con `ToolSearch("select:mcp__local-delegate__local_extract,'
+            'mcp__local-delegate__local_explain_code,mcp__local-delegate__local_summarize")` y '
+            "pasa por ellas, con `path`, lo que sea resumir, extraer campos o explicar un fichero "
+            "grande. {marker}"
+        ),
     },
     "en": {
         "codex.prompt.mechanical": (
@@ -2007,6 +2014,13 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "specific fields.\n\n"
             "If you need the literal text, ask only for the part you need (`sed -n`, "
             "`head -n`, `Get-Content -TotalCount`), which are not blocked."
+        ),
+        "subagent.nudge": (
+            "Step 1 (before reading large files): load the `local_*` tools of the MCP "
+            '`local-delegate` with `ToolSearch("select:mcp__local-delegate__local_extract,'
+            'mcp__local-delegate__local_explain_code,mcp__local-delegate__local_summarize")` and '
+            "route through them, with `path`, anything that is summarizing, extracting fields or "
+            "explaining a large file. {marker}"
         ),
     },
 }
@@ -2371,6 +2385,96 @@ def closed_agent_without_local_tools(payload: object) -> bool:
         return False
 
 
+# --- Subagent nudge (T76, REQ-099, REQ-100) -----------------------------------------------------
+# The `PreToolUse` hook on `Agent` appends one concrete step to the prompt of the subagent about to
+# start (`updatedInput`). The text ends with a fixed marker, so that a later hook (`record_call`)
+# can tell from the subagent's own transcript that the prompt was nudged: the row of the usage log
+# then carries the mode in `nudge`.
+
+#: Name of the switch (environment variable, read on every call): anything but `0/false/no/off`
+#: keeps the nudge on. The same name is declared in `config.HOOK_SUBAGENT_NUDGE`.
+NUDGE_ENV = "LD_HOOK_SUBAGENT_NUDGE"
+#: Last words of the appended step; also what `nudge_mode` looks for.
+NUDGE_MARKER = "[local-delegate:nudge]"
+#: The three modes of the `nudge` field of the usage log.
+NUDGE_PROMPT, NUDGE_START_ONLY, NUDGE_OFF = "prompt", "start_only", "off"
+#: How much of the start of a subagent transcript is searched for the marker.
+NUDGE_HEAD_BYTES = 256 * 1024
+#: A prompt that already names the tools: the MCP prefix or any `local_<tool>` of the catalog.
+_NAMES_LOCAL_TOOLS = re.compile(r"mcp__local-delegate__|\blocal_[a-z][a-z_]+\b")
+
+
+def nudge_enabled(environ: Mapping[str, str] | None = None) -> bool:
+    """¿Esta encendido el empujon al prompt del subagente? Por defecto si (decision 30 del SDD)."""
+    env = current_environ() if environ is None else environ
+    return str(env.get(NUDGE_ENV, "1")).strip().lower() not in {"0", "false", "no", "off"}
+
+
+def nudge_skip_reason(payload: object) -> str | None:
+    """Por que NO se empuja el prompt de este `Agent`, o `None` si se empuja.
+
+    `no_prompt`: no hay texto que ampliar; `auto_mode`: con `updatedInput` y sin
+    `permissionDecision`, el modo auto puede denegar la llamada cambiada (doc de hooks), y un
+    `allow` saltaria el permiso del usuario; `already_named`: el prompt ya nombra las tools;
+    `closed_agent`: el tipo de agente cierra su lista de tools sin las `local_*`."""
+    if not isinstance(payload, Mapping):
+        return "no_prompt"
+    tool_input = payload.get("tool_input")
+    prompt = tool_input.get("prompt") if isinstance(tool_input, Mapping) else None
+    if not isinstance(prompt, str) or not prompt.strip():
+        return "no_prompt"
+    if payload.get("permission_mode") == "auto":
+        return "auto_mode"
+    if _NAMES_LOCAL_TOOLS.search(prompt):
+        return "already_named"
+    subagent_type = tool_input.get("subagent_type")
+    if isinstance(subagent_type, str) and closed_agent_without_local_tools(
+        {**payload, "agent_type": subagent_type}
+    ):
+        return "closed_agent"
+    return None
+
+
+def nudged_input(tool_input: Mapping) -> dict:
+    """La entrada de `Agent` con el paso añadido al final del `prompt`; el resto, igual."""
+    step = hook_text("subagent.nudge", marker=NUDGE_MARKER)
+    return {**tool_input, "prompt": f"{str(tool_input['prompt']).rstrip()}\n\n{step}"}
+
+
+def _own_transcript(hook_input: Mapping) -> Path | None:
+    """El transcript del propio subagente (nunca el del hilo principal), si existe."""
+    raw = hook_input.get("agent_transcript_path")
+    if isinstance(raw, str) and raw.strip():
+        own = Path(raw.strip())
+        return own if own.is_file() else None
+    derived = _session_transcript(hook_input)
+    main = hook_input.get("transcript_path")
+    if derived is None or not isinstance(main, str) or derived == Path(main.strip()):
+        return None
+    return derived if derived.is_file() else None
+
+
+def nudge_mode(hook_input: Mapping) -> str | None:
+    """El modo del empujon de la llamada `local_*` de un SUBAGENTE (`None` en el hilo principal).
+
+    `off`: el interruptor esta apagado; `prompt`: el transcript propio del subagente lleva el
+    marcador; `start_only`: ni apagado ni marcado (solo el recordatorio de `SubagentStart`: tipo
+    cerrado, prompt que ya nombra las tools, modo auto, o un cliente sin `updatedInput`)."""
+    try:
+        if not _text(hook_input.get("agent_id")):
+            return None
+        if not nudge_enabled():
+            return NUDGE_OFF
+        own = _own_transcript(hook_input)
+        if own is None:
+            return NUDGE_START_ONLY
+        with own.open("rb") as handle:
+            head = handle.read(NUDGE_HEAD_BYTES)
+        return NUDGE_PROMPT if NUDGE_MARKER.encode() in head else NUDGE_START_ONLY
+    except Exception:
+        return None
+
+
 def _own_transcript_shows_local_tools(payload: Mapping) -> bool:
     """¿El transcript PROPIO de quien llama prueba que tiene las `local_*`? Un `tool_use` de una, o un
     `deferred_tools_delta` que las anade: la definicion hallada puede no ser la que cargo Claude Code.
@@ -2628,6 +2732,9 @@ def record_call(hook_input: dict, directory: Path | None = None) -> bool:
             "transcript_path": _text(hook_input.get("transcript_path")),
             "session_key": session_key(hook_input.get("session_id")),
         }
+        mode = nudge_mode(hook_input)
+        if mode is not None:
+            note["nudge"] = mode
         target.mkdir(parents=True, exist_ok=True)
         descriptor, tmp_name = tempfile.mkstemp(dir=target, prefix=".", suffix=".tmp")
         try:

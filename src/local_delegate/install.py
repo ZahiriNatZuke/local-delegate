@@ -84,6 +84,9 @@ _HOOK_EVENTS: tuple[tuple[str, str, str | None], ...] = (
     ("subagent_start.py", "SubagentStart", None),
     # T22/T24: al terminar un subagente, cuántas `local_*` usó (también cuando son cero).
     ("subagent_stop.py", "SubagentStop", None),
+    # T76: antes de arrancar un subagente, un paso para usar las `local_*` en su `prompt`
+    # (`updatedInput`); se apaga con `LD_HOOK_SUBAGENT_NUDGE=0`.
+    ("subagent_nudge.py", "PreToolUse", "Agent"),
 )
 _READ_HOOK = ("suggest_delegate_read.py", "PreToolUse", "Read")
 
@@ -1372,6 +1375,7 @@ _SCRIPT_NAMES = (
     "record_call.py",
     "subagent_start.py",
     "subagent_stop.py",
+    "subagent_nudge.py",
 )
 
 

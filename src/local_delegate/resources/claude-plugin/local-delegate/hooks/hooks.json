@@ -73,6 +73,22 @@
         ]
       },
       {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${user_config.ld_bin}",
+            "args": [
+              "-I",
+              "-m",
+              "local_delegate.hook",
+              "subagent-nudge"
+            ],
+            "timeout": 30
+          }
+        ]
+      },
+      {
         "matcher": "Read",
         "hooks": [
           {
