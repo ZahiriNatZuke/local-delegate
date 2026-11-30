@@ -189,6 +189,13 @@ def test_the_default_entry_points_launch_the_absolute_path(monkeypatch):
         return subprocess.CompletedProcess(argv, 1, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
+    # A runner without these programs (Linux CI has no `nvidia-smi`) still resolves them absolute.
+    real = autostart.system_exe
+    monkeypatch.setattr(
+        autostart,
+        "system_exe",
+        lambda name: real(name) or str(Path("/opt/fake-bin", name).resolve()),
+    )
     update._default_runner(["schtasks", "/Query"])
     hardware._default_runner(["nvidia-smi", "--query-gpu=name"])
     sysinfo.vram_stats()

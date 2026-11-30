@@ -120,6 +120,30 @@ def turn_and_topology_zeroed():
 
 
 @pytest.fixture(autouse=True)
+def system_programs_always_resolve(request, monkeypatch):
+    """A system program missing on this runner (`typeperf`, `nvidia-smi`, `claude` on Linux CI)
+    resolves to an absolute path that does not exist (T51).
+
+    Tests fake `subprocess` and only need the absolute path; a real launch still fails with
+    `FileNotFoundError`, and the conftest guard on the real `claude` still sees its name.
+    `tests/test_no_bare_executables.py` checks the real resolution and is left alone.
+    """
+    if request.node.module.__name__.endswith("test_no_bare_executables"):
+        return
+    from local_delegate import autostart
+
+    real = autostart.system_exe
+
+    def _resolve(name: str) -> str | None:
+        found = real(name)
+        if found is None and not Path(name).is_absolute() and not os.path.dirname(name):
+            return str(Path(os.sep, "nonexistent-ld-test-bin", name).resolve())
+        return found
+
+    monkeypatch.setattr(autostart, "system_exe", _resolve)
+
+
+@pytest.fixture(autouse=True)
 def real_keychain_unreachable(monkeypatch):
     """Ningún test lee el Llavero real de macOS (SDD claude-plugin-and-mods, macos-keychain).
 
