@@ -1543,6 +1543,7 @@ def _log_event(
     model_requested: str | None = None,
     fallback_reason: str | None = None,
     fallback_class: str | None = None,
+    fallback_detail: str | None = None,
     error_class: str | None = None,
     num_sections: int | None = None,
     focus: bool = False,
@@ -1739,6 +1740,8 @@ def _log_event(
             rec["fallback_reason"] = fallback_reason
         if fallback_class is not None:
             rec["fallback_class"] = fallback_class
+        if fallback_detail is not None:
+            rec["fallback_detail"] = fallback_detail
         # La clase del fallo como causa propia: una de configuración tiene que verse para que
         # alguien la arregle (REQ-019).
         if error_class is not None:
@@ -2146,6 +2149,9 @@ class Attempt:
     #: REQ-018: the reasoning characters of every POST of this call (the REQ-015 probe and the
     #: schema retry included), or `None` when none had a parsed response.
     reasoning_chars: int | None = field(default=None, compare=False)
+    #: REQ-006: the short, sanitized cause of the failure (error body excerpt, timeout or connection
+    #: cause), or `None`. It travels to the fallback notice and the event (`fallback_detail`).
+    detail: str | None = field(default=None, compare=False)
 
 
 #: Las clases que permiten saltar (tabla de F3). Capacidad solo al residente (REQ-018).
@@ -2185,12 +2191,16 @@ def _fallback_info(
         # Valor de máquina, como los demás motivos (decisión 6 de B2): lo viejo, «en
         # enfriamiento», se sigue mostrando tal cual si viene del log (REQ-033).
         reason, error_class = COOLDOWN_REASON, "cooldown"
-    return {
+    info = {
         "answered_by": attempts[-1].model,
         "instead_of": model,
         "reason": reason,
         "class": error_class,
     }
+    # REQ-006: only with a cause; without one the dict keeps the keys it always had.
+    if first.model in (model, affinity) and first.detail:
+        info["detail"] = first.detail
+    return info
 
 
 #: El motivo de un salto por enfriamiento (`fallback_reason` del log desde la 0.36.0).
@@ -2202,12 +2212,54 @@ def _class_value(error_class: str | None) -> str | None:
     return failures.FailureClass(error_class).value if error_class else None
 
 
+#: REQ-006: the most characters of the failure cause that reach the notice and the event.
+_FALLBACK_DETAIL_MAX = 160
+_DETAIL_URL_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@]+@")
+_DETAIL_SECRET = re.compile(
+    r"(?i)\b(bearer\s+\S+|(?:api[_-]?key|token|secret|password|authorization)\s*[:=]\s*(?:bearer\s+)?\S+"
+    r"|sk-[A-Za-z0-9_-]{8,}|[A-Za-z0-9_-]{32,})"
+)
+
+
+def _sanitize_detail(raw: str) -> str | None:
+    """A short single-line excerpt of a backend error body, without credentials (REQ-006)."""
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        err = data.get("error", data)
+        message = err.get("message") if isinstance(err, dict) else err
+        if isinstance(message, str) and message.strip():
+            text = message
+    text = _DETAIL_URL_CREDENTIALS.sub(r"\1", text)
+    text = _DETAIL_SECRET.sub("[…]", text)
+    text = " ".join(text.split())
+    if len(text) > _FALLBACK_DETAIL_MAX:
+        text = text[: _FALLBACK_DETAIL_MAX - 1].rstrip() + "…"
+    return text or None
+
+
+def _failure_detail(result: ChatResult) -> str | None:
+    """The cause of a failed call that the program knows: HTTP body, timeout cause or connection."""
+    if result.ok:
+        return None
+    if result.error_body:
+        return _sanitize_detail(result.error_body)
+    return result.read_timeout_cause or result.connection_failure or None
+
+
 def _fallback_notice(info: dict, origin: str | None = None) -> str:
     """La línea de aviso, siempre DETRÁS del contenido y separada de él."""
     extra = f", {origin}" if origin else ""
     reason = info["reason"]
     if reason == COOLDOWN_REASON:
         reason = i18n.t("mcp.fallback.reason.cooldown")
+    elif info.get("detail"):
+        reason = i18n.t("mcp.fallback.reason.with_detail", reason=reason, detail=info["detail"])
     notice = i18n.t(
         "mcp.warning.answered_instead",
         answered=info["answered_by"],
@@ -3957,6 +4009,7 @@ def _attempt(
         ms,
         result.timings,
         result.reasoning_chars,
+        _failure_detail(result),
     )
     attempts.append(attempt)
     token = cancellation.current()
@@ -4459,25 +4512,35 @@ def _role_params_for(role: str | None, explicit: bool) -> _RoleParams | None:
     return _RoleParams(role, resolved)
 
 
-def _backend_params_log_fields(role_params: _RoleParams | None) -> dict:
+def _backend_params_log_fields(
+    role_params: _RoleParams | None, answered_by: str | None = None
+) -> dict:
     """The REQ-018 fields of the event, as `_log_event` keywords; `{}` without parameters.
 
     `backend_params` lists what the operation was resolved with, also after a rejection (the
     values that were tried). Only accepted values reach `_RoleParams`, so a dropped entry (and its
     value) can never be here (REQ-006).
+
+    `answered_by` is the model that answered when a hop happened (F-3): a role without values that
+    hopped to a model with its own (`MODEL_DEFAULTS`) logs those, from source `model`.
     """
-    if role_params is None or not role_params.values:
-        return {}  # no role values: the event is today's, a hop's own model values included
+    if role_params is None:
+        return {}
+    values, source = role_params.values, role_params.source
+    if not values:
+        values = backend_params.values_for_model({}, {}, answered_by) if answered_by else {}
+        if not values:
+            return {}  # no values at all: the event is today's
+        source = dict.fromkeys(values, backend_params.SOURCE_MODEL)
     with role_params.lock:
         rejected = role_params.rejected
         skipped = role_params.reasoning_skipped
-    params: dict = {"role": role_params.role, "values": dict(role_params.values)}
+    params: dict = {"role": role_params.role, "values": dict(values)}
     # The file is the implicit source; the variable and the model are named (code-role-inkling).
     from_env = {
         key: origin
-        for key, origin in role_params.source.items()
-        if origin in (backend_params.SOURCE_ENV, backend_params.SOURCE_MODEL)
-        and key in role_params.values
+        for key, origin in source.items()
+        if origin in (backend_params.SOURCE_ENV, backend_params.SOURCE_MODEL) and key in values
     }
     if from_env:
         params["source"] = from_env
@@ -4608,11 +4671,16 @@ class _CurrentModel:
             fields["model_requested"] = self.requested
             fields["fallback_reason"] = self.hop["reason"]
             fields["fallback_class"] = self.hop["class"]
+            fields["fallback_detail"] = self.hop.get("detail")
         elif self.affinity is not None:
             fields["model_requested"] = self.requested
         if self.op is not None:
             fields.update(self.op.log_fields())
-        fields.update(_backend_params_log_fields(self.role_params))
+        fields.update(
+            _backend_params_log_fields(
+                self.role_params, self.hop["answered_by"] if self.hop is not None else None
+            )
+        )
         return fields
 
     def notice(self, multiple: bool) -> str:
@@ -4819,6 +4887,7 @@ def _chat(
         model_requested=model if fallback_info or op.affinity else None,
         fallback_reason=fallback_info["reason"] if fallback_info else None,
         fallback_class=fallback_info["class"] if fallback_info else None,
+        fallback_detail=fallback_info.get("detail") if fallback_info else None,
         error_class=None if result.ok else _class_value(result.error_class),
         num_sections=num_sections,
         focus=focus,
@@ -4827,7 +4896,9 @@ def _chat(
         read_timeout_load_ms=None if result.ok else result.read_timeout_load_ms,
         attempts=attempts,
         **op.log_fields(),
-        **_backend_params_log_fields(role_params),
+        **_backend_params_log_fields(
+            role_params, fallback_info["answered_by"] if fallback_info else None
+        ),
     )
     if write_error is not None:
         raise write_error

@@ -310,5 +310,6 @@
   "mcp.input.target_ancestor_is_file": "'{ancestor}' is a file, not a directory, so {target} cannot be created",
   "mcp.input.file_too_large": "File too large: {size} MB (maximum {max} MB; change it with LOCAL_DELEGATE_MAX_INPUT_MB)",
   "mcp.warning.extract_empty_source_keys": "the field points at a key of the input that is empty, so it is null (detail in `empty_source_keys`): {fields}",
-  "mcp.lint.clean_by_program": "No failures, errors or warnings to summarize: the lines above were read from the log by the program, with no model call."
+  "mcp.lint.clean_by_program": "No failures, errors or warnings to summarize: the lines above were read from the log by the program, with no model call.",
+  "mcp.fallback.reason.with_detail": "{reason}: {detail}"
 }

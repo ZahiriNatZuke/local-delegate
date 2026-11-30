@@ -310,5 +310,6 @@
   "mcp.input.target_ancestor_is_file": "la ruta '{ancestor}' es un archivo, no una carpeta, así que no se puede crear {target}",
   "mcp.input.file_too_large": "Archivo demasiado grande: {size} MB (máximo {max} MB; se cambia con LOCAL_DELEGATE_MAX_INPUT_MB)",
   "mcp.warning.extract_empty_source_keys": "el campo apunta a una clave de la entrada que está vacía, así que queda a null (detalle en `empty_source_keys`): {fields}",
-  "mcp.lint.clean_by_program": "Sin fallos, errores ni avisos que resumir: lo de arriba lo leyó el programa del log, sin llamar al modelo."
+  "mcp.lint.clean_by_program": "Sin fallos, errores ni avisos que resumir: lo de arriba lo leyó el programa del log, sin llamar al modelo.",
+  "mcp.fallback.reason.with_detail": "{reason}: {detail}"
 }

@@ -232,6 +232,14 @@ def test_body_explain_code_chunked(reload_config, inkling):
         assert body["reasoning_budget_tokens"] == BUDGET, index
         assert body["max_tokens"] > BUDGET, index
         assert body["chat_template_kwargs"] == {"enable_thinking": True}, index
+    # F-1: the split itself, not only the budget: every function lands in exactly one map piece,
+    # and no piece is bigger than the configured cap (the reduce is the last call).
+    *map_bodies, reduce_body = inkling.bodies
+    pieces = [body["messages"][-1]["content"] for body in map_bodies]
+    for i in range(30):
+        assert sum(f"function_{i}(" in piece for piece in pieces) == 1, i
+    assert all(len(piece) <= 3000 + 500 for piece in pieces), [len(p) for p in pieces]
+    assert "function_0(" not in reduce_body["messages"][-1]["content"]
 
 
 def test_body_boilerplate(inkling, tmp_path):
@@ -416,18 +424,60 @@ def test_reasoning_content_never_in_the_answer(http_backend):
     assert result.reasoning_chars == len("HIDDEN-THOUGHT: a + b, sin efectos.")
 
 
-def test_reasoning_that_runs_out_is_an_error_not_an_empty_success(inkling):
-    """The case of `_run_spans` (2026-11-29): the cap reached while reasoning, no answer."""
+@backend_mock.mock
+def test_reasoning_that_runs_out_is_an_error_not_an_empty_success(http_backend, reload_config):
+    """The case of `_run_spans` (2026-11-29), from a simulated answer of the backend (F-2).
 
-    def runs_out(_model: str, _body: dict) -> server.ChatResult:
-        return server._body_failure(INKLING, failures.FailureClass.CONFIGURATION, None, 16_000)
-
-    inkling.answer = runs_out
+    The cap is reached while reasoning: `content` is empty, `finish_reason` is `length` and the
+    reasoning is long. The program itself has to turn that into the configuration error.
+    """
+    reload_config(**_environment(INKLING))
+    calls = http_backend(
+        return_value=httpx2.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {"content": "", "reasoning_content": "pensando " * 2000},
+                        "finish_reason": "length",
+                    }
+                ],
+                "usage": {"prompt_tokens": 40, "completion_tokens": 16_000},
+            },
+        )
+    )
     answer = server.local_explain_code(code="def add(a, b):\n    return a + b\n")
     assert answer.startswith(server.ERROR_PREFIX)
     assert "max_tokens" in answer
-    # A configuration error is not covered up with a fallback.
-    assert inkling.models == [INKLING]
+    # A configuration error is not covered up with a fallback: one call, to Inkling.
+    assert calls.call_count == 1
+    assert json.loads(calls.calls[0].request.content)["model"] == INKLING
+
+
+def test_the_event_of_a_role_without_values_that_hops_to_inkling_carries_backend_params(
+    reload_config, monkeypatch
+):
+    """F-3: `long` has no values; the answer came from Inkling, so its values are in the event."""
+    reload_config(**_environment(INKLING), LOCAL_DELEGATE_LONG_INPUT_CHARS="100")
+    monkeypatch.delenv(VARIABLE, raising=False)
+    bp._forget()
+    fake = Backend()
+    fake.answer = _long_fails
+    monkeypatch.setattr(server, "_post_chat", fake)
+    server.local_summarize(text="Un texto de prueba. " * 20)
+    event = _usage_events()[-1]
+    assert event["model"] == INKLING
+    assert event["backend_params"]["values"]["reasoning_budget_tokens"] == BUDGET
+    assert set(event["backend_params"]["source"].values()) == {bp.SOURCE_MODEL}
+    bp._forget()
+
+
+def test_model_ids_lose_their_edge_spaces_in_config_and_backend_params(reload_config):
+    """F-4: `config` and `backend_params` see the same id for a variable with spaces."""
+    reload_config(LOCAL_DELEGATE_MODEL_CODE=f"  {INKLING}  ")
+    assert config.MODEL_CODE == INKLING
+    assert config.models_by_role()["code"] == INKLING
+    assert bp._role_model("code") == INKLING
 
 
 # --- REQ-006: doctor ------------------------------------------------------------------------------

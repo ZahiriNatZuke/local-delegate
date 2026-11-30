@@ -55,6 +55,15 @@ def _env(name: str, default: str) -> str:
     return raw
 
 
+def _env_model(name: str, default: str) -> str:
+    """Like `_env`, for a model id: the spaces around it are dropped here, once, for everyone.
+
+    `backend_params._role_model` used to strip them and `_env` did not, so the same id was two
+    different strings depending on who read it (F-4 of the code role follow-ups).
+    """
+    return _env(name, default).strip()
+
+
 def _env_int(name: str, default: int) -> int:
     try:
         return int(_env(name, str(default)))
@@ -317,22 +326,24 @@ DENY_PATHS: list[Path] = [
 
 
 # --- Catálogo de modelos (roles configurables, defaults documentados) -------
-MODEL_MECHANICAL = _env(
+MODEL_MECHANICAL = _env_model(
     "LOCAL_DELEGATE_MODEL_MECHANICAL", "gemma3-4b"
 )  # clasificar, extraer, resumen corto
 # Defectos de largo, código y visión: los ganadores de la medición de F2 (P-16, 2026-09-15).
-MODEL_LONG = _env("LOCAL_DELEGATE_MODEL_LONG", "gemma4-26b-a4b")  # documentos largos (ctx amplio)
+MODEL_LONG = _env_model(
+    "LOCAL_DELEGATE_MODEL_LONG", "gemma4-26b-a4b"
+)  # documentos largos (ctx amplio)
 # Código / boilerplate. Por defecto Inkling 2 Mini (SDD code-role-inkling, 2026-11-29, llama.cpp
 # b12845): explicar código 10 de 11 frente a 3 de 11 de Qwen3.6 35B-A3B. Razona siempre: sus
 # valores de razonamiento viajan con el modelo (`backend_params.MODEL_DEFAULTS`).
-MODEL_CODE = _env("LOCAL_DELEGATE_MODEL_CODE", "inkling2-mini")
+MODEL_CODE = _env_model("LOCAL_DELEGATE_MODEL_CODE", "inkling2-mini")
 #: El defecto anterior del rol `code`: `doctor` lo propone si el backend lo sirve y no el nuevo.
 MODEL_CODE_PREVIOUS = "qwen36-35b-a3b"
 # Rol de visión (imagen->texto). Fuera de ALLOWED_MODELS a propósito: ese set es para el
 # escape genérico local_delegate (texto->texto puro), que no arma payload multimodal.
 # Por defecto Qwen3.6 35B-A3B con `--mmproj` (#699, 2026-11-23: inventó 0 de 9 defectos de layout
 # ante una pregunta sugerente, gemma4-12b 5 de 9; cuesta ~14 GB de RAM y ~11 GB de VRAM).
-MODEL_VISION = _env("LOCAL_DELEGATE_MODEL_VISION", "qwen36-35b-a3b-vision")
+MODEL_VISION = _env_model("LOCAL_DELEGATE_MODEL_VISION", "qwen36-35b-a3b-vision")
 #: La alternativa ligera documentada (~10 GB de RAM y ~9 GB de VRAM) para máquinas con menos VRAM
 #: o catálogos sin la entrada nueva: `doctor` la propone si el backend la sirve y no el defecto.
 MODEL_VISION_LIGHT = "gemma4-12b"
