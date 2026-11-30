@@ -458,7 +458,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Depends on: T8, T16, T17
 - [x] T54 — Fusionada en T7 (el aviso de foco de `local_summarize` con subtítulos hijos, REQ-064, se resuelve en la misma capa de foco del grupo C; no se hace tarea aparte)
   - Depends on: T7
-- [ ] T55 — Mod: `readRecordLost` sin reescribir el fichero y prefiltro que ignora heredocs y textos entrecomillados (REQ-065, REQ-066)
+- [x] T55 — Mod: `readRecordLost` sin reescribir el fichero y prefiltro que ignora heredocs y textos entrecomillados (REQ-065, REQ-066)
   - Files or modules: src/local_delegate/resources/claude-plugin/local-delegate/mod/read.js, src/local_delegate/hook_entry.py, src/local_delegate/resources/hooks/read_classifier.py, src/local_delegate/web/metrics.py (solo el endpoint nuevo), tests/test_mod_record_lost.py, tests/test_read_prefilter_heredoc.py, tests/test_mod_static.py
   - Verification: los dos tests nuevos; `python scripts/build_mod.py` y `tests/test_mod_static.py` en verde; corpus de clasificación sin pérdidas; el mod real se prueba en T47 (diálogo de lectura grande)
   - Agente: Sonnet/medium — mod con plan claro y paridad Python/JS que ya tiene corpus
