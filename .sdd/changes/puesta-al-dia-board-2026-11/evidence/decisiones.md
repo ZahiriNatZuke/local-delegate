@@ -1,0 +1,170 @@
+# Decisiones de producto pendientes (ordenadas por impacto)
+
+Cada decisión dice qué tarea del plan la usa. La primera opción era la recomendada.
+**Decidido 2026-11-29: Yohan aceptó la opción 1 (la recomendada) en las 22 decisiones.** Ninguna
+tarea espera respuesta; el plan aplica la opción 1 de cada una. Solo la decisión 1 lleva una
+precisión añadida por Yohan (turno común encendido por defecto y corte de P-4 filtrado por versión).
+
+## 1. Turno común (T26, no reversible: cambia el reparto del backend compartido)
+
+**Decidido 2026-11-29: opción 1.** Precisión de Yohan: el turno común va ENCENDIDO por defecto,
+con tope (2 adelantos seguidos, 30 s extra por llamada, apagable en la config). Para no ensuciar la
+medición P-4, el corte de 90 días del 2026-12-14 filtra las llamadas por versión (< 0.57.0): REQ-054 y T48.
+
+1. **Activarlo con tope de equidad: como mucho 2 adelantos seguidos y 30 s de espera extra por llamada, con un ajuste en la config para apagarlo.** Recomendada: ataca el caso medido (4 cambios de modelo y 292 s de espera para 38 s de inferencia) sin dejar a nadie esperando sin fin.
+2. Implementarlo apagado por defecto y encenderlo tras medir una semana. Más prudente, pero casi nadie lo encenderá.
+3. Dejarlo fuera de esta versión. Sin riesgo, pero la tarjeta sigue abierta.
+
+## 2. Forma del interruptor coherente (T25, no reversible: toca la config de cuatro clientes)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Un fichero interruptor en el directorio de datos que leen hooks, mod y servidor, con `local-delegate on|off` y estado en `doctor`; y para el plugin, la opción (b): el servidor mira `enabledPlugins` y responde con un aviso sin delegar.** Recomendada: funciona igual en Claude Code, Codex, opencode y Desktop, y no mueve la entrada MCP de sitio.
+2. Opción (a): servir el MCP desde el `.mcp.json` del plugin. Lo apaga Claude Code solo, pero Codex, opencode y Desktop siguen con su entrada y quedan incoherentes.
+3. Solo el `on|off` global, sin seguir los interruptores de `/mcp` y `/plugin`. Más simple, deja a medias el pedido del 2026-11-16.
+
+## 3. Bloqueo de lectura fuera de Claude Code (T22, no reversible: un bloqueo mal parseado impide lo que el usuario pidió)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Medir primero con el script (qué escapa y cuánto) y cerrar solo los huecos que pasen del 5 % de las lecturas grandes, empezando por `cat` con tubería a `head`/`tail`.** Recomendada: el riesgo de bloquear de más es alto y hoy no se sabe cuánto escapa.
+2. Cerrar ya tuberías, redirecciones y `sed`/`awk` en Codex. Más cobertura, con riesgo de bloquear comandos legítimos.
+3. Dejarlo por diseño y cerrar la tarjeta. Sin riesgo, sin mejora.
+
+## 4. Almacén de credenciales en Windows (T16, seguridad)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Administrador de credenciales por `ctypes` sobre `advapi32` (`CredWriteW`/`CredReadW`), DPAPI de usuario, sin dependencia nueva.** Recomendada: cumple la regla de secretos cifrados y no añade nada que pasar por Socket.
+2. Paquete `keyring`. Menos código propio, pero una dependencia nueva con su cadena de suministro.
+3. Ficheros `.dpapi` como los del entorno personal de Yohan. Coherente con su máquina, pero no es un estándar para otros usuarios.
+
+## 5. Token del panel hacia quien escuche en 127.0.0.1:9393 (T10, seguridad)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Que el mod pida antes una prueba de identidad al daemon (un valor que solo conoce quien tiene el token, sin mandar el token) y no mande `Authorization` si no cuadra.** Recomendada: cierra el robo del token por otro proceso que ocupe el puerto, con un cambio pequeño.
+2. Aceptarlo como riesgo del modelo local y documentarlo en la wiki. Sin código, pero queda el hueco.
+
+## 6. Idioma principal del README (T33, T34)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Inglés en `README.md` (lo muestra PyPI) y español en `README.es.md`, con selector arriba en los dos.** Recomendada: el lanzamiento y los marketplaces los leen revisores en inglés.
+2. Español en `README.md` e inglés en `README.en.md`. Respeta el origen del proyecto, pero PyPI y GitHub enseñan el español por defecto.
+
+## 7. Modelos por rol en cada proveedor de la nube (T19)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Equivalentes directos de lo local: `mechanical` → Gemma 3 4B, `long` → Gemma 4 26B, `code` → Qwen3.6 35B (o Inkling si el proveedor lo tiene), `vision` → Qwen3.6 con visión; ids comprobados contra el catálogo del proveedor al instalar.** Recomendada: los prompts y topes ya están afinados para esos modelos.
+2. Un solo modelo barato para todos los roles. Más simple y barato, peor en `code` y `long`.
+3. Que el usuario los elija siempre a mano. Flexible, pero sin camino rápido.
+
+## 8. Tabla de perfiles por VRAM y fuentes de descarga (T21)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Cinco perfiles (8, 12, 16, 24 y 48 GB) con los modelos y cuantizaciones de hoy, llama.cpp fijado en b12845 y llama-swap en su versión instalada, descargas de las releases oficiales de GitHub y Hugging Face con hash SHA-256 en `profiles.json`.** Recomendada: reproduce la configuración que ya funciona en esta PC.
+2. Solo tres perfiles (8, 16 y 24 GB). Menos que mantener, peor ajuste en los extremos.
+3. Sin descarga: `setup` solo detecta y da los comandos. Menos riesgo, menos valor.
+
+## 9. Qué hacer cuando el reparto de palabras es imposible (T5)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Agrupar secciones vecinas hasta que cada grupo llegue al mínimo de palabras, y avisar en el recibo de cuántas se agruparon.** Recomendada: conserva la estructura del documento sin pedir «1 palabra» a nadie.
+2. Resumen plano de todo el documento. Simple, pierde la estructura.
+3. Avisar de entrada con la cifra mínima viable y no resumir. Honesto, pero no da resultado.
+
+## 10. Proxy del entorno para llegar al backend (T8, T11)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **`trust_env=False` en todos los clientes y aviso de `doctor` si hay un proxy en el entorno; sin variable nueva.** Recomendada: cierra el envío de la clave a un proxy sin añadir configuración que casi nadie necesita.
+2. Además, `LOCAL_DELEGATE_PROXY` para quien sí lo necesite. Cubre redes corporativas, a costa de otra opción que documentar y probar.
+
+## 11. `install --agents` (T24)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Ofrecer añadir las `local_*` solo a los agentes con `tools:` explícito, con una lista para elegir, y avisar antes de escribir en ficheros versionados.** Recomendada: es lo que pide la evidencia de la Mac (78 de 84 agentes con `tools:` explícito).
+2. Instalar una plantilla `local-delegate-reader`. No toca ficheros del usuario, pero no arregla sus agentes.
+3. Las dos cosas. Más completo, más superficie.
+
+## 12. `pinned_tools` por defecto (T24)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Mantener las 4 tools fijas hasta la medición de control con instalación limpia.** Recomendada: la medición del 2026-11-23 fue no concluyente y la regla del plan no se dispara sola.
+2. Pasar a vacío ahora. Ahorra contexto en cada sesión, con riesgo de bajar la adopción.
+
+## 13. Sugerencia del hook de shell (T22)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Solo para comandos de tests y lint conocidos (`pytest`, `jest`, `cargo test`, `go test`, `ruff`, `eslint`, `tsc`), una línea: «vuelca la salida a un fichero y pásalo a `local_lint_summary` con `path`», y solo cuando la salida no la guarda ya Claude Code.** Recomendada: los avisos de más se ignoran.
+2. Para cualquier comando con salida larga. Más cobertura, más ruido.
+
+## 14. TLS del servidor propio: Caddy o Tailscale (T23)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Tailscale por defecto y Caddy como opción.** Recomendada: es la topología que ya funciona entre la PC y la Mac y no abre puertos a internet.
+2. Caddy por defecto. Sirve sin cuenta de Tailscale, pero expone un puerto público.
+
+## 15. Tope de tamaño por defecto al leer `path` (T11)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **200 MB, configurable con una variable de entorno.** Recomendada: no corta entradas legítimas (el CHANGELOG real son 433 KB) y evita leer un disco entero por error.
+2. 50 MB. Más protector, puede cortar logs grandes de CI.
+
+## 16. `benchmark --n-cpu-moe`: aplicarlo o solo etiquetar (T12)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Renombrarlo a `--label-n-cpu-moe` con aviso, y aceptar el nombre viejo una versión.** Recomendada: arregla el engaño en S; aplicarlo vía llama-swap es M y pocos lo usan.
+2. Aplicarlo de verdad con un perfil de llama-swap con `-ncmoe N`. Más útil para medir, más trabajo.
+
+## 17. Nombres retirados en `doctor` (T24)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Buscarlos también en `settings.local.json` y `~/.claude.json`.** Recomendada: es S y evita un fallo silencioso tras una actualización.
+2. Cerrar la tarjeta hasta que aparezca un caso real, como dice la tarjeta.
+
+## 18. Frase de la propuesta (T32)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **«Delegate the mechanical steps of your coding agent to models on your own GPU, and keep your subscription quota for the hard parts.»** Recomendada: dice qué hace y qué ahorra sin nombrar a Claude ni prometer saltarse límites.
+2. Una frase centrada en el ahorro medido («X % less quota»), cuando haya cifra de la medición de control.
+
+## 19. Precios de la página de servicios y del plan de Polar (T31)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Dejar los borradores con los rangos de la investigación (1.500–5.000 USD por paquete; 5–10 USD al mes en Polar) marcados como propuesta, sin publicar la página hasta que Yohan los cierre.** Recomendada: el texto queda listo y el precio lo decide él.
+2. Fijar ya un precio por paquete y publicar la página. Más rápido, decide por él.
+
+## 20. Dónde viven los borradores del lanzamiento (T31)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **En `docs/launch/` del repo, fuera del paquete y sin datos personales.** Recomendada: quedan versionados junto al código que describen.
+2. En el vault de Obsidian, fuera del repo público. Más privado, se desfasan del código.
+
+## 21. Cuándo se activa `.github/FUNDING.yml` (T31)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Dejarlo en `docs/launch/` y moverlo a `.github/` en cuanto Yohan dé de alta Sponsors.** Recomendada: un botón de patrocinio que lleva a una página inexistente queda mal.
+2. Ponerlo ya en `.github/` con solo Polar. Visible desde hoy, depende de que Polar esté de alta.
+
+## 22. Recortar el bloque de CLAUDE.md y de los agentes (fuera de este PR)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **No recortarlo hasta tener la cifra de la medición de control con instalación limpia.** Recomendada: la medición del 2026-11-05 fue no concluyente.
+2. Bajarlo ya a dos líneas. Ahorra contexto, sin evidencia de que las piezas del plugin bastan.
