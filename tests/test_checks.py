@@ -114,8 +114,8 @@ def test_registry_ids_are_unique_and_groups_are_known():
 
 
 def test_check_ids_exact():
-    """A6 (REQ-011), REQ-009 and #668: the 39 exact ids, in English. An id is a contract with its readers."""
-    assert len(checks.CHECKS) == 39
+    """A6 (REQ-011), REQ-009 and #668: the 42 exact ids, in English. An id is a contract with its readers."""
+    assert len(checks.CHECKS) == 42
     assert {check.id for check in checks.CHECKS} == {
         "cli.path",
         "cli.published",
@@ -128,7 +128,9 @@ def test_check_ids_exact():
         "config.delegation_switch",
         "config.warnings",
         "metrics.test_windows",
+        "metrics.legacy_files",
         "claude.delivery",
+        "install.stamp",
         "scaffold.hook_files",
         "scaffold.hook_orphans",
         "scaffold.hook_settings",
@@ -148,6 +150,7 @@ def test_check_ids_exact():
         "service.backend",
         "service.role_models",
         "service.credential",
+        "service.keychain_services",
         "service.daemon_auth",
         "service.desktop_auth",
         "claude.version",
@@ -1389,8 +1392,16 @@ _NUMBER_WORDS = {
     37: "treinta y siete",
     38: "treinta y ocho",
     39: "treinta y nueve",
+    40: "cuarenta",
+    41: "cuarenta y un",
+    42: "cuarenta y dos",
 }
-_NUMBER_WORDS_WITHOUT_NOUN = {**_NUMBER_WORDS, 21: "veintiuno", 31: "treinta y uno"}
+_NUMBER_WORDS_WITHOUT_NOUN = {
+    **_NUMBER_WORDS,
+    21: "veintiuno",
+    31: "treinta y uno",
+    41: "cuarenta y uno",
+}
 
 
 def test_the_docstring_states_how_many_checks_there_really_are():

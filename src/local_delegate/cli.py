@@ -509,6 +509,7 @@ def _run_install(args: argparse.Namespace, uninstall: bool) -> int:
         _scaffold_report(opts.home, dry_run=True)
         return 0
     if not uninstall and not failures:
+        _refresh_install_stamp(opts.home, opts.data_dir)
         print(t("cli.install.done"))
         _warn_if_cli_not_on_path()
         _leave_daemon_up(opts)
@@ -576,7 +577,61 @@ def _update_options(args: argparse.Namespace):
 def cmd_update(args: argparse.Namespace) -> int:
     from . import update as upd
 
-    return upd.run_update(_update_options(args))
+    opts = _update_options(args)
+    code = upd.run_update(opts)
+    if code == 0 and not opts.dry_run:
+        _refresh_install_stamp(opts.home, opts.data_dir)
+    return code
+
+
+def _refresh_install_stamp(home: Path, data_dir: Path | None) -> None:
+    """REQ-071: a finished `install` or `update` stamps `install-state.json` with this version.
+
+    Even when nothing in the configuration changed: otherwise `doctor` would keep showing the
+    version that last wrote a piece. Never fails the command: the stamp is a note, not the work.
+    """
+    from . import install_state
+
+    try:
+        install_state.refresh_stamp(home, get_version(), data_dir)
+    except OSError:
+        pass
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """`doctor`, or with `--archive-legacy` only the archive of the old-named leftovers (REQ-072)."""
+    if getattr(args, "archive_legacy", False):
+        return _archive_legacy()
+    return doctor.run_doctor(args)
+
+
+def _archive_legacy() -> int:
+    """Moves the old-named files whose new file exists to a dated folder; deletes nothing."""
+    from datetime import datetime
+
+    from . import config, legacy_names
+
+    log_dir = Path(config.LOG_DIR)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    folder, moved, failed = legacy_names.archive_leftovers(log_dir, stamp=stamp)
+    if not moved and not failed:
+        print(t("doctor.archive_legacy.none", path=log_dir))
+        return 0
+    if moved:
+        print(t("doctor.archive_legacy.moved", n=i18n.format_number(len(moved)), folder=folder))
+        for path in moved:
+            print(f"  {path.name}")
+    if failed:
+        print(
+            t(
+                "doctor.archive_legacy.failed",
+                n=i18n.format_number(len(failed)),
+                detail="; ".join(failed),
+            ),
+            file=sys.stderr,
+        )
+        return 1
+    return 0
 
 
 def cmd_service(args: argparse.Namespace) -> int:
@@ -1816,7 +1871,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=t("cli.help.doctor.home"),
     )
-    doc.set_defaults(func=doctor.run_doctor)
+    doc.add_argument(
+        "--archive-legacy",
+        action="store_true",
+        help=t("doctor.help.archive_legacy"),
+    )
+    doc.set_defaults(func=cmd_doctor)
 
     serve = sub.add_parser(
         "serve",

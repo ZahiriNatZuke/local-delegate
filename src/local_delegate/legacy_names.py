@@ -17,7 +17,9 @@ Forma de cada formato en `FORMATS`:
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 #: Valores de `failures.FailureClass` (`error_class`, `fallback_class` y `affinity_dropped_class`
@@ -838,3 +840,77 @@ def normalize_log_counts(data: Mapping[str, Any]) -> dict[str, Any]:
             for k, t in out["by_tool"].items()
         }
     return out
+
+
+# --- Leftovers with the old names in the data folder (REQ-072) ---------------------------------
+#
+# Once the file with the new name exists, the old one is no longer read: the attribution caches
+# and the cost aggregates seed the new one once (REQ-006), and the cooldown state reads the old one
+# only while the new one is missing. Without the new name nothing is a leftover: the migration is
+# still reading it. They are moved to a dated folder, never deleted.
+
+#: Folder (inside the data folder) where `doctor --archive-legacy` moves the leftovers.
+LEGACY_ARCHIVE_DIR = "legacy-archive"
+
+
+def _pairs(log_dir: Path) -> list[tuple[Path, Path]]:
+    """`(old, new)` for every legacy file the data folder could hold, new name first known."""
+    old_prefix, new_prefix = ATTRIBUTION_FILE_PREFIXES
+    pairs = [
+        (log_dir / COST_AGGREGATES_FILE_NAMES[0], log_dir / COST_AGGREGATES_FILE_NAMES[1]),
+        (log_dir / FILE_NAMES["cooldown_state"][0], log_dir / FILE_NAMES["cooldown_state"][1]),
+        (
+            log_dir / f"{FILE_NAMES['cooldown_state'][0]}.lock",
+            log_dir / FILE_NAMES["cooldown_state"][1],
+        ),
+        (log_dir / COOLDOWN_EVENTS_FILE_NAMES[0], log_dir / COOLDOWN_EVENTS_FILE_NAMES[1]),
+    ]
+    for old in sorted(log_dir.glob(f"{old_prefix}*.json")):
+        pairs.append((old, log_dir / f"{new_prefix}{old.name[len(old_prefix) :]}"))
+    return pairs
+
+
+def leftovers(log_dir: Path) -> list[tuple[Path, int]]:
+    """The old-named files in `log_dir` whose new file already exists, with their size in bytes.
+
+    Raises `OSError` if the folder cannot be listed; a file that vanishes meanwhile is skipped.
+    """
+    log_dir = Path(log_dir)
+    if not log_dir.is_dir():
+        return []
+    found: list[tuple[Path, int]] = []
+    for old, new in _pairs(log_dir):
+        try:
+            if old.is_file() and new.is_file():
+                found.append((old, old.stat().st_size))
+        except OSError:
+            continue
+    return found
+
+
+def archive_leftovers(log_dir: Path, *, stamp: str) -> tuple[Path, list[Path], list[str]]:
+    """Moves `leftovers(log_dir)` to `LEGACY_ARCHIVE_DIR/<stamp>/`. Never deletes anything.
+
+    Returns `(folder, moved, failures)`: the folder, the files moved there and `name: reason` for
+    each one that could not be moved (left where it was).
+    """
+    log_dir = Path(log_dir)
+    folder = log_dir / LEGACY_ARCHIVE_DIR / stamp
+    moved: list[Path] = []
+    failed: list[str] = []
+    found = leftovers(log_dir)
+    if not found:
+        return folder, moved, failed
+    folder.mkdir(parents=True, exist_ok=True)
+    for old, _size in found:
+        target = folder / old.name
+        if target.exists():
+            failed.append(f"{old.name}: {target} exists")
+            continue
+        try:
+            os.replace(old, target)
+        except OSError as exc:
+            failed.append(f"{old.name}: {exc}")
+            continue
+        moved.append(target)
+    return folder, moved, failed

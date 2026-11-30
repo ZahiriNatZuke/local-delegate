@@ -2,7 +2,7 @@
 
 Antes de este módulo cada subcomando sabía un pedazo del sistema: ``doctor`` solo miraba el
 backend, ``install`` escribía sin verificar y nadie miraba el daemon. Aquí vive **una sola
-definición de «estar a punto»**: los treinta y nueve elementos del andamiaje, cada uno con un
+definición de «estar a punto»**: los cuarenta y dos elementos del andamiaje, cada uno con un
 ``probe`` que responde en qué estado está. Los cinco de la entrega por plugin de Claude Code
 viven en ``checks_plugin``, pero se registran aquí como los demás.
 
@@ -13,7 +13,7 @@ Tres reglas ordenan el módulo:
 2. **Lo que no se pudo comprobar es ``unknown``, nunca ``missing``.** Un cliente que no está
    instalado o un fichero ilegible por permisos no significan «falta»: si se reportaran así,
    un ``fix`` posterior sobrescribiría configuración ajena.
-3. **Es una lista, no un framework.** Treinta y nueve checks son una tupla de objetos con una
+3. **Es una lista, no un framework.** Cuarenta y dos checks son una tupla de objetos con una
    función; no hay registro dinámico, ni entry points, ni herencia. Si hiciera falta algo de eso,
    el diseño se revisa antes de seguir.
 
@@ -789,18 +789,56 @@ def _probe_clients_observed(ctx: Context) -> Result:
     if not observations:
         return Result(UNKNOWN, i18n.t("doctor.probe.clients_observed.none"))
 
-    latest: dict[str, dict] = {}
+    # REQ-070: a family is a client with the versions taken out of its name, so the six
+    # `claude-ai (via mcp-remote 0.8.2)`, `(… 0.15.2)`… that `mcp-remote` leaves are one entry.
+    latest: dict[str, tuple[str, dict]] = {}
+    versions: dict[str, set[tuple[str, str]]] = {}
+    tests: set[str] = set()
     for obs in observations:
         name = obs.get("client")
         # El `client_info` es opcional desde la revisión 2026-07-28: puede haber capabilities sin
         # identidad. Esas observaciones se agrupan aparte, pero no se pierden.
         if not isinstance(name, str) or not name:
             name = _UNNAMED
-        previous = latest.get(name)
-        if previous is None or _instant(obs) >= _instant(previous):
-            latest[name] = obs
+        if name in attribution.TEST_CLIENTS:
+            # The single list of «this is a test» (REQ-074): its clients go on a line apart.
+            tests.add(name)
+            continue
+        family = _client_family(name)
+        version = obs.get("version")
+        versions.setdefault(family, set()).add((name, version if isinstance(version, str) else ""))
+        previous = latest.get(family)
+        if previous is None or _instant(obs) >= _instant(previous[1]):
+            latest[family] = (name, obs)
 
-    return Result(OK, "; ".join(_describe(name, latest[name]) for name in sorted(latest)))
+    parts = []
+    for family in sorted(latest):
+        name, obs = latest[family]
+        line = _describe(name, obs)
+        older = len(versions[family]) - 1
+        if older:
+            line += " " + i18n.t(
+                "doctor.probe.clients_observed.older_versions", n=i18n.format_number(older)
+            )
+        parts.append(line)
+    if tests:
+        parts.append(
+            i18n.t(
+                "doctor.probe.clients_observed.test_clients",
+                names=_cp1252(", ".join(sorted(tests))),
+            )
+        )
+    return Result(OK, "; ".join(parts))
+
+
+#: A version written inside a client's name (`… (via mcp-remote 0.8.2)`). Bounded and linear: the
+#: name is foreign text, so the pattern cannot backtrack on it.
+_NAME_VERSION = re.compile(r"\s+v?\d+\.\d[\w.+-]*")
+
+
+def _client_family(name: str) -> str:
+    """The client's name without the versions written in it, to count them as one client."""
+    return _NAME_VERSION.sub("", name) if name != _UNNAMED else name
 
 
 def _installed_version() -> str | None:
@@ -3362,6 +3400,124 @@ def _probe_delivery(ctx):
     return Result(UNKNOWN, i18n.t("doctor.probe.claude_delivery.no_state", path=path or "-"))
 
 
+def _probe_install_stamp(ctx: Context) -> Result:
+    """REQ-071: the version and date `install-state.json` was last stamped with, against the installed.
+
+    A stamp older than the package means the scaffolding was last written by another version:
+    `install` or `update` stamp it again. No state is not a warning: an install that never
+    recorded one has nothing to compare.
+    """
+    from .version import get_version
+
+    path = install_state.path(ctx.home, ctx.log_dir)
+    state = install_state.load(ctx.home, ctx.log_dir)
+    if state is None:
+        return Result(UNKNOWN, i18n.t("doctor.probe.install_stamp.none", path=path or "-"))
+    installed = get_version()
+    stamped = state.get("version") if isinstance(state.get("version"), str) else ""
+    when = state.get("updated_at") if isinstance(state.get("updated_at"), str) else "?"
+    if installed == "0.0.0":
+        return Result(UNKNOWN, i18n.t("doctor.probe.install_stamp.no_installed", stamped=stamped))
+    if stamped != installed:
+        return Result(
+            WARN,
+            i18n.t(
+                "doctor.probe.install_stamp.stale",
+                stamped=stamped or "?",
+                at=when,
+                installed=installed,
+            ),
+            i18n.t("doctor.hint.install_stamp"),
+        )
+    return Result(OK, i18n.t("doctor.probe.install_stamp.ok", stamped=stamped, at=when))
+
+
+def _size(n: int) -> str:
+    """Bytes for a person: B under a kilobyte, KB under a megabyte, MB above (one decimal)."""
+    if n < 1024:
+        return f"{i18n.format_number(max(n, 0))} B"
+    if n >= 1024 * 1024:
+        return f"{i18n.format_number(n / (1024 * 1024), 1)} MB"
+    return f"{i18n.format_number(n / 1024, 1)} KB"
+
+
+def _probe_legacy_files(ctx: Context) -> Result:
+    """REQ-072: old-named files in the data folder whose new file already exists.
+
+    They are no longer read (`legacy_names`), so they only take room and confuse whoever looks.
+    Without the new file nothing is reported: the migration is still reading the old one.
+    """
+    log_dir = ctx.log_dir if ctx.log_dir is not None else config.LOG_DIR
+    try:
+        found = legacy_names.leftovers(Path(log_dir))
+    except OSError as exc:
+        return Result(
+            UNKNOWN, i18n.t("doctor.probe.legacy_files.unreadable", path=log_dir, detail=exc)
+        )
+    if not found:
+        return Result(OK, i18n.t("doctor.probe.legacy_files.none"))
+    names = ", ".join(f"{path.name} ({_size(size)})" for path, size in found)
+    return Result(
+        WARN,
+        i18n.t(
+            "doctor.probe.legacy_files.found",
+            size=_size(sum(size for _path, size in found)),
+            names=_cp1252(names),
+        ),
+        i18n.t(
+            "doctor.hint.legacy_files",
+            folder=Path(log_dir) / legacy_names.LEGACY_ARCHIVE_DIR,
+        ),
+    )
+
+
+#: A Keychain service some hand-made setups used for the backend key. Nothing in the product
+#: reads it (the MCP and the daemon read `keychain.api_key_service`, REQ-073).
+STRAY_API_KEY_SERVICE = "local-delegate-api-key"
+
+
+def _probe_keychain_services(ctx: Context) -> Result:
+    """REQ-073: on macOS, the backend key in a Keychain service the daemon does not read.
+
+    The host-bound entries of T91 are the normal shape and are not reported: the key of this
+    backend (`local-delegate-remote@<origin>`, or the old one bound to it), the old one bound to
+    another host and the one put aside without a host. Only `local-delegate-api-key` is looked at,
+    against the one the daemon reads, comparing values without ever showing them.
+    """
+    if not token_source.is_macos():
+        return Result(OK, i18n.t("doctor.probe.keychain_services.not_macos"))
+    stray = keychain.read(STRAY_API_KEY_SERVICE)
+    if not stray:
+        return Result(OK, i18n.t("doctor.probe.keychain_services.single"))
+    service = keychain.stored_backend_service(config.BASE_URL)
+    used = keychain.read(service) if service else None
+    target = service or keychain.api_key_service(config.BASE_URL) or keychain.API_KEY_SERVICE
+    if not used:
+        return Result(
+            WARN,
+            i18n.t("doctor.probe.keychain_services.only_stray", stray=STRAY_API_KEY_SERVICE),
+            i18n.t(
+                "doctor.hint.keychain_services.move",
+                service=target,
+                stray=STRAY_API_KEY_SERVICE,
+            ),
+        )
+    if used != stray:
+        return Result(
+            WARN,
+            i18n.t(
+                "doctor.probe.keychain_services.differ",
+                service=service,
+                stray=STRAY_API_KEY_SERVICE,
+            ),
+            i18n.t("doctor.hint.keychain_services.delete", stray=STRAY_API_KEY_SERVICE),
+        )
+    return Result(
+        OK,
+        i18n.t("doctor.probe.keychain_services.same", service=service, stray=STRAY_API_KEY_SERVICE),
+    )
+
+
 def _probe_claude_version(ctx):
     if checks_plugin.in_wsl(ctx):
         return Result(OK, i18n.t("doctor.probe.plugin.wsl"))
@@ -3616,7 +3772,7 @@ def _probe_config_warnings(ctx: Context) -> Result:
 
 
 # --- El registro --------------------------------------------------------------
-# Treinta y nueve elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
+# Cuarenta y dos elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
 # solo, el problema no sería el registro sino el diseño.
 #
 # El número se dice en cinco sitios de este módulo y llegó a decir «once» con doce checks ya
@@ -3667,6 +3823,13 @@ CHECKS: tuple[Check, ...] = (
         "doctor.check.metrics.test_windows",
         _probe_test_windows,
     ),
+    # REQ-072: only lists the data folder; archiving is `doctor --archive-legacy`.
+    Check(
+        "metrics.legacy_files",
+        "environment",
+        "doctor.check.metrics.legacy_files",
+        _probe_legacy_files,
+    ),
     # REQ-009: reads `install-state.json` only, so `install` shows it too.
     Check(
         "claude.delivery",
@@ -3674,6 +3837,8 @@ CHECKS: tuple[Check, ...] = (
         "doctor.check.claude.delivery",
         _probe_delivery,
     ),
+    # REQ-071: reads `install-state.json` only.
+    Check("install.stamp", "environment", "doctor.check.install.stamp", _probe_install_stamp),
     Check("scaffold.hook_files", "scaffold", "doctor.check.scaffold.hook_files", _probe_hook_files),
     Check(
         "scaffold.hook_orphans",
@@ -3732,6 +3897,13 @@ CHECKS: tuple[Check, ...] = (
     Check(
         "service.credential", "service", "doctor.check.service.credential", _probe_mcp_credential
     ),
+    # REQ-073: macOS only; compares Keychain values without showing them.
+    Check(
+        "service.keychain_services",
+        "service",
+        "doctor.check.service.keychain_services",
+        _probe_keychain_services,
+    ),
     # Misma razón que el de arriba para estar en `service`: pregunta al puerto. Y no es el
     # mismo check con otro nombre — aquel mira la puerta del backend y este la del daemon, que
     # se cierran por separado.
@@ -3767,7 +3939,7 @@ CHECKS: tuple[Check, ...] = (
 
 
 def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tuple[Check, Result]]:
-    """Corre los treinta y nueve probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
+    """Corre los cuarenta y dos probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
 
     Con ``groups`` se corren solo los de esos grupos, en el mismo orden del registro. Lo pide
     ``install``: su reporte final habla del andamiaje que acaba de escribir, y correr también
@@ -3781,7 +3953,7 @@ def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tupl
             continue
         try:
             result = check.probe(ctx)
-        except Exception as exc:  # un check roto no debe impedir ver los otros treinta y ocho
+        except Exception as exc:  # un check roto no debe impedir ver los otros cuarenta y uno
             result = Result(UNKNOWN, i18n.t("doctor.probe.failed", error=exc))
         results.append((check, result))
     return results

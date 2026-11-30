@@ -75,6 +75,21 @@ def save(home: Path, state: dict, data_dir: Path | None = None) -> Path | None:
     return target
 
 
+def refresh_stamp(
+    home: Path, version: str, data_dir: Path | None = None, *, now: str | None = None
+) -> Path | None:
+    """Stamps an existing state with ``version`` and ``updated_at``, even if nothing else changed.
+
+    REQ-071: `install` and `update` call it when they finish well, so `doctor` can tell a stamp
+    left by another version. Without a state nothing is written (an install that never recorded
+    one stays as it was), and ``first_at`` is kept, as in any ``save``.
+    """
+    state = load(home, data_dir)
+    if state is None:
+        return None
+    return save(home, {**state, "version": version, "updated_at": now or now_iso()}, data_dir)
+
+
 def _stored_first_at(target: Path) -> str | None:
     """The ``first_at`` of the file already on disk, or ``None`` when there is none to read."""
     try:

@@ -72,6 +72,11 @@ def _plist_path(home: Path, n: Names) -> Path:
     return home / "Library" / "LaunchAgents" / f"{n.label}.plist"
 
 
+def launch_agent_log_dir(home: Path) -> Path:
+    """Where the LaunchAgent writes the daemon's stdout and stderr (REQ-073)."""
+    return home / "Library/Logs/local-delegate"
+
+
 def _unit_path(home: Path, n: Names) -> Path:
     return home / ".config" / "systemd" / "user" / n.unit
 
@@ -203,7 +208,11 @@ def install(
     elif platform == "darwin":
         plist = _plist_path(home, n)
         plist.parent.mkdir(parents=True, exist_ok=True)
-        plist.write_text(render_plist(n.label, exe, str(home / "Library" / "Logs")), "utf-8")
+        # REQ-073: stdout and stderr in their own folder of `~/Library/Logs`, never in `/tmp`.
+        # launchd does not create the folder, and without it the job cannot start.
+        logs = launch_agent_log_dir(home)
+        logs.mkdir(parents=True, exist_ok=True)
+        plist.write_text(render_plist(n.label, exe, str(logs)), "utf-8")
         runner(["launchctl", "bootout", _launch_target(n.label)])  # idempotente: puede no estar
         done = runner(["launchctl", "bootstrap", f"gui/{_uid()}", str(plist)])
     else:
