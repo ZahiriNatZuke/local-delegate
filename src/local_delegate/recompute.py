@@ -195,8 +195,8 @@ def _n_of_file(merged: list[dict]) -> dict[str, dict[str, list[int]]]:
         if attribution.exclusion_reason(f, {"bench": f.get("bench")}):
             continue
         month = _month(f.get("ts"))
-        model, thread = f.get("caller_model"), f.get("caller_kind")
-        if not month or not model or thread not in cost.THREADS:
+        model, thread = f.get("caller_model"), attribution.thread_of(f)
+        if not month or not model or thread is None:
             continue
         by_month.setdefault(month, {}).setdefault(f"{model}|{thread}", []).append(n)
     return by_month

@@ -268,6 +268,15 @@ def foreign_instruction_flags(note: dict, *, home: Path | None = None) -> dict:
         return {}
 
 
+def _hook_kind(tool_use_id: str, agent: object) -> str:
+    """The `caller_kind` the hook's note gives a Claude Code call (REQ-067): `subagent` with an
+    `agent_id`, `mod` when the plugin's mod asked (`toolu_plugin_…`) from the main thread, `main`
+    otherwise. A mod row is priced and counted on the main thread (`thread_of`)."""
+    if agent:
+        return "subagent"
+    return "mod" if tool_use_id.startswith(MOD_TOOL_USE_PREFIX) else "main"
+
+
 def resolve_call(
     tool_use_id: str | None,
     *,
@@ -293,7 +302,7 @@ def resolve_call(
         return {}
 
     agent = note.get("agent_id")
-    r: dict = {"caller_kind": "subagent" if agent else "main", "caller_src": "hook"}
+    r: dict = {"caller_kind": _hook_kind(tool_use_id, agent), "caller_src": "hook"}
     entry_type = note.get("agent_type")
     if agent and isinstance(entry_type, str) and entry_type:
         r["caller_agent_type"] = entry_type
@@ -671,15 +680,37 @@ def test_reason(row: dict, backfill_entry: dict | None = None) -> str | None:
 MOD_TOOL_USE_PREFIX = "toolu_plugin_"
 
 
+#: The two threads a call is priced and counted on (REQ-008). `cost.THREADS` is this one.
+THREADS = ("main", "subagent")
+
+#: `caller_kind` of a row the plugin's mod asked for (REQ-067). Older rows carry `main` and are
+#: told apart by the `tool_use_id` prefix only.
+MOD_KIND = "mod"
+
+
 def is_mod_call(row: dict) -> bool:
-    """`True` si la delegación la pidió el mod (`tool_use_id` `toolu_plugin_…`), no el modelo.
+    """`True` si la delegación la pidió el mod (`caller_kind: mod` o `tool_use_id`
+    `toolu_plugin_…`), no el modelo.
 
     Es la ÚNICA regla (REQ-015): la usan el panel (`web/metrics.py`) y el script de medición
     (`scripts/measure_plugin_adoption.py`). Una llamada del mod es uso: no se aparta del total,
-    se cuenta aparte.
+    se cuenta aparte. Una fila vieja sin `caller_kind: mod` se reconoce por el prefijo (REQ-067).
     """
+    if row.get("caller_kind") == MOD_KIND:
+        return True
     tool_use_id = row.get("tool_use_id")
     return isinstance(tool_use_id, str) and tool_use_id.startswith(MOD_TOOL_USE_PREFIX)
+
+
+def thread_of(row: dict) -> str | None:
+    """`main`, `subagent` or `None`: the ONE rule of the thread a row is priced and counted on
+    (REQ-067). A `mod` row is `main` (the mod runs in the main thread, and so it was priced while
+    it arrived as `main`); a value outside `THREADS` is `None`, and each reader keeps its own
+    answer for that (the valuation's fallback, the recompute skips it)."""
+    kind = row.get("caller_kind")
+    if kind == MOD_KIND:
+        return "main"
+    return kind if kind in THREADS else None
 
 
 def project_kind(row: dict) -> str:
@@ -694,8 +725,9 @@ def caller_column(row: dict) -> str:
     this order.
 
     `codex` first (#669): every row of Codex has its own column, whatever its thread, and a Codex
-    `callId` that happens to start with `toolu_plugin_` is still not the mod. Then `mod`, because a
-    mod row arrives with `caller_kind: main`. Then the row's `caller_kind` only if it is real data:
+    `callId` that happens to start with `toolu_plugin_` is still not the mod. Then `mod` (`is_mod_call`:
+    `caller_kind: mod` since REQ-067, the `toolu_plugin_` prefix for the older rows that arrived
+    with `caller_kind: main`). Then the row's `caller_kind` only if it is real data:
     the row carries `caller_src` (the hook's note), or its `match` is a real cross. The thread
     `cost.merge_row` fills in as a fallback is not data.
     """
@@ -704,7 +736,7 @@ def caller_column(row: dict) -> str:
     if is_mod_call(row):
         return "mod"
     kind = row.get("caller_kind")
-    if kind in ("main", "subagent") and (row.get("caller_src") or row.get("match") in REAL_MATCHES):
+    if kind in THREADS and (row.get("caller_src") or row.get("match") in REAL_MATCHES):
         return kind
     return "unknown"
 

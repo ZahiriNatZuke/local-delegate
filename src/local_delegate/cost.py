@@ -27,7 +27,7 @@ from . import attribution, clients, config, pricing, test_windows
 
 # El respaldo declarado (REQ-008): el grupo más frecuente medido (135 de 149 atribuidas).
 DECLARED_FALLBACK = {"model": "claude-opus-5-5", "thread": "subagent"}
-THREADS = ("main", "subagent")
+THREADS = attribution.THREADS
 
 MARK_ASSUMED_FAMILY = "assumed_family"
 MARK_FAMILY_DENSITY = "family_density"

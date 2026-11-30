@@ -54,8 +54,7 @@ def model_name(mid: str) -> str:
 
 
 def _thread(row: dict) -> str:
-    thread = row.get("caller_kind")
-    return thread if thread in cost.THREADS else cost.fallback()["thread"]
+    return attribution.thread_of(row) or cost.fallback()["thread"]
 
 
 def price(m: str, thread: str, table: dict | None = None) -> dict | None:
