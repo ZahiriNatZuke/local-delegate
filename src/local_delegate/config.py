@@ -282,6 +282,9 @@ HOOK_READ_ENABLED: bool = _env_flag("LD_HOOK_READ_ENABLED", False)
 #: `test_el_umbral_del_hook_de_lectura_no_tiene_dos_valores`.
 HOOK_READ_SUGGEST_KB: float = _env_float("LD_HOOK_READ_SUGGEST_KB", 8.0)
 HOOK_READ_STRONG_KB: float = _env_float("LD_HOOK_READ_STRONG_KB", 100.0)
+#: Umbral de salida de Bash que el hook de shell usa para decidir si sugiere volcar a fichero; si falta,
+#: lee `bashOutputMaxChars` de la config del cliente (REQ-023). El hook la lee por su cuenta.
+HOOK_BASH_OUTPUT_MAX_CHARS: int = _env_int("LD_HOOK_BASH_OUTPUT_MAX_CHARS", 0)
 #: Si la regla puede RECHAZAR una lectura en vez de solo sugerir. Nace apagada: se enciende cuando
 #: este escrito el criterio de la quinta medicion, incluido el resultado que la retira. El hook la
 #: consulta en cada invocacion —no al arrancar— porque una sesion abierta hereda el entorno del
