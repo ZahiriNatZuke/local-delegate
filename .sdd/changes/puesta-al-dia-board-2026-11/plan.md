@@ -567,7 +567,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — preparar corpus y hoja; las corridas las hace la sesión principal
   - Estimación: 5 h
   - Depends on: T13
-- [ ] T72 — Script de la prueba de concepto con GPU alquilada, sin gastar (REQ-094)
+- [x] T72 — Script de la prueba de concepto con GPU alquilada, sin gastar (REQ-094)
   - Files or modules: scripts/remote_gpu_poc.py, tests/test_remote_gpu_poc.py
   - Verification: tests/test_remote_gpu_poc.py contra un servidor simulado; pasos en T81
   - Agente: Sonnet/medium — script de medición con plan claro
