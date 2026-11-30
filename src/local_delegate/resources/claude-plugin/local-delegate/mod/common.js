@@ -621,6 +621,10 @@ const CLAUDE_DISABLED_KEYS = ['disabledMcpServers', 'disabledMcpjsonServers']
 // `~/.claude.json`, kept while its size and mtime stay: it is read on every large read.
 const DELEGATION_STATE = { claudeJson: null, claudeJsonKey: null }
 
+// T92, H9: above this size `~/.claude.json` is not read, and `/mcp` of the project is not applied
+// (as `hook_common.CLAUDE_JSON_MAX_BYTES`).
+export const CLAUDE_JSON_MAX_BYTES = 8 * 1024 * 1024
+
 // The variables these helpers read, each a literal `$.env.get` (`test_mod_static.py`); a blank or
 // unreadable one is `null`.
 async function delegationVars($) {
@@ -675,6 +679,7 @@ async function delegationClaudeJson($, vars) {
   try {
     const stat = await $.fs.stat(path)
     if (!stat || stat.kind !== 'file') return null
+    if (typeof stat.size === 'number' && stat.size > CLAUDE_JSON_MAX_BYTES) return null
     const key = `${stat.size}:${stat.mtimeMs}`
     if (DELEGATION_STATE.claudeJsonKey !== key) {
       const data = JSON.parse(String(await $.fs.read(path)))

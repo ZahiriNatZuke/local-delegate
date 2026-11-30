@@ -908,11 +908,19 @@ def _path_key(path: str) -> str:
 #: `~/.claude.json` ya leido, por `(ruta, mtime, tamaño)`: un hook llama a `enabled` varias veces.
 _CLAUDE_JSON_CACHE: dict[tuple[str, int, int], dict] = {}
 
+#: T92, H9: tope de tamaño de `~/.claude.json` para leerlo en un hook. Cada hook es un proceso
+#: nuevo y lo parsearia entero; por encima (hoy pesa unos cientos de KB) no se lee y no se aplica
+#: la parte de `/mcp` del proyecto: el hook sigue como si el servidor estuviera habilitado. El mod
+#: lleva el mismo tope (`common.js`, `CLAUDE_JSON_MAX_BYTES`).
+CLAUDE_JSON_MAX_BYTES = 8 * 1024 * 1024
+
 
 def _claude_json(environ: Mapping[str, str]) -> dict:
     target = _home(environ) / ".claude.json"
     try:
         info = target.stat()
+        if info.st_size > CLAUDE_JSON_MAX_BYTES:
+            return {}
         key = (str(target), info.st_mtime_ns, info.st_size)
         cached = _CLAUDE_JSON_CACHE.get(key)
         if cached is None:

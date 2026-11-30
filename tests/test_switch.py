@@ -296,6 +296,25 @@ def test_hooks_follow_mcp_disable_of_the_claude_project(tmp_path):
 # --- Read hook layer and the classifier the mod asks ---------------------------------------------
 
 
+def test_a_claude_json_above_the_size_cap_is_not_read(tmp_path, monkeypatch):
+    """T92, H9: a hook does not parse a `~/.claude.json` above the cap, and then `/mcp` of the
+    project is not applied. The control: the same file under the cap disables the server."""
+    home = tmp_path / "home"
+    project = tmp_path / "proj"
+    key = "USERPROFILE" if os.name == "nt" else "HOME"
+    environ = {key: str(home), "CLAUDE_PROJECT_DIR": str(project)}
+    home.mkdir()
+    _claude_json(home, {str(project): {"disabledMcpServers": ["local-delegate"]}})
+    assert common.claude_mcp_disabled(environ), "control: under the cap it is read"
+    # The mod carries the same cap.
+    assert common.CLAUDE_JSON_MAX_BYTES == 8 * 1024 * 1024
+    source = (MOD_DIR / "common.js").read_text(encoding="utf-8")
+    assert "CLAUDE_JSON_MAX_BYTES = 8 * 1024 * 1024" in source
+    size = (home / ".claude.json").stat().st_size
+    monkeypatch.setattr(common, "CLAUDE_JSON_MAX_BYTES", size - 1)
+    assert not common.claude_mcp_disabled(environ)
+
+
 def test_the_read_layer_and_the_classifier_follow_the_switch(data_dir, monkeypatch):
     environ = {**os.environ, "LD_HOOK_READ_ENABLED": "1"}
     assert read_switch.enabled(environ=environ)
