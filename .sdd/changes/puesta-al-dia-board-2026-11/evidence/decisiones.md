@@ -257,3 +257,10 @@ hace la sesión principal tras publicar la 0.57.0 (T82), no Yohan. En «Para Yoh
 alta de GitHub Sponsors y de Polar (datos bancarios, fiscales e identidad), publicar los posts de Show HN
 y Reddit (textos listos en `docs/launch/`), la clave y el saldo de OpenRouter, el servidor con GPU, el
 gasto de cuota en mediciones y el piloto de citas, y las pruebas en la Mac.
+
+## Turno común: el tope es de espera añadida (2026-11-30)
+
+La revisión T46 (H5) vio que los 30 s limitaban la ventana de adelantos y no la espera que sufre la
+llamada adelantada. Yohan eligió «tope real de espera»: antes de dejar colarse a otra llamada se estima lo
+que le queda (mediana reciente de su tool) y, si la espera añadida pasaría de 30 s, no se adelanta. Lo
+implementa T92.

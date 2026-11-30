@@ -438,7 +438,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — acotado, con la hipótesis ya escrita en la tarjeta
   - Estimación: 2,5 h
   - Depends on: T30
-- [ ] T51 — Programas del sistema lanzados con ruta absoluta (REQ-060)
+- [x] T51 — Programas del sistema lanzados con ruta absoluta (REQ-060)
   - Files or modules: src/local_delegate/autostart.py, src/local_delegate/server.py, src/local_delegate/web/sysinfo.py, src/local_delegate/benchmark.py, src/local_delegate/install.py, src/local_delegate/claude_plugin.py, src/local_delegate/update.py, tests/test_no_bare_executables.py
   - Verification: tests/test_no_bare_executables.py (recorre el código); tests de `update`, `install`, `sysinfo` y `benchmark` intactos; en Windows `doctor` y el panel siguen viendo la GPU
   - Agente: Sonnet/medium — cambio repetido en muchos sitios con una función que ya existe
@@ -684,6 +684,12 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — credenciales entre backends
   - Estimación: 4 h
   - Depends on: T45
+- [ ] T92 — Arreglos de la revisión del bloque «producto»: interruptor único entre procesos, mod apagado de verdad, `SubagentStop` sin hilo ajeno, `install --agents` sin tocar lo no elegido y tope real de espera del turno común (REQ-022, REQ-023, REQ-025, REQ-027, REQ-028)
+  - Files or modules: src/local_delegate/switch.py, src/local_delegate/cli.py, src/local_delegate/checks.py, src/local_delegate/resources/hooks/hook_common.py, src/local_delegate/resources/hooks/subagent_stop.py, src/local_delegate/resources/hooks/suggest_delegate_shell.py, src/local_delegate/resources/claude-plugin/local-delegate/mod/pinned-tools.js, src/local_delegate/agents.py, src/local_delegate/install.py, src/local_delegate/turn.py, tests/test_switch.py, tests/test_agents.py, tests/test_turn_fairness.py
+  - Verification: `evidence/review-bloque-producto.md` con H1–H4 y H7–H11 cerrados y su test; turno común: una llamada adelantada nunca espera más de 30 s añadidos (se estima lo que le queda a la que se cuela con la mediana reciente de su tool y, si pasaría del tope, no se adelanta; decisión del usuario del 2026-11-30); el test de equidad deja de aceptar esperas añadidas de más de 30 s; suite verde
+  - Agente: Opus/medium — interruptor entre procesos y turno común
+  - Estimación: 4 h
+  - Depends on: T46
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
   - Verification: antes de empezar se comprueba el canal de alta del directorio de plugins de Claude Code (si es un formulario con la cuenta de Yohan, pasa a T41 como «alta en el directorio de plugins»); cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` por un PR propio con CI en verde (`main` está protegido) solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)
