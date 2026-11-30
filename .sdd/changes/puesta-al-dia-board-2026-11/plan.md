@@ -149,7 +149,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — causa común difícil, toca el reparto de tres tools
   - Estimación: 8 h
   - Depends on: T3
-- [ ] T6 — Instalador y clientes, y primera instalación en `install-state.json` (REQ-015, REQ-020)
+- [x] T6 — Instalador y clientes, y primera instalación en `install-state.json` (REQ-015, REQ-020)
   - Files or modules: src/local_delegate/install.py, src/local_delegate/update.py, src/local_delegate/install_state.py, src/local_delegate/agents.py, src/local_delegate/desktop_config.py, scripts/measure_plugin_adoption.py, src/local_delegate/resources/i18n/es/install.json, src/local_delegate/resources/i18n/en/install.json, tests/test_installer_defects.py, tests/test_install_state.py
   - Verification: tests nuevos; `install` real en esta PC y comparación de `~/.claude.json` antes y después; tests de instalación existentes intactos
   - Agente: Sonnet/medium — defectos acotados, con prueba instalada
