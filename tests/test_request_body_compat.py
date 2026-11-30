@@ -126,8 +126,8 @@ def _declared(name: str, body: list) -> list:
 #: old format ignores them. `pieces` (issue #454) goes with `chunks` on chunked events only.
 _ADDED_EVENT_KEYS = {"map_chunk": {"pieces"}, "reduce": {"pieces"}}
 #: Keys added to EVERY event after the base commit (concurrency PC+Mac, step 0): the machine of
-#: origin and the operation's phases. Additive too: nothing reads them by default.
-_ADDED_KEYS_EVERY_EVENT = {"host", "concurrency"}
+#: origin, the operation's phases and the package `version` (T20, REQ-054). Additive too.
+_ADDED_KEYS_EVERY_EVENT = {"host", "concurrency", "version"}
 
 
 @pytest.mark.parametrize("captured", _CASES, ids=_IDS, indirect=True)
