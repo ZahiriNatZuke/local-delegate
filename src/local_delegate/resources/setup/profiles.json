@@ -25,6 +25,17 @@
         "sha256": "41f9f5656f4db0757558dc5bdbeadca86f5bbbffa22bbb267e7ebab16a4ffe08",
         "url_verified": true
       }
+    },
+    "extra_assets": {
+      "windows": [
+        {
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12845/cudart-llama-bin-win-cuda-13.5-x64.zip",
+          "filename": "cudart-llama-bin-win-cuda-13.5-x64.zip",
+          "kind": "archive",
+          "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
+          "url_verified": true
+        }
+      ]
     }
   },
   "llama_swap": {

@@ -75,6 +75,10 @@ def pending_artifacts(profiles: dict) -> list[str]:
         for os_name, asset in profiles[section]["assets"].items():
             if not _SHA256.match(str(asset["sha256"])):
                 bad.append(f"{section}.{os_name}")
+        for os_name, extras in profiles[section].get("extra_assets", {}).items():
+            for asset in extras:
+                if not _SHA256.match(str(asset["sha256"])):
+                    bad.append(f"{section}.{os_name}.{asset['filename']}")
     for name, asset in profiles["models"].items():
         if not _SHA256.match(str(asset["sha256"])):
             bad.append(f"models.{name}")
@@ -337,8 +341,13 @@ def _save_state(directory: Path, done: set[str]) -> None:
     (directory / STATE_FILE).write_text(json.dumps({"done": sorted(done)}) + "\n", "utf-8")
 
 
-def plan_artifacts(profiles: dict, tier: int, os_name: str) -> list[tuple[str, dict, Path]]:
-    """(name, asset, relative destination) for everything the tier needs, in download order."""
+def plan_artifacts(
+    profiles: dict, tier: int, os_name: str, *, nvidia: bool = True
+) -> list[tuple[str, dict, Path]]:
+    """(name, asset, relative destination) for everything the tier needs, in download order.
+
+    A section can carry `extra_assets` per system (a list): they are unpacked next to the main
+    asset. On Windows these are the CUDA runtime DLLs, only needed with an NVIDIA GPU."""
     out: list[tuple[str, dict, Path]] = []
     for section, folder in (("llama_cpp", "llama.cpp"), ("llama_swap", "llama-swap")):
         data = profiles[section]
@@ -346,6 +355,16 @@ def plan_artifacts(profiles: dict, tier: int, os_name: str) -> list[tuple[str, d
         if asset is None:
             raise SetupError(t("setup.error.no_asset", name=section, os=os_name))
         out.append((section, asset, Path(folder) / data["version"] / asset["filename"]))
+        if os_name == "windows" and not nvidia:
+            continue
+        for extra in data.get("extra_assets", {}).get(os_name, []):
+            out.append(
+                (
+                    f"{section}-{extra['filename']}",
+                    extra,
+                    Path(folder) / data["version"] / extra["filename"],
+                )
+            )
     seen: set[str] = set()
     for role in profiles["tiers"][str(tier)]["roles"].values():
         for key in role.get("files") or [role["model"]]:
@@ -365,22 +384,46 @@ def _find(directory: Path, name: str) -> Path | None:
     return None
 
 
+# Server flags of the reference config (llama-swap on the author's PC, llama.cpp b12845).
+_FLAGS_SMALL = ("--jinja", "--reasoning", "off")
+_FLAGS_BIG = (
+    *("--batch-size", "2048", "--ubatch-size", "2048", "--jinja", "--reasoning", "off"),
+    *("--load-mode", "mmap", "--cache-ram", "1024", "-np", "1"),
+)
+# Inkling 2 Mini is a reasoning model: no `--reasoning off`; the budget is the server's safety net.
+_FLAGS_REASONING = {
+    "inkling2-mini": (
+        *("-fa", "on", "-np", "1", "--jinja", "--load-mode", "none"),
+        *("--reasoning-format", "deepseek", "--reasoning-effort", "minimal"),
+        *("--reasoning-budget", "4096", "--temp", "1.0", "--top-p", "1.0"),
+        *("--top-k", "0", "--min-p", "0.0"),
+    )
+}
+
+
+def _server_flags(model_id: str, role_name: str) -> str:
+    if model_id in _FLAGS_REASONING:
+        return " ".join(_FLAGS_REASONING[model_id])
+    return " ".join(_FLAGS_SMALL if role_name == "mechanical" else _FLAGS_BIG)
+
+
 def write_swap_config(profiles: dict, tier: int, directory: Path, server: Path) -> Path:
     """The llama-swap config of the tier, one model per role (several roles can share one)."""
     from . import llamaswap_config as lc
 
     models: dict[str, dict] = {}
-    for role in profiles["tiers"][str(tier)]["roles"].values():
+    for role_name, role in profiles["tiers"][str(tier)]["roles"].items():
         mid = role["model"]
         if mid in models:
             continue
         folder = directory / "models" / mid
         cmd = (
             f"{server} --port ${{PORT}} --host 127.0.0.1 "
-            f"--model {folder / profiles['models'][mid]['filename']} -ngl 99 -c {role['ctx_size']}"
+            f"--model {folder / profiles['models'][mid]['filename']} --fit off -ngl 99"
         )
         if role.get("n_cpu_moe"):
             cmd += f" -ncmoe {role['n_cpu_moe']}"
+        cmd += f" --ctx-size {role['ctx_size']} {_server_flags(mid, role_name)}"
         for extra in role.get("files") or []:
             if extra.endswith("-mmproj"):
                 cmd += f" --mmproj {folder / profiles['models'][extra]['filename']}"
@@ -407,7 +450,7 @@ def run_local(opts: LocalOptions) -> int:
         opts.say(t("setup.error.unknown_tier", tier=tier))
         return 2
     directory = opts.directory
-    artifacts = plan_artifacts(profiles, tier, os_name)
+    artifacts = plan_artifacts(profiles, tier, os_name, nvidia=bool(hw.gpus))
     exe = ".exe" if os_name == "windows" else ""
     done = _load_state(directory)
     swap_cfg = directory / "llama-swap" / "config.yaml"

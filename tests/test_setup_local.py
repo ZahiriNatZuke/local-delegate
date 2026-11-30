@@ -326,6 +326,82 @@ def test_chain_resumes_and_skips_finished_steps(tmp_path, monkeypatch):
     assert any(line.startswith(("Ya hecho", "Already done")) for line in lines)
 
 
+_REFERENCE_SWAP_CONFIG = """models:
+  gemma3-4b:
+    cmd: 'llama-server --port ${PORT} --host 127.0.0.1 --model m/gemma3.gguf --fit off -ngl 99
+      --ctx-size 8192 --jinja --reasoning off'
+  gemma4-26b-a4b:
+    cmd: 'llama-server --port ${PORT} --host 127.0.0.1 --model m/gemma4.gguf
+      --fit off -ngl 99 -ncmoe 10 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja
+      --reasoning off --load-mode mmap --cache-ram 1024 -np 1'
+  qwen36-35b-a3b-vision:
+    cmd: 'llama-server --port ${PORT} --host 127.0.0.1 --model m/qwen.gguf --mmproj m/mmproj.gguf
+      --fit off -ngl 99 -ncmoe 18 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja
+      --reasoning off --load-mode mmap --cache-ram 1024 -np 1'
+  inkling2-mini:
+    cmd: 'llama-server --port ${PORT} --host 127.0.0.1 --model m/inkling.gguf
+      --fit off -ngl 99 -fa on --ctx-size 16384 -np 1 --jinja --load-mode none
+      --reasoning-format deepseek --reasoning-effort minimal --reasoning-budget 4096
+      --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0'
+"""
+
+
+def _flags_only(cmd: str) -> list[str]:
+    """Sorted tokens of a command without the executable and the path-like options."""
+    tokens = cmd.split()[1:]
+    out: list[str] = []
+    skip = False
+    for tok in tokens:
+        if skip:
+            skip = False
+        elif tok in ("--port", "--host", "--model", "--mmproj"):
+            skip = True
+        else:
+            out.append(tok)
+    return sorted(out)
+
+
+def test_swap_config_has_the_flags_of_the_real_config(tmp_path):
+    from local_delegate import llamaswap_config as lc
+
+    ref = tmp_path / "ref.yaml"
+    ref.write_text(_REFERENCE_SWAP_CONFIG, "utf-8")
+    expected = lc.load_config(ref)["models"]
+    path = setup.write_swap_config(PROFILES, 16, tmp_path / "out", Path("llama-server"))
+    got = lc.load_config(path)["models"]
+    assert set(expected) <= set(got)
+    for mid, entry in expected.items():
+        assert _flags_only(got[mid]["cmd"]) == _flags_only(entry["cmd"]), mid
+    assert "--mmproj" in got["qwen36-35b-a3b-vision"]["cmd"]
+    assert "--reasoning off" not in got["inkling2-mini"]["cmd"]
+
+
+def test_windows_with_nvidia_also_downloads_the_gpu_runtime_next_to_the_server():
+    plan = setup.plan_artifacts(PROFILES, 16, "windows")
+    names = [name for name, _, _ in plan]
+    assert names[0] == "llama_cpp" and names[2] == "llama_swap"
+    assert names[1].startswith("llama_cpp-") and "cuda" in names[1]
+    _, asset, rel = plan[1]
+    assert asset["filename"].startswith("cu") and asset["filename"].endswith(
+        "win-cuda-13.5-x64.zip"
+    )
+    assert asset["sha256"] == "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"
+    assert rel.parent == plan[0][2].parent  # same folder, so it unpacks beside llama-server
+
+
+def test_no_gpu_or_other_systems_get_a_single_llama_cpp_asset():
+    for os_name, nvidia in (("windows", False), ("linux", True), ("macos", True)):
+        plan = setup.plan_artifacts(PROFILES, 16, os_name, nvidia=nvidia)
+        assert [n for n, _, _ in plan if n.startswith("llama_cpp")] == ["llama_cpp"], os_name
+
+
+def test_pending_artifacts_also_checks_the_extra_assets():
+    prof = json.loads(json.dumps(PROFILES))
+    prof["llama_cpp"]["extra_assets"]["windows"][0]["sha256"] = "PENDING"
+    (name,) = setup.pending_artifacts(prof)
+    assert name.startswith("llama_cpp.windows.") and name.endswith("win-cuda-13.5-x64.zip")
+
+
 def test_profiles_have_hash_slots_for_every_artifact():
     for section in ("llama_cpp", "llama_swap"):
         for asset in PROFILES[section]["assets"].values():
@@ -345,6 +421,7 @@ def test_release_gate_no_pending_hashes_in_profiles():
         a["url"]
         for a in [*PROFILES["models"].values()]
         + [x for s in ("llama_cpp", "llama_swap") for x in PROFILES[s]["assets"].values()]
+        + [x for xs in PROFILES["llama_cpp"].get("extra_assets", {}).values() for x in xs]
         if not a.get("url_verified")
     ]
     assert unverified == []

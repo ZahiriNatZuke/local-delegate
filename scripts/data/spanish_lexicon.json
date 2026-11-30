@@ -3080,6 +3080,7 @@
   "ctypes",
   "cu",
   "cuda",
+  "cudart",
   "culprits",
   "cumulative",
   "cur",
