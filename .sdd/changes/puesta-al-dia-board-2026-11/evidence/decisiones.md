@@ -280,6 +280,14 @@ Tras definir los modelos, dos arreglos del panel que pidió: el modelo de `visio
 (T93) y la fila de la cola de delegaciones se corta con nombres largos y varias tools (T94: ajuste
 visual, más ancho útil y responsive, sin rediseño). Después, el resto del plan como estaba.
 
+**T93, causa en vivo y decisión (2026-11-30):** el «sin rol» que veía Yohan era `qwen36-35b-a3b`, la
+entrada de llama-swap que servía a `code` antes de Inkling 2 Mini (mismo GGUF que el modelo de `vision`,
+sin mmproj) y que ya no usaba ningún rol; `qwen36-35b-a3b-vision` sí salía con su rol. Elección de
+Yohan: «Quitar la entrada de la config» (se borró de `D:\Projects\llms\llama-swap\config.yaml`, respaldo
+`config.yaml.pre-quitar-qwen36-20261130.bak`; se pierde la vuelta atrás rápida de `code`). En el producto
+queda el arreglo de robustez del commit 98af293a: un rol que apunta a un alias de llama-swap ya no sale
+«sin rol» ni duplica la fila.
+
 ## Otras decisiones de la jornada del 2026-11-30
 
 - **SDD suelto `text-tools-common-cause`:** se mueve a `.sdd/reference/` como referencia (elección de
