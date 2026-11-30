@@ -2711,24 +2711,38 @@ def _revert_agents_action(opts: Options, agents_dir: Path, piece: dict) -> Actio
     return Action("agents", agents_dir, t("plugin_install.agents.revert_plan", n=len(files)), _run)
 
 
-def _swap_tree(src: Path, dst: Path, *, ignore=None, finish=None) -> None:
+def _swap_tree(
+    src: Path, dst: Path, *, ignore=None, finish=None, work_parent: Path | None = None
+) -> None:
     """Copia ``src`` a ``dst`` sin dejar a ``dst`` a medias si algo falla.
 
-    Se copia a una carpeta hermana (`<dst>.new`), se completa con ``finish(carpeta)`` y solo
-    entonces se intercambian: lo viejo pasa a `<dst>.old` y se borra al final. Si la copia falla,
-    ``dst`` queda como estaba; si falla el intercambio, se devuelve lo viejo a su sitio.
+    Se copia a una carpeta de trabajo propia (única, oculta, en ``work_parent`` o junto a ``dst``), se
+    completa con ``finish(carpeta)`` y solo entonces se intercambian: lo viejo se aparta a esa
+    misma carpeta de trabajo y se borra al final. Si la copia falla, ``dst`` queda como estaba; si
+    falla el intercambio, se devuelve lo viejo a su sitio.
+
+    La carpeta de trabajo tiene nombre único: en Windows un resto que no se deja borrar (un fichero
+    abierto) no puede romper la instalación siguiente, y se avisa sin fallar (T87, H7). ``work_parent``
+    saca la copia de la carpeta que escanea un cliente (`skills/`), para que no se vea un
+    `SKILL.md` a medias.
     """
-    fresh = dst.with_name(dst.name + ".new")
-    old = dst.with_name(dst.name + ".old")
-    for leftover in (fresh, old):
-        if leftover.exists():
-            shutil.rmtree(leftover)
+    for stale in (dst.with_name(dst.name + ".new"), dst.with_name(dst.name + ".old")):
+        # Restos de versiones anteriores, que dejaban estas carpetas junto a `dst`.
+        if stale.exists():
+            shutil.rmtree(stale, ignore_errors=True)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        work = Path(tempfile.mkdtemp(prefix=f".{dst.name}-", dir=work_parent or dst.parent))
+    except OSError:
+        work = Path(tempfile.mkdtemp(prefix=f".{dst.name}-", dir=dst.parent))
+    fresh = work / "new"
+    old = work / "old"
     try:
         shutil.copytree(src, fresh, ignore=ignore)
         if finish is not None:
             finish(fresh)
     except BaseException:
-        shutil.rmtree(fresh, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
         raise
     moved = False
     try:
@@ -2739,9 +2753,12 @@ def _swap_tree(src: Path, dst: Path, *, ignore=None, finish=None) -> None:
     except BaseException:
         if moved and not dst.exists():
             old.rename(dst)
-        shutil.rmtree(fresh, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
         raise
-    shutil.rmtree(old, ignore_errors=True)
+
+    shutil.rmtree(work, ignore_errors=True)
+    if work.exists():
+        print(t("install.swap.leftover", path=work), file=sys.stderr)
 
 
 def _copy_tree_action(src: Path, dst: Path, detail: str) -> Action:
@@ -2766,6 +2783,7 @@ def _copy_skill_action(dst: Path, lang: str, detail: str) -> Action:
         _swap_tree(
             src,
             dst,
+            work_parent=dst.parent.parent,
             ignore=shutil.ignore_patterns(*_LOCALIZED_VARIANTS),
             finish=lambda folder: (folder / "SKILL.md").write_bytes(
                 skill_source(lang).read_bytes()
