@@ -1,0 +1,511 @@
+{
+ "schema_version": 1,
+ "date": "2026-11-30",
+ "llama_cpp": "b12845",
+ "exe": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe",
+ "models_dir": "D:\\Projects\\llms\\models\\lab",
+ "note": "Tamaños leídos de la API pública de Hugging Face el 2026-11-30. vram_est_gb y ram_est_gb son estimaciones (pesos + KV + margen), no medidas: la medida real es de T78. El valor de -ncmoe de los MoE es solo un punto de partida.",
+ "excluded": [
+  {
+   "model": "Qwen3.8-Flash-Next (unsloth, ISTA-DASLab)",
+   "why": "177B de parámetros: no cabe en 32 GB de RAM ni con -ncmoe."
+  },
+  {
+   "model": "GLM-5.3-Flash",
+   "why": "321B de parámetros: no cabe."
+  },
+  {
+   "model": "Mistral-Small-4 119B, Nemotron-3.5-Super 120B, Nemotron-3.5-Bolt 74B",
+   "why": "No caben en 16 GB de VRAM y 32 GB de RAM."
+  },
+  {
+   "model": "Strata (motor)",
+   "why": "Descartado el 2026-11-29: no corre gemma y pide 64 GB de RAM."
+  },
+  {
+   "model": "Variantes abliterated, uncensored, heretic y fine-tunes de terceros",
+   "why": "Sin procedencia ni licencia verificadas."
+  }
+ ],
+ "candidates": [
+  {
+   "name": "gemma3-4b",
+   "role": "mechanical",
+   "incumbent": true,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\gemma3-4b\\gemma-3-4b-it-Q4_K_M.gguf --fit off -ngl 99 --ctx-size 8192 --jinja --reasoning off",
+   "ttl": 120,
+   "source": "config real de llama-swap (2026-11-30); ya en disco, no se descarga",
+   "files": [],
+   "disk_gib": null,
+   "vram_est_gb": 4.0,
+   "ram_est_gb": 1.0,
+   "license": "n/a",
+   "notes": "Control del rol mechanical."
+  },
+  {
+   "name": "gemma4-26b-a4b",
+   "role": "long",
+   "incumbent": true,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\gemma4-26b-a4b\\gemma-4-26B-A4B-it-UD-IQ4_XS.gguf --fit off -ngl 99 -ncmoe 10 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja --reasoning off --load-mode mmap --cache-ram 1024 -np 1",
+   "ttl": 60,
+   "source": "config real de llama-swap (2026-11-30); ya en disco, no se descarga",
+   "files": [],
+   "disk_gib": null,
+   "vram_est_gb": 13.0,
+   "ram_est_gb": 8.0,
+   "license": "n/a",
+   "notes": "Control del rol long (pico medido 13,0 GB el 2026-11-29)."
+  },
+  {
+   "name": "inkling2-mini",
+   "role": "code",
+   "incumbent": true,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\inkling-2-mini\\Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf --fit off -ngl 99 -fa on --ctx-size 16384 -np 1 --jinja --load-mode none --reasoning-format deepseek --reasoning-effort minimal --reasoning-budget 4096 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0",
+   "ttl": 60,
+   "source": "config real de llama-swap (2026-11-30); ya en disco, no se descarga",
+   "files": [],
+   "disk_gib": null,
+   "vram_est_gb": 13.0,
+   "ram_est_gb": 10.0,
+   "license": "n/a",
+   "notes": "Control del rol code (pico 13,0 GB, RSS ~9,7 GB el 2026-11-29)."
+  },
+  {
+   "name": "qwen36-35b-a3b-vision",
+   "role": "vision",
+   "incumbent": true,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\qwen36-35b-a3b\\Qwen3.6-35B-A3B-UD-IQ4_XS.gguf --mmproj D:\\Projects\\llms\\models\\qwen36-35b-a3b\\mmproj-F16.gguf --fit off -ngl 99 -ncmoe 18 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --reasoning off --load-mode mmap --cache-ram 1024 -np 1",
+   "ttl": 60,
+   "source": "config real de llama-swap (2026-11-30); ya en disco, no se descarga",
+   "files": [],
+   "disk_gib": null,
+   "vram_est_gb": 13.5,
+   "ram_est_gb": 10.0,
+   "license": "n/a",
+   "notes": "Control del rol vision."
+  },
+  {
+   "name": "gemma4-e4b-mech",
+   "role": "mechanical",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\gemma-4-E4B-it-GGUF\\gemma-4-E4B-it-Q4_K_M.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/gemma-4-E4B-it-GGUF",
+     "file": "gemma-4-E4B-it-Q4_K_M.gguf",
+     "gib": 4.64,
+     "dest": "D:\\Projects\\llms\\models\\lab\\gemma-4-E4B-it-GGUF\\gemma-4-E4B-it-Q4_K_M.gguf"
+    }
+   ],
+   "disk_gib": 4.64,
+   "vram_est_gb": 6.2,
+   "ram_est_gb": 1.0,
+   "license": "apache-2.0",
+   "notes": "Gemma 4 de 4B efectivos; misma clase de tamaño que el control."
+  },
+  {
+   "name": "gemma4-e2b-mech",
+   "role": "mechanical",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\gemma-4-E2B-it-GGUF\\gemma-4-E2B-it-Q4_K_M.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/gemma-4-E2B-it-GGUF",
+     "file": "gemma-4-E2B-it-Q4_K_M.gguf",
+     "gib": 2.89,
+     "dest": "D:\\Projects\\llms\\models\\lab\\gemma-4-E2B-it-GGUF\\gemma-4-E2B-it-Q4_K_M.gguf"
+    }
+   ],
+   "disk_gib": 2.89,
+   "vram_est_gb": 4.1,
+   "ram_est_gb": 1.0,
+   "license": "apache-2.0",
+   "notes": "Más pequeño que el control: solo gana si iguala la calidad y es más rápido."
+  },
+  {
+   "name": "ministral3-8b-mech",
+   "role": "mechanical",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\Ministral-3-8B-Instruct-2512-GGUF\\Ministral-3-8B-Instruct-2512-Q4_K_M.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF",
+   "files": [
+    {
+     "repo": "mistralai/Ministral-3-8B-Instruct-2512-GGUF",
+     "file": "Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+     "gib": 4.84,
+     "dest": "D:\\Projects\\llms\\models\\lab\\Ministral-3-8B-Instruct-2512-GGUF\\Ministral-3-8B-Instruct-2512-Q4_K_M.gguf"
+    }
+   ],
+   "disk_gib": 4.84,
+   "vram_est_gb": 6.4,
+   "ram_est_gb": 1.0,
+   "license": "apache-2.0",
+   "notes": "Repo oficial de Mistral."
+  },
+  {
+   "name": "granite42-8b-mech",
+   "role": "mechanical",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\granite-4.2-8b-GGUF\\granite-4.2-8b-Q4_K_M.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF",
+   "files": [
+    {
+     "repo": "ibm-granite/granite-4.2-8b-GGUF",
+     "file": "granite-4.2-8b-Q4_K_M.gguf",
+     "gib": 4.98,
+     "dest": "D:\\Projects\\llms\\models\\lab\\granite-4.2-8b-GGUF\\granite-4.2-8b-Q4_K_M.gguf"
+    }
+   ],
+   "disk_gib": 4.98,
+   "vram_est_gb": 6.5,
+   "ram_est_gb": 1.0,
+   "license": "apache-2.0",
+   "notes": "Repo oficial de IBM."
+  },
+  {
+   "name": "gemma4-12b-long",
+   "role": "long",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\gemma-4-12b-it-GGUF\\gemma-4-12b-it-Q4_K_M.gguf --fit off -ngl 99 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/gemma-4-12b-it-GGUF",
+     "file": "gemma-4-12b-it-Q4_K_M.gguf",
+     "gib": 6.63,
+     "dest": "D:\\Projects\\llms\\models\\lab\\gemma-4-12b-it-GGUF\\gemma-4-12b-it-Q4_K_M.gguf"
+    }
+   ],
+   "disk_gib": 6.63,
+   "vram_est_gb": 10.0,
+   "ram_est_gb": 1.0,
+   "license": "apache-2.0",
+   "notes": "Denso, cabe entero en GPU; fue el vision ligero hasta el 2026-11-23."
+  },
+  {
+   "name": "ministral3-14b-long",
+   "role": "long",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\Ministral-3-14B-Instruct-2512-GGUF\\Ministral-3-14B-Instruct-2512-Q4_K_M.gguf --fit off -ngl 99 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off --cache-type-k q8_0 --cache-type-v q8_0",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/Ministral-3-14B-Instruct-2512-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/Ministral-3-14B-Instruct-2512-GGUF",
+     "file": "Ministral-3-14B-Instruct-2512-Q4_K_M.gguf",
+     "gib": 7.67,
+     "dest": "D:\\Projects\\llms\\models\\lab\\Ministral-3-14B-Instruct-2512-GGUF\\Ministral-3-14B-Instruct-2512-Q4_K_M.gguf"
+    }
+   ],
+   "disk_gib": 7.67,
+   "vram_est_gb": 11.5,
+   "ram_est_gb": 1.0,
+   "license": "apache-2.0",
+   "notes": "KV en q8_0 para que quepa el contexto de 38 400."
+  },
+  {
+   "name": "qwen38-27b-long",
+   "role": "long",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf --fit off -ngl 99 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/Qwen3.8-27B-GGUF",
+     "file": "Qwen3.8-27B-UD-IQ3_XXS.gguf",
+     "gib": 10.18,
+     "dest": "D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf"
+    }
+   ],
+   "disk_gib": 10.18,
+   "vram_est_gb": 13.5,
+   "ram_est_gb": 1.5,
+   "license": "apache-2.0",
+   "notes": "Denso de 27B en 3 bits; margen justo de VRAM, medir antes de correr."
+  },
+  {
+   "name": "nemotron35-lightning-long",
+   "role": "long",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF\\NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf --fit off -ngl 99 -ncmoe 30 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF",
+   "files": [
+    {
+     "repo": "ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF",
+     "file": "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf",
+     "gib": 17.6,
+     "dest": "D:\\Projects\\llms\\models\\lab\\NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF\\NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf"
+    }
+   ],
+   "disk_gib": 17.6,
+   "vram_est_gb": 11.5,
+   "ram_est_gb": 9.0,
+   "license": "other (NVIDIA; revisar antes de adoptar)",
+   "notes": "MoE híbrido de 30B con 3B activos; 17,6 GiB no caben: -ncmoe inicial 30, bajar con llama-bench."
+  },
+  {
+   "name": "gptoss20b-long",
+   "role": "long",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\gpt-oss-20b-GGUF\\gpt-oss-20b-UD-Q4_K_XL.gguf --fit off -ngl 99 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning-format deepseek --reasoning-effort low",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/gpt-oss-20b-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/gpt-oss-20b-GGUF",
+     "file": "gpt-oss-20b-UD-Q4_K_XL.gguf",
+     "gib": 11.06,
+     "dest": "D:\\Projects\\llms\\models\\lab\\gpt-oss-20b-GGUF\\gpt-oss-20b-UD-Q4_K_XL.gguf"
+    }
+   ],
+   "disk_gib": 11.06,
+   "vram_est_gb": 13.0,
+   "ram_est_gb": 1.5,
+   "license": "apache-2.0",
+   "notes": "El canary de gpt-oss-20b no fue concluyente: repetir con este corpus."
+  },
+  {
+   "name": "qwen38-27b-code",
+   "role": "code",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf --fit off -ngl 99 --ctx-size 16384 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning-format deepseek --reasoning-effort low",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/Qwen3.8-27B-GGUF",
+     "file": "Qwen3.8-27B-UD-IQ3_XXS.gguf",
+     "gib": 10.18,
+     "dest": "D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf"
+    }
+   ],
+   "disk_gib": 10.18,
+   "vram_est_gb": 12.5,
+   "ram_est_gb": 1.5,
+   "license": "apache-2.0",
+   "notes": "Denso de 27B en 3 bits."
+  },
+  {
+   "name": "devstral2-24b-code",
+   "role": "code",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\Devstral-Small-2-24B-Instruct-2512-GGUF\\Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS.gguf --fit off -ngl 99 --ctx-size 16384 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off --cache-type-k q8_0 --cache-type-v q8_0",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF",
+     "file": "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS.gguf",
+     "gib": 8.76,
+     "dest": "D:\\Projects\\llms\\models\\lab\\Devstral-Small-2-24B-Instruct-2512-GGUF\\Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS.gguf"
+    }
+   ],
+   "disk_gib": 8.76,
+   "vram_est_gb": 10.7,
+   "ram_est_gb": 1.5,
+   "license": "other (revisar antes de adoptar)",
+   "notes": "Modelo de código denso; IQ4_XS (11,9 GiB) probablemente no cabe con el navegador abierto."
+  },
+  {
+   "name": "gptoss20b-code",
+   "role": "code",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\gpt-oss-20b-GGUF\\gpt-oss-20b-UD-Q4_K_XL.gguf --fit off -ngl 99 --ctx-size 16384 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning-format deepseek --reasoning-effort low",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/gpt-oss-20b-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/gpt-oss-20b-GGUF",
+     "file": "gpt-oss-20b-UD-Q4_K_XL.gguf",
+     "gib": 11.06,
+     "dest": "D:\\Projects\\llms\\models\\lab\\gpt-oss-20b-GGUF\\gpt-oss-20b-UD-Q4_K_XL.gguf"
+    }
+   ],
+   "disk_gib": 11.06,
+   "vram_est_gb": 12.5,
+   "ram_est_gb": 1.5,
+   "license": "apache-2.0",
+   "notes": "Razona: comparar la latencia con los ~38 s del control."
+  },
+  {
+   "name": "nemotron35-lightning-code",
+   "role": "code",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF\\NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf --fit off -ngl 99 -ncmoe 30 --ctx-size 16384 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF",
+   "files": [
+    {
+     "repo": "ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF",
+     "file": "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf",
+     "gib": 17.6,
+     "dest": "D:\\Projects\\llms\\models\\lab\\NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF\\NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_0.gguf"
+    }
+   ],
+   "disk_gib": 17.6,
+   "vram_est_gb": 11.5,
+   "ram_est_gb": 9.0,
+   "license": "other (NVIDIA; revisar antes de adoptar)",
+   "notes": "Mismo fichero que el candidato de long."
+  },
+  {
+   "name": "inkling2-mini-q4-code",
+   "role": "code",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\Inkling-2-Mini-GGUF\\Inkling-2-Mini-UD-IQ4_XS.gguf --fit off -ngl 99 -ncmoe 8 --ctx-size 16384 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning-format deepseek --reasoning-effort minimal --reasoning-budget 4096 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/Inkling-2-Mini-GGUF",
+     "file": "Inkling-2-Mini-UD-IQ4_XS.gguf",
+     "gib": 14.65,
+     "dest": "D:\\Projects\\llms\\models\\lab\\Inkling-2-Mini-GGUF\\Inkling-2-Mini-UD-IQ4_XS.gguf"
+    }
+   ],
+   "disk_gib": 14.65,
+   "vram_est_gb": 12.5,
+   "ram_est_gb": 7.0,
+   "license": "apache-2.0",
+   "notes": "El mismo modelo que el control con más cuantización (IQ4_XS frente a IQ3_S); necesita -ncmoe."
+  },
+  {
+   "name": "gemma4-e4b-vision",
+   "role": "vision",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\gemma-4-E4B-it-GGUF\\gemma-4-E4B-it-Q4_K_M.gguf --mmproj D:\\Projects\\llms\\models\\lab\\gemma-4-E4B-it-GGUF\\mmproj-F16.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/gemma-4-E4B-it-GGUF",
+     "file": "gemma-4-E4B-it-Q4_K_M.gguf",
+     "gib": 4.64,
+     "dest": "D:\\Projects\\llms\\models\\lab\\gemma-4-E4B-it-GGUF\\gemma-4-E4B-it-Q4_K_M.gguf"
+    },
+    {
+     "repo": "unsloth/gemma-4-E4B-it-GGUF",
+     "file": "mmproj-F16.gguf",
+     "gib": 0.92,
+     "dest": "D:\\Projects\\llms\\models\\lab\\gemma-4-E4B-it-GGUF\\mmproj-F16.gguf"
+    }
+   ],
+   "disk_gib": 5.56,
+   "vram_est_gb": 7.2,
+   "ram_est_gb": 1.0,
+   "license": "apache-2.0",
+   "notes": "Con su mmproj."
+  },
+  {
+   "name": "gemma4-12b-vision",
+   "role": "vision",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\gemma-4-12b-it-GGUF\\gemma-4-12b-it-Q4_K_M.gguf --mmproj D:\\Projects\\llms\\models\\lab\\gemma-4-12b-it-GGUF\\mmproj-F16.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/gemma-4-12b-it-GGUF",
+     "file": "gemma-4-12b-it-Q4_K_M.gguf",
+     "gib": 6.63,
+     "dest": "D:\\Projects\\llms\\models\\lab\\gemma-4-12b-it-GGUF\\gemma-4-12b-it-Q4_K_M.gguf"
+    },
+    {
+     "repo": "unsloth/gemma-4-12b-it-GGUF",
+     "file": "mmproj-F16.gguf",
+     "gib": 0.16,
+     "dest": "D:\\Projects\\llms\\models\\lab\\gemma-4-12b-it-GGUF\\mmproj-F16.gguf"
+    }
+   ],
+   "disk_gib": 6.79,
+   "vram_est_gb": 8.5,
+   "ram_est_gb": 1.0,
+   "license": "apache-2.0",
+   "notes": "Fue el vision ligero (3 de 9 y 5 de 9 en la jornada del 2026-11-23); se repite con el corpus nuevo."
+  },
+  {
+   "name": "ministral3-14b-vision",
+   "role": "vision",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\Ministral-3-14B-Instruct-2512-GGUF\\Ministral-3-14B-Instruct-2512-Q4_K_M.gguf --mmproj D:\\Projects\\llms\\models\\lab\\Ministral-3-14B-Instruct-2512-GGUF\\mmproj-F16.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/Ministral-3-14B-Instruct-2512-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/Ministral-3-14B-Instruct-2512-GGUF",
+     "file": "Ministral-3-14B-Instruct-2512-Q4_K_M.gguf",
+     "gib": 7.67,
+     "dest": "D:\\Projects\\llms\\models\\lab\\Ministral-3-14B-Instruct-2512-GGUF\\Ministral-3-14B-Instruct-2512-Q4_K_M.gguf"
+    },
+    {
+     "repo": "unsloth/Ministral-3-14B-Instruct-2512-GGUF",
+     "file": "mmproj-F16.gguf",
+     "gib": 0.82,
+     "dest": "D:\\Projects\\llms\\models\\lab\\Ministral-3-14B-Instruct-2512-GGUF\\mmproj-F16.gguf"
+    }
+   ],
+   "disk_gib": 8.49,
+   "vram_est_gb": 10.0,
+   "ram_est_gb": 1.0,
+   "license": "apache-2.0",
+   "notes": "Con su mmproj."
+  },
+  {
+   "name": "qwen38-27b-vision",
+   "role": "vision",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf --mmproj D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\mmproj-F16.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/Qwen3.8-27B-GGUF",
+     "file": "Qwen3.8-27B-UD-IQ3_XXS.gguf",
+     "gib": 10.18,
+     "dest": "D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf"
+    },
+    {
+     "repo": "unsloth/Qwen3.8-27B-GGUF",
+     "file": "mmproj-F16.gguf",
+     "gib": 0.86,
+     "dest": "D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\mmproj-F16.gguf"
+    }
+   ],
+   "disk_gib": 11.04,
+   "vram_est_gb": 12.0,
+   "ram_est_gb": 1.5,
+   "license": "apache-2.0",
+   "notes": "Con su mmproj."
+  },
+  {
+   "name": "gemma4-26b-a4b-vision",
+   "role": "vision",
+   "incumbent": false,
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\gemma4-26b-a4b\\gemma-4-26B-A4B-it-UD-IQ4_XS.gguf --mmproj D:\\Projects\\llms\\models\\lab\\gemma-4-26B-A4B-it-GGUF\\mmproj-F16.gguf --fit off -ngl 99 -ncmoe 10 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "ttl": 60,
+   "source": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF",
+   "files": [
+    {
+     "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
+     "file": "mmproj-F16.gguf",
+     "gib": 1.11,
+     "dest": "D:\\Projects\\llms\\models\\lab\\gemma-4-26B-A4B-it-GGUF\\mmproj-F16.gguf"
+    }
+   ],
+   "disk_gib": 1.11,
+   "vram_est_gb": 12.5,
+   "ram_est_gb": 8.0,
+   "license": "apache-2.0",
+   "notes": "Reutiliza el GGUF de long que ya está en disco: solo se descarga el mmproj. Si gana, long y vision compartirían modelo."
+  }
+ ]
+}
