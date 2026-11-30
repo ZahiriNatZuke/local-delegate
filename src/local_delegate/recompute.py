@@ -143,6 +143,7 @@ def _log_files(log_dir: Path) -> list[tuple[Path, str | None]]:
         if same_dir and legacy.is_file() and legacy.resolve() not in known:
             out.append((legacy, None))
     except OSError:
+        # Sin poder resolver las rutas no se suma el log legado: solo los ficheros mensuales.
         pass
     return out
 

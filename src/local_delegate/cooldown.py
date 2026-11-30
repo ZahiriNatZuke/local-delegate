@@ -344,6 +344,7 @@ class CooldownState:
                     try:
                         set_aside(self._path)
                     except OSError:
+                        # Sin copia apartada se sigue igual: el fichero dañado se reescribe abajo.
                         pass
                 data = state.data
                 if apply(data) is False:
