@@ -3758,7 +3758,10 @@ function acct(e){
   const connectionFailed = failed && !!e.connection_failure;
   // #687: a row the program answered alone (`program_only`) made no backend call.
   const chunks = num(e.chunks);
-  const calls = e.program_only ? 0 : (connectionFailed ? chunks : (chunks || 1));
+  // REQ-098: a call that joined an identical one in flight (`coalesced`) did no backend work and
+  // claims no saving: the row of the work counts both once.
+  const joined = !!e.coalesced;
+  const calls = (e.program_only || joined) ? 0 : (connectionFailed ? chunks : (chunks || 1));
   const tIn = num(e.tokens_in), tOut = num(e.tokens_out);
   const tInRep = e.tokens_in!==undefined&&e.tokens_in!==null, tOutRep = e.tokens_out!==undefined&&e.tokens_out!==null;
   // chars_in no siempre son caracteres: en local_describe_image son BYTES de la imagen
@@ -3771,7 +3774,7 @@ function acct(e){
   const viaPath = e.source==='path', toFile = !!e.output_to_file;
   let charsSavedText = 0, bytesSavedImage = 0, charsSavedOutput = 0, charsReturned = 0;
   let saved = 0, returned = 0;
-  if(!failed){
+  if(!failed && !joined){
     if(viaPath && estimable) charsSavedText = ci;
     if(viaPath && !estimable) bytesSavedImage = ci;   // la imagen, en BYTES
     // La salida escrita a archivo no entró al contexto; el recibo no se registra (devuelto 0).

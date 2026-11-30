@@ -49,6 +49,7 @@ from . import (
     chains,
     citations,
     clients,
+    coalesce,
     concurrency,
     config,
     cooldown,
@@ -1615,6 +1616,7 @@ def _log_event(
     concurrency_trace: dict | None = None,
     role_reason: str | None = None,
     program_only: bool = False,
+    coalesced: bool = False,
 ) -> None:
     """Escribe una línea JSONL en el log activo (rotado por mes o fijo). Nunca rompe una tool.
 
@@ -1700,6 +1702,10 @@ def _log_event(
         # cuando vale 1, así que quien agregue debe leerlo como `chunks or 1`.
         if program_only:
             rec["program_only"] = True
+        if coalesced:
+            # REQ-098: this call joined an identical one in flight and did no backend work of its
+            # own; the work's row counts it once (`coalesce`, `_accounting`).
+            rec["coalesced"] = True
         if chunks is not None and chunks > 1:
             rec["chunks"] = int(chunks)
             # Issue #454: the pieces announced to the panel, next to the calls (`chunks`), so
@@ -2066,6 +2072,11 @@ def _accounting(row: dict) -> dict:
     if row.get("program_only"):
         # #687: the program answered alone (`local_extract` over a diff): no backend call.
         backend_calls = 0
+    # REQ-098: a call that joined an identical one in flight (`coalesced`) did no backend work and
+    # claims no saving: the row of the work counts both once.
+    joined = bool(row.get("coalesced"))
+    if joined:
+        backend_calls = 0
 
     raw_in = row.get("tokens_in")
     raw_out = row.get("tokens_out")
@@ -2098,7 +2109,7 @@ def _accounting(row: dict) -> dict:
 
     chars_saved_text = bytes_saved_image = chars_saved_output = chars_returned = 0
     saved = returned = 0
-    if not failed:
+    if not failed and not joined:
         # Desglose en caracteres (la imagen, en bytes: es lo que guarda el log).
         if from_path and estimable:
             chars_saved_text = chars_in
@@ -2664,6 +2675,8 @@ def _log_stopped(token: cancellation.Token, **fields: Any) -> None:
         # #586: from the token, not from the operation: the middleware writes this row on the
         # event loop, outside the tool's thread and its context.
         role_reason=getattr(token, "role_reason", None),
+        # REQ-098: a call that left a shared piece of work others still wait for did none of it.
+        coalesced=bool(getattr(token, "coalesced", False)),
         **fields,
     )
 
@@ -12497,4 +12510,75 @@ def _install_turn_wait_notice() -> None:
         tool.fn = _with_turn_wait_notice(tool.fn)
 
 
+def _log_joined(
+    tool: str, path: str | None, result: Any, entry: dict | None, elapsed_s: float
+) -> None:
+    """REQ-098: the row of a call that got the result of an identical one in flight.
+
+    `coalesced: true`, with no backend call, no local tokens and no saving (`_accounting`): the
+    work's own row already counts them. `ok` follows the result, so a failure reaches every caller
+    in the log as well.
+    """
+    entry = entry or {}
+    text = (
+        result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)
+    )
+    _log_event(
+        tool=tool,
+        model=str(entry.get("model") or ""),
+        source=str(entry.get("source") or "inline"),
+        chars_in=int(entry.get("chars_in") or 0),
+        chars_out=len(text),
+        latency_ms=int(elapsed_s * 1000),
+        ok=not text.startswith(ERROR_PREFIX),
+        tokens_in=0,
+        tokens_out=0,
+        path=path,
+        coalesced=True,
+    )
+
+
+def _with_coalescing(tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """`fn` sharing its work with identical calls in flight (REQ-098, `coalesce`).
+
+    Only a tool call with a cancellation token joins (a `tools/call` or a `local_job`); a direct
+    call of the function (CLI, hooks, tests) runs on its own, as before.
+    """
+
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        key = None
+        if not args and cancellation.current() is not None:
+            key = coalesce.call_key(tool, kwargs)
+        if key is None:
+            return fn(*args, **kwargs)
+        path = kwargs.get("path") if isinstance(kwargs.get("path"), str) else None
+        return coalesce.REGISTRY.run(
+            key,
+            tool,
+            lambda: fn(**kwargs),
+            on_joined=lambda result, entry, elapsed: _log_joined(
+                tool, path, result, entry, elapsed
+            ),
+        )
+
+    wrapper.__wrapped__ = fn  # type: ignore[attr-defined]
+    wrapper.__coalesced__ = True  # type: ignore[attr-defined]
+    return wrapper
+
+
+def _install_coalescing() -> None:
+    """Wraps every registered tool once (REQ-098), inside the turn-wait notice.
+
+    Inside, so the notice reads the wait the caller's token got from the shared work.
+    `coalesce.EXCLUDED_TOOLS` and calls with `target` run on their own (`coalesce.call_key`).
+    """
+    for tool in mcp._tool_manager.list_tools():
+        if tool.name in coalesce.EXCLUDED_TOOLS:
+            continue
+        if tool.is_async or getattr(tool.fn, "__coalesced__", False):
+            continue
+        tool.fn = _with_coalescing(tool.name, tool.fn)
+
+
+_install_coalescing()
 _install_turn_wait_notice()

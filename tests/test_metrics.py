@@ -1254,6 +1254,8 @@ def test_acct_parity_between_python_and_the_dashboard_js(tmp_path):
             tokens_in=0,
             tokens_out=0,
         ),
+        # REQ-098: a call that joined an identical one in flight: no backend call, no saving.
+        _ev(path="C:/src/joined.md", coalesced=True, tokens_in=0, tokens_out=0),
     ]
     # Como en producción: las filas pasan antes por la fusión de Python (REQ-006, REQ-037). Sin
     # relleno en `tmp_path`, las que no traen `caller_model` toman el respaldo declarado.
@@ -1289,6 +1291,10 @@ def test_acct_parity_between_python_and_the_dashboard_js(tmp_path):
         c.get("program_only") and py["backend_calls"] == 0 and not py["failed"]
         for c, py in zip(cases, from_py, strict=True)
     ), "falta la fila resuelta por programa"
+    assert any(
+        c.get("coalesced") and py["backend_calls"] == 0 and py["saved"] == 0 and not py["failed"]
+        for c, py in zip(cases, from_py, strict=True)
+    ), "falta la fila unida (REQ-098)"
     # Guarda de REQ-037: un evento de cada origen de celda, de cada familia, y una imagen con
     # devuelto que da 0 en las dos copias.
     origins = {c["density"]["text"][1] for c in cases if c["density"]["text"]}

@@ -86,6 +86,10 @@ project_identity = hook_common.project_identity
 project_of_session = hook_common.project_of_session
 
 
+#: REQ-098: the `exclusion_reason` of a call that joined an identical one in flight (`coalesce`).
+COALESCED = "coalesced"
+
+
 # --- Al momento ---------------------------------------------------------------------------------
 
 
@@ -762,9 +766,14 @@ def exclusion_reason(row: dict, backfill_entry: dict | None = None) -> str | Non
     """El motivo por el que la delegación no se valora (REQ-007), o `None` si cuenta.
 
     `not_claude` (Codex) o `tests` (`test_reason`). Las de Codex sí cuentan como uso en el
-    panel: solo el coste las deja fuera.
+    panel: solo el coste las deja fuera. REQ-098: `coalesced`, a call that joined an identical
+    one in flight; the row of the shared work is the one valued.
     """
-    return NON_CLAUDE_CLIENTS.get(str(row.get("client") or "")) or test_reason(row, backfill_entry)
+    return (
+        NON_CLAUDE_CLIENTS.get(str(row.get("client") or ""))
+        or test_reason(row, backfill_entry)
+        or (COALESCED if row.get("coalesced") else None)
+    )
 
 
 def cleanup_period_days(claude_dir: Path) -> int:

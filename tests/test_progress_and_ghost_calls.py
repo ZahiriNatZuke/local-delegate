@@ -221,6 +221,8 @@ def test_cancelled_waiter_leaves_the_queue_and_the_next_moves_up(monkeypatch, sl
     """
     b = _with_id(CLASSIFY, 41)
     c = _with_id(CLASSIFY, 42)
+    # REQ-098: two identical calls in flight share one work; C must be another call to queue.
+    c["params"]["arguments"]["text"] += " (C)"
     with real_daemon(monkeypatch, TOKEN) as url:
 
         async def scenario() -> dict:
