@@ -1,3 +1,5 @@
+**Español** · [English](Daemon.en.md)
+
 # Daemon compartido
 
 ## Por qué existe

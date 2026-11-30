@@ -1,3 +1,5 @@
+**Español** · [English](Remote-backend.en.md)
+
 # Backend remoto Mac → PC
 
 La configuración recomendada ejecuta el MCP en la Mac y solo manda inferencia al llama-swap de la

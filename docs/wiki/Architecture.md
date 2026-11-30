@@ -1,3 +1,5 @@
+**Español** · [English](Architecture.en.md)
+
 # Architecture
 
 ## Visión general

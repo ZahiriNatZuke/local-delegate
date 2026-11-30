@@ -1,3 +1,5 @@
+**Español** · [English](Cloud-or-local.en.md)
+
 # Local, API o GPU alquilada
 
 `local-delegate` manda el trabajo mecánico (resumir, extraer, revisar lint, traducir) a un modelo.

@@ -1,3 +1,5 @@
+**Español** · [English](Publishing.en.md)
+
 # Publishing / release process
 
 ## Versionado

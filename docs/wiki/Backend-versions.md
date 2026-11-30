@@ -1,3 +1,5 @@
+**Español** · [English](Backend-versions.en.md)
+
 # Versiones del backend y workspace de referencia
 
 `local-delegate` es un **cliente genérico** de cualquier endpoint OpenAI-compatible: **no instala

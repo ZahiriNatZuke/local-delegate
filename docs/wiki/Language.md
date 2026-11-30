@@ -1,3 +1,5 @@
+**Español** · [English](Language.en.md)
+
 # Idioma
 
 Desde la 0.36.0, `local-delegate` habla en español o en inglés: el CLI (con su `--help`),

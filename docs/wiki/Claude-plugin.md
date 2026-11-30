@@ -1,3 +1,5 @@
+**Español** · [English](Claude-plugin.en.md)
+
 # Entrega por plugin de Claude Code
 
 Desde el SDD `claude-plugin-and-mods`, `local-delegate install` entrega los **hooks** de Claude

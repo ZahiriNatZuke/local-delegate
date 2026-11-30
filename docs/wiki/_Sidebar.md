@@ -1,3 +1,5 @@
+**Español** · [English](_Sidebar.en.md)
+
 ## local-delegate
 
 - [Inicio](Home)

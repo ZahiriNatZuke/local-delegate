@@ -1,3 +1,5 @@
+**Español** · [English](Tools.en.md)
+
 # Catálogo de tools
 
 Las **doce** tools `local_*` que expone el servidor MCP, con su firma exacta, lo que devuelven y la

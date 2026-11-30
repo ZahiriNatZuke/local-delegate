@@ -1,3 +1,5 @@
+**Español** · [English](Configuration.en.md)
+
 # Configuration
 
 Todo se configura por variables de entorno (en el bloque `env` de tu config MCP, o en el shell).

@@ -1,3 +1,5 @@
+**Español** · [English](Home.en.md)
+
 # Wiki de local-delegate
 
 Documentación extendida del MCP `local-delegate`. Para empezar rápido, ve al

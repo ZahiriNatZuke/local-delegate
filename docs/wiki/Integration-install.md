@@ -1,3 +1,5 @@
+**Español** · [English](Integration-install.en.md)
+
 # Instalación de la integración (`install` / `uninstall`)
 
 Instalar el MCP nunca fue solo registrar el servidor: las tools se usan de verdad cuando el
