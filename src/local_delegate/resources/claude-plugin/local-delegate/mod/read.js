@@ -768,14 +768,15 @@ function readParseConfig(stdout) {
   const prose = list(parsed.prose_extensions)
   const harmless = list(parsed.harmless_first)
   const minBytes = parsed.min_bytes
-  if (!tools || tools.length === 0 || !prose || !harmless || typeof minBytes !== 'number' || !(minBytes >= 0)) {
+  if (!tools || tools.length === 0 || !prose || !harmless || typeof minBytes !== 'number' || !Number.isFinite(minBytes) || !(minBytes >= 0)) {
     return null
   }
   return {
     tools,
     prose: prose.map(ext => ext.toLowerCase()),
     harmless: harmless.map(word => word.toLowerCase()),
-    minBytes,
+    // Truncated, as `read_classifier._suggest_bytes` does: both sides decide with `bytes > minBytes`.
+    minBytes: Math.trunc(minBytes),
   }
 }
 

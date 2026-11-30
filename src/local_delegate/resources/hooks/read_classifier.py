@@ -25,6 +25,7 @@ Sin dependencias (stdlib únicamente): corre dentro de los hooks de la entrega p
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from collections.abc import Sequence
@@ -670,11 +671,7 @@ def summarizable(path: str | None, size: int | None, environ=None) -> bool:
     bajo. Es lo único que el mod de lectura resume; el código, la config y los datos pasan."""
     if not path or size is None or _extension(path) not in PROSE_EXTENSIONS:
         return False
-    try:
-        env = os.environ if environ is None else environ
-        threshold_kb = float(env.get(SUGGEST_KB_VARIABLE, str(SUGGEST_KB_DEFAULT)))
-    except ValueError:
-        return False
+    threshold_kb = _suggest_kb(os.environ if environ is None else environ)
     # A protected file is refused by `local_summarize`: blocking `Read` and sending the agent
     # there would leave it no way to read the file at all.
     return size / 1024 > threshold_kb and not protected(path, environ)
@@ -750,13 +747,22 @@ def list_tools() -> list[str]:
     return sorted({*READ_TOOLS, *SHELL_TOOLS, *WRITE_TOOLS}) + [MCP_PREFIX + "*"]
 
 
-def _suggest_bytes(environ) -> int:
-    """El umbral bajo en bytes, con la misma variable que `summarizable` (mal escrita: el defecto)."""
+def _suggest_kb(environ) -> float:
+    """El umbral bajo en KB. Mal escrito, `nan`, `inf` o negativo: el defecto (S-8, T88)."""
     try:
         kb = float(environ.get(SUGGEST_KB_VARIABLE, str(SUGGEST_KB_DEFAULT)))
     except ValueError:
-        kb = SUGGEST_KB_DEFAULT
-    return int(kb * 1024)
+        return SUGGEST_KB_DEFAULT
+    return kb if math.isfinite(kb) and kb >= 0 else SUGGEST_KB_DEFAULT
+
+
+def _suggest_bytes(environ) -> int:
+    """El umbral bajo en bytes, con la misma variable que `summarizable`.
+
+    Se trunca (`int`): con la comparación estricta `bytes > umbral` que usan Python y el mod JS,
+    truncar da el mismo veredicto que comparar `bytes / 1024 > kb` sin redondear.
+    """
+    return int(_suggest_kb(environ) * 1024)
 
 
 def prefilter_config(environ=None) -> dict:
