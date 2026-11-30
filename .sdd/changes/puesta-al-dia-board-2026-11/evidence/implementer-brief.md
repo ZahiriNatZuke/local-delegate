@@ -21,6 +21,27 @@ No leas otros SDD ni el `CLAUDE.md` global: lo que te aplica está aquí.
 - Dependencias nuevas: prohibidas salvo que la tarea lo diga; si hiciera falta una, para y dilo.
 - No edites `CHANGELOG.md`, `state.json` ni `plan.md` (los cambia la sesión principal).
 
+## Tu propio worktree (obligatorio desde el 2026-11-30)
+
+Varios agentes en el mismo checkout se pisaron el índice y el árbol. Por eso **cada tarea trabaja en su propio
+worktree y rama**, nunca en `D:\Projects\local-delegate` directamente:
+
+```bash
+S="C:/Users/Yohan/AppData/Local/Temp/claude/0da010aa003d10f4/24faf485-743d-47f7-9ead-31283ab58265/scratchpad"
+cd /d/Projects/local-delegate && git worktree add "$S/wt-t<n>" -b wt/t<n> chore/puesta-al-dia-0-57-0
+cd "$S/wt-t<n>"
+```
+
+- Python del proyecto: el `.venv` del checkout principal con `PYTHONPATH=src`, para que importe TU código y no el
+  de `main`: `PYTHONPATH=src /d/Projects/local-delegate/.venv/Scripts/python.exe -m pytest …` (con `pesado.sh`
+  delante). No crees otro `.venv` ni corras `uv sync` en el worktree.
+- `ruff`: `/d/Projects/local-delegate/.venv/Scripts/ruff.exe`.
+- Commit en tu rama `wt/t<n>` (los hooks corren en el worktree y solo ven tu trabajo). No hagas push ni toques la
+  rama `chore/puesta-al-dia-0-57-0`: la sesión principal integra tu rama y borra el worktree.
+- En la entrega, da la rama y el hash.
+
+Los puntos 2 y 3 de abajo sobre commits en el checkout principal y el worktree temporal ya no aplican.
+
 ## Al terminar
 
 1. Corre los tests de tu tarea y `bash ~/.claude/scripts/pesado.sh uv run ruff check <tus ficheros>` + `ruff format --check`.

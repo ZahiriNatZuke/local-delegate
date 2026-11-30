@@ -130,7 +130,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — cambios acotados de CI y tests con criterio claro
   - Estimación: 4 h
   - Depends on: none
-- [ ] T3 — Grupo A: registro de lectores de hechos, unittest, bloque del programa primero y map de lint sin cifras del modelo (REQ-001)
+- [x] T3 — Grupo A: registro de lectores de hechos, unittest, bloque del programa primero y map de lint sin cifras del modelo (REQ-001)
   - Files or modules: src/local_delegate/facts.py, src/local_delegate/runner_totals.py, src/local_delegate/lint_patterns.py, src/local_delegate/server.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_facts_registry.py
   - Verification: tests/test_facts_registry.py (unittest de 15 módulos, corte por `length` simulado); tests de #684, #714 y #717 intactos; batería sin cifras inventadas
   - Agente: Opus/medium — diseño de la capa común que sustituye a dos lectores repartidos
