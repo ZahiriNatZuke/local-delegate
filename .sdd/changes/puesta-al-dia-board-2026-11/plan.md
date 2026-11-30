@@ -241,7 +241,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — perfiles y plazos con criterio claro
   - Estimación: 6 h
   - Depends on: T15, T16, T18
-- [ ] T20 — Marca de instrucciones de delegación ajenas en el log banco de la medición de control y `version` en cada fila del log de uso (REQ-045, REQ-046, REQ-054)
+- [x] T20 — Marca de instrucciones de delegación ajenas en el log banco de la medición de control y `version` en cada fila del log de uso (REQ-045, REQ-046, REQ-054)
   - Files or modules: src/local_delegate/hook_entry.py, src/local_delegate/attribution.py, src/local_delegate/server.py, scripts/control_measurement.py, scripts/measure_adoption.py, tests/test_foreign_instructions_flag.py, tests/test_usage_row_version.py
   - Verification: tests/test_foreign_instructions_flag.py (solo booleano, sin texto ni rutas); tests/test_usage_row_version.py (cada fila nueva del log de uso lleva `version`); `scripts/control_measurement.py --dry-run` sin gastar cuota y sin cambiar `~/.claude.json`
   - Agente: Sonnet/medium — campo nuevo y script con plan claro
