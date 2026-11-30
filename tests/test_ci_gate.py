@@ -10,7 +10,10 @@ ESPERAR — un job a medias frente al fantasma, un step fallido frente al `Compl
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
+import io
+import json
 from pathlib import Path
 
 import pytest
@@ -703,3 +706,86 @@ def test_every_job_fits_the_gate_wait():
             continue
         assert job["timeout-minutes"] * 60 < ci_gate.MAX_WAIT_S, name
     assert _jobs()[ci_gate.GATE_NAME]["timeout-minutes"] * 60 > ci_gate.MAX_WAIT_S
+
+
+class _FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_read_jobs_retries_after_an_incomplete_read(monkeypatch):
+    """`IncompleteRead` (no es `OSError`) se reintenta; antes cortaba el gate al primer corte."""
+    calls = []
+    good = _FakeResponse(json.dumps({"jobs": [{"name": "x"}]}).encode())
+
+    def fake_open(request, timeout=None):
+        calls.append(1)
+        if len(calls) == 1:
+            raise http.client.IncompleteRead(b"par", 100)
+        return good
+
+    monkeypatch.setattr(ci_gate.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(ci_gate.time, "sleep", lambda _s: None)
+    assert ci_gate.read_jobs("o/r", "1", "t") == [{"name": "x"}]
+    assert len(calls) == 2
+
+
+def test_control_read_jobs_gives_up_when_every_attempt_is_incomplete(monkeypatch):
+    def fake_open(request, timeout=None):
+        raise http.client.IncompleteRead(b"", 5)
+
+    monkeypatch.setattr(ci_gate.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(ci_gate.time, "sleep", lambda _s: None)
+    with pytest.raises(ci_gate.ApiUnavailable, match="IncompleteRead"):
+        ci_gate.read_jobs("o/r", "1", "t")
+
+
+def _load_release():
+    spec = importlib.util.spec_from_file_location("release_script_t2", SCRIPTS / "release.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _sdist(tmp_path, names):
+    import tarfile
+
+    path = tmp_path / "pkg-1.0.tar.gz"
+    with tarfile.open(path, "w:gz") as tar:
+        for name in names:
+            data = b"x"
+            info = tarfile.TarInfo(f"pkg-1.0/{name}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return path
+
+
+def test_release_refuses_an_sdist_with_ignored_or_non_package_files(tmp_path):
+    release = _load_release()
+    bad = _sdist(
+        tmp_path,
+        [
+            "src/local_delegate/server.py",
+            ".claude/settings.local.json",
+            "docs/launch/post.md",
+            "docs/assets/dashboard.png",
+            "src/local_delegate/resources/claude-plugin/local-delegate/register.js",
+        ],
+    )
+    assert len(release._forbidden_in_sdist(bad)) == 4
+
+
+def test_control_a_clean_sdist_passes_the_release_guard(tmp_path):
+    release = _load_release()
+    good = _sdist(
+        tmp_path,
+        [
+            "src/local_delegate/server.py",
+            ".claude-plugin/marketplace.json",
+            "docs/wiki/Home.md",
+        ],
+    )
+    assert release._forbidden_in_sdist(good) == []

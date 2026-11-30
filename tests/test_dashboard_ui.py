@@ -40,6 +40,31 @@ pytest.importorskip("playwright.sync_api", reason="Playwright no está instalado
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
+from local_delegate import pricing
+
+FROZEN_PRICES = Path(__file__).parent / "fixtures" / "frozen_prices.json"
+
+
+@pytest.fixture(autouse=True)
+def _frozen_prices(request, monkeypatch):
+    """Las cifras de estos tests salen de una copia congelada, no del `prices.json` del paquete.
+
+    Así una actualización de la tabla (que es dato, no código) no rompe tests que fijan importes.
+    """
+    real = pricing._read_table
+
+    def read(name):
+        if name == "prices.json" and request.node.name not in ():
+            return json.loads(FROZEN_PRICES.read_text(encoding="utf-8"))
+        return real(name)
+
+    monkeypatch.setattr(pricing, "_read_table", read)
+    pricing.load_prices.cache_clear()
+    yield
+    monkeypatch.undo()
+    pricing.load_prices.cache_clear()
+
+
 # Todo el módulo en un mismo worker de `pytest-xdist` (`--dist loadgroup`), para no abrir un
 # Chromium por worker. Ya no protege puertos: cada servidor pide uno libre (`panel_server`),
 # porque con pytest 9.2 y pytest-xdist 3.8.0 este grupo dejó de respetarse.

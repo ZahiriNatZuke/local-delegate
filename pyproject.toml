@@ -102,10 +102,16 @@ path = "hatch_build.py"
 
 [tool.hatch.build.targets.sdist]
 exclude = [
+    "/.claude",
     "/.codex",
     "/.sdd",
     "/.venv",
     "/dist",
+    # Imágenes del README y material de lanzamiento: documentación del repositorio, no del paquete.
+    "/docs/assets",
+    "/docs/launch",
+    # Lo regenera el hook de la rueda desde `_build_mod.py`; que lo ignorado en un worktree no se cuele.
+    "/src/local_delegate/resources/claude-plugin/local-delegate/register.js",
     # `scripts/` es el taller del repositorio (release, bump de versión, canarios, handshake de
     # instalación): nada de ahí lo ejecuta quien instala el paquete, y publicarlo solo amplía la
     # superficie que un auditor de cadena de suministro tiene que mirar. Quien desarrolla clona el

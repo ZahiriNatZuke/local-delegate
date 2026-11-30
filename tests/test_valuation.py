@@ -10,10 +10,34 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from local_delegate import attribution, config, cost, i18n, pricing, recompute, valuation
+
+FROZEN_PRICES = Path(__file__).parent / "fixtures" / "frozen_prices.json"
+
+
+@pytest.fixture(autouse=True)
+def _frozen_prices(request, monkeypatch):
+    """Las cifras de estos tests salen de una copia congelada, no del `prices.json` del paquete.
+
+    Así una actualización de la tabla (que es dato, no código) no rompe tests que fijan importes.
+    """
+    real = pricing._read_table
+
+    def read(name):
+        if name == "prices.json" and request.node.name not in ():
+            return json.loads(FROZEN_PRICES.read_text(encoding="utf-8"))
+        return real(name)
+
+    monkeypatch.setattr(pricing, "_read_table", read)
+    pricing.load_prices.cache_clear()
+    yield
+    monkeypatch.undo()
+    pricing.load_prices.cache_clear()
+
 
 NOW = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
 MONTH = f"{NOW:%Y%m}"

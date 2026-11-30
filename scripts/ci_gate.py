@@ -74,6 +74,7 @@ enterrado en el log de un job no lo lee nadie.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -249,7 +250,14 @@ def read_jobs(repo: str, run_id: str, token: str) -> list[dict]:
             if not isinstance(jobs, list):
                 raise TypeError("la respuesta no trae una lista 'jobs'")
             return jobs
-        except (urllib.error.URLError, OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        except (
+            urllib.error.URLError,
+            http.client.HTTPException,  # `IncompleteRead` no es `OSError`: antes mataba el gate
+            OSError,
+            TypeError,
+            ValueError,
+            json.JSONDecodeError,
+        ) as exc:
             last = f"{type(exc).__name__}: {exc}"
             if attempt < API_ATTEMPTS:
                 time.sleep(2 * attempt)

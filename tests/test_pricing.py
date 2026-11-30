@@ -11,10 +11,41 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import json
 import socket
+from pathlib import Path
+
+import pytest
 
 from local_delegate import pricing
 from local_delegate.pricing import check_rows, entry, load_prices, normalize_id, verdict
+
+# Este mira la tabla real del paquete: que se carga sin salir a la red.
+REAL_TABLE = {"test_loading_the_tables_opens_no_sockets"}
+
+
+FROZEN_PRICES = Path(__file__).parent / "fixtures" / "frozen_prices.json"
+
+
+@pytest.fixture(autouse=True)
+def _frozen_prices(request, monkeypatch):
+    """Las cifras de estos tests salen de una copia congelada, no del `prices.json` del paquete.
+
+    Así una actualización de la tabla (que es dato, no código) no rompe tests que fijan importes.
+    """
+    real = pricing._read_table
+
+    def read(name):
+        if name == "prices.json" and request.node.name not in REAL_TABLE:
+            return json.loads(FROZEN_PRICES.read_text(encoding="utf-8"))
+        return real(name)
+
+    monkeypatch.setattr(pricing, "_read_table", read)
+    pricing.load_prices.cache_clear()
+    yield
+    monkeypatch.undo()
+    pricing.load_prices.cache_clear()
+
 
 SPEC_IDS = [
     "claude-fable-5-2",

@@ -24,6 +24,7 @@ import json
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 from pathlib import Path
@@ -121,6 +122,30 @@ def _stale_generated(version: str, root: Path = ROOT) -> list[str]:
     return stale
 
 
+# Lo que nunca debe viajar en el sdist adjunto a la GitHub Release: ficheros ignorados por git o
+# que no son del paquete (`.claude/`, el `register.js` que genera la rueda, `docs/launch/` y
+# `docs/assets/`). `pyproject.toml` ya los excluye; esto es el cinturón por si un build en un
+# worktree o con ficheros ignorados los vuelve a meter.
+SDIST_FORBIDDEN = (
+    ".claude/",
+    "docs/launch/",
+    "docs/assets/",
+    "claude-plugin/local-delegate/register.js",
+)
+
+
+def _forbidden_in_sdist(sdist: Path) -> list[str]:
+    """Miembros del sdist que caen en `SDIST_FORBIDDEN`."""
+    with tarfile.open(sdist, "r:gz") as tar:
+        names = tar.getnames()
+    found = []
+    for name in names:
+        rest = name.split("/", 1)[-1]  # sin el directorio raíz `paquete-versión/`
+        if any(rest.startswith(f) or rest.endswith(f) for f in SDIST_FORBIDDEN):
+            found.append(name)
+    return sorted(found)
+
+
 def _checks(version: str) -> None:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         _failure(f"la versión '{version}' no tiene forma X.Y.Z")
@@ -196,6 +221,14 @@ def main() -> int:
     if not artifacts:
         _failure(f"`uv build` no dejó artefactos de {version} en dist/")
     print(f"Artefactos: {', '.join(Path(a).name for a in artifacts)}")
+
+    for sdist in (Path(a) for a in artifacts if a.endswith(".tar.gz")):
+        extra = _forbidden_in_sdist(sdist)
+        if extra:
+            _failure(
+                f"el sdist {sdist.name} lleva ficheros que no son del paquete "
+                f"(¿build con ficheros ignorados por git?): {', '.join(extra[:5])}"
+            )
 
     # Fichero temporal porque `gh` no lee las notas de stdin.
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
