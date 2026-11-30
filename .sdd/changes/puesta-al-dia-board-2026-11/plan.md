@@ -261,7 +261,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — hooks con contrato conocido
   - Estimación: 6 h
   - Depends on: T10
-- [ ] T23 — Asistente `setup --serve` y `setup --join` (REQ-036)
+- [x] T23 — Asistente `setup --serve` y `setup --join` (REQ-036)
   - Files or modules: src/local_delegate/setup.py, src/local_delegate/resources/setup/serve/, src/local_delegate/cli.py, docs/wiki/Remote-backend.md, tests/test_setup_serve.py
   - Verification: tests/test_setup_serve.py (generación de script, cloud-init y unidad; emparejamiento con servidor simulado; la clave `apiKeys` no sale en claro en el script, la unidad ni el cloud-init: va en un fichero `0600` o `EnvironmentFile` y nunca en la línea de comandos ni en `docker run -e`; `setup --join` guarda la clave con el almacén de T16); `shellcheck` del script generado si está instalado
   - Decidido 2026-11-29 (opción 1): «TLS del servidor propio: Caddy o Tailscale»
