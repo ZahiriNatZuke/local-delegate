@@ -384,7 +384,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: sesión principal (Opus/medium) — recopilación
   - Estimación: 2 h
   - Depends on: T39, T82
-- [ ] T42 — Punto de control en vivo tras la ola 6: batería en vivo, casos ya hechos de #733–#739, #737 con Inkling y rol long de 48 000 caracteres (REQ-005, REQ-006, REQ-009, REQ-010)
+- [x] T42 — Punto de control en vivo tras la ola 6: batería en vivo, casos ya hechos de #733–#739, #737 con Inkling y rol long de 48 000 caracteres (REQ-005, REQ-006, REQ-009, REQ-010)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/verification.md, .sdd/changes/puesta-al-dia-board-2026-11/evidence/
   - Verification: rama local de integración instalada con `bash ~/.claude/scripts/pesado.sh uv tool install --force .`, un solo reinicio del daemon y `test-window start --label puesta-al-dia-ola6`; batería en vivo con tabla antes/después; casos de #733, #735, #736, #738 y #739 y de #734 (T12); #737 con Inkling (¿se repite el 500? sí o no, con la llamada exacta); rol long con ~48 000 caracteres densos (¿pasa?); `test-window stop`. Lo que falle vuelve a su tarea y se arregla antes de la ola 8; el resultado de #737 y del rol long decide las ramas (a), (b) y (c) de T13
   - Agente: sesión principal (Opus/medium) — recurso único (daemon y backend)

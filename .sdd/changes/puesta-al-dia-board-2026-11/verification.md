@@ -121,3 +121,15 @@ queda el aviso con la causa para cuando vuelva a pasar.
 
 Rol `long`: `local_summarize` sobre 47 193 caracteres densos (wiki de tools) en 29 s, sin error ni
 respaldo. Rama de T13: no hace falta arreglo del rol `long`.
+
+### T42, segunda pasada (2026-11-30, 02:16 hora de Uruguay), con los tres arreglos integrados
+
+Batería en vivo: **1 de 8** falla (antes de la puesta al día, 7 de 7). Pasan n733 (sin el falso
+«Claude» del pie), n738_budget (respuesta solo del programa, sin llamar al modelo) y el resto.
+n586 ya no rellena `comments_authors_and_gist` con el `body` (sale null con `empty_source_keys`, que
+es el defecto del issue), pero `review_adjustments_requested` sigue null en 3 de 3 repeticiones: el
+modelo no saca el dato del `body` cuando `reviews` está vacío. No inventa nada; es un dato que no
+encuentra. Probé una nota de reintento que nombra los campos null y no cambió nada en 3 repeticiones,
+así que no se queda. Se deja anotado como límite del modelo, no como arreglo pendiente.
+Suite entera de la rama: 9 496 pasan; el único rojo (`test_cached_check_is_fast`, que medía con
+reloj) se cambió por un conteo de resoluciones.
