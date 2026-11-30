@@ -7,7 +7,8 @@ issue o su tarjeta del Project 3. Quedan cerrados los siete issues abiertos (#73
 todas las tarjetas «Por hacer» que no dependen de la Mac, de una fecha, de una cuenta o de dinero.
 Las tools de texto dejan de pedir al modelo lo que el programa puede contar, repartir o comprobar, y
 avisan cuando hay ambigüedad. Entran el frente de nube y setup y el de difusión en lo que vive en el
-repo; lo que necesita a Yohan queda preparado y listado con pasos concretos.
+repo; lo que necesita a Yohan queda preparado y listado con pasos concretos. Entran también la deuda
+del Backlog y las funciones nuevas del Backlog (REQ-055 a REQ-101).
 
 Los nombres de función de los requisitos son de diseño; el implementador puede cambiarlos (siempre
 en inglés) si conserva el criterio observable.
@@ -302,11 +303,14 @@ en inglés) si conserva el criterio observable.
   - Request: "entran todas las tarjetas de difusión y producto"
   - Verify: review README.md
 - **REQ-041** — Metadatos del plugin (descripción en inglés, icono, categorías) listos para los
-  marketplaces de Claude Code y de Cline, y el texto del envío a Cline redactado en `docs/launch/`.
+  marketplaces de Claude Code y de Cline, y el texto del envío a Cline redactado en `docs/launch/`; el
+  alta en el marketplace de Cline y en el de plugins de Claude Code la hace la sesión principal por
+  GitHub tras publicar la 0.57.0 (T82).
   - Request: "entran todas las tarjetas de difusión y producto"
   - Verify: test tests/test_plugin_manifest.py
-- **REQ-042** — El texto del plan «Supporter» y un `FUNDING.yml` preparados; el `FUNDING.yml` se
-  activa en `.github/` cuando Yohan dé de alta Sponsors.
+- **REQ-042** — El texto del plan «Supporter» y un `FUNDING.yml` preparados en `docs/launch/`; la sesión
+  principal activa el `FUNDING.yml` en `.github/` (T82) en cuanto exista la cuenta de Sponsors, cuyo alta
+  hace Yohan.
   - Request: "entran todas las tarjetas de difusión y producto"
   - Verify: review docs/launch
 - **REQ-043** — Borrador de la página de servicios (paquetes, alcance, canal de contacto) fuera del
@@ -314,7 +318,8 @@ en inglés) si conserva el criterio observable.
   - Request: "entran todas las tarjetas de difusión y producto"
   - Verify: review docs/launch
 - **REQ-044** — Borradores de Show HN, r/LocalLLaMA y de los PR a listas awesome (con el formato de
-  cada lista) en `docs/launch/`, fuera del paquete.
+  cada lista) en `docs/launch/`, fuera del paquete; los PR a las listas awesome los envía la sesión
+  principal tras publicar la 0.57.0 (T82); Show HN y Reddit los publica Yohan con los textos listos.
   - Request: "entran todas las tarjetas de difusión y producto"
   - Verify: review docs/launch
 - **REQ-045** — Cada fila del log lleva un booleano: si CLAUDE.md o AGENTS.md mencionan las
@@ -328,6 +333,198 @@ en inglés) si conserva el criterio observable.
   - Request: "entran todas las tarjetas de difusión y producto"
   - Verify: cmd uv run python scripts/control_measurement.py --dry-run
 
+### Deuda del Backlog
+
+- **REQ-055** — `test_a_ttl_counts_from_request_end` no depende de la carga: la descarga se espera por condición con tope (no una ventana fija de 4,4 s), la cota inferior (no se descarga antes del `ttl` desde el fin de la petición) se conserva y la superior se mide contra el reloj del propio fake o con margen explícito; sigue discriminando (un fake que descarga antes de tiempo lo hace fallar).
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «El test test_a_ttl_counts_from_request_end falla con la máquina cargada»)
+  - Verify: test tests/test_fake_llamaswap.py (con un caso negativo que descarga antes y debe fallar)
+- **REQ-056** — `test_install_over_a_034_retires_anotar_llamada_and_registers_record_call` se repite con `-n 2` y orden aleatorio; si falla, se corrige el estado compartido (HOME, temporales, variables de entorno) y se anota la causa; si no se reproduce tras 30 repeticiones se cierra como no reproducido con la evidencia, sin tocar código.
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «Test intermitente: test_install_over_a_034…»)
+  - Verify: cmd `pesado.sh uv run pytest tests/test_install.py -k 034 -n 2 --count 30` (o bucle) anotado en verification.md
+- **REQ-057** — `test_bridge_against_real_daemon_app` no corta la sesión antes de recibir las tres respuestas: el puente (o el arnés de prueba) espera cada respuesta o el cierre ordenado, y un `ConnectionResetError` de una petición ya contestada no pierde respuestas; el daemon de prueba se da por listo con una petición real, no solo con `server.started`.
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «Test intermitente: test_bridge_against_real_daemon_app en Windows»)
+  - Verify: test tests/test_desktop_bridge.py (20 corridas seguidas en Windows sin fallo)
+- **REQ-058** — Los tests de `tests/test_completion_powershell.py` toleran una caída de `pwsh` al arrancar: si el proceso muere antes de ejecutar el script (código negativo o excepción de .NET en stderr) se reintenta una vez y el reintento queda registrado; un fallo del script (código positivo o aserción) no se reintenta. La causa probable (LANG `es_ES.UTF-8` con .NET 10) se prueba forzando `LANG=C.UTF-8` solo en el subproceso `pwsh` y se anota cuál de las dos vías basta.
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «Test intermitente: pwsh se cae al arrancar en test-lang-es»)
+  - Verify: test tests/test_completion_powershell.py (con un `pwsh` simulado que muere una vez y otro que falla de verdad)
+- **REQ-059** — Las tarjetas que la investigación halló ya arregladas («El panel no separa las delegaciones…», «El job lint se cancela instalando el navegador…», «Jobs de macOS que arrancan sin ejecutar ningún paso…») pasan a «Hecho» con su evidencia (fichero:línea y un test o corrida que lo muestra) en `evidence/backlog-deuda-arregladas.md`, que escribe T40 al cerrar el board; no se añade código.
+  - Request: derived: Yohan decidió el 2026-11-29 añadir al mismo PR la deuda del Backlog; la investigación comprobó que tres ya están resueltas
+  - Verify: review de `evidence/backlog-deuda-arregladas.md` contra el código (T40)
+- **REQ-060** — Ningún programa del sistema se lanza por nombre suelto: `nvidia-smi`, `typeperf`, `tasklist`, `powershell`, `claude`, `schtasks`, `launchctl` y `systemctl` se resuelven con `autostart.which_absolute` (o, en Windows, `%SystemRoot%\System32`) antes de lanzarlos; si no se encuentran, el sitio devuelve «no disponible» como hoy. Un test recorre el código y falla si un `subprocess` recibe una lista cuyo primer elemento es un literal sin ruta (salvo una lista de excepciones con motivo, p. ej. `/usr/bin/security`, `sys.executable`).
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «Otros programas que se lanzan por nombre suelto…»)
+  - Verify: test tests/test_no_bare_executables.py
+- **REQ-061** — `path_rules.check` no resuelve de nuevo las ~35 rutas base en cada llamada: las formas resueltas de las bases se guardan por `(HOME, APPDATA, PROGRAMDATA, log_dir, deny_paths, llamaswap_config)` con vida corta (decena de segundos) para que un enlace simbólico creado después se vea; el resultado de `check` es idéntico al actual en el corpus de `tests/test_path_rules*.py`; una llamada típica baja de ~6,3 ms a menos de 1 ms medido en Windows con el mismo método de la tarjeta. El módulo sigue siendo solo biblioteca estándar (lo importan los hooks).
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «La comprobación de rutas protegidas resuelve ~35 rutas base en cada llamada»)
+  - Verify: test tests/test_path_rules_cache.py (igualdad con y sin caché, caducidad, cambio de HOME); cmd micro-medida anotada en verification.md
+- **REQ-062** — `doctor` y `local_status` avisan (nunca bloquean) cuando `LOCAL_DELEGATE_WEB_HOST` no es loopback y no hay token del panel, con la corrección concreta; y el arranque de desarrollo `python -m local_delegate.web.metrics` se niega a escuchar fuera de loopback sin token (en loopback sigue como hoy).
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «doctor y local_status no avisan de configuraciones peligrosas o mal escritas»)
+  - Verify: test tests/test_config_warnings.py
+- **REQ-063** — Un valor numérico mal escrito en una variable de entorno de `config` (`LOCAL_DELEGATE_TIMEOUT=30s`) sigue usando el defecto, pero `config` guarda la lista de variables ignoradas (nombre y razón, sin el valor si la variable se llama `*KEY*`, `*TOKEN*` o `*PASSWORD*`) y `doctor` y `local_status` la muestran como aviso con el valor que se usa.
+  - Request: "ponernos al día con las tareas pendientes" (misma tarjeta)
+  - Verify: test tests/test_config_warnings.py
+- **REQ-064** — El aviso de foco de `local_summarize` no se dispara cuando un encabezado de nivel 2 con el término del foco solo tiene debajo subtítulos de nivel inferior con texto: el cuerpo del encabezado cuenta también el de sus subtítulos hijos hasta el siguiente encabezado de su mismo nivel o superior; un encabezado sin texto debajo ni en sus hijos sigue sin contar (#593 intacto).
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «Aviso de foco de local_summarize: «## término» seguido solo de «### sub» sigue avisando»)
+  - Verify: test tests/test_focus_heading_children.py; tests de #593 intactos
+- **REQ-065** — El mod no reescribe `hook-failures.jsonl`: `readRecordLost` pide la línea al lado Python (`hook record-failure`, y al daemon si está, con `POST /api/hook/record-failure`) que la añade con `append_line` bajo cerrojo, conservando el tope de tamaño y el formato actual (`ts`, `hook`, `error`, `decision`, sin ruta ni contenido); si ninguna vía responde, queda solo la línea de depuración. Dos escritores a la vez no pierden líneas.
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «El mod reescribe hook-failures.jsonl entero en readRecordLost…»)
+  - Verify: test tests/test_mod_record_lost.py (con dos procesos que añaden a la vez) y tests/test_mod_static.py
+- **REQ-066** — El prefiltro del mod (y el clasificador de Python, con el mismo corpus) ignora el texto de un heredoc y de los argumentos entrecomillados al decidir si un comando lee un fichero: `git commit -m "$(cat <<'EOF' … CHANGELOG.md … EOF)"` y `gh pr create --body "… X.md …"` no llegan al clasificador; `cat CHANGELOG.md` y `cd d` + salto de línea + `cat ../CHANGELOG.md` siguen clasificándose (no se pierde ninguno del corpus actual).
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «El prefiltro del mod manda al clasificador git commit/gh pr create con heredoc…»)
+  - Verify: test tests/test_read_prefilter_heredoc.py (paridad Python y JS)
+- **REQ-067** — Cada fila nueva del log de uso de una llamada del mod lleva `caller_kind: "mod"` (con `caller_src` del hook); `attribution.caller_column`, la valoración (`valuation._thread`), el coste (`cost.py`), el recálculo y los medidores de `scripts/` siguen dando los mismos resultados que con el prefijo `toolu_plugin_`: una función única (`attribution.thread_of(row)`) devuelve `main` para una fila `mod` y la usan todos los lectores. Una fila vieja sin el valor sigue contándose por el prefijo.
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «El log de uso marca como «main» las llamadas del mod…»)
+  - Verify: test tests/test_caller_kind_mod.py (precios y columnas idénticos antes y después en un log sintético mixto)
+- **REQ-068** — La telemetría de hooks rota por mes como el log de uso: el escritor añade a `telemetry-AAAAMM.jsonl` junto al fichero configurado en `LD_HOOK_TELEMETRY_LOG` (el nombre configurado sirve de base; el valor de la variable no cambia) bajo el cerrojo de `append_line`, solo con biblioteca estándar; el fichero único antiguo sigue leyéndose.
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «La telemetría de hooks no rota…»)
+  - Verify: test tests/test_hook_telemetry_rotation.py
+- **REQ-069** — Los lectores de la telemetría de hooks (panel, `doctor`, `scripts/measure_adoption.py`, `scripts/measure_hook_latency.py`) leen el fichero antiguo y los meses que toca el intervalo pedido (`from`/`to`), sin recorrer los demás; sin intervalo, todos. Un fichero mensual ilegible se salta con aviso y no tumba el panel.
+  - Request: "ponernos al día con las tareas pendientes" (misma tarjeta)
+  - Verify: test tests/test_hook_telemetry_rotation.py (un mes sin leer no se abre: se cuenta con un `open` simulado)
+- **REQ-070** — `doctor` (check de clientes observados) aparta los clientes de prueba conocidos (`probe`, `t`, `mcp-remote-fallback-test` y los de `attribution.TEST_CLIENTS`) en una línea aparte y resume las versiones antiguas de un mismo cliente (`mcp-remote` ×6) en una sola entrada con el número de versiones; sigue siendo informativo (nunca `warn`).
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «doctor en la Mac: clientes de prueba como «observados»…»)
+  - Verify: test tests/test_doctor_mac_audit.py
+- **REQ-071** — `doctor` avisa cuando el sello de `install-state.json` (versión y fecha de la última instalación) no coincide con la versión instalada y dice el comando que lo refresca (`local-delegate install` o `update`); el sello se refresca en `update`/`install` aunque la configuración no cambie (conserva `first_at` de REQ-020).
+  - Request: "ponernos al día con las tareas pendientes" (misma tarjeta)
+  - Verify: test tests/test_doctor_mac_audit.py
+- **REQ-072** — `doctor` avisa de los restos con nombres antiguos que siguen en la carpeta de datos (`atribucion-*.json`, `coste-agregados.json`, `enfriamiento.json` y su `.lock`, `enfriamiento-eventos.jsonl`, según `legacy_names`) cuando ya existe el fichero con el nombre nuevo, con su tamaño y el comando para archivarlos (`local-delegate doctor --archive-legacy`, que los mueve a una carpeta fechada, nunca los borra); sin el nombre nuevo no avisa (lo está leyendo la migración).
+  - Request: "ponernos al día con las tareas pendientes" (misma tarjeta)
+  - Verify: test tests/test_doctor_mac_audit.py
+- **REQ-073** — En macOS, `doctor` detecta la credencial del backend en dos servicios del Llavero (`local-delegate-remote` y `local-delegate-api-key`) con valores distintos, o solo en el servicio que no lee el daemon, y lo avisa sin mostrar valores; el LaunchAgent que escribe `service install` (T18) manda stderr y stdout a `~/Library/Logs/local-delegate/` y no a `/tmp`; probado con `runner` simulado, la prueba real queda en «Para Yohan».
+  - Request: "ponernos al día con las tareas pendientes" (misma tarjeta)
+  - Verify: test tests/test_doctor_mac_audit.py (Llavero simulado)
+- **REQ-074** — Las llamadas de los clientes de prueba conocidos (`probe`, `t`, `mcp-remote-fallback-test`) cuentan como `tests` en `attribution.test_reason`, la regla única de «esto es una prueba»: no entran al panel, al coste ni a las mediciones, igual que el cliente `mcp` de los scripts. La lista vive en una constante con su motivo y la usa también `doctor` (REQ-070).
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «Ventana de prueba automática para clientes de prueba…»)
+  - Verify: test tests/test_auto_test_window.py
+- **REQ-075** — Las delegaciones que lanza el propio CLI por su cuenta (`doctor`, `benchmark`, `setup --detect` y otros autodiagnósticos; no los subcomandos `summarize`, `commit-msg` y `lint-summary` de REQ-021, que son uso real del usuario) llevan un cliente propio (`local-delegate-cli`) y cuentan como `tests`; las filas históricas sin cliente no se tocan (la Mac las marca con `test-window add`, en «Para Yohan»).
+  - Request: "ponernos al día con las tareas pendientes" (misma tarjeta)
+  - Verify: test tests/test_auto_test_window.py
+- **REQ-076** — Los textos en español de `scripts/measure_adoption.py` (unos 30) pasan al catálogo `resources/i18n/{es,en}/` y el script los lee con `script_i18n.t`; la salida en español no cambia (prueba de igualdad con la corrida anterior sobre un log de ejemplo) y la salida en inglés sale con `LOCAL_DELEGATE_LANG=en`.
+  - Request: "ponernos al día con las tareas pendientes" (tarjeta «Catalogar los ~30 textos viejos de scripts/measure_adoption.py (es/en)»)
+  - Verify: test tests/test_measure_adoption_i18n.py
+- **REQ-077** — Lo de la Mac que no puede hacer el producto queda en `evidence/para-yohan-mac.md` con pasos concretos y sin datos privados (los diez arreglos de la tarjeta «Arreglos locales de la Mac…», más la prueba real del LaunchAgent, el Llavero y el `doctor` de REQ-070 a REQ-073) y T41 lo incorpora a `evidence/para-yohan.md`; la tarjeta queda en «Por hacer» con la nota de que espera a Yohan.
+  - Request: derived: la tarjeta lo declara «no lo hace el producto» y Yohan decidió que lo que depende de la Mac se prepara y la prueba va a «Para Yohan»
+  - Verify: review de `evidence/para-yohan-mac.md`
+- **REQ-078** — La deuda del Backlog no rompe lo hecho: cada tarea empieza por el test que debe fallar (si pasa sin el arreglo se cierra como no reproducido con la evidencia); los tests existentes quedan intactos salvo lo que un REQ cambia a propósito; hay una revisión de resultado de solo lectura del bloque (T62) y la suite completa pasa con `-n 2`.
+  - Request: derived: regla «un fix no rompe otra cosa» y el punto de control por bloque del plan
+  - Verify: review de `review.md` (T62) y `pesado.sh uv run pytest -n 2`
+- **REQ-079** — Al cerrar, las tarjetas de deuda resueltas (REQ-055 a REQ-076) pasan a «Hecho» y cada una cita su commit; las que no se pudieron reproducir (REQ-056, REQ-057) pasan a «Hecho» con la evidencia de no reproducido solo si T49 la deja anotada, y si no vuelven a «Por hacer».
+  - Request: derived: orden de cerrar el board de REQ-048 extendida a la deuda añadida
+  - Verify: cmd `gh project item-list` en T40
+
+### Funciones del Backlog
+
+- **REQ-080** — Un inventario de lo que la API de mods permite en la superficie de Claude Desktop
+  (paneles, tarjetas, botones, enlaces) queda en `evidence/desktop-mod-surfaces.md`, comprobado con
+  una sesión real de Desktop o con la documentación de la versión instalada.
+  - Request: "añadir al MISMO PR las funciones nuevas del Backlog del board"
+  - Verify: review del fichero de evidencia (fuente y versión citadas)
+- **REQ-081** — Si REQ-080 encuentra una superficie más rica que la banda, el mod la usa en Desktop
+  con una vista de dashboard (estado, tool en curso con progreso, ahorro de la sesión, enlace al
+  panel y el interruptor de REQ-027), en los dos idiomas y en claro y oscuro; en la terminal no cambia
+  nada. Si no la encuentra, el límite queda escrito y no se toca el mod.
+  - Request: "añadir al MISMO PR las funciones nuevas del Backlog del board"
+  - Verify: test del mod (`mod/desktop-panel.test.ts`) y capturas en claro y oscuro en T78
+- **REQ-082** — Laboratorio del verificador en `scripts/`: comprueba primero que el modelo abierto y
+  su endpoint siguen disponibles; fija corpus etiquetado y criterio antes de la primera corrida; como
+  mucho dos iteraciones; el resultado (pasa o límite escrito) queda en `evidence/`. No toca `src/`.
+  - Request: "añadir al MISMO PR las funciones nuevas del Backlog del board"
+  - Verify: test tests/test_verifier_lab.py (sin backend) y evidencia de la corrida en T78
+- **REQ-083** — `local_summarize` termina con un bloque «Datos con su línea» calculado por programa:
+  cada cifra, ruta o identificador del resumen presente en la entrada lleva su línea y el texto
+  literal de esa línea (recortado a 160 caracteres), con un tope de 8 entradas; lo ausente no se cita.
+  - Request: derived: «lo que el programa calcula no se le pide al modelo», aplicada a la tarjeta de citas
+  - Verify: test tests/test_citations.py
+- **REQ-084** — `local_extract` añade `_local_delegate.citations` con `{key: {line, text}}` para cada
+  valor escalar que aparece literal en la entrada; un valor que no aparece no lleva cita.
+  - Request: derived: misma regla
+  - Verify: test tests/test_citations.py
+- **REQ-085** — La medición de las citas queda preparada: `scripts/adoption_experiment.py --pilot`
+  admite la variante «con citas» y el coste estimado sale antes de gastar; la corrida va a «Para
+  Yohan».
+  - Request: "lo que cuesta ... se deja preparado"
+  - Verify: test tests/test_adoption_experiment.py (modo `--dry-run`)
+- **REQ-086** — Trabajos en segundo plano para las tools de lectura con `path`: arrancar devuelve un
+  id; consultar espera como mucho 20 s y devuelve estado, progreso (`inflight`) o resultado; cancelar
+  para el trabajo y libera la plaza. Forma según la decisión «Forma de los trabajos».
+  - Request: "añadir al MISMO PR las funciones nuevas del Backlog del board"
+  - Verify: test tests/test_jobs.py
+- **REQ-087** — Un trabajo vive en el daemon con caducidad de 30 minutos tras terminar, escribe una
+  sola fila en el log de uso (la del trabajo, no una por consulta) y no admite tools que escriben
+  (`local_boilerplate`) ni salidas con `target`.
+  - Request: derived: tope interno menor que el de quien espera, de la tarjeta
+  - Verify: test tests/test_jobs.py
+- **REQ-088** — `local_summarize` reconoce por programa un transcript JSONL de Claude Code o de Codex
+  y lo condensa antes del modelo (turnos, tools por nombre, ficheros tocados, errores; sin resultados
+  de tools ni bloques grandes), y lo dice en el aviso.
+  - Request: "añadir al MISMO PR las funciones nuevas del Backlog del board"
+  - Verify: test tests/test_transcript_digest.py
+- **REQ-089** — Un laboratorio en `scripts/` compara el resumen del JSONL crudo frente al condensado
+  en tres transcripts reales; la evidencia guarda solo formas, tamaños y la valoración, nunca contenido.
+  - Request: derived: la tarjeta pide probar antes si hace falta filtrar
+  - Verify: review de la evidencia de la corrida en T78
+- **REQ-090** — La tarjeta del clasificador se cierra como cubierta con la evidencia del hook de
+  prompt (categorías y «no se delega» por programa), sin tool nueva (decisión 25); la tarjeta pasa a
+  «Hecho» en T40.
+  - Request: derived: auditoría del 2026-11-29 de esta tarjeta
+  - Verify: review; la tarjeta pasa a «Hecho» en T40
+- **REQ-091** — `scripts/measure_adoption.py` da por vía (lectura, shell, prompt, mod, Codex,
+  recordatorio de subagente) las delegaciones ofrecidas, aceptadas y rechazadas, con el motivo cuando
+  existe y «sin respuesta» cuando no; también en `--json`.
+  - Request: "añadir al MISMO PR las funciones nuevas del Backlog del board"
+  - Verify: test tests/test_measure_adoption.py
+- **REQ-092** — Una pasada de basedpyright por `uvx` (sin añadirlo a `pyproject.toml` como dependencia) sobre
+  `src/` se clasifica en `evidence/typecheck-once.md` (errores reales, falsos y ruido); se arreglan los
+  errores reales y los falsos que se evitan con una anotación, sin cambiar el comportamiento, y el resto
+  queda con su motivo en la configuración mínima de la herramienta. Un job nuevo de `ci.yml` corre
+  basedpyright en cada PR sin bloquear (`continue-on-error`, fuera de `ci-gate` y de los checks exigidos
+  del ruleset, que no se tocan). Decisión 26 de Yohan del 2026-11-29.
+  - Request: derived: Yohan decidió el 2026-11-29 la pasada con arreglos y un job de CI que corre en cada PR sin bloquear
+  - Verify: cmd `bash ~/.claude/scripts/pesado.sh uvx basedpyright@1.40.2 src/` sin errores sin justificar, y `gh pr checks` muestra el job sin que figure entre los exigidos
+- **REQ-093** — Evaluación a ciegas de mensajes de commit `inkling2-mini` frente a `gemma4-26b-a4b`
+  con el umbral escrito en `benchmarks/commits-2026-11/criterio.md` antes de la primera corrida; el
+  modelo por defecto de `local_commit_msg` solo cambia si el 26B gana según ese umbral.
+  - Request: derived: la tarjeta, con la premisa actualizada a la 0.56.0
+  - Verify: review del veredicto y, si cambia, test tests/test_commit_role.py
+- **REQ-094** — `scripts/remote_gpu_poc.py` mide contra una URL y una clave de entorno la latencia, el
+  arranque en frío y el coste de una semana con el criterio fijado de antemano, sin crear cuentas ni
+  gastar; los pasos para alquilar la GPU van a «Para Yohan».
+  - Request: "lo que cuesta dinero ... se deja preparado con script"
+  - Verify: test tests/test_remote_gpu_poc.py (contra un servidor simulado)
+- **REQ-095** — `local_extract` con un JSON mayor que el tope del rol manda al modelo solo los
+  subárboles cuyas claves coinciden con los campos pedidos (por programa y, si no basta, elegidas por
+  el modelo de un índice de rutas); sin coincidencia, trocea como hoy y lo avisa.
+  - Request: "añadir al MISMO PR las funciones nuevas del Backlog del board"
+  - Verify: test tests/test_structured_prefilter.py (JSON Schema sintético de unos 780 000 caracteres con `$defs`)
+- **REQ-096** — El mismo prefiltro vale para YAML de estilo de bloque, indexado por sangría sin
+  dependencia nueva; el YAML de estilo de flujo sigue el camino actual con aviso.
+  - Request: derived: sin dependencia YAML en `pyproject.toml`
+  - Verify: test tests/test_structured_prefilter.py
+- **REQ-097** — `scripts/measure_coalescible.py` cuenta en el log de uso real las llamadas con la misma
+  tool, los mismos argumentos y la misma huella de `path` solapadas en el tiempo, sin contar las de
+  ventanas de prueba.
+  - Request: derived: la tarjeta pide medir antes de construir
+  - Verify: test tests/test_measure_coalescible.py
+- **REQ-098** — Según la decisión «Coalescencia», dos llamadas idénticas en vuelo comparten un único
+  trabajo: cancelar un llamador no lo cancela mientras otro espere, un fallo llega a todos, cada
+  llamador escribe su fila con `coalesced: true` sin doble ahorro, y quedan fuera `local_boilerplate`
+  y las salidas con `target`.
+  - Request: "añadir al MISMO PR las funciones nuevas del Backlog del board"
+  - Verify: test tests/test_coalesce.py
+- **REQ-099** — Un hook `PreToolUse` sobre `Agent` añade al `prompt` del subagente un paso concreto
+  para cargar y usar las `local_*` (salvo agentes de lista cerrada sin ellas y prompts que ya las
+  nombran), si la versión instalada de Claude Code admite `updatedInput`; se apaga en la config.
+  - Request: "añadir al MISMO PR las funciones nuevas del Backlog del board"
+  - Verify: test tests/test_subagent_nudge.py y una sesión real en T78
+- **REQ-100** — Cada fila del log de uso de un subagente lleva el modo del empujón (`nudge`:
+  `prompt`, `start_only` u `off`), y `scripts/measure_adoption.py` compara la delegación por modo.
+  - Request: derived: «medible y apagable» de la tarjeta
+  - Verify: test tests/test_subagent_nudge.py
+- **REQ-101** — Laboratorio de modelos nuevos por rol con el corpus de `benchmarks/`: calidad,
+  latencia, RAM privada y VRAM en esta PC; el catálogo por defecto solo cambia si un candidato gana
+  con datos, y el veredicto queda en `benchmarks/modelos-2026-11/`.
+  - Request: "añadir al MISMO PR las funciones nuevas del Backlog del board"
+  - Verify: review del veredicto en T78
+
 ### Cierre
 
 - **REQ-047** — Medición P-4 preparada: se comprueba que la versión instalada escribe
@@ -337,7 +534,9 @@ en inglés) si conserva el criterio observable.
   - Verify: cmd uv run python scripts/measure_cooldown.py --help
 - **REQ-048** — En el Project 3 pasan a «Hecho» las tarjetas resueltas (las que este PR resuelve y las
   que ya lo estaban: «Guardar el proyecto en cada fila del log», «Las mediciones de adopción y el
-  panel apartan el propio repo…», «Test intermitente …[role-repeated]»), y los issues #733–#739 se
+  panel apartan el propio repo…», «Test intermitente …[role-repeated]», las tres de deuda ya arregladas
+  de REQ-059 y la del clasificador de REQ-090, y las de deuda y funciones que cierran REQ-079 y
+  REQ-101), y los issues #733–#739 se
   cierran con el PR o con la evidencia de no reproducido.
   - Request: "solucionar todos los issues que tengan pendientes, todos los PR"
   - Verify: cmd gh issue list --state open
@@ -355,12 +554,15 @@ en inglés) si conserva el criterio observable.
   de Socket del paquete se compara con la de la 0.56.0 y el entorno local queda en la 0.57.0.
   - Request: "Al final se mezcla y se saca la versión nueva"
   - Verify: cmd local-delegate --version
-- **REQ-052** — Una lista «Para Yohan» en `evidence/para-yohan.md` reúne con pasos concretos todo lo
-  que necesita su cuenta, su dinero, su cuota o su Mac; no bloquea el PR.
+- **REQ-052** — Una lista «Para Yohan» en `evidence/para-yohan.md` reúne con pasos concretos solo lo que
+  únicamente él puede hacer: el alta de GitHub Sponsors y de Polar (datos bancarios, fiscales e
+  identidad), publicar los posts de Show HN y Reddit (textos listos en `docs/launch/`), la clave y el
+  saldo de OpenRouter, el servidor con GPU, el gasto de cuota en mediciones y el piloto de citas, y las
+  pruebas en la Mac; no bloquea el PR.
   - Request: "lo que depende de la Mac o de una fecha se prepara y queda abierto"
   - Verify: review evidence/para-yohan.md
-- **REQ-053** — Cada tarea del plan nombra modelo y esfuerzo (tope `medium`) y no corren más de dos
-  agentes con código a la vez.
+- **REQ-053** — Cada tarea del plan nombra modelo y esfuerzo (tope `medium`) y no corren más de tres
+  agentes con código a la vez (el tercero solo si hay recursos: RAM libre suficiente); los de solo lectura no cuentan.
   - Request: "modelo y esfuerzo por tarea"
   - Verify: review plan.md
 - **REQ-054** — El turno común (REQ-028) no ensucia la medición P-4: cada fila del log de uso y del
@@ -406,8 +608,8 @@ en inglés) si conserva el criterio observable.
 
 ## Edge cases and failure behavior
 
-- Las 22 decisiones de `evidence/decisiones.md` están decididas (opción 1, 2026-11-29); ninguna
-  tarea espera respuesta.
+- Las 32 decisiones de `evidence/decisiones.md` están decididas (2026-11-29; opción 1 en todas, la 26 con un
+  cambio); ninguna tarea espera respuesta.
 - Prueba en vivo que falla (REQ-006, REQ-009, REQ-010): nunca se cierra la tarjeta ni el issue; hay
   tarea de arreglo dentro del PR y la prueba se repite hasta pasar.
 - Plan de presupuesto imposible: nunca un prompt pide menos del mínimo por unidad; si no hay
@@ -439,17 +641,27 @@ en inglés) si conserva el criterio observable.
 - **Retirar `scripts/medir_enfriamiento.py`** (Bloqueado): se borra después del corte del 2026-12-14.
 - **SDD `delegacion-precisa-y-fiable`**: espera ese mismo corte; no se toca.
 - **Nota de cadena de suministro de Socket** (Bloqueado): necesita un token con `alerts:list` o
-  permiso para leer la página con navegador; va a «Para Yohan».
-- **Las dos skills `-chat` de Claude Desktop** (Bloqueado): fuera del producto; Yohan reinicia Desktop.
+  permiso para leer la página con navegador; sigue abierta en el board, fuera de «Para Yohan».
+- **Las dos skills `-chat` de Claude Desktop** (Bloqueado): fuera del producto; sigue abierta en el board, fuera de «Para Yohan».
 - **Decidir si se recorta el bloque de CLAUDE.md**: necesita la cifra de la medición de control, que
   gasta cuota de Yohan; queda abierta con el banco listo (REQ-046).
-- **Ejecutar la medición de control**: gasta cuota; va a «Para Yohan».
+- **Ejecutar la medición de control**: gasta cuota; va a «Para Yohan» (gasto de cuota en mediciones).
 - **Prueba en la Mac** del puente de Desktop y del LaunchAgent, y en Linux real de `systemd --user`.
 - **Prueba de `setup --serve` en un servidor con GPU** y **medición de latencia contra proveedores
   de pago**: tienen coste o necesitan claves; se dejan los scripts listos.
-- **Publicar fuera**: alta en Sponsors y Polar, envíos a marketplaces, Show HN, Reddit y listas
-  awesome, fecha de lanzamiento.
-- **Las 46 tarjetas de «Backlog»**: no son pendientes de la puesta al día.
+- **Publicar fuera lo que solo puede hacer Yohan**: alta en Sponsors y Polar (identidad, datos
+  bancarios y fiscales), publicar Show HN y Reddit, fecha de lanzamiento. Los envíos por GitHub (PR a
+  listas awesome, marketplaces de Cline y de Claude Code, `FUNDING.yml`) no están aquí: los hace la
+  sesión principal tras publicar la 0.57.0 (T82).
+- **Tarjetas de «Backlog» de enterprise y cobro (12 tarjetas)**, por grupo y todas con el motivo
+  «decisión de licencia y alcance pendientes; versión propia»: licencia y cobro (licencia del módulo de
+  pago, clave de licencia sin conexión con uso gratis hasta 5 usuarios, piloto pagado con 1–3 equipos);
+  seguridad y confianza del equipo (autenticación por usuario o máquina en el daemon, políticas «esto
+  nunca sale», registro de auditoría a prueba de borrado, paquete de confianza, redactar PII y secretos
+  antes de la nube); despliegue y administración del equipo (despliegue con un comando, panel agregado
+  del equipo, SSO y roles, gestión de flota de GPU).
+- **Encender y apagar la GPU alquilada desde la PC** (aparcada): depende del resultado de REQ-094;
+  sigue en «Backlog».
 
 ## Traceability
 

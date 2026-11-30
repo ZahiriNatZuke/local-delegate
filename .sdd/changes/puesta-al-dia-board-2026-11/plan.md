@@ -12,9 +12,9 @@
   ambigüedad), medidas con la batería de fidelidad antes y después. Nada de parches por tool.
 - **Orden**: primero la batería y el CI (miden y no tocan `src/`), luego las capas de texto
   intercaladas con los lotes de defectos (que no comparten ficheros), un punto de control en vivo
-  tras la ola 6, después nube y setup, luego funciones nuevas, la prueba en vivo completa, la
+  tras la ola 6, después nube y setup, luego las funciones nuevas del Backlog con su punto de control en vivo, la prueba en vivo completa, la
   documentación, la revisión final, la repetición de la prueba en vivo tras los arreglos de esa
-  revisión, y solo entonces CHANGELOG y versión, mezcla y release.
+  revisión, y la deuda del Backlog, la pasada de tipos y su revisión, y solo entonces CHANGELOG y versión, mezcla, release y los envíos por GitHub (T82).
 - **Puntos de control** (contra el riesgo de un PR único): una prueba en vivo intermedia tras la ola
   6 (T42: batería en vivo, casos de #733–#739 ya hechos, #737 con Inkling y rol long de 48 000
   caracteres) y una revisión de resultado `standard` de solo lectura al cerrar cada bloque: tools
@@ -22,7 +22,7 @@
   vuelve a su tarea como commit de arreglo antes de seguir. La revisión final global y de seguridad
   (T37) va antes del CHANGELOG y la versión (T36), y la prueba en vivo se repite tras sus arreglos
   (T47).
-- **Decisiones**: las 22 de `evidence/decisiones.md` están decididas (opción 1, 2026-11-29); cada
+- **Decisiones**: las 32 de `evidence/decisiones.md` están decididas (opción 1, 2026-11-29); cada
   tarea cita su título y aplica esa opción. Ninguna espera respuesta.
 - **Prueba en vivo que falla**: nunca se cierra un issue ni una tarjeta con la prueba en rojo. Si el
   500 de #737 se repite con Inkling, o el rol long rechaza ~48 000 caracteres, el arreglo se hace
@@ -36,12 +36,14 @@
    los grupos A a D son una tarea cada uno (T3, T5, T7, T9). Lo que el programa calcula no se le
    pide al modelo. Un fallo nuevo de esa familia durante el trabajo es evidencia para su grupo, no
    un parche aparte.
-2. **Recursos**: como máximo 2 agentes con trabajo de código a la vez; antes de cada ola se mira la
+2. **Recursos**: como máximo 3 agentes con trabajo de código a la vez; los revisores de solo lectura no
+   cuentan. La tercera tarea de cada ola se marca «(3.ª: solo si hay recursos)» y la sesión principal la
+   lanza solo con al menos 14 GB de RAM libres; si no, espera a que acabe otra. Antes de cada ola se mira la
    RAM libre y lo que está cargado (con menos de unos 8 GB libres no se lanza nada). Los comandos
    pesados (pytest, builds, `uv build`, `uv tool install`, installs, navegador) van de uno en uno con
-   `bash ~/.claude/scripts/pesado.sh <comando>` y pytest con `-n 2` como mucho. Las olas son de 2
-   tareas que no comparten ficheros de código (un revisor de solo lectura cuenta como uno de los 2);
-   `CHANGELOG.md` solo lo edita T36.
+   `bash ~/.claude/scripts/pesado.sh <comando>` y pytest con `-n 2` como mucho. Las olas son de hasta 3
+   tareas que no comparten ficheros de código; `server.py` y `cli.py` nunca van en dos tareas de la
+   misma ola; `CHANGELOG.md` solo lo edita T36.
 3. **Modelo y esfuerzo por tarea, con tope `medium`**: Haiku (`low`/`medium`) para lo mecánico
    (traducciones, docs, CHANGELOG, tarjetas); Sonnet `medium` para implementar con plan claro y
    tests; Opus `medium` solo para diseño o causa común difícil, seguridad y la revisión adversarial.
@@ -69,38 +71,50 @@
 
 ## Olas
 
-Cada ola son 2 agentes como mucho; un revisor de solo lectura cuenta como uno. Los arreglos que
-salgan de una revisión o de una prueba en vivo se hacen antes de la ola siguiente, sin tocar los
-ficheros de ella.
+Cada ola son hasta 3 tareas con código; la tercera se marca «(3.ª: solo si hay recursos)» y la sesión
+principal la lanza solo con al menos 14 GB de RAM libres. Los revisores de solo lectura no cuentan.
+`server.py` y `cli.py` nunca van en dos tareas de la misma ola. Los arreglos que salgan de una
+revisión o de una prueba en vivo se hacen antes de la ola siguiente, sin tocar los ficheros de ella.
 
 | Ola | Tareas | Ficheros que podrían chocar y cómo se evita |
 | --- | --- | --- |
-| 1 | T1, T2 | T1 solo `scripts/` y tests nuevos; T2 `scripts/ci_gate.py`, `release.py`, `pyproject.toml` |
-| 2 | T3, T4 | `server.py` solo en T3; `json_state.py`, `cooldown.py`, `cli.py` y `benchmark.py` solo en T4 (T4 ya no toca `server.py`) |
-| 3 | T5, T6 | `server.py`, `sections.py` en T5; instalador en T6 |
-| 4 | T7, T8 | `server.py`, `grounding.py` en T7; `config.py`, `checks.py`, `web/metrics.py`, `benchmark.py`, `daemon.py`, `autostart.py`, `desktop_bridge.py`, `cli.py` en T8 |
-| 5 | T9, T10 | `server.py`, `cross_fill.py` en T9; panel (`web/auth.py`, `web/metrics.py`), hooks y mod en T10 |
-| 6 | T11, T12 | `server.py`, `config.py` en T11; `benchmark.py` en T12 |
+| 1 | T1, T2, T6 (3.ª: solo si hay recursos) | T1 solo `scripts/` y tests nuevos; T2 `scripts/ci_gate.py`, `release.py`, `pyproject.toml`; instalador (`install.py`, `update.py`, `install_state.py`, `agents.py`, `desktop_config.py`) en T6 |
+| 2 | T3, T4, T26 (3.ª: solo si hay recursos) | `server.py` solo en T3; `json_state.py`, `cooldown.py`, `cli.py` y `benchmark.py` solo en T4; `turn.py`, `web/turn_api.py` y `config.py` en T26 |
+| 3 | T5, T8 | `server.py`, `sections.py` en T5; `config.py`, `checks.py`, `web/metrics.py`, `benchmark.py`, `daemon.py`, `autostart.py`, `desktop_bridge.py`, `cli.py` en T8 |
+| 4 | T7, T10, T12 (3.ª: solo si hay recursos) | `server.py`, `grounding.py` en T7; panel (`web/auth.py`, `web/metrics.py`), hooks y mod en T10; `benchmark.py` en T12 |
+| 5 | T9, T14, T16 (3.ª: solo si hay recursos) | `server.py`, `cross_fill.py` en T9; `cli.py`, `cli_tools.py` en T14; credenciales, `install.py`, `checks.py` en T16 |
+| 6 | T11, T18, T22 (3.ª: solo si hay recursos) | `server.py`, `config.py` en T11; `service.py`, `cli.py`, `Daemon.md` en T18; hooks nuevos y `hooks.json` del plugin en T22 |
 | 7 | T42, T43, T35 | T42 es la sesión principal (daemon y backend, recurso único); T43 es un revisor de solo lectura; T35 solo `.sdd/` |
-| 8 | T13, T14 | `server.py`, `config.py`, `tests/conftest.py` en T13; `cli.py`, `cli_tools.py` en T14 |
+| 8 | T13, T27 | `server.py`, `config.py`, `tests/conftest.py` en T13; `desktop_config.py` en T27 |
 | 9 | T15, T44 | `server.py`, `config.py`, `concurrency.py`, `web/metrics.py` en T15; T44 es de solo lectura |
-| 10 | T16, T17 | credenciales, `install.py`, `checks.py` en T16; `server.py`, `web/metrics.py` en T17 |
-| 11 | T18, T20 | `service.py`, `cli.py`, `Daemon.md` en T18; `hook_entry.py`, `server.py` en T20 |
-| 12 | T19, T22 | `cli.py`, `install.py`, `checks.py`, `hook_common.py` en T19; hooks nuevos y `hooks.json` del plugin en T22 |
-| 13 | T21, T26 | `setup.py`, `cli.py` en T21; `turn.py`, `config.py` en T26 |
-| 14 | T23, T27 | `setup.py`, `cli.py` en T23; `desktop_config.py` en T27 |
-| 15 | T25, T45 | `cli.py`, `install.py`, `server.py`, `hook_common.py`, mod en T25; T45 es de solo lectura |
-| 16 | T24, T28 | `agents.py`, `install.py`, `checks.py`, mod en T24; solo `docs/wiki/` en T28 |
-| 17 | T30, T46 | `scripts/`, `ci.yml`, `release.py` en T30; T46 es de solo lectura |
-| 18 | T29, T31 | T29 es la sesión principal (daemon y backend); T31 solo manifiestos y `docs/launch/` |
-| 19 | T32, T33 | `README.md`, `site/` en T32; `docs/wiki/` en T33 |
-| 20 | T34, T48 | `README*` en T34; `scripts/measure_cooldown.py` y su test en T48 |
-| 21 | T37 | revisión final de solo lectura (dos jueces y el revisor de seguridad, como mucho dos a la vez) |
-| 22 | arreglos de T37, T47 | los arreglos van a sus tareas (commits); T47 la hace la sesión principal con el daemon |
-| 23 | T36 | `CHANGELOG.md` y versión |
-| 24 | T38, T39, T40, T41 | en serie, todo la sesión principal |
+| 10 | T17, T19 | `server.py`, `web/metrics.py`, `valuation.py`, `cost.py` en T17; `providers.py`, `cli.py`, `install.py`, `checks.py`, `hook_common.py` en T19 |
+| 11 | T20, T21 | `hook_entry.py`, `server.py` en T20; `setup.py`, `cli.py`, `hardware.py` en T21 |
+| 12 | T23, T48 | `setup.py`, `cli.py`, `Remote-backend.md` en T23; `scripts/measure_cooldown.py` y su test en T48 |
+| 13 | T25, T28, T45 | `cli.py`, `install.py`, `server.py`, `hook_common.py`, mod en T25; solo `docs/wiki/` en T28; T45 es de solo lectura |
+| 14 | T24, T30 | `agents.py`, `install.py`, `checks.py`, mod en T24; `scripts/`, `ci.yml`, `release.py` en T30 |
+| 15 | T46, T63, T65, T69 (3.ª: solo si hay recursos) | T46 es de solo lectura; mod y `register.js` en T63; `server.py`, `citations.py` en T65; `scripts/measure_adoption.py` en T69 (T69 es la tercera de código) |
+| 16 | T73, T74, T76 (3.ª: solo si hay recursos) | `server.py`, `structured_prefilter.py` en T73; `scripts/measure_coalescible.py` en T74; hooks, `hooks.json`, `install.py`, `attribution.py`, `config.py` en T76 |
+| 17 | T67, T64, T72 (3.ª: solo si hay recursos) | `server.py`, `jobs.py`, `cost.py`, `valuation.py`, `web/metrics.py`, `codex_plugin.py` en T67; `scripts/` y `benchmarks/verificador-2026-11/` en T64; `scripts/remote_gpu_poc.py` en T72 |
+| 18 | T75, T66, T71 (3.ª: solo si hay recursos) | `server.py`, `coalesce.py`, `attribution.py` en T75; `scripts/adoption_experiment.py` en T66; `benchmarks/commits-2026-11/` en T71 |
+| 19 | T68, T77, T81 | `server.py`, `transcript_digest.py` en T68; `benchmarks/modelos-2026-11/` en T77; solo `evidence/para-yohan.md` en T81 |
+| 20 | T78 | sesión principal (daemon, backend y descargas de modelos; recurso único) |
+| 21 | T79 | revisión de solo lectura del bloque «funciones del Backlog» |
+| 22 | T29, T80 | T29 es la sesión principal (daemon y backend); T80 solo `docs/wiki/` |
+| 23 | T31, T32, T33 (3.ª: solo si hay recursos) | manifiestos y `docs/launch/` en T31; `README.md`, `site/` en T32; `docs/wiki/` en T33 |
+| 24 | T34, T49, T54 (3.ª: solo si hay recursos) | `README*` en T34; tests y `desktop_bridge.py` en T49; `server.py` (solo `_without_bare_headings`) en T54 |
+| 25 | T50, T56, T60 (3.ª: solo si hay recursos) | `ci.yml` y el test de `pwsh` en T50; `attribution.py`, `cost.py`, `valuation.py`, `recompute.py`, `web/metrics.py`, `hook_entry.py` en T56; `scripts/measure_adoption.py` y el catálogo en T60 |
+| 26 | T52, T59, T53 (3.ª: solo si hay recursos) | `path_rules.py`, `path_guard.py` en T52; `attribution.py`, `clients.py`, `cli.py`, `benchmark.py` en T59; `config.py`, `checks.py`, `server.py` (`local_status`), `web/metrics.py` en T53 |
+| 27 | T57, T51 | `hook_common.py`, `config.py`, `checks.py`, `web/metrics.py`, `measure_adoption.py` en T57; `server.py`, `install.py`, `update.py`, `benchmark.py`, `sysinfo.py`, `claude_plugin.py` en T51 |
+| 28 | T55, T58 | `mod/read.js`, `hook_entry.py`, `read_classifier.py`, `web/metrics.py` en T55; `checks.py`, `install_state.py`, `legacy_names.py`, `keychain.py`, `cli.py` en T58 |
+| 29 | T70, T61 | T70 toca muchos ficheros de `src/` y va sin otra tarea de código; T61 solo `evidence/` |
+| 30 | T62 | revisión de solo lectura del bloque «deuda del Backlog» (y de la pasada de tipos) |
+| 31 | T37 | revisión final de solo lectura (dos jueces y el revisor de seguridad, como mucho dos a la vez) |
+| 32 | arreglos de T37, T47 | los arreglos van a sus tareas (commits); T47 la hace la sesión principal con el daemon |
+| 33 | T36 | `CHANGELOG.md` y versión |
+| 34 | T38, T39, T82, T40, T41 | en serie, todo la sesión principal |
 
-Estimación: unas 237 horas de agente; con dos agentes en paralelo, unas 132 horas de reloj.
+Estimación: unas 406 horas de agente (incluye las de la sesión principal); con hasta tres agentes en
+paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tareas).
 
 ## Ordered tasks
 
@@ -301,6 +315,7 @@ Estimación: unas 237 horas de agente; con dos agentes en paralelo, unas 132 hor
   - Files or modules: .claude-plugin/marketplace.json, src/local_delegate/resources/claude-plugin/.claude-plugin/marketplace.json, docs/launch/, tests/test_plugin_manifest.py
   - Verification: tests/test_plugin_manifest.py; ningún correo ni dato personal en `docs/launch/`; `docs/launch/` y `docs/assets/` fuera del sdist y de la rueda (`bash ~/.claude/scripts/pesado.sh uv build`)
   - Decidido 2026-11-29 (opción 1): «Precios de la página de servicios y del plan de Polar»
+  - Los envíos por GitHub (PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, `FUNDING.yml`) los hace la sesión principal en T82 tras publicar; aquí solo quedan los textos y metadatos listos
   - Agente: Haiku/medium — textos y metadatos
   - Estimación: 3 h
   - Depends on: T29
@@ -339,10 +354,10 @@ Estimación: unas 237 horas de agente; con dos agentes en paralelo, unas 132 hor
   - Depends on: T30-T35, T37, T47, T48
 - [ ] T37 — Revisión final adversarial y de seguridad del diff completo, antes del CHANGELOG (REQ-050, REQ-053)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/review.md
-  - Verification: nivel `deep`: dos jueces de resultado (de solo lectura, como mucho dos agentes a la vez) para la vista global y lo que cruza bloques, y un revisor de seguridad (credenciales, `Origin`, token del panel, clave hacia backends que no son llama-swap y `apiKeys` de `setup --serve`, tope de `path`); los bloques ya se revisaron en T43-T46; cada hallazgo confirmado vuelve a su tarea como commit de arreglo y T47 repite lo que tocó
+  - Verification: nivel `deep`: dos jueces de resultado (de solo lectura, como mucho dos agentes a la vez) para la vista global y lo que cruza bloques, y un revisor de seguridad (credenciales, `Origin`, token del panel, clave hacia backends que no son llama-swap y `apiKeys` de `setup --serve`, tope de `path`, la caché de rutas protegidas de T52, el prefiltro del mod de T55, los trabajos y las citas con `path` de T65 y T67 y el hook que añade pasos al `prompt` del subagente de T76); los bloques ya se revisaron en T43-T46; cada hallazgo confirmado vuelve a su tarea como commit de arreglo y T47 repite lo que tocó
   - Agente: Opus/medium — revisión adversarial y seguridad
   - Estimación: 5 h
-  - Depends on: T29, T31-T35, T43-T46, T48
+  - Depends on: T29, T31-T35, T43-T46, T48, T49-T81
 - [ ] T38 — PR listo: CI entero en verde (también `gh pr checks`), hilos resueltos y mezcla (REQ-050)
   - Files or modules: none
   - Verification: `gh pr checks` sin rojos ni pendientes; sin `update-branch --rebase`; mezcla con commits firmados
@@ -355,18 +370,18 @@ Estimación: unas 237 horas de agente; con dos agentes en paralelo, unas 132 hor
   - Agente: sesión principal (Opus/medium) — publicación
   - Estimación: 2 h
   - Depends on: T38
-- [ ] T40 — Project 3 e issues: tarjetas resueltas a «Hecho» e issues #733–#739 cerrados (REQ-048)
-  - Files or modules: none
-  - Verification: `gh issue list --state open` sin #733–#739; en el Project 3 no queda en «Por hacer» ninguna tarjeta resuelta
+- [ ] T40 — Project 3 e issues: tarjetas resueltas a «Hecho» (también las de deuda ya arregladas y la del clasificador) e issues #733–#739 cerrados (REQ-048, REQ-059, REQ-079, REQ-090)
+  - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/backlog-deuda-arregladas.md
+  - Verification: `gh issue list --state open` sin #733–#739; en el Project 3 no queda en «Por hacer» ninguna tarjeta resuelta; las tres de deuda ya arregladas («El panel no separa las delegaciones…», «El job lint se cancela instalando el navegador…», «Jobs de macOS que arrancan sin ejecutar ningún paso…») y la del clasificador pasan a «Hecho» con su evidencia (fichero:línea y un test o corrida) en `evidence/backlog-deuda-arregladas.md`, tomada de la sección 1 de `evidence/backlog-deuda.md`; cada tarjeta de deuda y de funciones resuelta cita su commit; «Encender y apagar la GPU alquilada» y las 12 de enterprise y cobro siguen en «Backlog»
   - Agente: sesión principal (Opus/medium) — mecánico con `gh`
-  - Estimación: 1 h
+  - Estimación: 2 h
   - Depends on: T39
-- [ ] T41 — Lista «Para Yohan» con pasos concretos (REQ-052)
+- [ ] T41 — Lista «Para Yohan» con pasos concretos (REQ-052, REQ-077)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/para-yohan.md
-  - Verification: revisión; cada punto dice qué hacer, dónde y qué desbloquea
+  - Verification: revisión; cada punto dice qué hacer, dónde y qué desbloquea; la lista lleva SOLO: alta de GitHub Sponsors y de Polar (datos bancarios, fiscales e identidad), publicar los posts de Show HN y Reddit (textos listos en `docs/launch/`), clave y saldo de OpenRouter, servidor con GPU, gasto de cuota en mediciones y piloto de citas, y pruebas en la Mac (incorpora `para-yohan-mac.md` de T61 y las entradas de T81); los envíos por GitHub no figuran porque los hace T82
   - Agente: sesión principal (Opus/medium) — recopilación
-  - Estimación: 1 h
-  - Depends on: T39
+  - Estimación: 2 h
+  - Depends on: T39, T82
 - [ ] T42 — Punto de control en vivo tras la ola 6: batería en vivo, casos ya hechos de #733–#739, #737 con Inkling y rol long de 48 000 caracteres (REQ-005, REQ-006, REQ-009, REQ-010)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/verification.md, .sdd/changes/puesta-al-dia-board-2026-11/evidence/
   - Verification: rama local de integración instalada con `bash ~/.claude/scripts/pesado.sh uv tool install --force .`, un solo reinicio del daemon y `test-window start --label puesta-al-dia-ola6`; batería en vivo con tabla antes/después; casos de #733, #735, #736, #738 y #739 y de #734 (T12); #737 con Inkling (¿se repite el 500? sí o no, con la llamada exacta); rol long con ~48 000 caracteres densos (¿pasa?); `test-window stop`. Lo que falle vuelve a su tarea y se arregla antes de la ola 8; el resultado de #737 y del rol long decide las ramas (a), (b) y (c) de T13
@@ -399,7 +414,7 @@ Estimación: unas 237 horas de agente; con dos agentes en paralelo, unas 132 hor
   - Depends on: T24, T25, T26
 - [ ] T47 — Repetición de la prueba en vivo tras los arreglos de la revisión final (REQ-010)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/verification.md, .sdd/changes/puesta-al-dia-board-2026-11/evidence/
-  - Verification: con la rama ya con los arreglos de T37, `bash ~/.claude/scripts/pesado.sh uv tool install --force .`, un solo reinicio del daemon y `test-window start --label puesta-al-dia-final`; se repiten los casos de T29 que toquen lo cambiado y, siempre, un caso por tool, uno por rol y el panel; `test-window stop`; lo que falle vuelve a su tarea y se repite hasta pasar
+  - Verification: con la rama ya con los arreglos de T37, `bash ~/.claude/scripts/pesado.sh uv tool install --force .`, un solo reinicio del daemon y `test-window start --label puesta-al-dia-final`; se repiten los casos de T29 que toquen lo cambiado y, siempre, un caso por tool (también `local_job` y las citas), uno por rol y el panel; además una llamada del mod con `caller_kind: "mod"` en la fila del log, la telemetría de hooks escribiendo `telemetry-AAAAMM.jsonl` con el hook instalado y una lectura grande por el mod con `hook-failures.jsonl` sin pérdidas; `test-window stop`; lo que falle vuelve a su tarea y se repite hasta pasar
   - Agente: sesión principal (Opus/medium) — recurso único (daemon y backend)
   - Estimación: 2 h
   - Depends on: T37
@@ -409,6 +424,220 @@ Estimación: unas 237 horas de agente; con dos agentes en paralelo, unas 132 hor
   - Agente: Sonnet/medium — script pequeño con test
   - Estimación: 3 h
   - Depends on: T4, T20
+- [ ] T49 — Tres tests intermitentes: reloj del fake de llama-swap, estado compartido del test de instalación sobre una 0.34.0 y respuestas del puente (REQ-055, REQ-056, REQ-057)
+  - Files or modules: tests/test_fake_llamaswap.py, tests/fake_llamaswap.py, tests/test_install.py, tests/test_desktop_bridge.py, src/local_delegate/desktop_bridge.py (solo si la causa está en el puente)
+  - Verification: cada test falla antes con el defecto reproducido o se documenta «no reproducido»; `pesado.sh uv run pytest tests/test_fake_llamaswap.py tests/test_install.py tests/test_desktop_bridge.py -n 2` 20 veces seguidas en verde; caso negativo del fake que descarga antes de tiempo
+  - Agente: Sonnet/medium — causa por medir primero; tres tests sin relación entre sí
+  - Estimación: 5 h
+  - Depends on: T6, T8
+- [ ] T50 — `pwsh` que muere al arrancar en `test-lang-es`: reintento solo de la caída de arranque y `LANG=C.UTF-8` en el subproceso (REQ-058)
+  - Files or modules: tests/test_completion_powershell.py, .github/workflows/ci.yml (solo si hace falta mover el módulo a `real_io`)
+  - Verification: tests con un `pwsh` simulado; `scripts/ci_gate.py` y `tests/test_ci_gate.py` intactos; el cambio de `ci.yml` pasa `tests/test_ci_gate.py`
+  - Agente: Sonnet/medium — acotado, con la hipótesis ya escrita en la tarjeta
+  - Estimación: 2,5 h
+  - Depends on: T30
+- [ ] T51 — Programas del sistema lanzados con ruta absoluta (REQ-060)
+  - Files or modules: src/local_delegate/autostart.py, src/local_delegate/server.py, src/local_delegate/web/sysinfo.py, src/local_delegate/benchmark.py, src/local_delegate/install.py, src/local_delegate/claude_plugin.py, src/local_delegate/update.py, tests/test_no_bare_executables.py
+  - Verification: tests/test_no_bare_executables.py (recorre el código); tests de `update`, `install`, `sysinfo` y `benchmark` intactos; en Windows `doctor` y el panel siguen viendo la GPU
+  - Agente: Sonnet/medium — cambio repetido en muchos sitios con una función que ya existe
+  - Estimación: 6 h
+  - Depends on: T17, T20, T25
+- [ ] T52 — Caché con caducidad corta de las bases resueltas de `path_rules` (REQ-061)
+  - Files or modules: src/local_delegate/resources/hooks/path_rules.py, src/local_delegate/path_guard.py, tests/test_path_rules_cache.py
+  - Verification: tests/test_path_rules_cache.py; los tests de reglas de rutas existentes intactos; micro-medida antes y después (objetivo menor de 1 ms) anotada en verification.md; la revisión T37 de seguridad mira la caducidad
+  - Agente: Sonnet/medium — pieza pequeña pero de seguridad: el caché nunca puede dejar pasar una ruta protegida
+  - Estimación: 3 h
+  - Depends on: T10
+- [ ] T53 — `doctor` y `local_status` avisan de host fuera de loopback sin token y de números mal escritos; el arranque de desarrollo del panel exige token fuera de loopback (REQ-062, REQ-063)
+  - Files or modules: src/local_delegate/config.py, src/local_delegate/checks.py, src/local_delegate/server.py (solo `local_status`), src/local_delegate/web/metrics.py (solo el bloque `__main__`), src/local_delegate/resources/i18n/es/doctor.json, src/local_delegate/resources/i18n/en/doctor.json, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_config_warnings.py
+  - Verification: tests/test_config_warnings.py; `tests/test_env_empty*.py` (variables vacías) intactos; `doctor` real en esta PC sin avisos nuevos con la config actual
+  - Agente: Sonnet/medium — defecto localizado con causa y ficheros
+  - Estimación: 6 h
+  - Depends on: T8, T16, T17
+- [ ] T54 — Foco de `local_summarize`: el cuerpo de un encabezado cuenta el de sus subtítulos hijos (REQ-064)
+  - Files or modules: src/local_delegate/server.py (solo `_without_bare_headings`), tests/test_focus_heading_children.py
+  - Verification: tests/test_focus_heading_children.py; tests de #593 y `tests/test_summarize_grounding*.py` intactos; caso añadido a la batería de fidelidad
+  - Agente: Sonnet/medium — función de 20 líneas con casos claros; se ata a la batería de T1
+  - Estimación: 2 h
+  - Depends on: T7
+- [ ] T55 — Mod: `readRecordLost` sin reescribir el fichero y prefiltro que ignora heredocs y textos entrecomillados (REQ-065, REQ-066)
+  - Files or modules: src/local_delegate/resources/claude-plugin/local-delegate/mod/read.js, src/local_delegate/hook_entry.py, src/local_delegate/resources/hooks/read_classifier.py, src/local_delegate/web/metrics.py (solo el endpoint nuevo), tests/test_mod_record_lost.py, tests/test_read_prefilter_heredoc.py, tests/test_mod_static.py
+  - Verification: los dos tests nuevos; `python scripts/build_mod.py` y `tests/test_mod_static.py` en verde; corpus de clasificación sin pérdidas; el mod real se prueba en T47 (diálogo de lectura grande)
+  - Agente: Sonnet/medium — mod con plan claro y paridad Python/JS que ya tiene corpus
+  - Estimación: 7 h
+  - Depends on: T10, T24, T25
+- [ ] T56 — `caller_kind: "mod"` en la fila del log de uso con una sola función para el hilo (REQ-067)
+  - Files or modules: src/local_delegate/attribution.py, src/local_delegate/hook_entry.py, src/local_delegate/cost.py, src/local_delegate/valuation.py, src/local_delegate/recompute.py, src/local_delegate/web/metrics.py, scripts/measure_plugin_adoption.py, tests/test_caller_kind_mod.py
+  - Verification: tests/test_caller_kind_mod.py (log sintético mixto: mismas columnas y mismos precios que con el prefijo); tests de `test_codex_attribution.py`, valoración y coste intactos; la fila nueva se ve en T47
+  - Agente: Opus/medium — un valor nuevo en un campo que leen seis sitios y que puede cambiar precios sin avisar
+  - Estimación: 5 h
+  - Depends on: T20, T26
+- [ ] T57 — Telemetría de hooks por meses: escritor, lectores y compatibilidad con el fichero único (REQ-068, REQ-069)
+  - Files or modules: src/local_delegate/resources/hooks/hook_common.py, src/local_delegate/config.py, src/local_delegate/checks.py, src/local_delegate/web/metrics.py, scripts/measure_adoption.py, scripts/measure_hook_latency.py, tests/test_hook_telemetry_rotation.py
+  - Verification: tests/test_hook_telemetry_rotation.py (un mes fuera del intervalo no se abre); tests de telemetría y del panel de hooks intactos; el hook instalado se prueba en T47 (regla: hooks se prueban INSTALADOS)
+  - Agente: Sonnet/medium — escritor stdlib y cuatro lectores con plan claro
+  - Estimación: 7 h
+  - Depends on: T19, T22, T56, T60
+- [ ] T58 — `doctor` de la Mac: clientes de prueba aparte, sello viejo, restos con nombres antiguos y credencial en dos servicios; log del LaunchAgent en `~/Library/Logs` (REQ-070, REQ-071, REQ-072, REQ-073)
+  - Files or modules: src/local_delegate/checks.py, src/local_delegate/install_state.py, src/local_delegate/legacy_names.py, src/local_delegate/keychain.py, src/local_delegate/clients.py, src/local_delegate/cli.py, src/local_delegate/resources/i18n/es/doctor.json, src/local_delegate/resources/i18n/en/doctor.json, tests/test_doctor_mac_audit.py
+  - Verification: tests/test_doctor_mac_audit.py con Llavero y `runner` simulados y con la forma real del fichero `clients.jsonl` pedida a Yohan antes de darlo por bueno (regla de #511); `doctor` real en esta PC sin falsos avisos; en la Mac, «Para Yohan»
+  - Agente: Opus/medium — varios sondeos de `doctor` con datos reales de la Mac que no se pueden reproducir aquí
+  - Estimación: 9 h
+  - Depends on: T6, T16, T18, T24, T53, T59
+- [ ] T59 — Ventana de prueba automática: clientes de prueba conocidos y llamadas de autodiagnóstico del CLI (REQ-074, REQ-075)
+  - Files or modules: src/local_delegate/attribution.py, src/local_delegate/clients.py, src/local_delegate/cli.py, src/local_delegate/benchmark.py, tests/test_auto_test_window.py
+  - Verification: tests/test_auto_test_window.py; `tests/test_test_windows*.py` y los de atribución intactos; log temporal (`LOCAL_DELEGATE_LOG`), nunca el real
+  - Agente: Sonnet/medium — regla única que ya existe (`test_reason`) y una constante nueva
+  - Estimación: 5 h
+  - Depends on: T14, T56
+- [ ] T60 — Catálogo es/en de los textos de `scripts/measure_adoption.py` (REQ-076)
+  - Files or modules: scripts/measure_adoption.py, src/local_delegate/resources/i18n/es/scripts.json, src/local_delegate/resources/i18n/en/scripts.json, tests/test_measure_adoption_i18n.py
+  - Verification: el catálogo incluye también los textos de la tabla de ofrecidas, aceptadas y rechazadas de T69; tests/test_measure_adoption_i18n.py (salida en español idéntica a la corrida anterior); `tests/test_script_i18n.py` intacto
+  - Agente: Haiku/medium — traducción y paso mecánico de literales a claves
+  - Estimación: 3 h
+  - Depends on: T20, T69
+- [ ] T61 — Lista de la Mac «Para Yohan»: diez arreglos locales y pruebas reales de REQ-070 a REQ-073 (REQ-077)
+  - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/para-yohan-mac.md
+  - Verification: review: cada paso es un comando o una acción concreta, sin secretos ni rutas privadas, y cita la tarjeta por su título
+  - Agente: Haiku/medium — redacción de pasos con la tarjeta delante
+  - Estimación: 2 h
+  - Depends on: T58
+- [ ] T62 — Revisión de resultado del bloque «deuda del Backlog» (T49 a T61) (REQ-078)
+  - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/review.md (solo lectura del código)
+  - Verification: revisor `standard` de solo lectura: cada REQ-055 a REQ-079 con su evidencia (REQ-059 y REQ-079 los cierra T40); los hallazgos confirmados vuelven a su tarea como commit antes de T37
+  - Agente: Opus/medium — revisión adversarial de seguridad (T52, T55) y de efectos laterales (T56)
+  - Estimación: 3 h
+  - Depends on: T49, T50, T51, T52, T53, T54, T55, T56, T57, T58, T59, T60, T61, T70
+- [ ] T63 — Inventario de la superficie de Desktop y vista de dashboard del mod allí, o límite escrito (REQ-080, REQ-081)
+  - Files or modules: evidence/desktop-mod-surfaces.md, src/local_delegate/resources/claude-plugin/local-delegate/mod/desktop-panel.js, mod/desktop-panel.test.ts, register.js, mod/i18n/es.json, mod/i18n/en.json
+  - Verification: tests del mod; capturas en claro y oscuro de Desktop en T78
+  - Decidido 2026-11-29 (opción 1): «Contenido del panel de Desktop»
+  - Agente: Sonnet/medium — implementación de UI con un inventario previo
+  - Estimación: 8 h
+  - Depends on: T25
+- [ ] T64 — Laboratorio del verificador con modelo de decisión abierto (REQ-082)
+  - Files or modules: scripts/verifier_lab.py, benchmarks/verificador-2026-11/, tests/test_verifier_lab.py
+  - Verification: tests/test_verifier_lab.py sin backend; corrida real en T78
+  - Agente: Sonnet/medium — laboratorio con criterio fijado antes
+  - Estimación: 6 h
+  - Depends on: T1
+- [ ] T65 — Citas con su línea en summarize y extract, por programa (REQ-083, REQ-084)
+  - Files or modules: src/local_delegate/citations.py, src/local_delegate/server.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_citations.py
+  - Verification: tests/test_citations.py; batería de fidelidad sin peores cifras; tests de `grounding` intactos
+  - Decidido 2026-11-29 (opción 1): «Citas por defecto»
+  - Agente: Sonnet/medium — reutiliza `grounding` y `locate`
+  - Estimación: 6 h
+  - Depends on: T3, T7, T9
+- [ ] T66 — Variante «con citas» del piloto de adopción, preparada sin gastar (REQ-085)
+  - Files or modules: scripts/adoption_experiment.py, tests/test_adoption_experiment.py
+  - Verification: `--dry-run` con el coste estimado; la corrida va a T81
+  - Agente: Sonnet/low — cambio acotado en un script
+  - Estimación: 2 h
+  - Depends on: T65
+- [ ] T67 — Trabajos en segundo plano para las tools de lectura (REQ-086, REQ-087)
+  - Files or modules: src/local_delegate/jobs.py, src/local_delegate/server.py, src/local_delegate/cost.py, src/local_delegate/valuation.py, src/local_delegate/web/metrics.py, src/local_delegate/codex_plugin.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_jobs.py
+  - Verification: tests/test_jobs.py (espera corta, caducidad, cancelar, una fila por trabajo); un test que cuente por programa todas las superficies que listan tools
+  - Decidido 2026-11-29 (opción 1): «Forma de los trabajos»
+  - Agente: Opus/medium — concurrencia y contabilidad en varias superficies
+  - Estimación: 10 h
+  - Depends on: T11, T15, T26
+- [ ] T68 — Transcript JSONL condensado por programa en summarize y laboratorio crudo frente a condensado (REQ-088, REQ-089)
+  - Files or modules: src/local_delegate/transcript_digest.py, src/local_delegate/server.py, scripts/transcript_lab.py, tests/test_transcript_digest.py
+  - Verification: tests/test_transcript_digest.py con transcripts sintéticos de Claude Code y Codex; laboratorio en T78
+  - Decidido 2026-11-29 (opción 1): «Transcript: cómo se activa»
+  - Agente: Sonnet/medium — lector de una forma conocida
+  - Estimación: 6 h
+  - Depends on: T5, T75
+- [ ] T69 — Tabla de ofrecidas, aceptadas y rechazadas por vía, (REQ-091)
+  - Files or modules: scripts/measure_adoption.py, tests/test_measure_adoption.py
+  - Verification: tests/test_measure_adoption.py con eventos sintéticos de cada vía
+  - Decidido 2026-11-29 (opción 1): «Clasificador»
+  - Agente: Sonnet/low — medición sobre datos que ya existen
+  - Estimación: 3 h
+  - Depends on: T20
+- [ ] T70 — Pasada de basedpyright por `uvx`, arreglos de lo que salga y job de CI que no bloquea (REQ-092)
+  - Files or modules: evidence/typecheck-once.md, pyproject.toml (solo la sección de configuración de la herramienta), .github/workflows/ci.yml, src/local_delegate/ (arreglos de tipos sin cambiar el comportamiento), tests/ (solo anotaciones)
+  - Verification: `bash ~/.claude/scripts/pesado.sh uvx basedpyright@1.40.2 src/` con recuento y versión en la evidencia y sin errores sin justificar; la suite completa sigue igual (`-n 2`); `ci.yml` con el job nuevo `continue-on-error`, fuera de `needs` de `ci-gate` y del ruleset (se comprueba en `gh pr checks` y con `gh api` del ruleset)
+  - Decidido 2026-11-29 (opción 1 con cambio): «Comprobador de tipos»
+  - Agente: Sonnet/medium — correr la herramienta, clasificar su salida (con `local_lint_summary`) y arreglar; va sola entre las tareas de código porque toca muchos ficheros de `src/`
+  - Estimación: 8 h
+  - Depends on: T30, T49 a T60, T63 a T69, T71 a T77
+- [ ] T71 — Evaluación a ciegas de commits Inkling frente al 26B con umbral previo (REQ-093)
+  - Files or modules: benchmarks/commits-2026-11/, scripts/pair_sheet.py (solo si hace falta un modo nuevo), tests/test_pair_sheet.py
+  - Verification: criterio escrito antes; hoja ciega; corridas reales en T78; veredicto
+  - Decidido 2026-11-29 (opción 1): «Commits: qué se evalúa»
+  - Agente: Sonnet/medium — preparar corpus y hoja; las corridas las hace la sesión principal
+  - Estimación: 5 h
+  - Depends on: T13
+- [ ] T72 — Script de la prueba de concepto con GPU alquilada, sin gastar (REQ-094)
+  - Files or modules: scripts/remote_gpu_poc.py, tests/test_remote_gpu_poc.py
+  - Verification: tests/test_remote_gpu_poc.py contra un servidor simulado; pasos en T81
+  - Agente: Sonnet/medium — script de medición con plan claro
+  - Estimación: 4 h
+  - Depends on: T23
+- [ ] T73 — Prefiltro estructural de JSON y YAML de bloque en `local_extract` (REQ-095, REQ-096)
+  - Files or modules: src/local_delegate/structured_prefilter.py, src/local_delegate/server.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_structured_prefilter.py
+  - Verification: tests/test_structured_prefilter.py; prueba en vivo con el caso de #473 en T78
+  - Decidido 2026-11-29 (opción 1): «Prefiltro: cómo se emparejan campos y claves»
+  - Agente: Opus/medium — criterio de coincidencia con pruebas
+  - Estimación: 8 h
+  - Depends on: T9, T65
+- [ ] T74 — Medir las llamadas idénticas solapadas en el log real (REQ-097)
+  - Files or modules: scripts/measure_coalescible.py, tests/test_measure_coalescible.py
+  - Verification: tests/test_measure_coalescible.py; cifra real anotada en verification.md
+  - Agente: Sonnet/low — script de conteo
+  - Estimación: 2 h
+  - Depends on: none
+- [ ] T75 — Unir delegaciones idénticas en vuelo, según la medición (REQ-098)
+  - Files or modules: src/local_delegate/coalesce.py, src/local_delegate/server.py, src/local_delegate/attribution.py, tests/test_coalesce.py
+  - Verification: tests/test_coalesce.py (cancelación con otro esperando, fallo a todos, sin doble ahorro); si la decisión lo cierra sin construir, evidencia de T74
+  - Decidido 2026-11-29 (opción 1): «Coalescencia»
+  - Agente: Opus/medium — futuro compartido y cancelación
+  - Estimación: 8 h
+  - Depends on: T74, T67
+- [ ] T76 — Empujón al subagente por `PreToolUse` sobre `Agent`, apagable y marcado en el log (REQ-099, REQ-100)
+  - Files or modules: src/local_delegate/resources/hooks/subagent_nudge.py, src/local_delegate/resources/claude-plugin/local-delegate/hooks/hooks.json, src/local_delegate/install.py, src/local_delegate/resources/hooks/hook_common.py, src/local_delegate/attribution.py, src/local_delegate/config.py, scripts/measure_adoption.py, tests/test_subagent_nudge.py
+  - Verification: tests/test_subagent_nudge.py; comprobar `updatedInput` en la versión instalada; sesión real en T78
+  - Decidido 2026-11-29 (opción 1): «Empujón al subagente»
+  - Agente: Sonnet/medium — hook nuevo sobre la mecánica existente
+  - Estimación: 6 h
+  - Depends on: T22, T24, T69
+- [ ] T77 — Laboratorio de modelos nuevos por rol (REQ-101)
+  - Files or modules: benchmarks/modelos-2026-11/, scripts/ (solo configuración de candidatos)
+  - Verification: veredicto con datos; las descargas y corridas las hace la sesión principal en T78
+  - Agente: Sonnet/medium — preparar candidatos, corpus y criterio
+  - Estimación: 5 h
+  - Depends on: T13
+- [ ] T78 — Prueba en vivo de las funciones del Backlog con el daemon y `test-window` (REQ-081, REQ-082, REQ-089, REQ-093, REQ-095, REQ-099, REQ-101)
+  - Files or modules: verification.md, evidence/
+  - Verification: cada llamada real con su resultado; descargas de modelos con la máquina tranquila
+  - Agente: sesión principal (daemon y backend, recurso único)
+  - Estimación: 6 h
+  - Depends on: T63 a T69, T71 a T77
+- [ ] T79 — Revisión de resultado del bloque «funciones del Backlog» (REQ-080 a REQ-101, salvo REQ-092, que revisa T62 junto con la deuda)
+  - Files or modules: ninguno (solo lectura)
+  - Verification: hallazgos confirmados vuelven a su tarea como commit de arreglo
+  - Agente: Opus/medium — revisión adversarial
+  - Estimación: 3 h
+  - Depends on: T78
+- [ ] T80 — Páginas de la wiki de las funciones nuevas, en los dos idiomas (REQ-083, REQ-086, REQ-088, REQ-095, REQ-099)
+  - Files or modules: docs/wiki/
+  - Verification: check de docs bilingües de T30
+  - Agente: Haiku/medium — documentación con el comportamiento ya fijado
+  - Estimación: 3 h
+  - Depends on: T79
+- [ ] T81 — Entradas nuevas de «Para Yohan»: piloto de citas y GPU alquilada (REQ-085, REQ-094)
+  - Files or modules: evidence/para-yohan.md
+  - Verification: cada entrada con pasos y coste estimado
+  - Agente: Haiku/low — lista mecánica
+  - Estimación: 1 h
+  - Depends on: T66, T72
+- [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
+  - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
+  - Verification: cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` en un commit aparte solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)
+  - Agente: sesión principal (Opus/medium) — acciones con `gh` sobre repos de terceros, con los textos de T31
+  - Estimación: 2 h
+  - Depends on: T39
 
 ## Test strategy
 

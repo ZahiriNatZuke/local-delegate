@@ -1,7 +1,7 @@
 # Decisiones de producto pendientes (ordenadas por impacto)
 
 Cada decisión dice qué tarea del plan la usa. La primera opción era la recomendada.
-**Decidido 2026-11-29: Yohan aceptó la opción 1 (la recomendada) en las 22 decisiones.** Ninguna
+**Decidido 2026-11-29: Yohan aceptó la opción 1 (la recomendada) en las 22 primeras decisiones y, el mismo día, en las 10 siguientes (23 a 32), con un cambio en la 26.** Ninguna
 tarea espera respuesta; el plan aplica la opción 1 de cada una. Solo la decisión 1 lleva una
 precisión añadida por Yohan (turno común encendido por defecto y corte de P-4 filtrado por versión).
 
@@ -168,3 +168,92 @@ medición P-4, el corte de 90 días del 2026-12-14 filtra las llamadas por versi
 
 1. **No recortarlo hasta tener la cifra de la medición de control con instalación limpia.** Recomendada: la medición del 2026-11-05 fue no concluyente.
 2. Bajarlo ya a dos líneas. Ahorra contexto, sin evidencia de que las piezas del plugin bastan.
+
+## 23. Forma de los trabajos en segundo plano (T67)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Una sola tool `local_job` con `action` = `start|status|cancel`.** Recomendada: un esquema más en el contexto en lugar de tres.
+2. Tres tools, como dice la tarjeta.
+3. Las «tasks» del protocolo MCP: soporte de los clientes sin comprobar.
+
+## 24. Coalescencia (T75)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Construirla si la medición de T74 encuentra 3 o más coincidencias reales en el log además de la de #476; si no, cerrar con la cifra.** Recomendada: no se construye lo que la medición no pide.
+2. Construirla siempre.
+3. Solo medir y dejarla en el Backlog.
+
+## 25. Clasificador (T69)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Cerrar la tarjeta como cubierta por el hook de prompt.** Recomendada: el hook ya clasifica por programa en seis categorías y en «no se delega»; la tarjeta pasa a «Hecho» en T40.
+2. Una tool nueva de reglas que devuelve la tool y los argumentos.
+3. Una tool que pregunta al modelo vía `local_classify`.
+
+## 26. Comprobador de tipos (T70)
+
+**Decidido 2026-11-29: opción 1, con el cambio descrito en ella.**
+
+1. **Basedpyright por `uvx` (0,99, sin dependencia nueva): una pasada con arreglos de lo que salga y un job de CI que corre en cada PR sin bloquear (no entra en los checks requeridos del ruleset).** Recomendada, con un cambio de Yohan: la propuesta era una pasada única con informe y el CI a su decisión; él pidió además arreglar los hallazgos y el job no bloqueante.
+2. ty en el CI sin bloquear (1,00, pero aún 0.0.x).
+3. mypy en el grupo `dev` (0,74, la nota más baja).
+
+## 27. Commits: qué se evalúa (T71)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Inkling frente al 26B a ciegas, umbral de 2 invenciones de 30 como mucho y preferencia a ciegas; solo se cambia si gana el 26B.** Recomendada: la premisa de la tarjeta (Qwen redacta commits) ya no se cumple desde la 0.56.0.
+2. Cerrar la tarjeta sin medir porque Qwen ya no redacta commits.
+3. Un rol propio para commits.
+
+## 28. Contenido del panel de Desktop (T63)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Vista compacta de dashboard: estado, tool en curso con progreso, ahorro de la sesión, enlace al panel y botón de encendido.** Recomendada: cabe en lo que la API de mods permite si T63 lo confirma.
+2. El panel web entero embebido, si la API lo permite.
+3. Solo mejorar la banda actual.
+
+## 29. Citas por defecto (T65)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Encendidas, con tope de 8 y una variable para apagarlas.** Recomendada: el ahorro de verificar un dato se pierde si hay que pedirlo.
+2. Solo con un parámetro `cite=true`.
+3. Solo en `local_extract`.
+
+## 30. Empujón al subagente (T76)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Encendido por defecto, apagable y marcado en el log (`nudge`).** Recomendada: el recordatorio de `SubagentStart` solo no basta; la marca deja a P-4 filtrar la fila.
+2. Apagado por defecto, para quien lo active.
+3. Quedarse con el recordatorio de `SubagentStart`.
+
+## 31. Transcript: cómo se activa (T68)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Detección automática por la forma del JSONL.** Recomendada: no añade parámetros ni obliga a quien llama a saber el formato.
+2. Un parámetro `kind="transcript"`.
+3. Solo un script de `scripts/` para el relevo.
+
+## 32. Prefiltro: cómo se emparejan campos y claves (T73)
+
+**Decidido 2026-11-29: opción 1.**
+
+1. **Primero el programa (palabras y raíces), después el modelo elige rutas del índice, y si no, troceo con aviso.** Recomendada: lo que el programa calcula no se le pide al modelo.
+2. Solo el programa.
+3. Solo el modelo sobre el índice de rutas.
+
+## Cambio posterior del 2026-11-29: quién hace los envíos por GitHub
+
+Los envíos fuera del repo que van por GitHub (PR a listas awesome, alta en el marketplace de Cline y en
+el de plugins de Claude Code, y activar `.github/FUNDING.yml` cuando exista la cuenta de Sponsors) los
+hace la sesión principal tras publicar la 0.57.0 (T82), no Yohan. En «Para Yohan» (T41) quedan solo el
+alta de GitHub Sponsors y de Polar (datos bancarios, fiscales e identidad), publicar los posts de Show HN
+y Reddit (textos listos en `docs/launch/`), la clave y el saldo de OpenRouter, el servidor con GPU, el
+gasto de cuota en mediciones y el piloto de citas, y las pruebas en la Mac.

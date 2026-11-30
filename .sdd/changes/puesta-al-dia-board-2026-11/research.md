@@ -163,11 +163,11 @@ de texto son la misma idea en cuatro sitios más (detalle y líneas en `evidence
 - **Hipótesis sin comprobar**: qué trozo de #739 llega vacío; la causa del falso aviso del
   comentario de #733; si Inkling da 5xx (#737); si el rol long acepta 48 000 caracteres; si los
   modelos obedecen «no des cifras» y «si no lo trata, dilo». Todo eso va a la prueba en vivo.
-- **Tamaño**: unas 237 horas de agente; con dos agentes, días de trabajo. El PR único se arma en una
+- **Tamaño**: unas 406 horas de agente (237 de la puesta al día original más la deuda y las funciones del Backlog de `evidence/backlog-deuda.md` y `evidence/backlog-funciones.md`); con hasta tres agentes, unas 230 horas de reloj, días de trabajo. El PR único se arma en una
   rama de integración con un commit por tarea, para revisar y revertir por partes.
 - **`server.py` lo tocan diez tareas**: no pueden ir en la misma ola. El plan las separa.
-- **Decisiones de producto** (`evidence/decisiones.md`): las 22 están decididas (opción 1,
-  2026-11-29); ninguna tarea espera. El turno común va encendido por defecto, con lo que el corte de
+- **Decisiones de producto** (`evidence/decisiones.md`): las 32 están decididas (opción 1,
+  2026-11-29, la 26 con un cambio); ninguna tarea espera. El turno común va encendido por defecto, con lo que el corte de
   P-4 filtra por versión (REQ-054).
 - **Riesgo de regresión** en caminos de toda instalación (copia de hooks, `update`), en el control de
   `Origin` (puede tumbar el panel por la tailnet) y en el tope de tamaño de `path`.
