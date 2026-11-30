@@ -525,12 +525,29 @@ def test_mod_and_python_agree(tmp_path, variant):
     }
     cases = [str(project), str(project / "a" / "b"), str(tmp_path / "other" / "x"), str(tmp_path)]
     windows = os.name == "nt"
+    switch_file = str(python_path)
+    if sys.platform == "darwin" and not str(home).startswith("/Users/"):
+        # The mod has no platform noun: it tells macOS by a HOME of `/Users/<account>`, and the
+        # suite's HOME lives under `/private/var/folders`. The path agreement is checked with a
+        # macOS HOME (pure, nothing on disk); the rest of the test uses the mod's own path.
+        probe = {"HOME": "/Users/probe"}
+        if variant == "explicit":
+            probe["LOCAL_DELEGATE_LOG_DIR"] = env["LOCAL_DELEGATE_LOG_DIR"]
+        mac = _node(
+            {"env": probe, "files": {}, "cwd": str(project), "cases": [], "claude": {}},
+            tmp_path,
+        )
+        assert mac["path"] == str(read_switch.delegation_off_path(probe))
+        switch_file = _node(
+            {"env": env, "files": {}, "cwd": str(project), "cases": [], "claude": {}},
+            tmp_path,
+        )["path"]
 
     # Off: the switch file is there.
     out = _node(
         {
             "env": env,
-            "files": {str(python_path): "{}"},
+            "files": {switch_file: "{}"},
             "cwd": str(project),
             "cases": cases,
             "claude": claude,
@@ -538,7 +555,7 @@ def test_mod_and_python_agree(tmp_path, variant):
         },
         tmp_path,
     )
-    assert _norm(out["path"]) == _norm(str(python_path))
+    assert _norm(out["path"]) == _norm(switch_file)
     assert out["off"] == "switch"
 
     # On, with `/mcp` disabling our server in the project: the mod says so, as the hooks do.
