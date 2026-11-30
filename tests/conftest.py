@@ -119,6 +119,10 @@ def turn_and_topology_zeroed():
     clear()
 
 
+#: The clients' CLIs: missing on a runner they stay missing, so `install` takes its "no CLI" path.
+_CLIENT_COMMANDS = frozenset({"claude", "codex", "opencode"})
+
+
 @pytest.fixture(autouse=True)
 def system_programs_always_resolve(request, monkeypatch):
     """A system program missing on this runner (`typeperf`, `nvidia-smi`, `claude` on Linux CI)
@@ -136,7 +140,7 @@ def system_programs_always_resolve(request, monkeypatch):
 
     def _resolve(name: str) -> str | None:
         found = real(name)
-        if found is None and not Path(name).is_absolute() and not os.path.dirname(name):
+        if found is None and name not in _CLIENT_COMMANDS and not os.path.dirname(name):
             return str(Path(os.sep, "nonexistent-ld-test-bin", name).resolve())
         return found
 
@@ -216,8 +220,16 @@ def real_credential_store_unreachable(monkeypatch):
 
 
 @pytest.fixture
-def credential_store_memory(real_credential_store_unreachable):
-    """El almacén en memoria de este test, para sembrarlo o mirar lo que se escribió."""
+def credential_store_memory(real_credential_store_unreachable, monkeypatch):
+    """El almacén en memoria de este test, para sembrarlo o mirar lo que se escribió.
+
+    También en macOS: allí `keychain` leería el Llavero por `security`, que esta suite hace
+    inalcanzable, y el almacén sembrado no se vería nunca.
+    """
+    from local_delegate import keychain, token_source
+
+    monkeypatch.setattr(keychain, "is_macos", lambda: False)
+    monkeypatch.setattr(token_source, "is_macos", lambda: False)
     return real_credential_store_unreachable
 
 

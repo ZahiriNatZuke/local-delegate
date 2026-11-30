@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from conftest import FakeClaude
 
-from local_delegate import claude_plugin, install_origin, update
+from local_delegate import autostart, claude_plugin, install_origin, update
 
 LD_BIN = "C:/uv/tools/local-delegate-mcp/Scripts/python.exe"
 
@@ -129,6 +130,8 @@ def test_install_argv_is_non_interactive(monkeypatch):
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(claude_plugin.subprocess, "run", fake_run)
+    # A runner without `claude` (CI) still resolves it to an absolute path for the fake.
+    monkeypatch.setattr(autostart, "system_exe", lambda name: str(Path("/opt/fake-bin", name)))
     claude_plugin.run_subprocess(argv, None)
     assert seen["stdin"] is subprocess.DEVNULL
     assert seen["timeout"] > 0
@@ -140,7 +143,8 @@ def test_real_claude_never_runs_in_tests(tmp_path):
         subprocess.run(["claude", "--version"], capture_output=True)
     with pytest.raises(RuntimeError, match="real `claude`"):
         subprocess.Popen(["C:/Program Files/nodejs/claude.cmd", "plugin", "list"])
-    with pytest.raises(RuntimeError, match="real `claude`"):
+    # Without `claude` installed (CI) it is not found at all, which also means it never runs.
+    with pytest.raises((RuntimeError, FileNotFoundError)):
         claude_plugin.run_subprocess(["claude", "plugin", "list", "--json"], None)
     # …while any other program still runs.
     done = subprocess.run([sys.executable, "-c", "print(7)"], capture_output=True, text=True)

@@ -343,7 +343,10 @@ def test_no_answer_of_the_gate_is_flagged():
 
 
 ROOT = Path(__file__).parent.parent
-SELF_COPY_FILES = sorted((ROOT / "docs" / "wiki").glob("*.md")) + [ROOT / "CHANGELOG.md"]
+# `_Sidebar.md` is a menu of links, not prose.
+SELF_COPY_FILES = [
+    p for p in sorted((ROOT / "docs" / "wiki").glob("*.md")) if p.name != "_Sidebar.md"
+] + [ROOT / "CHANGELOG.md"]
 
 
 @pytest.mark.parametrize("doc", SELF_COPY_FILES, ids=lambda p: p.name)
