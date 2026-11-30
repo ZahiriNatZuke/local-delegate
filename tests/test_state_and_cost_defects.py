@@ -332,3 +332,13 @@ def test_the_harness_still_passes_valid_code_and_expected_raises():
         {"expr": "f", "expected": 1},
     ]
     assert benchmark.run_execution_checks(code, checks) == [True, False, True, False, False]
+
+
+def test_a_damaged_cooldown_file_leaves_a_warning_in_the_daemon_log(tmp_path, caplog):
+    """T86, H6: discarding a damaged state used to be silent (only the name of the file goes in)."""
+    path = tmp_path / "cooldown.json"
+    path.write_text("{not json", encoding="utf-8")
+    with caplog.at_level("WARNING", logger="local_delegate.daemon"):
+        _state(path).record_failure("m", FailureClass.MODEL)
+    lines = [r.getMessage() for r in caplog.records if r.name == "local_delegate.daemon"]
+    assert len(lines) == 1 and "cooldown.json" in lines[0] and str(tmp_path) not in lines[0]

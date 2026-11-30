@@ -52,6 +52,7 @@ from .json_state import (
     read_json,
     read_json_state,
     set_aside,
+    warn_broken,
     write_json_atomic,
 )
 from .version import get_version
@@ -337,10 +338,12 @@ class CooldownState:
                 if state.status == UNREADABLE:
                     # «No pude leerlo» no es «está vacío»: reescribirlo con `{}` borraría los
                     # enfriamientos vigentes. Esta transición se pierde; el estado queda como estaba.
+                    warn_broken(self._path, state.status, "this change of cooldown is not saved")
                     return
                 if state.status == DAMAGED:
                     # Contenido que no es un objeto JSON: se aparta una copia (sin tocar el original)
-                    # y se sigue desde cero, o el fichero no se curaría nunca.
+                    # y se sigue desde cero, o el fichero no se curaría nunca (T86, H6: con aviso).
+                    warn_broken(self._path, state.status, "a copy is set aside and it starts empty")
                     try:
                         set_aside(self._path)
                     except OSError:

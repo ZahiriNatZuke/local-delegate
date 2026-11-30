@@ -18,7 +18,6 @@ import contextvars
 import functools
 import itertools
 import json
-import logging
 import math
 import os
 import re
@@ -435,11 +434,10 @@ def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
                 if state.broken:
                     if not _inflight_broken_warned:
                         _inflight_broken_warned = True
-                        logging.getLogger("local_delegate.daemon").warning(
-                            "%s is %s: the «in progress» marks are not written until it is fixed "
-                            "or deleted",
-                            path.name,
+                        json_state.warn_broken(
+                            path,
                             state.status,
+                            "the «in progress» marks are not written until it is fixed or deleted",
                         )
                     return
                 _inflight_broken_warned = False
@@ -2234,8 +2232,19 @@ def _class_value(error_class: str | None) -> str | None:
 _FALLBACK_DETAIL_MAX = 160
 _DETAIL_URL_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@]+@")
 _DETAIL_SECRET = re.compile(
-    r"(?i)\b(bearer\s+\S+|(?:api[_-]?key|token|secret|password|authorization)\s*[:=]\s*(?:bearer\s+)?\S+"
-    r"|sk-[A-Za-z0-9_-]{8,}|[A-Za-z0-9_-]{32,})"
+    r"(?i)\b(?:bearer\s+\S+"
+    # T86, H4: also `"api_key": "…"` (JSON, quotes around the key and the value).
+    r"|(?:api[_-]?key|token|secret|password|authorization)[\"']?\s*[:=]\s*[\"']?"
+    r"(?:bearer\s+)?[^\s\"',;&]+"
+    r"|sk-[A-Za-z0-9_-]{8,}|(?:ghp|gho|ghs|hf)_[A-Za-z0-9]{20,}|github_pat_\w{20,}"
+    r"|xox[abp]-[\w-]{10,}|AKIA[A-Z0-9]{16})"
+    # T86, H5: a long run WITHOUT hyphens looks like a secret; a long model id
+    # (`Qwen3-Coder-30B-A3B-Instruct-UD-Q4_K_XL`) is made of short hyphenated parts.
+    r"|\b[A-Za-z0-9]{32,}\b"
+)
+#: T86, H4: a credential in the query of a URL (`?key=…`, `&token=…`).
+_DETAIL_URL_QUERY = re.compile(
+    r"(?i)([?&](?:api[_-]?key|key|token|access_token|auth|secret|password)=)[^\s&#\"']*"
 )
 
 
@@ -2254,7 +2263,10 @@ def _sanitize_detail(raw: str) -> str | None:
         if isinstance(message, str) and message.strip():
             text = message
     text = _DETAIL_URL_CREDENTIALS.sub(r"\1", text)
-    text = _DETAIL_SECRET.sub("[…]", text)
+    text = _DETAIL_URL_QUERY.sub(r"\1…", text)
+    # T86, H5: a `]` in the cause would close the `[local-delegate warning: ...]` line early.
+    text = text.replace("[", "(").replace("]", ")")
+    text = _DETAIL_SECRET.sub("(…)", text)
     text = " ".join(text.split())
     if len(text) > _FALLBACK_DETAIL_MAX:
         text = text[: _FALLBACK_DETAIL_MAX - 1].rstrip() + "…"

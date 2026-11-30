@@ -9,6 +9,7 @@ solas.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import threading
@@ -120,6 +121,16 @@ def read_json_state(path: Path) -> JsonState:
             return JsonState({}, DAMAGED)
         return JsonState(data, OK) if isinstance(data, dict) else JsonState({}, DAMAGED)
     return JsonState({}, UNREADABLE)
+
+
+def warn_broken(path: Path, status: str, consequence: str) -> None:
+    """One line in the daemon's error file: the state file `path` is `status` (T86, I-1, H6).
+
+    Only the NAME of the file goes in (the line reaches a log that is shared): no folder.
+    """
+    logging.getLogger("local_delegate.daemon").warning(
+        "%s is %s: %s", Path(path).name, status, consequence
+    )
 
 
 def is_broken(path: Path) -> bool:
