@@ -75,6 +75,7 @@ from . import (
     remote_turn,
     runner_totals,
     sections,
+    structured_prefilter,
     switch,
     table_detect,
     test_windows,
@@ -1889,8 +1890,11 @@ _DEFERRED_EVENTS: contextvars.ContextVar[list[dict] | None] = contextvars.Contex
 )
 
 
-def _fold_retried_row(index: int | None) -> None:
+def _fold_retried_row(index: int | None, *, kind: str = "map", retried: bool = True) -> None:
     """#666: the held row at `index` (a cut call redone split) folded into the last held row.
+
+    T73: the path selection of the prefilter is folded the same way, as a `select` step that
+    is not a retry (`kind="select"`, `retried=False`).
 
     The redo reads the same file again, so two rows would count it twice as read server-side.
     The last row keeps its own fields and adds the folded call: its backend calls (`chunks`),
@@ -1907,12 +1911,13 @@ def _fold_retried_row(index: int | None) -> None:
     for key in ("tokens_in", "tokens_out"):
         if first.get(key) is not None:
             last[key] = int(last.get(key) or 0) + int(first[key])
-    step = {
-        "kind": "map",
+    step: dict[str, Any] = {
+        "kind": kind,
         "chars_out": int(first.get("chars_out") or 0),
         "finish_reason": first.get("finish_reason"),
-        "retried": True,
     }
+    if retried:
+        step["retried"] = True
     last["steps"] = [step, *(last.get("steps") or [])]
 
 
@@ -9617,6 +9622,152 @@ def _typed_partials(
     return out
 
 
+#: T73: share of the role's window the index of paths may take in the selection prompt.
+_PREFILTER_INDEX_SHARE = 0.6
+#: T73: output cap of the selection call (a list of paths per field).
+_PREFILTER_PICK_TOKENS = 1024
+#: T73: at most this many kept paths are listed in `_local_delegate.prefilter.paths`.
+_PREFILTER_LISTED_PATHS = 50
+
+
+def _prefilter_pick(
+    doc: structured_prefilter.Document,
+    names: list[str],
+    *,
+    model: str,
+    role: str,
+    max_chars: int,
+    source: str,
+    path: str | None,
+) -> tuple[dict[str, list[tuple[str | int, ...]]], int | None]:
+    """T73, step 2: the model picks, for each field, paths of the program's index.
+
+    Every path it names is checked by program (`structured_prefilter.resolve`); one that is not in
+    the index is dropped. Returns the paths per field and the held usage row of the call (to fold).
+    """
+    listed = structured_prefilter.path_index(doc, int(max_chars * _PREFILTER_INDEX_SHARE))
+    if not listed:
+        return {}, None
+    key_list = ", ".join(f'"{name}"' for name in names)
+    system = _guard(
+        f"un objeto JSON con exactamente estas claves: {{{key_list}}}; el valor de cada una es la "
+        "lista de rutas del índice cuyo contenido trae ese dato ([] si ninguna)"
+    )
+    user = (
+        "Índice de rutas de un documento (calculado por programa; `*` es cualquier elemento de "
+        "una lista). Copia las rutas tal cual:\n\n" + "\n".join(listed)
+    )
+    pending = _DEFERRED_EVENTS.get()
+    before = len(pending) if pending is not None else None
+    reply = _chat(
+        model,
+        system,
+        user,
+        max_tokens=_PREFILTER_PICK_TOKENS,
+        temperature=0.0,
+        tool="local_extract",
+        role=role,
+        chars_in=len(user),
+        source=source,
+        path=path,
+        feedback=False,
+    )
+    row = before if pending is not None and before is not None and len(pending) > before else None
+    picked = _extract_object(_strip_fences(reply)) or {}
+    lowered = {str(key).strip().lower(): value for key, value in picked.items()}
+    out: dict[str, list[tuple[str | int, ...]]] = {}
+    for name in names:
+        value = picked.get(name, lowered.get(name.strip().lower()))
+        if isinstance(value, str):
+            value = [value]
+        if isinstance(value, list) and (paths := structured_prefilter.resolve(doc, value)):
+            out[name] = paths
+    return out, row
+
+
+def _extract_prefilter(
+    content: str,
+    path: str | None,
+    fields: list[str],
+    *,
+    model: str,
+    role: str,
+    max_chars: int,
+    source: str,
+) -> tuple[str, dict, int | None]:
+    """T73, REQ-095, REQ-096: what the model sees of a JSON or block YAML larger than the window.
+
+    Only the subtrees whose keys match the fields (by program first, then picked by the model from
+    the index of paths). With a field left without a path, or YAML in flow style, the content
+    stays whole (chunked as before) and `_local_delegate.prefilter.notice` says so. Returns the
+    text for the model, the `prefilter` metadata ({} when the input is not structured) and the held
+    usage row of the selection call, if there was one.
+    """
+    doc = structured_prefilter.detect(content, path)
+    if doc is None:
+        return content, {}, None
+    if isinstance(doc, str):
+        return (
+            content,
+            {
+                "format": structured_prefilter.FORMAT_YAML,
+                "applied": False,
+                "reason": doc,
+                "notice": i18n.t("mcp.warning.extract_prefilter_yaml_flow"),
+            },
+            None,
+        )
+    wanted = list(dict.fromkeys(name for name in fields if isinstance(name, str)))
+    by_program = structured_prefilter.match_fields(wanted, doc)
+    asked = [
+        name for name in wanted if name not in by_program and structured_prefilter.field_words(name)
+    ]
+    by_model, row = (
+        _prefilter_pick(
+            doc, asked, model=model, role=role, max_chars=max_chars, source=source, path=path
+        )
+        if asked
+        else ({}, None)
+    )
+    label = doc.format.upper()
+    missing = [name for name in wanted if name not in by_program and name not in by_model]
+    if missing:
+        notice = i18n.t(
+            "mcp.warning.extract_prefilter_no_match", format=label, fields=", ".join(missing)
+        )
+        meta = {"format": doc.format, "applied": False, "reason": "no_match", "fields": missing}
+        return content, {**meta, "notice": notice}, row
+    kept = structured_prefilter.minimal(
+        found for paths in (*by_program.values(), *by_model.values()) for found in paths
+    )
+    reduced = structured_prefilter.render(doc, kept)
+    if len(reduced) >= len(content):
+        notice = i18n.t("mcp.warning.extract_prefilter_not_smaller", format=label)
+        meta = {"format": doc.format, "applied": False, "reason": "not_smaller"}
+        return content, {**meta, "notice": notice}, row
+    by = "program" if not by_model else "model" if not by_program else "program+model"
+    return (
+        reduced,
+        {
+            "format": doc.format,
+            "applied": True,
+            "by": by,
+            "paths": [structured_prefilter.path_text(p) for p in kept[:_PREFILTER_LISTED_PATHS]],
+            "kept": len(kept),
+            "chars": len(reduced),
+            "source_chars": len(content),
+            "notice": i18n.t(
+                "mcp.warning.extract_prefilter_applied",
+                format=label,
+                count=len(kept),
+                chars=len(reduced),
+                total=len(content),
+            ),
+        },
+        row,
+    )
+
+
 def _extract_located_shortcut(location_fields: list[str]) -> Callable[[list[str]], str | None]:
     """REQ-013: the reduce of a located extraction, by program when no other field needs judgment.
 
@@ -9752,6 +9903,9 @@ def local_extract(
     two columns, a TSV row that starts with an empty cell, tables aligned with spaces and
     `<div>` grids that only have class names.
     `LOCAL_DELEGATE_EXTRACT_TABLE_LONG=0` turns this off.
+    A JSON or block-style YAML larger than the window goes to the model as only the subtrees
+    whose keys match the fields (by program, or picked by the model from an index of paths);
+    `_local_delegate.prefilter` says which (`paths`, `by`) or why it was used whole and chunked.
 
     Args:
         fields: Names of the fields to extract (JSON keys).
@@ -9814,6 +9968,23 @@ def local_extract(
             "notice": i18n.t("mcp.warning.extract_role_reason_location", role=role),
         }
     max_chars = config.max_chars_for_role(role)
+    # T73, REQ-095, REQ-096: a JSON or block YAML larger than the window goes to the model as the
+    # subtrees whose keys match the fields; the checks below keep reading the whole `content`.
+    model_content = content
+    prefilter_row: int | None = None
+    if not location_fields and len(content) > max_chars:
+        model_content, prefilter_meta, prefilter_row = _extract_prefilter(
+            content,
+            path,
+            fields,
+            model=model,
+            role=role,
+            max_chars=max_chars,
+            source="path" if path else "inline",
+        )
+        if prefilter_meta:
+            # Its own key, never `warning` (as `role_reason`): chunking as before is not a failure.
+            role_meta["prefilter"] = prefilter_meta
     model_fields = [f for f in fields if f not in answered]
     key_list = ", ".join(f'"{f}"' for f in model_fields)
     system = _guard(f"un objeto JSON válido con exactamente estas claves: {{{key_list}}}")
@@ -9908,7 +10079,7 @@ def local_extract(
         joined = _chat_map_reduce(
             model,
             system + " Si un campo no aparece en este fragmento, ponlo a null.",
-            content,
+            model_content,
             _build,
             max_chars=max_chars,
             tool="local_extract",
@@ -9956,7 +10127,7 @@ def local_extract(
         truncated_calls = retried_calls = calls = 0
         pieces = 1
         unreduced = False
-    elif len(content) > max_chars:
+    elif len(model_content) > max_chars:
         raw = _map_reduce(_map_budget(max_chars), report)
         truncated_calls = report.get("truncated_calls", 0)
         retried_calls = report.get("retried_calls", 0)
@@ -9967,7 +10138,7 @@ def local_extract(
         if report.get("fallback"):
             fallback_info.update(report["fallback"])
     else:
-        single_user = _build(content)
+        single_user = _build(model_content)
 
         def _single(user: str, into: dict) -> str:
             return _chat(
@@ -9979,7 +10150,7 @@ def local_extract(
                 tool="local_extract",
                 role=role,
                 fallback=fallback_info,
-                chars_in=len(content),
+                chars_in=len(model_content),
                 source=source,
                 raw_len=raw_len,
                 path=path,
@@ -10035,6 +10206,9 @@ def local_extract(
             if _extract_object(again) is not None:
                 raw, report = again, retry_report
                 truncated_calls = 1 if report.get("truncated_out") else 0
+    if prefilter_row is not None:
+        # T73: one tool call, one usage row: the path selection is a step of the extraction's row.
+        _fold_retried_row(prefilter_row, kind="select", retried=False)
     result = _strip_fences(raw)
 
     # `truncated`/`warning` significan desde B2c «salida truncada en un trozo» (REQ-010): la

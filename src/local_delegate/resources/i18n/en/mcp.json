@@ -329,5 +329,9 @@
   "mcp.citations.header": "Data with their line:",
   "mcp.citations.entry": "- L{line}: «{token}» → {text}",
   "mcp.keychain.key_adopted": "the stored key without a host is now bound to {url}: it will not be sent to any other backend",
-  "mcp.keychain.key_other_host": "no key stored for {url}; the previous one was for another backend and is not sent (setup --join or install --provider ask for it)"
+  "mcp.keychain.key_other_host": "no key stored for {url}; the previous one was for another backend and is not sent (setup --join or install --provider ask for it)",
+  "mcp.warning.extract_prefilter_applied": "{format} prefilter: the model got only {count} subtrees whose keys match the fields ({chars} of {total} characters)",
+  "mcp.warning.extract_prefilter_no_match": "{format} prefilter: no key of the document matches {fields}; the whole document was used, chunked as before",
+  "mcp.warning.extract_prefilter_not_smaller": "{format} prefilter: the matching subtrees are as large as the document; it was used whole, chunked as before",
+  "mcp.warning.extract_prefilter_yaml_flow": "flow-style YAML: the key prefilter only reads block style; the whole document was used, chunked as before"
 }

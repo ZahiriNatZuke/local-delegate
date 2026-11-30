@@ -1314,6 +1314,18 @@
     },
     {
       "file": "src/local_delegate/server.py",
+      "text": "un objeto JSON con exactamente estas claves: {{}}; el valor de cada una es la lista de rutas del índice cuyo contenido trae ese dato ([] si ninguna)",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (T73, REQ-095: el prefiltro de `local_extract` pide al modelo rutas de un índice calculado por programa): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "Índice de rutas de un documento (calculado por programa; `*` es cualquier elemento de una lista). Copia las rutas tal cual:\n\n",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (T73, REQ-095: el prefiltro de `local_extract` pide al modelo rutas de un índice calculado por programa): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
       "text": "Esto es un trozo de un log mayor. Responde en formato escueto: una línea por código, «código: qué problema es, en pocas palabras», sin ficheros y sin cifras (los ficheros, los códigos de cada uno y las cifras los pone el programa). Códigos del trozo: {}.",
       "kind": "verbatim",
       "reason": "prompt del modelo local (#738, REQ-001: con cifras leídas por el programa no se le piden al modelo; el mapa troceado de lint solo pide descripciones y el programa fusiona ficheros y códigos): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
