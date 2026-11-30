@@ -139,7 +139,7 @@
   "cli.help.install.pin_version": "fija la versión del paquete en la entrada MCP (p. ej. 0.11.0)",
   "cli.help.install.shell_completion": "deja cargado el autocompletado de la CLI en el perfil del shell (sin valor: auto, los de esta máquina); repetible",
   "cli.help.install.web_token_env": "con --mcp-mode http, autentica contra el daemon referenciando LOCAL_DELEGATE_WEB_TOKEN del entorno (nunca escribe el secreto). Sin este flag ni --no-web-token-env, se conserva la cabecera que ya tuviera la entrada",
-  "cli.help.install_common.agents": "actualiza ~/.claude/agents que ya declaren tools local_* (opt-in)",
+  "cli.help.install_common.agents": "lista los ~/.claude/agents que se pueden poner al día o recibir las local_* y toca solo los que elijas (opt-in)",
   "cli.help.install_common.clients": "cliente a configurar (repetible; default: auto = los que estén instalados)",
   "cli.help.install_common.dry_run": "describe los cambios sin escribir",
   "cli.help.install_common.home": "HOME alternativo (para pruebas)",
@@ -829,12 +829,13 @@
   "cli.switch.on.plugin_disabled": "Ojo: el plugin local-delegate sigue desactivado en Claude Code; actívalo con /plugin para que allí también delegue.",
   "cli.switch.off.done": "Delegación apagada: hooks, mod y servidor dejan de delegar en todos los clientes hasta `local-delegate on`. (Escrito {path})",
   "cli.switch.off.already": "La delegación ya estaba apagada ({path}). Para encenderla: local-delegate on",
-  "cli.help.install_common.agent": "con --agents: añade las tools local_* al subagente NOMBRE (fichero sin .md) que declara tools: pero no las trae; repetible",
-  "cli.install.agents.candidates": "Subagentes con tools: explícito que aún no traen las local_*:",
+  "cli.help.install_common.agent": "con --agents: elige el subagente NOMBRE (fichero sin .md): recibe las local_* que le falten o se pone al día si ya delega; repetible",
+  "cli.install.agents.candidates": "Subagentes que se pueden tocar (con tools: explícito sin las local_*, o que ya delegan y están atrasados):",
   "cli.install.agents.warn_versioned": "Aviso: {names} está dentro de un repositorio git; el cambio quedará sin confirmar.",
   "cli.install.agents.pick_hint": "Para añadírselas, repite la orden con --agent NOMBRE (una vez por agente).",
   "cli.install.agents.question": "Números separados por coma, «todos» o Enter para ninguno: ",
   "cli.install.agents.unknown": "No es un subagente candidato (se ignora): {names}",
-  "cli.install.agents.none_picked": "Ningún subagente elegido: solo se actualizan los que ya delegan.",
-  "cli.help.install.backend_kind": "declara el tipo de backend en la entrada: llama-swap (servidor propio, también en un dominio público), other (API de pago) o auto (por el host)"
+  "cli.install.agents.none_picked": "Ningún subagente elegido: no se toca ninguno.",
+  "cli.help.install.backend_kind": "declara el tipo de backend en la entrada: llama-swap (servidor propio, también en un dominio público), other (API de pago) o auto (por el host)",
+  "cli.install.agents.delegator_mark": "(ya delega: se pone al día)"
 }

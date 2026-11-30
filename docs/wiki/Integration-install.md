@@ -134,7 +134,7 @@ opencode mcp list      # debe decir: ✓ local-delegate connected
 | `--target claude \| codex \| opencode \| all` | histórico, equivale a `--clients`; `all` fuerza los tres aunque no estén instalados. No se combina con `--clients` |
 | `--no-hooks` / `--no-skill` / `--no-memory` / `--no-mcp` | excluye ese componente |
 | `--agents` | actualiza tus subagentes de `~/.claude/agents/` (opt-in, ver abajo) |
-| `--agent NOMBRE` | con `--agents`: añade las tools `local_*` al subagente `NOMBRE` (el fichero sin `.md`) que declara `tools:` pero no las trae; repetible |
+| `--agent NOMBRE` | con `--agents`: elige el subagente `NOMBRE` (el fichero sin `.md`): si declara `tools:` sin las `local_*`, las recibe; si ya delega, se pone al día; repetible. Solo se tocan los elegidos |
 | `--enable-read-hook` | registra **y enciende** los dos hooks de lectura: `PreToolUse`/`Read` y `PreToolUse`/`Bash|PowerShell`. Van juntos porque son una regla sola sobre dos caminos —cerrar `Read` y dejar `cat informe.md` abierto solo muda la conducta de sitio—. Registra además el mismo hook para las tools de lectura de otros MCP (`mcp__*__read_*`, `mcp__*__get_file_contents`), que solo dejan el evento (`camino: mcp`) y nunca bloquean. Antes solo registraba: el script exigía además `LD_HOOK_READ_ENABLED=1` y la bandera no encendía nada. El **bloqueo** viene aparte y apagado (`LD_HOOK_READ_BLOCK`, ver Configuration) |
 | `--mcp-mode stdio\|http` | proceso por sesión (`uvx`) o daemon compartido en `/mcp`. **Si tu backend exige API key, `http` suele ser la única opción que funciona**: el proceso `stdio` lo lanza el cliente y hereda *su* entorno, no el del lanzador del daemon, que es quien tiene el secreto. Lo avisa el check «credencial del backend» |
 | `--base-url URL` | fija `LOCAL_DELEGATE_BASE_URL` en la entrada MCP (backend remoto) |
@@ -157,8 +157,8 @@ los deja desactualizados: hay que añadirla a su `tools:` y refrescar el catálo
 prosa. `--agents` lo hace por ti.
 
 ```bash
-local-delegate install --agents --dry-run   # enseña qué agentes cambiarían
-local-delegate install --agents             # aplica
+local-delegate install --agents --dry-run                # enseña qué agentes cambiarían
+local-delegate install --agents --agent revisor          # aplica a revisor.md
 ```
 
 Es **opt-in a propósito**, y es el único componente que se pide en vez de excluirse: los
@@ -166,9 +166,11 @@ subagentes los escribiste tú, no son andamiaje nuestro.
 
 Cuatro reglas gobiernan lo que toca:
 
-1. **Solo los agentes que ya declaran nuestras tools** (los que tienen
-   `mcp__local-delegate__local_delegate` en su `tools:`) se actualizan solos. Un subagente ajeno
-   no se escribe, salvo que lo elijas tú (ver «Añadir las tools a otros subagentes»).
+1. **Solo se tocan los agentes que eliges.** Los que ya declaran nuestras tools (los que tienen
+   `mcp__local-delegate__local_delegate` en su `tools:`) y están atrasados salen en la lista
+   marcados «ya delega», y se ponen al día solo si los eliges; un subagente ajeno recibe las tools
+   solo si lo eliges (ver «Añadir las tools a otros subagentes»). A un agente se le añaden solo
+   las `local_*` que le faltan, así que `uninstall` no le quita una que ya tenía.
 2. **El catálogo se deriva de la tabla de la skill**, así que dice siempre las tools que hay de
    verdad. Un test del propio paquete falla si esa tabla y el servidor MCP se separan.
 3. **Fuera de los marcadores `<!-- local-delegate:catalog:begin/end -->` no se toca nada**, y si
@@ -190,8 +192,8 @@ En una terminal, sin `--agent`, pregunta con una lista numerada (números separa
 «todos» o Enter para ninguno). Sin terminal y sin `--agent` solo lista y no toca nada. Un agente sin
 `tools:` hereda todas las tools y no es candidato; uno con `tools:` escrito como lista YAML de
 varias líneas tampoco, porque no se reescribe lo que no se entiende. Si `~/.claude/agents/` está
-dentro de un repositorio git, el plan avisa antes de escribir: el cambio quedará como modificación
-sin confirmar. `uninstall` devuelve esos agentes a como estaban.
+dentro de un repositorio git, `install` avisa antes de empezar a escribir, también con `--agent`:
+el cambio quedará como modificación sin confirmar. `uninstall` devuelve esos agentes a como estaban.
 
 `update` hace una parte de esto sin `--agents`: si un subagente **ya** trae los marcadores de
 catálogo y su bloque no es el del paquete (por ejemplo, el de la 0.34.0, que nombraba la skill

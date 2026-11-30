@@ -283,12 +283,61 @@ def test_a_picked_agent_in_crlf_keeps_its_line_endings(tmp_path):
 
 
 def test_a_name_that_is_not_a_candidate_is_ignored(tmp_path):
+    """T92, H3: with a choice made, an agent that already delegates and was not picked is not
+    touched either (before T92 it was rewritten anyway, and this test asserted it)."""
     d = _agents_dir(tmp_path, delegador=DELEGATOR)
     before = (d / "delegador.md").read_text(encoding="utf-8")
     plan = inst.plan_install(_opts(tmp_path, agent_names=frozenset({"missing-agent.md"})))
-    assert [a for a in plan if a.kind == "agents"], "el delegador sigue actualizándose"
+    assert [a for a in plan if a.kind == "agents"] == []
     assert not (d / "missing-agent.md").exists()
-    assert (d / "delegador.md").read_text(encoding="utf-8") == before, "plan: nada se escribió"
+    assert (d / "delegador.md").read_text(encoding="utf-8") == before
+
+
+def test_a_delegator_left_out_of_the_pick_is_not_rewritten_and_a_picked_one_is(tmp_path):
+    """T92, H3: `install --agents` touches only what was picked, delegators included. The control
+    is the same run picking it: then it is brought up to date."""
+    d = _agents_dir(tmp_path, delegador=DELEGATOR, foreign=FOREIGN)
+    before = (d / "delegador.md").read_bytes()
+    assert _install(tmp_path, agent_names=frozenset({"foreign.md"})) == 0
+    assert (d / "delegador.md").read_bytes() == before
+    assert not (d / "delegador.md.bak").exists()
+    assert _install(tmp_path, agent_names=frozenset({"delegador.md"})) == 0
+    assert "mcp__local-delegate__local_describe_image" in (d / "delegador.md").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_an_empty_choice_touches_nothing(tmp_path):
+    """T92, H3: with nobody picked, not even the agents that already delegate change."""
+    d = _agents_dir(tmp_path, delegador=DELEGATOR, foreign=FOREIGN)
+    before = snapshot(d)
+    assert _install(tmp_path, agent_names=frozenset()) == 0
+    assert snapshot(d) == before
+
+
+def test_the_candidates_list_each_delegator_that_would_change(tmp_path):
+    """T92, H3: with the skill, a delegator that would change is a candidate (so it can be
+    picked); an up-to-date one is not."""
+    d = _agents_dir(tmp_path, foreign=FOREIGN, delegador=DELEGATOR)
+    assert [p.stem for p in agents.candidates(d, SKILL_MD)] == ["delegador", "foreign"]
+    _install(tmp_path, agent_names=frozenset({"delegador.md"}))
+    assert [p.stem for p in agents.candidates(d, SKILL_MD)] == ["foreign"]
+
+
+def test_only_the_missing_tools_are_added_and_uninstall_keeps_the_ones_already_there(tmp_path):
+    """T92, H11: a picked agent that already named one `local_*` keeps it after `uninstall`."""
+    own = FOREIGN.replace(
+        "tools: Read, Write, Bash", "tools: Read, Write, Bash, mcp__local-delegate__local_summarize"
+    )
+    d = _agents_dir(tmp_path, foreign=own)
+    assert _install(tmp_path, agent_names=frozenset({"foreign.md"})) == 0
+    text = (d / "foreign.md").read_text(encoding="utf-8")
+    assert text.count("mcp__local-delegate__local_summarize") == 1, "not added twice"
+    assert "mcp__local-delegate__local_describe_image" in text
+    inst.apply(inst.plan_uninstall(_opts(tmp_path)), dry_run=False, out=lambda *_a: None)
+    after = (d / "foreign.md").read_text(encoding="utf-8")
+    assert "tools: Read, Write, Bash, mcp__local-delegate__local_summarize\n" in after
+    assert "local_describe_image" not in after
 
 
 def test_uninstall_undoes_a_picked_agent(tmp_path):
@@ -335,15 +384,38 @@ def test_cli_install_agents_with_a_simulated_home_touches_only_the_picked(tmp_pa
 
 
 def test_cli_without_terminal_lists_the_candidates_and_writes_nothing(tmp_path, capsys):
+    """T92, H3: the delegator that would change is listed (marked) and, unpicked, not touched."""
     from local_delegate import cli
 
     home = tmp_path / "home"
-    d = _agents_dir(home, foreign=FOREIGN)
+    d = _agents_dir(home, foreign=FOREIGN, delegador=DELEGATOR)
     before = snapshot(d)
     code = cli.run(
         ["install", "--home", str(home), "--agents", "--target", "claude", "--no-hooks",
          "--no-skill", "--no-memory", "--no-mcp", "--no-client-cli"]
     )  # fmt: skip
     assert code == 0
-    assert "foreign" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "foreign" in out
+    assert "delegador (ya delega" in out
     assert snapshot(d) == before
+
+
+def test_cli_with_agent_warns_about_a_versioned_file_before_writing(tmp_path, capsys):
+    """T92, H10: `--agent NAME` also warns that the file lives in a git repository."""
+    from local_delegate import cli
+
+    home = tmp_path / "home"
+    _agents_dir(home, foreign=FOREIGN, second=FOREIGN.replace("foreign", "second"))
+    (home / ".git").mkdir()
+    code = cli.run(
+        ["install", "--home", str(home), "--agents", "--agent", "foreign", "--target", "claude",
+         "--no-hooks", "--no-skill", "--no-memory", "--no-mcp", "--no-client-cli"]
+    )  # fmt: skip
+    out = capsys.readouterr().out
+    assert code == 0
+    warning = out.index("repositorio git")
+    assert "foreign.md" in out[: warning + 40]
+    # Before T92 the warning only went inside the action's own line, as it was being written.
+    assert warning < out.index("[agents]"), "warned before the plan starts writing"
+    assert "second.md" not in out, "only the picked file is named"

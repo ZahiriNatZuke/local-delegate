@@ -2141,9 +2141,10 @@ class Options:
     provider_key: str | None = field(default=None, repr=False)
     # `--desktop` (REQ-012): the Claude Desktop chat entry, pointing at `desktop-bridge`.
     desktop: bool = False
-    # `--agents` (REQ-025): the subagent files (`name.md`) the user picked to receive the `local_*`
-    # tools although they did not declare them. Empty = only the agents that already delegate.
-    agent_names: frozenset[str] = frozenset()
+    # `--agents` (REQ-025): the subagent files (`name.md`) the user picked: the ones without our
+    # tools receive them, the ones that already delegate are brought up to date, and no other is
+    # touched (T92, H3). `None` = nobody was asked (the API): every agent that already delegates.
+    agent_names: frozenset[str] | None = None
     # Injectable for the tests: the `claude` runner and lookup, and an `ld_bin` already resolved.
     # `None` means the real ones (`claude_plugin.run_subprocess`, `shutil.which`, the `uv tool`
     # environment that is running).
@@ -3351,9 +3352,7 @@ def plan_install(opts: Options) -> list[Action]:
         # módulo (cerraría un ciclo que CodeQL marcó), así que la fuente del catálogo se le da.
         from . import agents as agents_mod
 
-        changes = agents_mod.pending(
-            claude / "agents", skill_source(lang), lang, opts.agent_names or None
-        )
+        changes = agents_mod.pending(claude / "agents", skill_source(lang), lang, opts.agent_names)
         if changes:
             actions.append(_agents_action(claude / "agents", changes, opts))
 

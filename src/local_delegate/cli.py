@@ -231,16 +231,23 @@ def _has_terminal() -> bool:
 
 
 def _choose_agents(args: argparse.Namespace, home: Path) -> frozenset[str]:
-    """Subagent files (``name.md``) the user picked to receive the ``local_*`` tools (REQ-025).
+    """Subagent files (``name.md``) the user picked (REQ-025); only those are written.
 
-    Only the agents with an explicit ``tools:`` that do not carry our tools are candidates. They
-    are picked by ``--agent NAME`` (repeatable) or, on a terminal, from a numbered list; with no
-    terminal and no ``--agent`` the candidates are listed and none is touched. Nothing is written
-    here: the choice only feeds the plan.
+    The candidates are the agents with an explicit ``tools:`` that do not carry our tools and,
+    since T92 (H3), the ones that already delegate and would change: they are listed too, marked,
+    and are no longer rewritten unless picked. They are picked by ``--agent NAME`` (repeatable)
+    or, on a terminal, from a numbered list; with no terminal and no ``--agent`` the candidates
+    are listed and none is touched. A versioned file is warned about before anything is written,
+    also with ``--agent`` (H10). Nothing is written here: the choice only feeds the plan.
     """
     from . import agents as agents_mod
+    from . import i18n
+    from . import install as inst
 
-    found = agents_mod.candidates(home / ".claude" / "agents")
+    language = i18n.lang()
+    found = agents_mod.candidates(
+        home / ".claude" / "agents", inst.skill_source(language), language
+    )
     if not found:
         return frozenset()
     by_name = {path.stem: path for path in found}
@@ -249,10 +256,19 @@ def _choose_agents(args: argparse.Namespace, home: Path) -> frozenset[str]:
         unknown = [name for name in asked if name not in by_name]
         if unknown:
             print(t("cli.install.agents.unknown", names=", ".join(unknown)))
-        return frozenset(f"{name}.md" for name in asked if name in by_name)
+        chosen = [by_name[name] for name in asked if name in by_name]
+        versioned = [path.name for path in chosen if agents_mod.is_versioned(path)]
+        if versioned:
+            print(t("cli.install.agents.warn_versioned", names=", ".join(versioned)))
+        return frozenset(path.name for path in chosen)
     print(t("cli.install.agents.candidates"))
     for number, path in enumerate(found, start=1):
-        print(f"  {number}. {path.stem}")
+        try:
+            delegates = agents_mod.is_delegator(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            delegates = False
+        mark = f" {t('cli.install.agents.delegator_mark')}" if delegates else ""
+        print(f"  {number}. {path.stem}{mark}")
     versioned = [path.name for path in found if agents_mod.is_versioned(path)]
     if versioned:
         print(t("cli.install.agents.warn_versioned", names=", ".join(versioned)))

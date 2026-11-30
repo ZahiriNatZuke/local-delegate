@@ -184,13 +184,20 @@ def is_candidate(text: str) -> bool:
 
 
 def add_tools(text: str, catalog: list[tuple[str, str]]) -> tuple[str, list[str]]:
-    """Adds our tools to the ``tools:`` of an explicit-tools agent. Nothing else is touched."""
+    """Adds our tools to the ``tools:`` of an explicit-tools agent. Nothing else is touched.
+
+    T92, H11: only the ones the line does not name yet. What it returns is what goes to the
+    installation state, and `uninstall` removes exactly that: a `local_*` the agent already had
+    must not be in it, or uninstalling would take away a tool the user wrote."""
     lines = text.splitlines(keepends=True)
     index = _explicit_tools_index(lines)
     if index is None or not catalog or is_delegator(text):
         return text, []
-    added = [f"{TOOL_PREFIX}{name}" for name, _ in catalog]
     line = lines[index]
+    present = {part.strip() for part in line.partition(":")[2].split(",")}
+    added = [f"{TOOL_PREFIX}{name}" for name, _ in catalog if f"{TOOL_PREFIX}{name}" not in present]
+    if not added:
+        return text, []
     newline = _line_ending(line)
     lines[index] = line[: len(line) - len(newline)].rstrip() + ", " + ", ".join(added) + newline
     return "".join(lines), added
@@ -204,17 +211,26 @@ def is_versioned(path: Path) -> bool:
         return False
 
 
-def candidates(agents_dir: Path) -> list[Path]:
-    """Agentes con `tools:` explícito a los que se podrían añadir las `local_*`. Solo lectura."""
+def candidates(
+    agents_dir: Path, skill_md: Path | None = None, lang: str | None = None
+) -> list[Path]:
+    """Agentes que `install --agents` puede tocar si el usuario los elige. Solo lectura.
+
+    Los de `tools:` explícito a los que se podrían añadir las `local_*` y, con ``skill_md``, los
+    que ya delegan y cambiarían (tools o catálogo atrasados). T92, H3: estos últimos también se
+    eligen; antes se reescribían siempre, aunque nadie los eligiera.
+    """
     if not agents_dir.is_dir():
         return []
+    catalog = tool_catalog(skill_md) if skill_md is not None else []
     out = []
     for path in sorted(agents_dir.glob("*.md")):
         try:
-            if is_candidate(path.read_text(encoding="utf-8")):
-                out.append(path)
+            text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
+        if is_candidate(text) or (catalog and process(text, catalog, lang)[0] != text):
+            out.append(path)
     return out
 
 
@@ -303,8 +319,10 @@ def pending(
     """Agentes que cambiarían: (ruta, texto nuevo, tools añadidas, acción del bloque).
 
     ``skill_md`` es la skill del idioma ``lang``, el del bloque que se escribe. ``pick_names`` son
-    los ficheros (``nombre.md``) que el usuario eligió para añadirles las tools (REQ-025): sin
-    elegir, un agente que no declara nuestras tools no se toca.
+    los ficheros (``nombre.md``) que el usuario eligió (REQ-025). Con una elección (también vacía)
+    solo se tocan esos: los de `tools:` explícito reciben las tools y los que ya delegan se ponen
+    al día; ninguno más (T92, H3). ``None`` es «no se preguntó» (la API, sin CLI): se ponen al día
+    todos los que ya delegan y ningún otro.
 
     Solo lectura. Un fichero ilegible se salta en vez de tumbar el recorrido: el instalador es
     best-effort sobre ficheros que no escribió él.
@@ -318,9 +336,11 @@ def pending(
             original = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
+        if pick_names is not None and path.name not in pick_names:
+            continue
         picked_tools: list[str] = []
         base = original
-        if pick_names and path.name in pick_names:
+        if pick_names is not None:
             base, picked_tools = add_tools(original, catalog)
         updated, added, action = process(base, catalog, lang)
         added = picked_tools + added
