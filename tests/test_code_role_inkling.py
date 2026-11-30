@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import backend_mock
@@ -239,6 +240,12 @@ def test_body_explain_code_chunked(reload_config, inkling):
     for i in range(30):
         assert sum(f"function_{i}(" in piece for piece in pieces) == 1, i
     assert all(len(piece) <= 3000 + 500 for piece in pieces), [len(p) for p in pieces]
+    # S-6: no function is cut between two pieces: each piece holds, for every `def` it starts,
+    # the 12 lines of that function's body and nothing else (so the counts match exactly).
+    for index, piece in enumerate(pieces):
+        defs = piece.count("def function_")
+        assert piece.count("    value = value + ") == 12 * defs, index
+        assert len(re.findall(r"    value = value \+ 11(?:\n|$)", piece)) == defs, index
     assert "function_0(" not in reduce_body["messages"][-1]["content"]
 
 
