@@ -259,3 +259,13 @@ def test_join_unreachable_server_reports_and_stores_nothing():
     store = FakeStore()
     code, calls, _ = _join("http://127.0.0.1:1", ask=lambda _p: KEY, store=store)
     assert code == 1 and store.data == {} and calls == []
+
+
+def test_the_image_is_set_in_the_unit_when_the_script_runs(served):
+    """`LOCAL_DELEGATE_IMAGE` on the server wins: the unit carries a marker the script fills in."""
+    opts, _ = served
+    script = setup.render_serve(opts)["serve.sh"]
+    assert "__LD_IMAGE__" in script
+    assert "s|__LD_IMAGE__|$IMAGE|" in script
+    assert script.index("__LD_IMAGE__|$IMAGE") > script.index("UNIT_EOF")
+    assert f'IMAGE="${{LOCAL_DELEGATE_IMAGE:-{setup.SERVE_IMAGE}}}"' in script

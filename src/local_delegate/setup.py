@@ -39,6 +39,13 @@ VRAM_SLACK_GB = 0.6
 MIN_LOCAL_VRAM_GB = 8
 CHUNK = 1 << 20
 TIMEOUT_S = 30.0
+
+
+def _open(req: urllib.request.Request | str, timeout: float):
+    """`urlopen` without the environment's proxy (T87): a proxy must not see the requests."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout)
+
+
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 STATE_FILE = "setup-state.json"
 KIND_LOCAL, KIND_API = "local", "api"
@@ -230,7 +237,7 @@ def download_verified(url: str, dest: Path, sha256: str, *, opener: Opener | Non
         if sha256_of(dest) == expected:
             return dest
         dest.unlink()
-    open_url = opener or (lambda req: urllib.request.urlopen(req, timeout=TIMEOUT_S))
+    open_url = opener or (lambda req: _open(req, TIMEOUT_S))
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
     have = part.stat().st_size if part.exists() else 0
@@ -500,7 +507,7 @@ def backend_call(*, timeout: float = 120.0) -> bool:
         headers={"Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _open(req, timeout) as resp:
             return 200 <= resp.status < 300
     except (OSError, urllib.error.URLError):
         return False
@@ -510,6 +517,8 @@ def backend_call(*, timeout: float = 120.0) -> bool:
 
 TLS_TAILSCALE, TLS_CADDY = "tailscale", "caddy"
 SERVE_IMAGE = "ghcr.io/mostlygeek/llama-swap:cuda"
+#: Marker in the unit that `serve.sh` replaces with its `$IMAGE`.
+_RUNTIME_IMAGE = "__LD_IMAGE__"
 SERVE_PORT = 8080
 SERVE_FILES = ("serve.sh", "cloud-init.yaml")
 _DOMAIN = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -599,7 +608,10 @@ def render_serve(opts: ServeOptions) -> dict[str, str]:
     if not re.fullmatch(r"[A-Za-z0-9._/:@-]+", opts.image):
         raise SetupError(t("setup.serve.error.image"))
     values = {"PORT": str(opts.port), "IMAGE": opts.image, "DOMAIN": domain}
-    unit = _fill(_serve_template("local-delegate.service.tmpl"), values).rstrip("\n")
+    # The unit gets the image when the script runs, so `LOCAL_DELEGATE_IMAGE` there wins.
+    unit = _fill(
+        _serve_template("local-delegate.service.tmpl"), {**values, "IMAGE": _RUNTIME_IMAGE}
+    ).rstrip("\n")
     if opts.tls == TLS_CADDY:
         tls_block = _fill(_serve_template("tls-caddy.sh.tmpl"), values).rstrip("\n")
         tls_name, join_url = "Caddy", f"https://{domain}"
@@ -711,7 +723,7 @@ def _read_join_key(opts: JoinOptions) -> str:
 
 def pair_check(base_url: str, key: str, opener: Opener | None = None) -> None:
     """One authenticated GET over TLS: 2xx pairs, 401/403 is a wrong key, else a failure."""
-    open_ = opener or urllib.request.build_opener().open
+    open_ = opener or urllib.request.build_opener(urllib.request.ProxyHandler({})).open
     req = urllib.request.Request(f"{base_url}/models", headers={"Authorization": f"Bearer {key}"})
     try:
         with open_(req, timeout=TIMEOUT_S) as resp:

@@ -9,6 +9,9 @@ umask 077
 ETC=/etc/local-delegate
 DATA=/var/lib/local-delegate
 IMAGE="${LOCAL_DELEGATE_IMAGE:-@@IMAGE@@}"
+case "$IMAGE" in
+  *[!A-Za-z0-9._/:@-]*) echo "LOCAL_DELEGATE_IMAGE: not an image name" >&2; exit 1 ;;
+esac
 PORT=@@PORT@@
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -58,6 +61,7 @@ chmod 600 "$ETC/config.yaml"
 cat > /etc/systemd/system/local-delegate.service <<'UNIT_EOF'
 @@UNIT@@
 UNIT_EOF
+sed -i "s|__LD_IMAGE__|$IMAGE|" /etc/systemd/system/local-delegate.service
 systemctl daemon-reload
 systemctl enable --now local-delegate.service
 
