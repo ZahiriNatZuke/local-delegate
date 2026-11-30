@@ -9270,6 +9270,40 @@ def _extract_object(raw: str) -> dict | None:
     return parsed if isinstance(parsed, dict) else None
 
 
+def _empty_source_keys(content: str, fields: list[str]) -> dict[str, str]:
+    """T42, REQ-004, #586: {field: key} of the fields whose name points at an EMPTY top-level key.
+
+    Only when the whole input is a JSON object. A field points at a key when its name is the key or
+    starts with it and an underscore (`comments_authors_and_gist` -> `comments`); the key is empty
+    when it holds `[]`, `""`, `null` or `{}`. What the program can read, the model is not asked: the
+    value of such a field is null, never the neighbouring text (the body of the PR).
+    """
+    try:
+        data = json.loads(content.lstrip(chr(0xFEFF) + " \t\r\n"))
+    except ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    empty = [
+        key.lower()
+        for key, value in data.items()
+        if key
+        and (value is None or (isinstance(value, (str, list, dict)) and not value))
+        or (key and isinstance(value, str) and not value.strip())
+    ]
+    found: dict[str, str] = {}
+    for name in dict.fromkeys(fields):
+        # A count of an empty list (`comments_count`) is the recount's: 0, not null.
+        if not isinstance(name, str) or name == _EXTRACT_META_KEY or _count_target(name):
+            continue
+        low = name.lower()
+        for key in empty:
+            if low == key or low.startswith(key + "_"):
+                found[name] = next(k for k in data if k.lower() == key)
+                break
+    return found
+
+
 def _extract_mismatches(
     raw: str, fields: list[str], kinds: Mapping[str, extract_schema.Kind]
 ) -> dict[str, dict[str, str]]:
@@ -9721,6 +9755,32 @@ def local_extract(
             if _extract_object(again) is not None:
                 raw, report = again, retry_report
                 truncated_calls = 1 if report.get("truncated_out") else 0
+        empty_source = _empty_source_keys(content, fields) if pieces == 1 else {}
+        if empty_source and not truncated_calls and (answer := _extract_object(raw)) is not None:
+            # T42, REQ-004, #586: a field of an empty key is null by program. The OTHER fields
+            # that stayed null get ONE retry that says which keys are empty and that the rest may
+            # be in other keys; what it brings fills them, and the empty-key fields stay null.
+            _normalize_extract_keys(answer, model_fields)
+            retry_fields = [
+                f for f in model_fields if answer.get(f) is None and f not in empty_source
+            ]
+            if retry_fields:
+                pending_rows = _DEFERRED_EVENTS.get()
+                first_row = len(pending_rows) - 1 if pending_rows else None
+                retry_report = {}
+                again = _single(
+                    single_user + extract_schema.empty_source_retry_message(empty_source),
+                    retry_report,
+                )
+                _fold_retried_row(first_row)
+                calls += 1
+                second = _extract_object(again)
+                if second is not None and not retry_report.get("truncated_out"):
+                    _normalize_extract_keys(second, model_fields)
+                    for f in retry_fields:
+                        if second.get(f) is not None:
+                            answer[f] = second[f]
+                    raw = json.dumps(answer, ensure_ascii=False)
     result = _strip_fences(raw)
 
     # `truncated`/`warning` significan desde B2c «salida truncada en un trozo» (REQ-010): la
@@ -9793,6 +9853,11 @@ def local_extract(
     for name, info in extract_schema.validate(data, kinds).items():
         data[name] = None
         type_mismatch.setdefault(name, info)
+    # T42, REQ-004, #586: a field of an empty key of the JSON input is null, whatever the model took
+    # from the neighbouring text.
+    empty_source_keys = _empty_source_keys(content, [f for f in fields if f not in location_fields])
+    for name in empty_source_keys:
+        data[name] = None
     # REQ-001/REQ-002: every location value is built here, from the index or the anchors; a
     # number the model wrote never reaches it.
     located: dict[str, dict] = {}
@@ -9941,6 +10006,14 @@ def local_extract(
         meta["polarity_flipped_keys"] = flipped
         late_notices.append(
             i18n.t("mcp.warning.extract_polarity_flipped_keys", fields=", ".join(flipped))
+        )
+    if empty_source_keys:
+        meta["empty_source_keys"] = empty_source_keys
+        late_notices.append(
+            i18n.t(
+                "mcp.warning.extract_empty_source_keys",
+                fields=", ".join(f"{name} ({key})" for name, key in empty_source_keys.items()),
+            )
         )
     if type_mismatch:
         # #692: an earlier warning keeps its exact text (#455).

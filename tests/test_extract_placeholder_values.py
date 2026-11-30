@@ -263,8 +263,8 @@ def test_an_omitted_count_is_filled_and_not_missing(backend, monkeypatch):
         ('{"data": {"comments": []}}', ["number_of_comments"], {"number_of_comments": 2}),
         # Two top-level keys match (`comment` and `comments`): ambiguous.
         ('{"comment": [], "comments": [1]}', ["comment_count"], {"comment_count": 7}),
-        # Not a count key.
-        ('{"comments": []}', ["comments_summary"], {"comments_summary": "algo"}),
+        # Not a count key (with an EMPTY `comments` it would be null: T42, REQ-004).
+        ('{"comments": [1]}', ["comments_summary"], {"comments_summary": "algo"}),
         # The model's count is right, as an int or a numeric string.
         ('{"comments": [1, 2]}', ["number_of_comments"], {"number_of_comments": 2}),
         ('{"comments": [1, 2]}', ["number_of_comments"], {"number_of_comments": "2"}),
@@ -360,3 +360,50 @@ def test_chunked_reduce_marker_is_replaced_by_a_chunk_value(backend):
     meta = data.pop("_local_delegate", {})
     assert "placeholder_keys" not in meta
     assert data == {"a": "ZZZ"}
+
+
+# --- T42, REQ-004: a field of an empty key of the input (#586) -----------------------------------
+
+
+def test_field_of_an_empty_key_is_null_and_warned(backend) -> None:
+    """The model copies the body into `comments_text`; the key `comments` is `[]`."""
+    calls, state = backend
+    body = json.loads(_PR_JSON)["body"]
+    state["answer"] = lambda call: _ok(json.dumps({"comments_text": body, "closes_issue": "101"}))
+    out = server.local_extract(text=_PR_JSON, fields=["comments_text", "closes_issue"])
+    data = out
+    assert data["comments_text"] is None
+    assert data["closes_issue"] == "101"
+    meta = data["_local_delegate"]
+    assert meta["empty_source_keys"] == {"comments_text": "comments"}
+    assert (
+        i18n.t("mcp.warning.extract_empty_source_keys", fields="comments_text (comments)")
+        in meta["warning"]
+    )
+    assert len(calls) == 1  # nothing else to retry: the other field has its value
+
+
+def test_other_null_field_gets_one_retry_with_the_empty_keys_note(backend) -> None:
+    calls, state = backend
+
+    def answer(call):
+        if "están vacías" in call["user"]:
+            return _ok(json.dumps({"comments_text": "x", "adjustments": "se ajustó el test"}))
+        return _ok(json.dumps({"comments_text": "x", "adjustments": None}))
+
+    state["answer"] = answer
+    data = server.local_extract(text=_PR_JSON, fields=["comments_text", "adjustments"])
+    assert len(calls) == 2
+    assert '"comments"' in calls[1]["user"] and "body" in calls[1]["user"]
+    assert data["adjustments"] == "se ajustó el test"
+    assert data["comments_text"] is None  # the retry does not fill an empty key's field
+
+
+def test_non_empty_key_and_plain_text_are_untouched(backend) -> None:
+    calls, state = backend
+    state["answer"] = lambda call: _ok(json.dumps({"reviews_summary": "ok"}))
+    full = json.dumps({"reviews": [{"body": "a"}]})
+    data = server.local_extract(text=full, fields=["reviews_summary"])
+    assert data["reviews_summary"] == "ok"
+    assert "_local_delegate" not in data
+    assert len(calls) == 1

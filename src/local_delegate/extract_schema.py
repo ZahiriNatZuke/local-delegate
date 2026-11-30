@@ -270,6 +270,16 @@ def retry_message(mismatches: Mapping[str, Mapping[str, str]]) -> str:
     )
 
 
+def empty_source_retry_message(empty_keys: Mapping[str, str]) -> str:
+    """The note of the one retry for the null fields (T42, REQ-004): which keys of the input are empty."""
+    keys = ", ".join(f'"{key}"' for key in dict.fromkeys(empty_keys.values()))
+    return (
+        f"\n\nEstas claves de la entrada están vacías: {keys}. Un campo que dependa solo de "
+        "ellas es null; el resto de los campos puede estar en otras claves (por ejemplo "
+        "`body`). Devuelve otra vez el objeto JSON completo."
+    )
+
+
 def output_budget(kinds: Mapping[str, Kind], index_sizes: Mapping[str, int] | None = None) -> int:
     """Output tokens for the fields of `kinds` (REQ-017), between 512 and 4096.
 

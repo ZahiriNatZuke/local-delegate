@@ -1301,6 +1301,12 @@
       "reason": "prompt del modelo local (reintento de tipos de `local_extract`, #692): lo lee el modelo, no una persona"
     },
     {
+      "file": "src/local_delegate/extract_schema.py",
+      "text": "\n\nEstas claves de la entrada están vacías: {}. Un campo que dependa solo de ellas es null; el resto de los campos puede estar en otras claves (por ejemplo `body`). Devuelve otra vez el objeto JSON completo.",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (reintento de campos con la fuente vacía de `local_extract`, #586): lo lee el modelo, no una persona"
+    },
+    {
       "file": "src/local_delegate/server.py",
       "text": " Las claves de ubicación ({fields}) son listas de objetos con \"name\", \"anchor\" y \"anchor_end\": en \"name\", qué es cada elemento (si hay catálogo, uno de sus nombres, copiado tal cual); en \"anchor\", un trozo copiado literal de una sola línea del contenido donde empieza el elemento, de código y no de un comentario; en \"anchor_end\", si hace falta, un trozo literal de su última línea. No escribas números de línea: los calcula el programa.",
       "kind": "verbatim",
