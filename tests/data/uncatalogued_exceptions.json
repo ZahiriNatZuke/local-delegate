@@ -1383,6 +1383,36 @@
       "text": "^\\W*(?:no\\s+(?:se\\s+(?:ha\\s+|han\\s+)?(?:proporcion|facilit|recibi|entreg|adjunt|incluy)\\w*|(?:hay|he\\s+recibido|recibí|veo|encuentro)\\b)[^.\\n]{0,60}(?:fragmento|texto|contenido|documento|secci[oó]n)|(?:el|este)\\s+(?:fragmento|texto|contenido)\\s+(?:est[aá]|viene|llega)\\s+vac[ií]o|no\\s+(?:text|fragment|content|document)\\b[^.\\n]{0,40}\\b(?:was|were|has been|have been)?\\s*(?:provided|given|supplied|received|included)|(?:there\\s+is|i\\s+(?:see|received))\\s+no\\s+(?:text|fragment|content))",
       "kind": "verbatim",
       "reason": "patrón: la queja del modelo cuando recibe un trozo vacío («no se ha proporcionado ningún fragmento», «no text was provided»), que se quita del resultado (REQ-003, #739); es dato de una expresión regular, nunca salida"
+    },
+    {
+      "file": "src/local_delegate/credential_store.py",
+      "text": "Flags",
+      "kind": "machine_name",
+      "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
+    },
+    {
+      "file": "src/local_delegate/credential_store.py",
+      "text": "Type",
+      "kind": "machine_name",
+      "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
+    },
+    {
+      "file": "src/local_delegate/credential_store.py",
+      "text": "Comment",
+      "kind": "machine_name",
+      "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
+    },
+    {
+      "file": "src/local_delegate/credential_store.py",
+      "text": "Persist",
+      "kind": "machine_name",
+      "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
+    },
+    {
+      "file": "src/local_delegate/credential_store.py",
+      "text": "Attributes",
+      "kind": "machine_name",
+      "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
     }
   ]
 }

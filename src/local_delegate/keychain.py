@@ -1,6 +1,10 @@
-"""Lectura de credenciales del Llavero de macOS (issue #409). Hoja: no importa nada del paquete.
+"""Lectura de credenciales del almacén del sistema (issue #409, REQ-030). Hoja: no importa nada del
+paquete al cargarse; fuera de macOS carga en diferido `credential_store`, otra hoja sin imports del
+paquete, así que tampoco hay ciclo.
 
-Es hoja a propósito: la usan `config` (para `auth_headers` y `web_auth_headers`) y `token_source`
+En macOS, el Llavero con `security` (abajo). En Windows y Linux, el Administrador de credenciales
+y `secret-tool`, por `credential_store` (REQ-030). El nombre del módulo es histórico: nació para el
+Llavero. Es hoja a propósito: la usan `config` (para `auth_headers` y `web_auth_headers`) y `token_source`
 (que importa `config`), y si viviera en cualquiera de los dos habría un ciclo de imports.
 
 `credential(valor_del_entorno, servicio)` aplica el orden común a todos los consumidores: primero
@@ -18,6 +22,7 @@ sola vez por proceso, también cuando no hay nada. El valor nunca se registra ni
 from __future__ import annotations
 
 import getpass
+import importlib
 import re
 import subprocess
 import sys
@@ -86,13 +91,28 @@ def _query(service: str) -> str | None:
 
 
 def read(service: str) -> str | None:
-    """El valor del servicio en el Llavero de macOS, o `None`. Una consulta por proceso."""
-    if not is_macos():
-        return None
+    """El valor del servicio en el almacén del sistema, o `None`. Una consulta por proceso.
+
+    macOS: el Llavero por `security`. Windows y Linux: `credential_store` (Administrador de
+    credenciales, `secret-tool`); sin almacén, `None`.
+    """
     with _LOCK:
         if service not in _CACHE:
-            _CACHE[service] = _query(service)
+            _CACHE[service] = _query(service) if is_macos() else _store_read(service)
         return _CACHE[service]
+
+
+def _store_read(service: str) -> str | None:
+    # Diferido y por nombre: `credential_store` es hoja (solo la biblioteca estándar), y cargarla
+    # aquí y no arriba mantiene esta hoja sin imports del paquete al cargarse.
+    store = importlib.import_module(f"{__package__}.credential_store")
+    return store.read(service)
+
+
+def forget(service: str) -> None:
+    """Olvida lo que la caché sabe de ``service``: quien acaba de escribir o borrar lo llama."""
+    with _LOCK:
+        _CACHE.pop(service, None)
 
 
 def credential(environment: str | None, service: str) -> tuple[str, str | None]:

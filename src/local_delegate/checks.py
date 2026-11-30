@@ -436,6 +436,17 @@ def _default_bridge_token() -> str:
     return token_source.web_token()
 
 
+def _default_plaintext_web_token() -> str | None:
+    """REQ-030: is the port token in plain text in `HKCU\\Environment`? Never the value.
+
+    `None` when it is not (or outside Windows); `"stored"` when the system store already has it
+    too, `"not_stored"` when the plain variable is the only copy.
+    """
+    if not token_source.registry_has(TOKEN_VAR):
+        return None
+    return "stored" if token_source.stored(TOKEN_VAR) else "not_stored"
+
+
 def _port_taken(host: str, port: int) -> bool:
     """True si alguien escucha en el puerto (sea o no nuestro daemon)."""
     try:
@@ -526,6 +537,11 @@ class Context:
     # The token the Desktop bridge would read (user variable in the registry, then the process).
     # Never printed: it only goes to `daemon_accepts_token`.
     bridge_token: Callable[[], str] = field(default_factory=lambda f=_default_bridge_token: f)
+    # REQ-030: whether the port token sits in plain text in the registry. Reads the registry and
+    # the credential store, never the network; the suite gives both an empty fake.
+    plaintext_web_token: Callable[[], str | None] = field(
+        default_factory=lambda f=_default_plaintext_web_token: f
+    )
     # The remote turn (PC+Mac, REQ-027): `(url, with_credential) -> verdict` of
     # `remote_turn.probe`. It asks this machine's daemon (with the port the suite points at its
     # rejecting server) or, with a backend on another machine, that machine's daemon.
@@ -1602,6 +1618,10 @@ def _probe_mcp_credential(ctx: Context) -> Result:
             )
     elif in_env:
         return Result(OK, i18n.t("doctor.probe.credential.in_env"))
+    elif token_source.read_keychain(token_source.KEYCHAIN_SERVICES[token_source.API_KEY_VARIABLE]):
+        # REQ-030: fuera de macOS la clave también puede salir del almacén del sistema
+        # (Administrador de credenciales, `secret-tool`), que ven todos los procesos del usuario.
+        return Result(OK, i18n.t("doctor.probe.credential.in_store"))
 
     entries: list[tuple[str, str]] = []
     entry = _claude_mcp_entry(ctx)
@@ -1678,6 +1698,28 @@ def _entry_auth(client: str, mode: str, credential: str | None) -> tuple:
 
 
 def _probe_mcp_daemon_auth(ctx: Context) -> Result:
+    """La puerta del daemon (abajo) y, encima, si su token está en claro en el registro (REQ-030).
+
+    El aviso del token en claro va aquí y no en un check propio: habla del mismo token, y se suma al
+    veredicto de la puerta sin taparlo. Un `ok` pasa a `warn`; un aviso existente lo conserva y
+    añade el texto.
+    """
+    result = _daemon_auth_verdict(ctx)
+    plaintext = ctx.plaintext_web_token()
+    if plaintext is None:
+        return result
+    note = i18n.t(f"doctor.probe.daemon_auth.plaintext_{plaintext}", variable=TOKEN_VAR)
+    readers = install.clients_reading_variable(ctx.home, TOKEN_VAR)
+    if readers:
+        clients = f" {i18n.t('doctor.and')} ".join(_client_name(client) for client in readers)
+        note += i18n.t("doctor.probe.daemon_auth.plaintext_readers", clients=clients)
+    hint = i18n.t("doctor.hint.plaintext_token")
+    status = WARN if result.status in (OK, UNKNOWN) else result.status
+    fix_hint = f"{result.fix_hint}; {hint}" if result.fix_hint else hint
+    return Result(status, f"{result.detail}; {note}", fix_hint)
+
+
+def _daemon_auth_verdict(ctx: Context) -> Result:
     """¿Podrán los clientes ENTRAR al puerto del daemon, si ese puerto exige token?
 
     Hermano de :func:`_probe_mcp_credential` un piso más arriba, y no un solapamiento: aquel mira

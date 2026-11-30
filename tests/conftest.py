@@ -146,6 +146,64 @@ def real_keychain_unreachable(monkeypatch):
     keychain._CACHE.clear()
 
 
+class MemoryCredentialStore:
+    """El almacén de credenciales de la suite (REQ-030): un dict, vacío en cada test."""
+
+    name = "memory"
+
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+
+    def read(self, service: str) -> str | None:
+        return self.values.get(service)
+
+    def write(self, service: str, value: str) -> None:
+        self.values[service] = value
+
+    def delete(self, service: str) -> bool:
+        return self.values.pop(service, None) is not None
+
+
+class _EmptyUserEnvironment:
+    """Un `winreg` sin variables de usuario: ningún test lee ni borra el `HKCU\\Environment` real."""
+
+    HKEY_CURRENT_USER = "HKCU"
+    KEY_SET_VALUE = 0x0002
+    REG_SZ = 1
+    REG_EXPAND_SZ = 2
+
+    @staticmethod
+    def OpenKey(*_args, **_kwargs):
+        raise FileNotFoundError("no such key")
+
+    @staticmethod
+    def ExpandEnvironmentStrings(value):
+        return value
+
+
+@pytest.fixture(autouse=True)
+def real_credential_store_unreachable(monkeypatch):
+    """Ningún test lee ni escribe el almacén real ni el registro real (REQ-030).
+
+    En Windows `keychain.read` llega al Administrador de credenciales y `install --web-token-env`
+    escribe en él: sin esto, la suite leería el token de esta máquina y guardaría uno generado.
+    Cada test tiene su almacén en memoria (`credential_store_memory`) y un registro vacío; los
+    tests del registro ponen su propio `winreg` encima.
+    """
+    from local_delegate import credential_store, token_source
+
+    store = MemoryCredentialStore()
+    monkeypatch.setattr(credential_store, "_override", store)
+    monkeypatch.setattr(token_source, "_winreg", lambda: _EmptyUserEnvironment)
+    yield store
+
+
+@pytest.fixture
+def credential_store_memory(real_credential_store_unreachable):
+    """El almacén en memoria de este test, para sembrarlo o mirar lo que se escribió."""
+    return real_credential_store_unreachable
+
+
 # --- T11: la consulta del CLI al daemon nunca llega al daemon real -----------------------------
 DEAD_PORT = pytest.StashKey[int]()
 CUT_DAEMON = pytest.StashKey["RejectingServer"]()

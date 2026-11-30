@@ -363,5 +363,10 @@
   "doctor.summary.ok": "Result: all set (scaffolding, services and tested versions).",
   "doctor.summary.warnings": "Result: {n} warning(s) — check {missing} and {warn} above.",
   "doctor.title": "local-delegate doctor — diagnosis of the scaffolding, the services and the local backend",
-  "doctor.probe.mcp_codex.direct_tools": ", direct tools without tool_search (omit_tools_from)"
+  "doctor.probe.mcp_codex.direct_tools": ", direct tools without tool_search (omit_tools_from)",
+  "doctor.probe.daemon_auth.plaintext_not_stored": "the port token is in plain text in HKCU\\Environment ({variable}) and not in the Credential Manager",
+  "doctor.probe.daemon_auth.plaintext_stored": "the port token is already in the Credential Manager, but still in plain text in HKCU\\Environment ({variable})",
+  "doctor.probe.daemon_auth.plaintext_readers": " ({clients} read it in their header: removing the variable would give them 401)",
+  "doctor.probe.credential.in_store": "the backend requires a credential and LOCAL_DELEGATE_API_KEY comes from the system credential store: graphical apps see it too",
+  "doctor.hint.plaintext_token": "local-delegate install --web-token-env copies it to the store, verifies it and removes the variable if no client reads it in its header"
 }

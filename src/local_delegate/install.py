@@ -3369,10 +3369,73 @@ def plan_install(opts: Options) -> list[Action]:
                     ),
                 )
             )
+    # REQ-030: the port token goes to the system credential store. Only with `--web-token-env` and
+    # only against the real HOME: the store and the registry belong to the machine, and a simulated
+    # HOME must never write a real secret or delete a real variable.
+    if "mcp" in opts.components and opts.web_token_env is True and _touches_credentials(opts.home):
+        actions.append(_credential_action(opts))
     # REQ-012: only when asked, and only on Windows (the CLI refuses the flag elsewhere).
     if opts.desktop and (opts.platform or sys.platform) == "win32":
         actions.append(_desktop_action(opts))
     return actions
+
+
+def _touches_credentials(home: Path) -> bool:
+    """The system store and the registry are only touched for the real HOME (REQ-030)."""
+    return not is_simulated_home(home)
+
+
+def clients_reading_variable(home: Path, variable: str) -> list[str]:
+    """The clients (`claude`, `codex`, `opencode`) whose HTTP entry expands ``variable`` in its
+    `Authorization` header. They read it from their own environment, so it cannot be deleted from
+    the user environment while any of them does."""
+    readers = []
+    for target in ("claude", "codex", "opencode"):
+        header = existing_header(home, target)
+        if header and re.search(rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])", header):
+            readers.append(target)
+    return readers
+
+
+# Outcomes of `token_source.ensure_web_token` that mean the token is NOT safely in the store.
+_CREDENTIAL_FAILURES = ("write_failed", "verify_failed")
+
+
+def _credential_action(opts: Options) -> Action:
+    """REQ-030: generate the port token if missing and keep it in the system store.
+
+    What is in plain text in `HKCU\\Environment` is copied and verified; the variable is deleted
+    only when no client reads it in its header. The token itself is never printed.
+    """
+    from . import credential_store, keychain, token_source
+
+    service = keychain.WEB_TOKEN_SERVICE
+    store_name = credential_store.backend_name() or "none"
+
+    def _run() -> str:
+        readers = clients_reading_variable(opts.home, WEB_TOKEN_VAR)
+        outcome = token_source.ensure_web_token(remove_plaintext=not readers)
+        text = t(
+            f"install.credential.{outcome}",
+            service=service,
+            store=t(f"install.credential.store.{store_name}"),
+            variable=WEB_TOKEN_VAR,
+        )
+        if outcome in _CREDENTIAL_FAILURES:
+            raise RuntimeError(text)
+        if readers and outcome != "unavailable":
+            names = ", ".join(t(f"install.credential.client.{client}") for client in readers)
+            text += t(
+                "install.credential.clients_read_variable", clients=names, variable=WEB_TOKEN_VAR
+            )
+        return text
+
+    detail = t(
+        "install.credential.plan",
+        store=t(f"install.credential.store.{store_name}"),
+        service=service,
+    )
+    return Action("credential", service, detail, _run)
 
 
 def _register_claude_mcp(opts: Options, entry: dict) -> str:

@@ -363,5 +363,10 @@
   "doctor.summary.ok": "Resultado: todo a punto (andamiaje, servicios y versiones probadas).",
   "doctor.summary.warnings": "Resultado: {n} aviso(s) — revisa {missing} y {warn} arriba.",
   "doctor.title": "local-delegate doctor — diagnóstico del andamiaje, los servicios y el backend local",
-  "doctor.probe.mcp_codex.direct_tools": ", tools directas sin tool_search (omit_tools_from)"
+  "doctor.probe.mcp_codex.direct_tools": ", tools directas sin tool_search (omit_tools_from)",
+  "doctor.probe.daemon_auth.plaintext_not_stored": "el token del puerto está en claro en HKCU\\Environment ({variable}) y no en el Administrador de credenciales",
+  "doctor.probe.daemon_auth.plaintext_stored": "el token del puerto ya está en el Administrador de credenciales, pero sigue en claro en HKCU\\Environment ({variable})",
+  "doctor.probe.daemon_auth.plaintext_readers": " (lo leen en su cabecera {clients}: borrar la variable les daría 401)",
+  "doctor.probe.credential.in_store": "el backend exige credencial y LOCAL_DELEGATE_API_KEY sale del almacén de credenciales del sistema: la ven también las apps gráficas",
+  "doctor.hint.plaintext_token": "local-delegate install --web-token-env lo copia al almacén, lo comprueba y borra la variable si ningún cliente la lee en su cabecera"
 }
