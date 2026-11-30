@@ -203,7 +203,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — arreglos puntuales con test
   - Estimación: 6 h
   - Depends on: T11, T42
-- [ ] T14 — Subcomandos `summarize`, `commit-msg` y `lint-summary` de la CLI (REQ-021)
+- [x] T14 — Subcomandos `summarize`, `commit-msg` y `lint-summary` de la CLI (REQ-021)
   - Files or modules: src/local_delegate/cli_tools.py, src/local_delegate/cli.py, src/local_delegate/resources/i18n/es/cli.json, src/local_delegate/resources/i18n/en/cli.json, tests/test_cli_tool_commands.py
   - Verification: tests/test_cli_tool_commands.py; `codex exec` con `!local-delegate summarize` en T29
   - Agente: Sonnet/medium — función nueva con forma clara
