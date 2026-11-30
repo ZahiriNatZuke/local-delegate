@@ -690,6 +690,18 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — interruptor entre procesos y turno común
   - Estimación: 4 h
   - Depends on: T46
+- [ ] T93 — Panel: un modelo que sirve a un rol (p. ej. `vision`) se muestra con ese rol, nunca «sin rol», también cuando el mismo modelo sirve a varios roles o a un rol con otro nombre de entrada en llama-swap (pedido de Yohan del 2026-11-30)
+  - Files or modules: src/local_delegate/web/metrics.py, src/local_delegate/web/ (vista de modelos), tests/
+  - Verification: test con una config de llama-swap donde un modelo sirve a `vision` (y otro caso con un modelo en dos roles): la API y la vista dan el rol; captura del panel en claro y oscuro con los modelos que salgan de T78
+  - Agente: Sonnet/medium — causa en el emparejamiento modelo → rol
+  - Estimación: 2 h
+  - Depends on: T78 (modelos nuevos definidos)
+- [ ] T94 — Panel: ajuste visual de la cola de delegaciones y casos borde de ancho (pedido de Yohan del 2026-11-30)
+  - Files or modules: src/local_delegate/web/ (plantilla, CSS y JS del panel), tests/ de UI (Playwright)
+  - Verification: con nombres de modelo largos, varias tools en curso y llamadas troceadas, la fila de la cola (tool, modelo, qué hace y tiempo a la derecha) no se corta ni se solapa; más ancho útil (todo el ancho o más que hoy) y responsive revisado en 3 anchos (móvil, portátil, monitor ancho); capturas en claro y oscuro antes/después; sin rediseño: mismo lenguaje visual (el panel es un dashboard, sin prosa)
+  - Agente: Sonnet/medium — ajuste de diseño acotado con capturas
+  - Estimación: 4 h
+  - Depends on: T93
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
   - Verification: antes de empezar se comprueba el canal de alta del directorio de plugins de Claude Code (si es un formulario con la cuenta de Yohan, pasa a T41 como «alta en el directorio de plugins»); cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` por un PR propio con CI en verde (`main` está protegido) solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)

@@ -264,3 +264,15 @@ La revisión T46 (H5) vio que los 30 s limitaban la ventana de adelantos y no la
 llamada adelantada. Yohan eligió «tope real de espera»: antes de dejar colarse a otra llamada se estima lo
 que le queda (mediana reciente de su tool) y, si la espera añadida pasaría de 30 s, no se adelanta. Lo
 implementa T92.
+
+## Pausa del 2026-11-30 y arreglos del panel (T93, T94)
+
+Yohan pidió pausar el plan tras T70 sin mezclar el PR (abierto y en verde) y seguir en otra sesión
+empezando por el laboratorio de modelos (T77 preparado, corridas en T78). Antes de correr, decidir qué
+candidatos: la propuesta es dejar fuera `code` (Inkling 2 Mini se midió el 2026-11-29) y probar
+Gemma 4 E4B y Ministral 3 8B en `mechanical`, Qwen3.8 27B y Nemotron 3.5 Lightning en `long` y Gemma
+4 12B en `vision` (provisional: 2 casos); unos 50 GiB y 2–3 h de GPU. Pendiente de su visto bueno.
+
+Tras definir los modelos, dos arreglos del panel que pidió: el modelo de `vision` aparece «sin rol»
+(T93) y la fila de la cola de delegaciones se corta con nombres largos y varias tools (T94: ajuste
+visual, más ancho útil y responsive, sin rediseño). Después, el resto del plan como estaba.
