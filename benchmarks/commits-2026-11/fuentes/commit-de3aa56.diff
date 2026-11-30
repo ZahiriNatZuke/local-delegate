@@ -1,0 +1,228 @@
+diff --git a/.github/workflows/vigilante-precios.yml b/.github/workflows/vigilante-precios.yml
+index 3a1c2974..ff88dc1e 100644
+--- a/.github/workflows/vigilante-precios.yml
++++ b/.github/workflows/vigilante-precios.yml
+@@ -14,8 +14,8 @@ name: Vigilante de precios
+ #   - `actions: write`: un PR abierto con GITHUB_TOKEN no dispara los workflows de `pull_request`,
+ #     así que el script lanza por `workflow_dispatch` `ci.yml` y `codeql.yml` sobre la rama.
+ #
+-# Entrada `ensayo`: fuerza un diff inocuo (`consultado` = hoy) en la rama `vigilante/ensayo`, con
+-# «[ensayo]» en el título. Sirve para probar el circuito entero en GitHub (T11); ese PR se cierra
++# Entrada `ensayo`: fuerza un diff inocuo (una marca `_ensayo` con el id del run, que no depende
++# de la fecha) en la rama `vigilante/ensayo`, con «[ensayo]» en el título. Sirve para probar el circuito entero en GitHub (T11); ese PR se cierra
+ # sin mezclar.
+ on:
+   schedule:
+diff --git a/.sdd/changes/coste-api-y-cuota/verification.md b/.sdd/changes/coste-api-y-cuota/verification.md
+index d1e247be..f419a8b5 100644
+--- a/.sdd/changes/coste-api-y-cuota/verification.md
++++ b/.sdd/changes/coste-api-y-cuota/verification.md
+@@ -1074,6 +1074,55 @@ Verificación: `ruff check` y `ruff format --check` limpios; `gitleaks dir` solo
+ `.venv` (ninguno del repo) y `gitleaks git` sobre `main..HEAD`, sin fugas; suite completa con el
+ cerrojo `pesado.sh`: **1746 passed, 2 skipped**.
+ 
++## T11 — Ensayo real del vigilante en GitHub (tras mezclar #232)
++
++Fecha: 2026-10-06, ~20:11 UTC. `main` en `8c2ff9b`. Prerrequisito cumplido: el usuario activó
++«Allow GitHub Actions to create and approve pull requests»; permisos por defecto de los workflows
++en `read`. 0 llamadas `local_*`: el MCP `local-delegate` estaba desconectado.
++
++### Primer intento: el ensayo no puede correr el mismo día en que se tocó la tabla
++
++- Lanzado con `gh workflow run vigilante-precios.yml -f ensayo=true` →
++  run [37524585928](https://github.com/ZahiriNatZuke/local-delegate/actions/runs/37524585928)
++  (primera ejecución del workflow en el repo).
++- **Job `limites`: verde**, `Límites: sin cambios.` Descargó y extrajo el artículo desde el runner
++  de GitHub sin error: el `User-Agent` también funciona desde fuera de esta PC. No abrió PR ni issue
++  (con cambios abriría un PR, `cuerpo_pr_limites`; no hay rama de aviso por issue).
++- **Job `precios`: rojo** en 1 s, con `FALLO: el ensayo no produce diff: \`consultado\` ya es hoy`
++  (`scripts/vigilante_precios.py:742`). La descarga y la extracción de la tabla pasaron (el fallo
++  es posterior a `comparar`, y no hubo ningún `AVISO` de modelos desaparecidos).
++- **Causa:** el diff forzado del ensayo es `consultado = hoy` (UTC), y `precios.json` del paquete
++  ya tiene `"consultado": "2026-10-06"`, la fecha de hoy, porque la tabla se midió y se mezcló hoy.
++  El guardia que evita un PR vacío funciona como se diseñó; lo que falla es la elección del diff
++  inocuo: **el ensayo no sirve el día en que se actualizó la tabla**. Defecto menor de diseño de
++  T3 (ningún test lo cubría: los tests del ensayo usan un `hoy` distinto de `consultado`).
++- **Sin restos:** no se creó la rama `vigilante/ensayo` (`gh api .../branches/vigilante%2Fensayo`
++  → 404) ni ningún PR.
++
++### Lo que queda sin comprobar
++
++Nada de REQ-025 llegó a ejercitarse: ni el PR «[ensayo]», ni la firma de los commits del bot, ni
++el lanzamiento de `ci.yml`/`codeql.yml` por `workflow_dispatch`, ni los seis checks del ruleset, ni
++la regla `code_scanning`, ni el comentario de PR bloqueado. **La incógnita [I] sigue abierta.**
++
++### Cómo seguir (sin tocar `main`, el ruleset ni los permisos)
++
++- **Opción A (sin código):** relanzar el mismo comando a partir de las 00:00 UTC del 2026-10-07
++  (20:00 en Cuba). Entonces `consultado` ≠ hoy y el diff existe.
++- **Opción B (arreglo pequeño, por PR):** que el ensayo fuerce un diff que no dependa de la fecha
++  (por ejemplo, otro valor de marca si `consultado` ya es hoy), con un test donde `hoy ==
++  consultado`. Evita que el ensayo vuelva a quedar inútil tras cada actualización de la tabla.
++
++Estado de T11: **no concluyente, bloqueada por el defecto del ensayo**; se repite con la opción A
++o tras la B. La ejecución programada (lunes 07:17 UTC) no se ve afectada: sin `ensayo`, solo abre
++PR si la página cambia.
++
++**Opción B aplicada** (rama `fix/vigilante-ensayo`): el ensayo ya no toca `consultado`; añade una
++marca `_ensayo` con el id del run (`GITHUB_RUN_ID`), que cambia en cada ejecución. Test
++`test_el_ensayo_tiene_diff_aunque_consultado_ya_sea_hoy` con la tabla real del paquete y
++`hoy == consultado`: falla con el código de `main` (`assert 1 == 0`) y con los mutantes «vuelve a
++forzar `consultado`» y «la marca sin id del run». T11 se repite tras mezclar ese PR.
++
+ ## Evidence
+ 
+ | Requirement | Check performed | Result | Evidence |
+diff --git a/scripts/vigilante_precios.py b/scripts/vigilante_precios.py
+index 6d01a444..d9906c1b 100644
+--- a/scripts/vigilante_precios.py
++++ b/scripts/vigilante_precios.py
+@@ -56,6 +56,8 @@ RAMA_BASE = "main"
+ RAMA_PRECIOS = "vigilante/precios"
+ RAMA_LIMITES = "vigilante/limites"
+ RAMA_ENSAYO = "vigilante/ensayo"
++# Clave que añade el ensayo a `precios.json`; con `_` delante, como `_nota`, no es un dato.
++CLAVE_ENSAYO = "_ensayo"
+ 
+ # Los dos workflows que contienen los checks que exige el ruleset `protect-main` (REQ-025).
+ WORKFLOWS_DE_CHECKS = ("ci.yml", "codeql.yml")
+@@ -384,7 +386,8 @@ def cuerpo_pr_precios(cambios: Cambios, *, ensayo: bool = False) -> str:
+         lineas += [
+             (
+                 "> **[ensayo]** PR de prueba del vigilante (T11 de `coste-api-y-cuota`): solo "
+-                "cambia `consultado`. **No mezclar**: se cierra sin mezclar y se borra la rama."
++                "añade la marca `_ensayo` a la tabla. **No mezclar**: se cierra sin mezclar y se "
++                "borra la rama."
+             ),
+             "",
+         ]
+@@ -717,8 +720,19 @@ def proponer(
+ # --- Trabajos ---------------------------------------------------------------------------------
+ 
+ 
++def marca_de_ensayo(id_run: str) -> str:
++    """El valor de `_ensayo`: distinto en cada run, para que el ensayo siempre tenga diff."""
++    return f"PR de prueba del vigilante (run {id_run or 'local'}): no mezclar"
++
++
+ def trabajo_precios(
+-    ctx: Contexto, html: str, raiz: Path, hoy: dt.date, *, ensayo: bool = False
++    ctx: Contexto,
++    html: str,
++    raiz: Path,
++    hoy: dt.date,
++    *,
++    ensayo: bool = False,
++    id_run: str = "",
+ ) -> int | None:
+     nueva = extraer_tabla_precios(html)
+     original = (raiz / RUTA_PRECIOS).read_text(encoding="utf-8")
+@@ -727,9 +741,11 @@ def trabajo_precios(
+     for mid in cambios.desaparecidos:
+         print(f"AVISO: {mid} ya no sale en la página; se queda en la tabla.")
+     if ensayo:
+-        # Un diff inocuo y forzado para probar el circuito entero en GitHub (T11).
+-        tabla = copy.deepcopy(paquete)
+-        tabla["consultado"] = hoy.isoformat()
++        # Un diff inocuo y forzado para probar el circuito entero en GitHub (T11). No toca
++        # `consultado` (REQ-010: fecha del último cambio real), que el día en que se mezcló la
++        # tabla ya vale hoy y no daría diff: añade una marca `_ensayo` con el id del run, que
++        # cambia en cada ejecución y que la carga de la tabla ignora como ignora `_nota`.
++        tabla = {CLAVE_ENSAYO: marca_de_ensayo(id_run), **copy.deepcopy(paquete)}
+         rama, titulo = RAMA_ENSAYO, "[ensayo] Vigilante de precios: prueba del circuito"
+     elif not cambios.hay_cambios:
+         print("Precios: sin cambios.")
+@@ -739,7 +755,7 @@ def trabajo_precios(
+         rama, titulo = RAMA_PRECIOS, "Vigilante de precios: la página oficial ha cambiado"
+     contenido = serializar_precios(tabla, original)
+     if contenido == original:
+-        raise ErrorDelVigilante("el ensayo no produce diff: `consultado` ya es hoy")
++        raise ErrorDelVigilante("la tabla propuesta es idéntica a la del paquete: no hay diff")
+     return proponer(
+         ctx,
+         rama,
+@@ -795,7 +811,14 @@ def main(
+             api = cliente_github(token)
+         ctx = Contexto(api=api, repo=repo, dormir=dormir, reloj=reloj)
+         if args.trabajo == "precios":
+-            trabajo_precios(ctx, bajar(URL_PRECIOS), raiz, hoy, ensayo=ensayo)
++            trabajo_precios(
++                ctx,
++                bajar(URL_PRECIOS),
++                raiz,
++                hoy,
++                ensayo=ensayo,
++                id_run=entorno.get("GITHUB_RUN_ID", "").strip(),
++            )
+         else:
+             trabajo_limites(ctx, bajar(URL_LIMITES), raiz)
+     except ErrorDelVigilante as exc:
+diff --git a/tests/test_vigilante.py b/tests/test_vigilante.py
+index c00b1599..51033997 100644
+--- a/tests/test_vigilante.py
++++ b/tests/test_vigilante.py
+@@ -502,7 +502,7 @@ def test_una_pagina_rota_termina_en_error_y_no_en_sin_cambios(raiz):
+     assert falso.llamadas == []
+ 
+ 
+-def test_el_ensayo_fuerza_un_diff_inocuo_en_su_rama(raiz):
++def _correr_ensayo(raiz, hoy, entorno_extra=None):
+     v = _v()
+     t = [1_790_000_000.0]
+     falso = FalsoGitHub(lambda: t[0])
+@@ -511,18 +511,50 @@ def test_el_ensayo_fuerza_un_diff_inocuo_en_su_rama(raiz):
+         ["precios"],
+         api=falso,
+         bajar=lambda _url: _pagina_precios(),
+-        hoy=HOY,
++        hoy=hoy,
+         dormir=lambda s: t.__setitem__(0, t[0] + s),
+         reloj=lambda: t[0],
+         raiz=raiz,
+-        entorno={"GITHUB_REPOSITORY": REPO, "VIGILANTE_ENSAYO": "true"},
++        entorno={"GITHUB_REPOSITORY": REPO, "VIGILANTE_ENSAYO": "true", **(entorno_extra or {})},
+     )
++    return codigo, falso
++
++
++def _tabla_escrita(falso):
++    cuerpo = falso.cuerpos[falso.llamadas.index(("PUT", RUTA_CONTENIDOS_PRECIOS))]
++    return json.loads(base64.b64decode(cuerpo["content"]))
++
++
++def test_el_ensayo_tiene_diff_aunque_consultado_ya_sea_hoy(raiz):
++    """T11: el día en que se mezcla la tabla, `consultado` ya es hoy y el ensayo abortaba.
++
++    Mutante «el ensayo vuelve a forzar `consultado` = hoy» → `codigo == 1` (sin diff).
++    Mutante «la marca no lleva el id del run» → falla el assert de la marca.
++    """
++    v = _v()
++    # La tabla real del paquete, con su formato: la de `raiz` (indent=2) siempre daría diff al
++    # reserializarla y el test no vería el fallo del run 37524585928.
++    real = (RAIZ / v.RUTA_PRECIOS).read_text(encoding="utf-8")
++    tabla = json.loads(real)
++    assert v.serializar_precios(tabla, real) == real, "guarda: sin cambios no hay diff"
++    (raiz / v.RUTA_PRECIOS).write_text(real, encoding="utf-8")
++    hoy = dt.date.fromisoformat(tabla["consultado"])
++    codigo, falso = _correr_ensayo(raiz, hoy, {"GITHUB_RUN_ID": "37524585928"})
++    assert codigo == 0
++    escrita = _tabla_escrita(falso)
++    marca = escrita.pop("_ensayo")
++    assert "37524585928" in marca
++    assert escrita == tabla  # la tabla no cambia: ni `consultado` ni ningún precio
++
++
++def test_el_ensayo_fuerza_un_diff_inocuo_en_su_rama(raiz):
++    v = _v()
++    codigo, falso = _correr_ensayo(raiz, HOY)
+     assert codigo == 0
+     pr = falso.cuerpos[falso.llamadas.index(("POST", f"/repos/{REPO}/pulls"))]
+     assert pr["head"] == "vigilante/ensayo" and pr["title"].startswith("[ensayo]")
+-    cuerpo = falso.cuerpos[falso.llamadas.index(("PUT", RUTA_CONTENIDOS_PRECIOS))]
+-    escrita = json.loads(base64.b64decode(cuerpo["content"]))
+-    assert escrita == {**PAQUETE, "consultado": HOY.isoformat()}
++    assert "No mezclar" in pr["body"]
++    assert _tabla_escrita(falso) == {"_ensayo": v.marca_de_ensayo(""), **PAQUETE}
+ 
+ 
+ def test_limites_cambiados_abren_su_pr(raiz):

@@ -1,0 +1,196 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index b6c01356..8a330ee1 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -30,7 +30,7 @@ jobs:
+   # Cada paso del navegador lleva su propio límite, y el job suma esos límites más un margen
+   # para el resto; `tests/test_ci_gate.py` lo ata.
+   lint:
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     timeout-minutes: 12
+     steps:
+       - uses: actions/checkout@v7
+@@ -138,7 +138,12 @@ jobs:
+       fail-fast: false
+       matrix:
+         os: [ubuntu-latest, windows-latest, macos-latest]
+-    runs-on: ${{ matrix.os }}
++    # `matrix.os` keeps the `ubuntu-latest` label because it names the check (`test (ubuntu-latest)`),
++    # which the `protect-main` ruleset requires and `scripts/ci_gate.py` expects by name; the Linux
++    # runner itself is pinned to ubuntu-26.04 so the image never changes under us when GitHub moves
++    # the `latest` label (actions/runner-images#14748). Not `matrix.include`: `tests/test_ci_gate.py`
++    # refuses it. macOS and Windows keep their `-latest` labels.
++    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-26.04' || matrix.os }}
+     timeout-minutes: 15
+     steps:
+       - uses: actions/checkout@v7
+@@ -203,7 +208,7 @@ jobs:
+   # panel con Playwright, que REQ-043 nombra expresamente y que con `CI=true` no puede saltarse.
+   # En Windows `LANG` no decide el idioma (REQ-018 mira la interfaz), así que solo Linux discrimina.
+   test-lang-es:
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     timeout-minutes: 15
+     env:
+       LANG: es_ES.UTF-8
+@@ -253,7 +258,7 @@ jobs:
+       fail-fast: false
+       matrix:
+         python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     timeout-minutes: 10
+     steps:
+       - uses: actions/checkout@v7
+@@ -285,7 +290,7 @@ jobs:
+   # caché limpia, y con una versión vieja cacheada este job pasaría siempre — sería un check
+   # incapaz de fallar.
+   install-smoke:
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     # El más holgado de los cuatro, y por una razón concreta: es el único que depende de PyPI
+     # en vivo, donde un índice lento es una espera legítima y no un cuelgue.
+     timeout-minutes: 10
+@@ -357,7 +362,8 @@ jobs:
+       fail-fast: false
+       matrix:
+         os: [ubuntu-latest, windows-latest, macos-latest]
+-    runs-on: ${{ matrix.os }}
++    # Same as `test`: the label names the check, the Linux runner is pinned to ubuntu-26.04.
++    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-26.04' || matrix.os }}
+     timeout-minutes: 15
+     defaults:
+       run:
+@@ -551,7 +557,7 @@ jobs:
+         run: uv run python scripts/check_plugin_install.py "$CLAUDE_BIN"
+ 
+   secrets:
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     timeout-minutes: 5
+     steps:
+       - uses: actions/checkout@v7
+@@ -584,7 +590,7 @@ jobs:
+   # `actions: read` es todo lo que pide, y solo lee: nunca cancela ni relanza nada. Concederle
+   # `actions: write` habría sido la otra vía, y se descartó por eso mismo.
+   ci-gate:
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     # Cubre cola + ejecución del job más lento, no solo su ejecución: el script espera hasta 25 min.
+     timeout-minutes: 30
+     permissions:
+diff --git a/.github/workflows/codeql.yml b/.github/workflows/codeql.yml
+index 7cbde446..aa281d0a 100644
+--- a/.github/workflows/codeql.yml
++++ b/.github/workflows/codeql.yml
+@@ -21,7 +21,7 @@ permissions:
+ jobs:
+   analyze:
+     name: Analyze (python)
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     timeout-minutes: 20
+     permissions:
+       contents: read
+diff --git a/.github/workflows/pages.yml b/.github/workflows/pages.yml
+index cd7ccc50..6d6f1365 100644
+--- a/.github/workflows/pages.yml
++++ b/.github/workflows/pages.yml
+@@ -24,7 +24,7 @@ concurrency:
+ 
+ jobs:
+   build:
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     steps:
+       - uses: actions/checkout@v7
+ 
+@@ -57,7 +57,7 @@ jobs:
+ 
+   deploy:
+     needs: build
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     # Solo este job recibe los permisos de escritura de Pages; el build corre sin ellos.
+     permissions:
+       pages: write
+diff --git a/.github/workflows/price-watcher.yml b/.github/workflows/price-watcher.yml
+index d5de9805..6e8b9a50 100644
+--- a/.github/workflows/price-watcher.yml
++++ b/.github/workflows/price-watcher.yml
+@@ -39,7 +39,7 @@ concurrency:
+ 
+ jobs:
+   prices:
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     # Cubre la espera a los checks del PR, que el script corta a los 45 min.
+     timeout-minutes: 60
+     steps:
+@@ -55,7 +55,7 @@ jobs:
+           WATCHER_DRY_RUN: ${{ inputs.dry_run }}
+ 
+   limits:
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     timeout-minutes: 60
+     steps:
+       - uses: actions/checkout@v7
+diff --git a/.github/workflows/publish.yml b/.github/workflows/publish.yml
+index 446c0154..8ab3c1c7 100644
+--- a/.github/workflows/publish.yml
++++ b/.github/workflows/publish.yml
+@@ -25,7 +25,7 @@ jobs:
+   # tienen que decir la misma versión. Olvidar el bump de server.json es el error clásico, y
+   # cuesta mucho más deshacerlo después de publicar en PyPI (donde no se puede sobreescribir).
+   check-version:
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     permissions:
+       contents: read
+     outputs:
+@@ -52,7 +52,7 @@ jobs:
+ 
+   pypi:
+     needs: check-version
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     environment: pypi
+     permissions:
+       contents: read
+@@ -97,7 +97,7 @@ jobs:
+ 
+   mcp-registry:
+     needs: [check-version, pypi]
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     permissions:
+       contents: read
+       id-token: write # necesario para `mcp-publisher login github-oidc`
+diff --git a/.github/workflows/vendor-audit.yml b/.github/workflows/vendor-audit.yml
+index d87efc55..6d589cd7 100644
+--- a/.github/workflows/vendor-audit.yml
++++ b/.github/workflows/vendor-audit.yml
+@@ -23,7 +23,7 @@ permissions:
+ 
+ jobs:
+   audit:
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     timeout-minutes: 10
+     steps:
+       - uses: actions/checkout@v7
+diff --git a/.github/workflows/wiki.yml b/.github/workflows/wiki.yml
+index e5ff3b3d..a1576c14 100644
+--- a/.github/workflows/wiki.yml
++++ b/.github/workflows/wiki.yml
+@@ -32,7 +32,7 @@ concurrency:
+ 
+ jobs:
+   sync:
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-26.04
+     steps:
+       - uses: actions/checkout@v7
+ 

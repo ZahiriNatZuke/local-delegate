@@ -1,0 +1,804 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index d0cb1ade..2647aee8 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,26 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
+ 
+ ## [Unreleased]
+ 
++### Removed
++- **El rol `fast` se retira (breaking).** No tenía carga real: sobre 164 registros del log de uso
++  —que cubre también las llamadas de otras máquinas que delegan en este backend— solo **5** eran de
++  su modelo, y **3 de esos 5 venían de un test de concurrencia**; los otros 2 fueron `local_delegate`
++  con `model` explícito, ambos de hace casi dos meses. Ninguna tool lo enrutaba: solo aparecía en la
++  lista de `local_status`, en la fila del panel y en una cadena de respaldo inalcanzable. Se va de
++  `ALLOWED_MODELS`, del catálogo de roles, de los topes por rol, de las cadenas y del panel.
++
++  **Qué notas si lo usabas.** Una llamada con `model="qwen35-2b"` (o el que tuvieras en
++  `LOCAL_DELEGATE_MODEL_FAST`) ahora responde `[local-delegate error] modelo inválido …` con la
++  lista de válidos, **sin gastar backend**; si tu cliente admite `elicitation`, se te pregunta antes
++  cuál usar. Los roles vigentes son `mechanical`, `long`, `code` y `vision`.
++
++### Added
++- **`doctor` avisa de las variables del rol retirado.** `LOCAL_DELEGATE_MODEL_FAST`,
++  `LOCAL_DELEGATE_MAX_CHARS_FAST` y `LOCAL_DELEGATE_FALLBACK_FAST` dejan de tener efecto, y una
++  variable que deja de hacer algo en silencio es justo el fallo mudo que este proyecto persigue: el
++  check `config.rol_retirado` las nombra una por una y dice qué quitar. No se rompe el arranque a
++  propósito — eso castigaría a quien actualiza con la variable puesta, que no hizo nada malo.
++
+ ## [0.29.0] - 2026-09-15
+ 
+ ### Fixed
+diff --git a/README.md b/README.md
+index bc80ae1e..d9d9102d 100644
+--- a/README.md
++++ b/README.md
+@@ -166,7 +166,6 @@ cámbialos por los de tu backend.
+ | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | Modelo para clasificar/extraer/resumen corto |
+ | `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | Modelo para documentos largos |
+ | `LOCAL_DELEGATE_MODEL_CODE` | `qwen36-35b-a3b` | Modelo para código |
+-| `LOCAL_DELEGATE_MODEL_FAST` | `qwen35-2b` | Modelo ultrarrápido / trivial |
+ | `LOCAL_DELEGATE_MODEL_VISION` | `gemma4-12b` | Modelo de visión para `local_describe_image` |
+ | `LOCAL_DELEGATE_MAX_IMAGE_MB` | `8` | Tope de tamaño de imagen para `local_describe_image` |
+ | `LOCAL_DELEGATE_LONG_INPUT_CHARS` | `6000` | Umbral mecánico↔largo |
+diff --git a/benchmarks/catalogo-2026-09/cases.json b/benchmarks/catalogo-2026-09/cases.json
+index 5a166e57..285a46b5 100644
+--- a/benchmarks/catalogo-2026-09/cases.json
++++ b/benchmarks/catalogo-2026-09/cases.json
+@@ -7,14 +7,12 @@
+       "mechanical": "gemma3-4b",
+       "long": "gemma4-26b-a4b",
+       "code": "qwen36-35b-a3b",
+-      "fast": "qwen35-2b",
+       "vision": "gemma4-12b"
+     },
+     "max_chars": {
+       "mechanical": 20000,
+       "long": 48000,
+       "code": 20000,
+-      "fast": 12000,
+       "vision": 20000
+     }
+   },
+diff --git a/docs/recipes/llama-swap-blackwell.md b/docs/recipes/llama-swap-blackwell.md
+index 60bfdd0f..40c3fd00 100644
+--- a/docs/recipes/llama-swap-blackwell.md
++++ b/docs/recipes/llama-swap-blackwell.md
+@@ -23,7 +23,6 @@ VRAM real medida (ctx 8k, incluye ~1,5 GB de Windows): `gemma3-4b` ~4,8 GB · `l
+ | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | Gemma 3 4B Q4_K_M |
+ | `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | Gemma 4 26B-A4B (MoE, con `-ncmoe`) |
+ | `LOCAL_DELEGATE_MODEL_CODE` | `qwen36-35b-a3b` | Qwen3.6 35B-A3B (MoE, con `-ncmoe`) |
+-| `LOCAL_DELEGATE_MODEL_FAST` | `qwen35-2b` | Qwen ~2B Q4_K_M |
+ | `LOCAL_DELEGATE_MODEL_VISION` | `gemma4-12b` | Gemma 4 12B |
+ 
+ Son los defaults del paquete desde la 0.28.0: con estos ids no necesitas configurar nada.
+diff --git a/docs/recipes/ollama.md b/docs/recipes/ollama.md
+index 3a22ed0b..2f8f7b98 100644
+--- a/docs/recipes/ollama.md
++++ b/docs/recipes/ollama.md
+@@ -25,8 +25,7 @@ Apunta el endpoint a Ollama y mapea los roles a los nombres de modelo de Ollama:
+         "LOCAL_DELEGATE_BASE_URL": "http://127.0.0.1:11434/v1",
+         "LOCAL_DELEGATE_MODEL_MECHANICAL": "gemma3:4b",
+         "LOCAL_DELEGATE_MODEL_LONG": "llama3.1",
+-        "LOCAL_DELEGATE_MODEL_CODE": "qwen2.5-coder:14b",
+-        "LOCAL_DELEGATE_MODEL_FAST": "gemma3:4b"
++        "LOCAL_DELEGATE_MODEL_CODE": "qwen2.5-coder:14b"
+       }
+     }
+   }
+diff --git a/docs/wiki/Configuration.md b/docs/wiki/Configuration.md
+index ce79e10f..c88bd5f1 100644
+--- a/docs/wiki/Configuration.md
++++ b/docs/wiki/Configuration.md
+@@ -33,7 +33,6 @@ RAM van más rápidos, pero Windows desaloja al residente de la VRAM para hacerl
+ | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | clasificar, extraer, resumen corto |
+ | `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | documentos largos |
+ | `LOCAL_DELEGATE_MODEL_CODE` | `qwen36-35b-a3b` | código |
+-| `LOCAL_DELEGATE_MODEL_FAST` | `qwen35-2b` | ultrarrápido / trivial |
+ | `LOCAL_DELEGATE_MODEL_VISION` | `gemma4-12b` | visión (imagen→texto, `local_describe_image`) |
+ | `LOCAL_DELEGATE_LONG_INPUT_CHARS` | `6000` | umbral mecánico↔largo |
+ | `LOCAL_DELEGATE_MAX_CHARS_MECHANICAL` / `_LONG` / `_CODE` / `_FAST` | `20000` / `48000` / `20000` / `12000` | tope de chars de entrada **por rol** |
+@@ -67,9 +66,8 @@ una variable nombra algo que no existe.
+ | `LOCAL_DELEGATE_FALLBACK_CODE` | `residente,long` | cadena del rol de código |
+ | `LOCAL_DELEGATE_FALLBACK_LONG` | `residente,code` | cadena del rol largo |
+ | `LOCAL_DELEGATE_FALLBACK_MECHANICAL` | `long` | cadena del rol mecánico |
+-| `LOCAL_DELEGATE_FALLBACK_FAST` | `residente,long` | cadena del rol rápido (hoy ninguna tool enruta a él) |
+ 
+-> **Cómo se escribe una cadena:** roles (`mechanical`, `long`, `code`, `fast`, `residente`) o ids del
++> **Cómo se escribe una cadena:** roles (`mechanical`, `long`, `code`, `residente`) o ids del
+ > catálogo, separados por comas y en orden. Lo repetido y el propio modelo del rol se quitan solos;
+ > lo que no sea ni rol ni modelo del catálogo se ignora. **`none` desactiva** el respaldo de ese rol:
+ > una variable vacía también, pero en Windows fijarla a vacío la borra y el rol volvería a su cadena
+diff --git a/docs/wiki/Integration-install.md b/docs/wiki/Integration-install.md
+index d80408d2..5791f278 100644
+--- a/docs/wiki/Integration-install.md
++++ b/docs/wiki/Integration-install.md
+@@ -173,7 +173,7 @@ legítimos (el CLI fuera del PATH si se instaló con `uvx`, o un cliente que no
+ 
+ Reinicia el cliente. Verifica con:
+ 
+-- `local-delegate doctor` → comprueba de una vez las diecinueve piezas (ver abajo), incluidos el
++- `local-delegate doctor` → comprueba de una vez las veinte piezas (ver abajo), incluidos el
+   daemon y el backend, que el reporte de `install` no mira a propósito.
+ - `local_status` → backend, catálogo y si el cómputo es local o remoto.
+ - Un prompt tipo "resume este archivo en cinco viñetas" → debe aparecer la sugerencia del hook.
+@@ -198,6 +198,7 @@ local-delegate doctor --home /tmp/x  # diagnostica contra un HOME simulado (solo
+ | Entorno | versión publicada | la instalada vs la última en PyPI, para que una instalación vieja no pase el diagnóstico en silencio |
+ | Entorno | clientes | si existen `~/.claude`, `~/.codex` y `~/.config/opencode` |
+ | Entorno | clientes MCP observados | con qué clientes se ha **hablado** de verdad: versión, revisión de protocolo negociada y si declaran `elicitation` (o sea, si las tools pueden preguntarles en vez de fallar). Sale de `clients.jsonl`, en `LOG_DIR`, y es **informativo**: nunca sube el exit code |
++| Entorno | rol rápido retirado | si `LOCAL_DELEGATE_MODEL_FAST`, `LOCAL_DELEGATE_MAX_CHARS_FAST` o `LOCAL_DELEGATE_FALLBACK_FAST` siguen en el entorno. El rol `fast` se retiró en la 0.30.0 —no lo enrutaba ninguna tool— y esas variables ya no tienen efecto: sin este aviso, quien las tuviera puestas seguiría creyendo que configuran algo |
+ | Entorno | cadenas de respaldo | que cada `LOCAL_DELEGATE_FALLBACK_<ROL>` nombre solo roles o modelos del catálogo de texto —lo que no, se ignora al delegar y un rol se queda sin el respaldo que creías— y de qué modelo sale el residente: del grupo `persistent` de llama-swap o, si no se puede leer, del rol mecánico |
+ | Andamiaje | hooks copiados | los scripts en `~/.claude/hooks/local-delegate/` |
+ | Andamiaje | hooks huérfanos | scripts nuestros sueltos en `~/.claude/hooks/` que dejó una instalación anterior; `install` los retira |
+diff --git a/scripts/construir_corpus.py b/scripts/construir_corpus.py
+index e5be7cb4..6b07840b 100755
+--- a/scripts/construir_corpus.py
++++ b/scripts/construir_corpus.py
+@@ -705,7 +705,6 @@ def roles_de_produccion() -> dict[str, str]:
+         config.MODEL_MECHANICAL: "mechanical",
+         config.MODEL_LONG: "long",
+         config.MODEL_CODE: "code",
+-        config.MODEL_FAST: "fast",
+         config.MODEL_VISION: "vision",
+     }
+ 
+diff --git a/src/local_delegate/benchmark.py b/src/local_delegate/benchmark.py
+index f1e8586c..9349e200 100644
+--- a/src/local_delegate/benchmark.py
++++ b/src/local_delegate/benchmark.py
+@@ -49,7 +49,7 @@ _TRACKED_METRICS = {
+ # --- Corpus v2: tareas reales con fuentes congeladas (protocolo-f2.md §4.6) ----------------------
+ 
+ _CORPUS_KINDS = {"calidad", "techo"}
+-_CORPUS_ROLES = {"fast", "mechanical", "long", "code", "vision"}
++_CORPUS_ROLES = {"mechanical", "long", "code", "vision"}
+ _CORPUS_PROCEDENCIAS = {"congelado", "generado", "reconstruido", "inventado"}
+ _CORPUS_MEDIA = {"texto", "imagen"}
+ 
+@@ -987,7 +987,7 @@ _IMAGE_MIME = {
+     ".webp": "image/webp",
+     ".gif": "image/gif",
+ }
+-_ROLES = ("fast", "mechanical", "long", "code", "vision")
++_ROLES = ("mechanical", "long", "code", "vision")
+ 
+ 
+ def reasoning_kwargs(effort: str | None) -> dict[str, Any] | None:
+diff --git a/src/local_delegate/cadenas.py b/src/local_delegate/cadenas.py
+index b7733e5d..c92c68f8 100644
+--- a/src/local_delegate/cadenas.py
++++ b/src/local_delegate/cadenas.py
+@@ -9,10 +9,12 @@ en memoria y no obliga a cargar nada:
+ 
+ - código   -> residente -> largo
+ - largo    -> residente -> código
+-- rápido   -> residente -> largo   (inalcanzable hoy: ninguna tool enruta a `fast`)
+ - mecánico -> largo
+ - visión   -> ninguna
+ 
++El rol `rápido` tenía su fila —`rápido -> residente -> largo`— y era **inalcanzable**, porque
++ninguna tool enrutaba a él. Se retiró entero en la 0.30.0; ver `config.VARIABLES_ROL_RETIRADO`.
++
+ Al resolver se quitan los repetidos y el propio modelo principal, y lo que no sea un rol ni un modelo
+ del catálogo de texto se ignora (y `doctor` lo avisa). Este módulo solo resuelve: qué candidato es
+ válido para una petición concreta (tamaño, enfriamiento) y el salto en sí son de la tarea 28.
+@@ -25,7 +27,7 @@ from pathlib import Path
+ 
+ from . import config
+ 
+-ROLES_DE_TEXTO = ("mechanical", "long", "code", "fast")
++ROLES_DE_TEXTO = ("mechanical", "long", "code")
+ RESIDENTE = "residente"
+ _NOMBRES_DEL_RESIDENTE = {"residente", "resident"}
+ #: Valores de una variable que desactivan el respaldo del rol. `none` existe porque en Windows fijar
+@@ -35,7 +37,6 @@ _SIN_RESPALDO = {"", "none"}
+ CADENAS_POR_DEFECTO: dict[str, tuple[str, ...]] = {
+     "code": (RESIDENTE, "long"),
+     "long": (RESIDENTE, "code"),
+-    "fast": (RESIDENTE, "long"),
+     "mechanical": ("long",),
+ }
+ 
+diff --git a/src/local_delegate/checks.py b/src/local_delegate/checks.py
+index 8687b3f9..9e1bb500 100644
+--- a/src/local_delegate/checks.py
++++ b/src/local_delegate/checks.py
+@@ -2,7 +2,7 @@
+ 
+ Antes de este módulo cada subcomando sabía un pedazo del sistema: ``doctor`` solo miraba el
+ backend, ``install`` escribía sin verificar y nadie miraba el daemon. Aquí vive **una sola
+-definición de «estar a punto»**: los diecinueve elementos del andamiaje, cada uno con un ``probe``
++definición de «estar a punto»**: los veinte elementos del andamiaje, cada uno con un ``probe``
+ que responde en qué estado está.
+ 
+ Tres reglas ordenan el módulo:
+@@ -12,7 +12,7 @@ Tres reglas ordenan el módulo:
+ 2. **Lo que no se pudo comprobar es ``unknown``, nunca ``missing``.** Un cliente que no está
+    instalado o un fichero ilegible por permisos no significan «falta»: si se reportaran así,
+    un ``fix`` posterior sobrescribiría configuración ajena.
+-3. **Es una lista, no un framework.** Diecinueve checks son una tupla de objetos con una función;
++3. **Es una lista, no un framework.** Veinte checks son una tupla de objetos con una función;
+    no hay registro dinámico, ni entry points, ni herencia. Si hiciera falta algo de eso, el
+    diseño se revisa antes de seguir.
+ 
+@@ -1148,7 +1148,7 @@ def _probe_fallback(ctx: Context) -> Result:
+         return Result(
+             WARN,
+             "; ".join(avisos) + ": no son roles ni modelos del catálogo, y se ignoran",
+-            "usa roles (mechanical, long, code, fast, residente) o ids del catálogo de texto",
++            "usa roles (mechanical, long, code, residente) o ids del catálogo de texto",
+         )
+     if not configuracion.FALLBACK:
+         return Result(OK, "respaldo apagado (LOCAL_DELEGATE_FALLBACK)")
+@@ -1156,8 +1156,31 @@ def _probe_fallback(ctx: Context) -> Result:
+     return Result(OK, f"cadenas válidas; residente {modelo} ({origen})")
+ 
+ 
++def _probe_rol_retirado(ctx: Context) -> Result:
++    """Variables del rol `fast`, retirado en la 0.30.0, que siguen puestas y ya no hacen nada.
++
++    Retirar algo tiene dos mitades y la segunda se olvida siempre: quitar el código es fácil, y
++    quien tenía `LOCAL_DELEGATE_MODEL_FAST` en su entorno se queda creyendo que configura un modelo
++    que ya no existe. Pedir ese modelo por `model=` da un error claro solo — sale de
++    `ALLOWED_MODELS`—; la variable, en cambio, no fallaría nunca. De ahí este aviso.
++
++    Mira el entorno y nada más, así que vive en `entorno`: no sale a la red ni toca ficheros.
++    """
++    from . import config as configuracion
++
++    puestas = [n for n, valor in configuracion.VARIABLES_ROL_RETIRADO.items() if valor is not None]
++    if not puestas:
++        return Result(OK, "sin variables del rol rápido, retirado en la 0.30.0")
++    return Result(
++        WARN,
++        f"{', '.join(puestas)}: el rol rápido se retiró en la 0.30.0 y estas variables ya no "
++        "tienen efecto",
++        "quítalas del entorno; los roles vigentes son mechanical, long, code y vision",
++    )
++
++
+ # --- El registro --------------------------------------------------------------
+-# Diecinueve elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse solo,
++# Veinte elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse solo,
+ # el problema no sería el registro sino el diseño.
+ #
+ # El número se dice en cinco sitios de este módulo y llegó a decir «once» con doce checks ya
+@@ -1170,6 +1193,7 @@ CHECKS: tuple[Check, ...] = (
+     Check("client.presence", "entorno", "clientes", _probe_clients),
+     Check("client.observed", "entorno", "clientes MCP observados", _probe_clients_observed),
+     Check("config.fallback", "entorno", "cadenas de respaldo", _probe_fallback),
++    Check("config.rol_retirado", "entorno", "rol rápido retirado", _probe_rol_retirado),
+     Check("scaffold.hook_files", "andamiaje", "hooks copiados", _probe_hook_files),
+     Check("scaffold.hook_orphans", "andamiaje", "hooks huérfanos", _probe_hook_orphans),
+     Check("scaffold.hook_settings", "andamiaje", "hooks registrados", _probe_hook_settings),
+@@ -1195,7 +1219,7 @@ CHECKS: tuple[Check, ...] = (
+ 
+ 
+ def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tuple[Check, Result]]:
+-    """Corre los diecinueve probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
++    """Corre los veinte probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
+ 
+     Con ``groups`` se corren solo los de esos grupos, en el mismo orden del registro. Lo pide
+     ``install``: su reporte final habla del andamiaje que acaba de escribir, y correr también
+@@ -1209,7 +1233,7 @@ def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tupl
+             continue
+         try:
+             result = check.probe(ctx)
+-        except Exception as exc:  # un check roto no debe impedir ver los otros dieciocho
++        except Exception as exc:  # un check roto no debe impedir ver los otros diecinueve
+             result = Result(UNKNOWN, f"la comprobación falló: {exc}")
+         results.append((check, result))
+     return results
+diff --git a/src/local_delegate/config.py b/src/local_delegate/config.py
+index 7c288fd9..1a8ebd66 100644
+--- a/src/local_delegate/config.py
++++ b/src/local_delegate/config.py
+@@ -200,11 +200,26 @@ MODEL_MECHANICAL = _env(
+ # Defectos de largo, código y visión: los ganadores de la medición de F2 (P-16, 2026-09-15).
+ MODEL_LONG = _env("LOCAL_DELEGATE_MODEL_LONG", "gemma4-26b-a4b")  # documentos largos (ctx amplio)
+ MODEL_CODE = _env("LOCAL_DELEGATE_MODEL_CODE", "qwen36-35b-a3b")  # código / boilerplate
+-MODEL_FAST = _env("LOCAL_DELEGATE_MODEL_FAST", "qwen35-2b")  # ultrarrápido / trivial
+ # Rol de visión (imagen->texto). Fuera de ALLOWED_MODELS a propósito: ese set es para el
+ # escape genérico local_delegate (texto->texto puro), que no arma payload multimodal.
+ MODEL_VISION = _env("LOCAL_DELEGATE_MODEL_VISION", "gemma4-12b")
+-ALLOWED_MODELS: set[str] = {MODEL_MECHANICAL, MODEL_LONG, MODEL_CODE, MODEL_FAST}
++ALLOWED_MODELS: set[str] = {MODEL_MECHANICAL, MODEL_LONG, MODEL_CODE}
++
++# --- El rol `fast`, RETIRADO en la 0.30.0 ------------------------------------
++# No tenía carga: 5 registros en 164 del log de uso, 3 de ellos de un test de concurrencia, y
++# ninguna tool lo enrutaba. Sus tres variables se siguen **leyendo** —por la puerta registrada, así
++# que constan en el inventario y la suite las sigue aislando— pero ya no tienen efecto. Se leen para
++# poder AVISAR: borrarlas sin más las habría vuelto mudas, que es justo el fallo que este repo
++# persigue. El aviso lo da `doctor` (`config.rol_retirado`) y no una excepción al arrancar: romper
++# el arranque castigaría a quien actualiza con la variable puesta, que no hizo nada malo.
++VARIABLES_ROL_RETIRADO: dict[str, str | None] = {
++    nombre: _leer(nombre)
++    for nombre in (
++        "LOCAL_DELEGATE_MODEL_FAST",
++        "LOCAL_DELEGATE_MAX_CHARS_FAST",
++        "LOCAL_DELEGATE_FALLBACK_FAST",
++    )
++}
+ 
+ # Umbral para elegir el modelo "largo" vs "mecánico" en tools que enrutan por tamaño.
+ LONG_INPUT_CHARS = _env_int("LOCAL_DELEGATE_LONG_INPUT_CHARS", 6000)
+@@ -217,7 +232,6 @@ MAX_CHARS_POR_ROL: dict[str, int] = {
+     "mechanical": _env_int("LOCAL_DELEGATE_MAX_CHARS_MECHANICAL", 20000),
+     "long": _env_int("LOCAL_DELEGATE_MAX_CHARS_LONG", 48000),
+     "code": _env_int("LOCAL_DELEGATE_MAX_CHARS_CODE", 20000),
+-    "fast": _env_int("LOCAL_DELEGATE_MAX_CHARS_FAST", 12000),
+ }
+ 
+ 
+@@ -227,7 +241,6 @@ def modelos_por_rol() -> dict[str, str]:
+         "mechanical": MODEL_MECHANICAL,
+         "long": MODEL_LONG,
+         "code": MODEL_CODE,
+-        "fast": MODEL_FAST,
+     }
+ 
+ 
+@@ -262,10 +275,9 @@ COOLDOWN_MAX_S = max(COOLDOWN_S, _env_float("LOCAL_DELEGATE_COOLDOWN_MAX_S", 900
+ FALLBACK = _env_flag("LOCAL_DELEGATE_FALLBACK", True)
+ FALLBACK_MAX_HOPS = max(0, _env_int("LOCAL_DELEGATE_FALLBACK_MAX_HOPS", 2))
+ #: Cadena sobrescrita por rol: `None` es la de la spec; `""` o `none` desactivan el respaldo de ese
+-#: rol; si no, roles (`mechanical`, `long`, `code`, `fast`, `residente`) o ids separados por comas.
++#: rol; si no, roles (`mechanical`, `long`, `code`, `residente`) o ids separados por comas.
+ FALLBACK_CHAINS: dict[str, str | None] = {
+-    rol: _leer(f"LOCAL_DELEGATE_FALLBACK_{rol.upper()}")
+-    for rol in ("mechanical", "long", "code", "fast")
++    rol: _leer(f"LOCAL_DELEGATE_FALLBACK_{rol.upper()}") for rol in ("mechanical", "long", "code")
+ }
+ 
+ 
+diff --git a/src/local_delegate/server.py b/src/local_delegate/server.py
+index 3c3cea6b..84b370e5 100644
+--- a/src/local_delegate/server.py
++++ b/src/local_delegate/server.py
+@@ -2773,7 +2773,6 @@ def local_status() -> str:
+         ("mechanical", config.MODEL_MECHANICAL),
+         ("long", config.MODEL_LONG),
+         ("code", config.MODEL_CODE),
+-        ("fast", config.MODEL_FAST),
+     ):
+         lines.append(f"  {role}: {model} (max_chars={config.max_chars_for_role(role)})")
+     lines.append(f"  vision: {config.MODEL_VISION} (max_image_mb={config.MAX_IMAGE_MB})")
+diff --git a/src/local_delegate/web/metrics.py b/src/local_delegate/web/metrics.py
+index e792dda9..bdf9cb85 100644
+--- a/src/local_delegate/web/metrics.py
++++ b/src/local_delegate/web/metrics.py
+@@ -648,7 +648,6 @@ def status():
+         {"role": "mechanical", "label": "mecánico", "model": config.MODEL_MECHANICAL},
+         {"role": "long", "label": "largo", "model": config.MODEL_LONG},
+         {"role": "code", "label": "código", "model": config.MODEL_CODE},
+-        {"role": "fast", "label": "rápido", "model": config.MODEL_FAST},
+         {"role": "vision", "label": "visión", "model": config.MODEL_VISION},
+     ]
+     tools: list[dict] = []
+diff --git a/tests/test_cadenas.py b/tests/test_cadenas.py
+index 761bb199..4b151c45 100644
+--- a/tests/test_cadenas.py
++++ b/tests/test_cadenas.py
+@@ -9,7 +9,6 @@ es la configuración de esa máquina o la spec, no este código.
+ Defectos (REQ-004), con «residente» = el modelo del grupo `persistent` de llama-swap, o el mecánico:
+ - código  -> residente -> largo
+ - largo   -> residente -> código
+-- rápido  -> residente -> largo   (inalcanzable: ninguna tool enruta a `fast`; ver el último bloque)
+ - mecánico -> largo
+ - visión  -> ninguna
+ """
+@@ -19,13 +18,15 @@ from __future__ import annotations
+ import re
+ from pathlib import Path
+ 
+-from local_delegate import cadenas, checks, config, server
++from local_delegate import cadenas, checks, config
+ from local_delegate import llamaswap_config as lc
+ 
+ MECANICO = "gemma3-4b"
+ LARGO = "gemma4-26b-a4b"
+ CODIGO = "qwen36-35b-a3b"
+-RAPIDO = "qwen35-2b"
++#: El modelo del rol `fast`, retirado en la 0.30.0. Se conserva como caso de «esto ya NO está en el
++#: catálogo», que es exactamente lo que pasó a ser.
++RETIRADO = "qwen35-2b"
+ 
+ 
+ def _config_llamaswap(tmp_path: Path, grupos: dict) -> Path:
+@@ -41,7 +42,6 @@ def test_las_cadenas_por_defecto_son_las_de_la_spec(recargar_config):
+     recargar_config()
+     assert cadenas.resolver("code").modelos == (MECANICO, LARGO)
+     assert cadenas.resolver("long").modelos == (MECANICO, CODIGO)
+-    assert cadenas.resolver("fast").modelos == (MECANICO, LARGO)
+     assert cadenas.resolver("mechanical").modelos == (LARGO,)
+ 
+ 
+@@ -67,30 +67,34 @@ def test_el_residente_sale_del_grupo_persistent(recargar_config, monkeypatch, tm
+     ruta = _config_llamaswap(
+         tmp_path,
+         {
+-            "swap": {"swap": True, "members": [LARGO, CODIGO]},
+-            "residente": {"persistent": True, "members": [RAPIDO]},
++            "swap": {"swap": True, "members": [MECANICO, CODIGO]},
++            "residente": {"persistent": True, "members": [LARGO]},
+         },
+     )
+     monkeypatch.setenv("LLAMASWAP_CONFIG", str(ruta))
+     modelo, origen = cadenas.residente()
+-    assert modelo == RAPIDO
++    assert modelo == LARGO
+     assert "persistent" in origen and "residente" in origen
+-    assert cadenas.resolver("code").modelos == (RAPIDO, LARGO), "el primer salto va al residente"
++    # Discrimina de verdad: por defecto la cadena de `code` es (MECANICO, LARGO). Con el residente
++    # en LARGO, el primer salto va a él y el segundo paso («long») repite, así que se queda en uno.
++    assert cadenas.resolver("code").modelos == (LARGO,), "el primer salto va al residente"
+ 
+ 
+ def test_con_varios_miembros_gana_el_primero_del_catalogo(recargar_config, monkeypatch, tmp_path):
+     recargar_config()
+     ruta = _config_llamaswap(
+-        tmp_path, {"resident": {"persistent": True, "members": ["no-esta", RAPIDO, MECANICO]}}
++        tmp_path, {"resident": {"persistent": True, "members": ["no-esta", RETIRADO, MECANICO]}}
+     )
+     monkeypatch.setenv("LLAMASWAP_CONFIG", str(ruta))
+-    assert cadenas.residente()[0] == RAPIDO
++    # Dos miembros que no están en el catálogo —uno inventado y el del rol retirado en la 0.30.0—
++    # y gana el primero que sí está: el residente nunca puede ser un modelo que no se puede pedir.
++    assert cadenas.residente()[0] == MECANICO
+ 
+ 
+ def test_sin_pyyaml_cae_al_mecanico_y_lo_dice(recargar_config, monkeypatch, tmp_path):
+     """En esta máquina residente y mecánico son el mismo modelo: sin el origen no se distingue."""
+     recargar_config()
+-    ruta = _config_llamaswap(tmp_path, {"resident": {"persistent": True, "members": [RAPIDO]}})
++    ruta = _config_llamaswap(tmp_path, {"resident": {"persistent": True, "members": [LARGO]}})
+     monkeypatch.setenv("LLAMASWAP_CONFIG", str(ruta))
+     monkeypatch.setattr(lc, "yaml", None)
+     modelo, origen = cadenas.residente()
+@@ -143,8 +147,12 @@ def test_los_repetidos_y_el_propio_modelo_se_quitan(recargar_config):
+     recargar_config(LOCAL_DELEGATE_MODEL_CODE=LARGO)
+     assert cadenas.resolver("long").modelos == (MECANICO,)
+     assert cadenas.resolver("code").modelos == (MECANICO,)
+-    recargar_config(LOCAL_DELEGATE_MODEL_CODE=LARGO, LOCAL_DELEGATE_FALLBACK_FAST="long,code,long")
+-    assert cadenas.resolver("fast").modelos == (LARGO,)
++    # Y los repetidos dentro de una misma cadena se quitan: «long,code,long» con los dos roles
++    # consolidados en un modelo es tres veces el mismo candidato.
++    recargar_config(
++        LOCAL_DELEGATE_MODEL_CODE=LARGO, LOCAL_DELEGATE_FALLBACK_MECHANICAL="long,code,long"
++    )
++    assert cadenas.resolver("mechanical").modelos == (LARGO,)
+ 
+ 
+ # --- Variables (REQ-014) ----------------------------------------------------------------------
+@@ -208,35 +216,6 @@ def test_doctor_no_avisa_con_las_cadenas_por_defecto(recargar_config, tmp_path):
+     assert resultado.status == checks.OK
+ 
+ 
+-# --- `fast` es inalcanzable desde las tools ---------------------------------------------------
+-
+-
+-def test_ninguna_tool_enruta_al_rol_rapido_sin_model_explicito(
+-    recargar_config, monkeypatch, tmp_path
+-):
+-    """Por eso la fila «rápido -> residente -> largo» de REQ-004 nunca se ejecuta (tarea 21).
+-
+-    Se recorren las tools de texto de verdad, cortas y largas, y se anota a qué modelo llaman.
+-    """
+-    recargar_config()
+-    usados: list[str] = []
+-
+-    def run_chat(model, _system, _user, _max_tokens, _temperature, **_kwargs):
+-        usados.append(model)
+-        return server.ChatResult(text='{"a": 1}', ok=True, finish_reason="stop"), 0, None, []
+-
+-    monkeypatch.setattr(server, "_run_chat", run_chat)
+-    corto, largo = "texto corto", "x " * (config.LONG_INPUT_CHARS + 100)
+-    for texto in (corto, largo):
+-        server.local_summarize(text=texto)
+-        server.local_extract(fields=["a"], text=texto)
+-        server.local_lint_summary(text=texto)
+-        server.local_translate(target_lang="inglés", text=texto)
+-    server.local_classify(text=corto, labels=["a", "b"])
+-    server.local_delegate(task="t", input=corto, output_format="texto")
+-    server.local_commit_msg(diff="diff --git a/x b/x\n+1\n")
+-    server.local_explain_code(code="x = 1")
+-    server.local_boilerplate(spec="una funcion", language="python", target=str(tmp_path / "x.py"))
+-
+-    assert {MECANICO, LARGO, CODIGO} <= set(usados), "el espía no vio las tools: no prueba nada"
+-    assert RAPIDO not in usados
++# El bloque «`fast` es inalcanzable desde las tools» se retiró con el rol (0.30.0): comprobaba que
++# ninguna tool enrutaba a él, que era el argumento para quitarlo. Lo que queda por proteger —que su
++# modelo ya no se pueda pedir a mano— vive en `test_rol_fast_retirado.py`.
+diff --git a/tests/test_checks.py b/tests/test_checks.py
+index e1d7b940..3937c055 100644
+--- a/tests/test_checks.py
++++ b/tests/test_checks.py
+@@ -965,6 +965,7 @@ _NUMERO = {
+     17: "diecisiete",
+     18: "dieciocho",
+     19: "diecinueve",
++    20: "veinte",
+ }
+ 
+ 
+diff --git a/tests/test_dashboard_ui.py b/tests/test_dashboard_ui.py
+index 28d00d9c..693fdd01 100644
+--- a/tests/test_dashboard_ui.py
++++ b/tests/test_dashboard_ui.py
+@@ -50,14 +50,24 @@ def _tam_pagina() -> int:
+ 
+ 
+ def _eventos(cuantos: int) -> str:
+-    """Un JSONL de uso con `cuantos` eventos recientes y distinguibles entre sí."""
++    """Un JSONL de uso con `cuantos` eventos recientes y distinguibles entre sí.
++
++    **Todos tienen que caer en TU día local**, porque el panel agrupa por día local y el rango que
++    trae puesto es «hoy». Separarlos un minuto a ciegas hacía que el test dependiera de la hora a la
++    que corriera: el CI lo cazó a las 00:06 UTC, con solo 7 de las 13 filas dentro del día, una sola
++    página y el pager oculto — un test midiendo el entorno en vez del producto. El paso se acota al
++    hueco que de verdad hay desde la medianoche, así que a las 00:00:05 se aprietan en esos cinco
++    segundos y siguen siendo `cuantos` filas, que es lo que el test mide.
++    """
+     ahora = datetime.now(UTC)
++    medianoche_local = ahora.astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
++    paso = min(timedelta(minutes=1), (ahora - medianoche_local) / max(cuantos, 1))
+     lineas = []
+     for n in range(cuantos):
+         lineas.append(
+             json.dumps(
+                 {
+-                    "ts": (ahora - timedelta(minutes=n)).isoformat(timespec="seconds"),
++                    "ts": (ahora - paso * n).isoformat(timespec="seconds"),
+                     # El índice va en el nombre de la tool: así una fila de la página 2 es
+                     # distinguible de una de la página 1 **por su texto**, que es lo que se compara.
+                     "tool": f"local_tool_{n:03d}",
+diff --git a/tests/test_metrics.py b/tests/test_metrics.py
+index 8f571495..14a36259 100644
+--- a/tests/test_metrics.py
++++ b/tests/test_metrics.py
+@@ -219,7 +219,7 @@ def test_api_status_reports_version_models_catalog_tools(monkeypatch):
+         {"id": "m-b", "status": "unloaded"},
+     ]
+     roles = {c["role"] for c in data["catalog"]}
+-    assert roles == {"mechanical", "long", "code", "fast", "vision"}
++    assert roles == {"mechanical", "long", "code", "vision"}
+     tool_names = {t["name"] for t in data["tools"]}
+     assert "local_summarize" in tool_names and "local_status" in tool_names
+ 
+diff --git a/tests/test_respaldo.py b/tests/test_respaldo.py
+index 313f11e8..9a299035 100644
+--- a/tests/test_respaldo.py
++++ b/tests/test_respaldo.py
+@@ -474,11 +474,13 @@ def test_con_el_estado_corrupto_se_sigue_sin_enfriamiento(recargar_config, tmp_p
+ 
+ 
+ @backend_mock.mock
+-def test_como_mucho_dos_saltos(recargar_config, tmp_path):
+-    recargar_config(LOCAL_DELEGATE_FALLBACK_CODE="residente,long,fast")
+-    pedidos = _backend(
+-        {CODIGO: _fallo(500), MECANICO: _fallo(500), LARGO: _fallo(500), "qwen35-2b": _ok()}
+-    )
++def test_recorre_los_dos_saltos_de_la_cadena(recargar_config, tmp_path):
++    """Con el rol `fast` retirado (0.30.0) quedan tres modelos de texto, así que una cadena no
++    puede tener más de dos candidatos distintos del principal: este test pasa a comprobar que los
++    **recorre los dos** y que ahí se acaba. Que el tope CORTA lo prueba el de abajo, bajándolo a 1.
++    """
++    recargar_config(LOCAL_DELEGATE_FALLBACK_CODE="residente,long")
++    pedidos = _backend({CODIGO: _fallo(500), MECANICO: _fallo(500), LARGO: _fallo(500)})
+ 
+     server.local_explain_code(code="x = 1")
+ 
+diff --git a/tests/test_rol_fast_retirado.py b/tests/test_rol_fast_retirado.py
+new file mode 100644
+index 00000000..a873c1dc
+--- /dev/null
++++ b/tests/test_rol_fast_retirado.py
+@@ -0,0 +1,170 @@
++"""El rol `fast` se retira en la 0.30.0, y no en silencio.
++
++Por qué se retira: **no tenía carga real**. Medido el 2026-09-15 sobre el log de uso —que cubre
++también las llamadas de la Mac, porque delega en el backend de esta PC—: 5 registros de `qwen35-2b`
++sobre 164, y 3 de esos 5 eran del test de concurrencia. Los otros 2 fueron `local_delegate` con
++`model` explícito, ambos del 23 de julio. Ninguna tool lo enrutaba: `MODEL_FAST` solo aparecía en la
++lista que imprime `local_status`, en la fila del panel y en una cadena de respaldo inalcanzable.
++
++Retirar un rol tiene **dos superficies visibles**, y las dos se prueban aquí:
++
++1. **Pedir su modelo da un error claro**, con la lista de válidos, y sin gastar backend. Sale gratis
++   —el modelo deja de estar en `ALLOWED_MODELS`— pero justo por eso hay que fijarlo con un test: si
++   alguien lo devolviera al catálogo «por compatibilidad», el error se volvería silencio.
++2. **Las tres variables huérfanas no se ignoran calladas.** `LOCAL_DELEGATE_MODEL_FAST`,
++   `LOCAL_DELEGATE_MAX_CHARS_FAST` y `LOCAL_DELEGATE_FALLBACK_FAST` dejan de tener efecto, y quien
++   las tenga puestas merece enterarse. Se avisa desde `doctor` y no rompiendo el arranque: romperlo
++   dejaría sin servicio a quien actualice con la variable puesta, que es justo el que no hizo nada
++   malo.
++"""
++
++from __future__ import annotations
++
++import json
++
++import backend_mock
++import httpx2
++from fastapi.testclient import TestClient
++
++from local_delegate import cadenas, checks, config, server
++from local_delegate.web import metrics
++
++MODELO_RETIRADO = "qwen35-2b"
++VARIABLES_RETIRADAS = (
++    "LOCAL_DELEGATE_MODEL_FAST",
++    "LOCAL_DELEGATE_MAX_CHARS_FAST",
++    "LOCAL_DELEGATE_FALLBACK_FAST",
++)
++
++
++# --- El rol ya no existe en ningún catálogo -----------------------------------
++def test_el_rol_rapido_no_esta_en_el_catalogo_de_roles(recargar_config):
++    recargar_config()
++    assert "fast" not in config.modelos_por_rol()
++    assert set(config.modelos_por_rol()) == {"mechanical", "long", "code"}
++
++
++def test_el_rol_rapido_no_tiene_tope_propio(recargar_config):
++    """Si se quedara el tope sin el rol, `max_chars_for_role('fast')` mentiría con 12 000."""
++    recargar_config()
++    assert "fast" not in config.MAX_CHARS_POR_ROL
++    # Un rol que no existe cae en el default, como cualquier otro nombre desconocido.
++    assert config.max_chars_for_role("fast") == config.max_chars_for_role("no-existe-este-rol")
++
++
++def test_el_modelo_del_rol_retirado_sale_del_catalogo(recargar_config):
++    recargar_config()
++    assert MODELO_RETIRADO not in config.ALLOWED_MODELS
++    assert config.ALLOWED_MODELS == {config.MODEL_MECHANICAL, config.MODEL_LONG, config.MODEL_CODE}
++
++
++@backend_mock.mock
++def test_el_panel_no_ensena_la_fila_del_rol_rapido(monkeypatch):
++    """El dashboard es la otra superficie que lista roles, y se desincroniza sola."""
++    monkeypatch.setattr(config, "BASE_URL", "http://test-backend/v1")
++    backend_mock.get("http://test-backend/v1/models").mock(
++        return_value=httpx2.Response(200, json={"data": [], "object": "list"})
++    )
++    data = TestClient(metrics.app).get("/api/status").json()
++
++    roles = {c["role"] for c in data["catalog"]}
++    assert roles == {"mechanical", "long", "code", "vision"}
++
++
++def test_las_cadenas_de_respaldo_no_declaran_el_rol_rapido(recargar_config):
++    """La fila «rápido -> residente -> largo» de REQ-004 era inalcanzable: se va con el rol."""
++    recargar_config()
++    assert "fast" not in cadenas.ROLES_DE_TEXTO
++    assert "fast" not in cadenas.CADENAS_POR_DEFECTO
++
++
++def test_una_cadena_que_nombre_el_rol_retirado_se_ignora_y_doctor_lo_dice(
++    recargar_config, tmp_path
++):
++    """Nombrar `fast` en una cadena pasa a ser un error de tecleo como cualquier otro."""
++    recargar_config(LOCAL_DELEGATE_FALLBACK_CODE="fast")
++    assert cadenas.resolver("code").ignorados == ("fast",)
++    assert checks._probe_fallback(checks.Context(home=tmp_path)).status == checks.WARN
++
++
++# --- Pedir su modelo: error claro, y sin gastar backend -----------------------
++def _responde(valor):
++    def _fn(mensaje, modelo):
++        campo = next(iter(modelo.model_fields))
++        return modelo(**{campo: valor})
++
++    return _fn
++
++
++def _no_responde(mensaje, modelo):
++    return None
++
++
++@backend_mock.mock
++def _delegar(monkeypatch, tmp_path, **kw):
++    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
++    monkeypatch.setattr(config, "USAGE_LOG", tmp_path / "usage.jsonl")
++    monkeypatch.setattr(config, "BASE_URL", "http://test-backend/v1")
++    vistos: list[dict] = []
++
++    def _handler(request: httpx2.Request) -> httpx2.Response:
++        vistos.append(json.loads(request.content))
++        return httpx2.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
++
++    backend_mock.post("http://test-backend/v1/chat/completions").mock(side_effect=_handler)
++    args = {"task": "t", "input": "i", "output_format": "bullets"}
++    args.update(kw)
++    return server.local_delegate(**args), vistos
++
++
++def test_pedir_el_modelo_retirado_da_error_claro_y_no_toca_el_backend(monkeypatch, tmp_path):
++    """Lo que ve quien tenía una llamada con `model="qwen35-2b"` escrita a mano."""
++    monkeypatch.setattr(server.preguntas, "preguntar", _no_responde)
++    resultado, vistos = _delegar(monkeypatch, tmp_path, model=MODELO_RETIRADO)
++
++    assert f"modelo inválido '{MODELO_RETIRADO}'" in resultado
++    # El error nombra la alternativa: un error claro dice qué hacer, no solo que no.
++    assert config.MODEL_MECHANICAL in resultado
++    assert vistos == [], "se llamó al backend con el modelo de un rol retirado"
++
++
++def test_el_modelo_retirado_tampoco_vale_como_respuesta_a_la_pregunta(monkeypatch, tmp_path):
++    """El escape de `elicitation` no puede colar por la ventana lo que se retiró por la puerta."""
++    monkeypatch.setattr(server.preguntas, "preguntar", _responde(MODELO_RETIRADO))
++    resultado, vistos = _delegar(monkeypatch, tmp_path, model="no-existe")
++
++    assert "modelo inválido" in resultado
++    assert vistos == []
++
++
++# --- Las variables huérfanas: `doctor` avisa ----------------------------------
++def test_sin_variables_del_rol_retirado_el_check_esta_en_ok(recargar_config, tmp_path):
++    """Control: el caso normal —nadie las tiene puestas— no puede dar aviso."""
++    recargar_config()
++    resultado = checks._probe_rol_retirado(checks.Context(home=tmp_path))
++    assert resultado.status == checks.OK
++
++
++def test_cada_variable_del_rol_retirado_se_avisa_por_su_nombre(recargar_config, tmp_path):
++    """Una por una, y no «alguna»: el aviso tiene que decir cuál quitar."""
++    for variable in VARIABLES_RETIRADAS:
++        recargar_config(**{variable: "lo-que-sea"})
++        resultado = checks._probe_rol_retirado(checks.Context(home=tmp_path))
++        assert resultado.status == checks.WARN, f"{variable} puesta no dio aviso"
++        assert variable in resultado.detail
++        assert "0.30.0" in resultado.detail or "0.30.0" in resultado.fix_hint
++
++
++def test_el_aviso_las_nombra_todas_cuando_estan_las_tres(recargar_config, tmp_path):
++    recargar_config(**dict.fromkeys(VARIABLES_RETIRADAS, "lo-que-sea"))
++    detalle = checks._probe_rol_retirado(checks.Context(home=tmp_path)).detail
++    assert all(v in detalle for v in VARIABLES_RETIRADAS)
++
++
++def test_el_check_esta_en_el_registro(recargar_config):
++    """Un probe fuera del registro no lo ejecuta nadie: `doctor` no lo llamaría jamás."""
++    ids = [c.id for c in checks.CHECKS]
++    assert "config.rol_retirado" in ids
++    # Y en un grupo que no sale a la red: solo mira variables de entorno.
++    check = next(c for c in checks.CHECKS if c.id == "config.rol_retirado")
++    assert check.group == "entorno"
+diff --git a/tests/test_topes_por_rol.py b/tests/test_topes_por_rol.py
+index cc5009df..212420b6 100644
+--- a/tests/test_topes_por_rol.py
++++ b/tests/test_topes_por_rol.py
+@@ -42,7 +42,6 @@ def test_con_la_config_por_defecto_los_topes_son_los_de_siempre(recargar_config)
+     assert config.max_chars_for_role("mechanical") == 20000
+     assert config.max_chars_for_role("long") == 48000
+     assert config.max_chars_for_role("code") == 20000
+-    assert config.max_chars_for_role("fast") == 12000
+     assert config.max_chars_for(config.MODEL_LONG) == 48000
+     assert config.max_chars_for(config.MODEL_MECHANICAL) == 20000
+ 
+@@ -94,21 +93,10 @@ def test_largo_igual_a_codigo_valida_candidatos_contra_el_minimo(recargar_config
+     assert config.max_chars_for(MODELO_LARGO) == 20000
+ 
+ 
+-# --- Largo = rápido ---------------------------------------------------------------------------
+-
+-
+-@backend_mock.mock
+-def test_largo_igual_a_rapido_no_trocea_un_resumen_que_cabe(recargar_config):
+-    """Con rápido encima, el literal del dict dejaba el rol largo en 12 000."""
+-    recargar_config(LOCAL_DELEGATE_MODEL_FAST=MODELO_LARGO)
+-    ruta = backend_mock.post(URL_CHAT).mock(return_value=_respuesta("resumen"))
+-    server.local_summarize(text=_texto(30000))
+-    assert ruta.call_count == 1
+-
+-
+-def test_largo_igual_a_rapido_valida_candidatos_contra_el_minimo(recargar_config):
+-    recargar_config(LOCAL_DELEGATE_MODEL_FAST=MODELO_LARGO)
+-    assert config.max_chars_for(MODELO_LARGO) == 12000
++# El bloque «Largo = rápido» se retiró con el rol `fast` (0.30.0). Cubría lo mismo que el de
++# «Largo = código» de arriba —dos roles sobre un modelo, y el tope menor mandando en
++# `max_chars_for`— con el agravante de que su tope era el más bajo del dict. La colisión sigue
++# probada; lo que desapareció es el tercer rol con el que provocarla.
+ 
+ 
+ # --- Control positivo: lo que no cabe se sigue troceando --------------------------------------

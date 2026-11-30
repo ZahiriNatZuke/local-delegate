@@ -1,0 +1,22 @@
+{
+ "version": 1,
+ "max_made_up_26b": 2,
+ "optional_questions": [],
+ "format": {
+  "first_line_max": 72,
+  "prefix": "^(feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)(\\([^)]+\\))?!?: ",
+  "no_frills": {
+   "code_fences": true,
+   "wrapping_quotes": true,
+   "markdown_headings": true,
+   "intro_phrases": [
+    "^(aquí|aqui)\b",
+    "^(here is|here's|here are)\b",
+    "^(claro|por supuesto|desde luego|sure|certainly|of course)\b",
+    "^(mensaje de commit|commit message)\\s*:",
+    "^(este|el siguiente) (mensaje|commit)\b"
+   ]
+  }
+ },
+ "early_stop": true
+}

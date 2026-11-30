@@ -1,0 +1,24 @@
+diff --git a/src/local_delegate/cooldown.py b/src/local_delegate/cooldown.py
+index 367a3b0a..7d58497f 100644
+--- a/src/local_delegate/cooldown.py
++++ b/src/local_delegate/cooldown.py
+@@ -344,6 +344,7 @@ class CooldownState:
+                     try:
+                         set_aside(self._path)
+                     except OSError:
++                        # Sin copia apartada se sigue igual: el fichero dañado se reescribe abajo.
+                         pass
+                 data = state.data
+                 if apply(data) is False:
+diff --git a/src/local_delegate/recompute.py b/src/local_delegate/recompute.py
+index 19b57eef..1c2ad124 100644
+--- a/src/local_delegate/recompute.py
++++ b/src/local_delegate/recompute.py
+@@ -143,6 +143,7 @@ def _log_files(log_dir: Path) -> list[tuple[Path, str | None]]:
+         if same_dir and legacy.is_file() and legacy.resolve() not in known:
+             out.append((legacy, None))
+     except OSError:
++        # Sin poder resolver las rutas no se suma el log legado: solo los ficheros mensuales.
+         pass
+     return out
+ 

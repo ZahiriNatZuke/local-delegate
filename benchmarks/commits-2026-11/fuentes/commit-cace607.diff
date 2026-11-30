@@ -1,0 +1,128 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index f6bde532..e8d4479d 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,10 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
+ 
+ ## [Unreleased]
+ 
++### Changed
++- La documentación del backend remoto fija ya **0.11.0** en vez de 0.10.0: el rollout controlado
++  de la Mac pasa a la versión vigente.
++
+ ## [0.11.0] - 2026-07-27
+ 
+ ### Added
+diff --git a/README.md b/README.md
+index ec684eee..547fc8b1 100644
+--- a/README.md
++++ b/README.md
+@@ -69,7 +69,7 @@ pueden compartir esa URL sin levantar procesos MCP duplicados. Guía completa:
+ 
+ Para usar la GPU de otra máquina manteniendo los paths locales del cliente, usa un MCP local que
+ apunte al backend remoto. La versión estable recomendada para el rollout es
+-`uvx --from local-delegate-mcp==0.10.0 local-delegate-mcp`: [guía Mac → PC](./docs/wiki/Remote-backend.md)
++`uvx --from local-delegate-mcp==0.11.0 local-delegate-mcp`: [guía Mac → PC](./docs/wiki/Remote-backend.md)
+ y [recipe técnica completa](./docs/recipes/remote-backend.md).
+ 
+ En Windows, si lo registras como tarea al iniciar sesión, ejecuta el `pythonw.exe` del entorno
+diff --git a/docs/recipes/remote-backend.md b/docs/recipes/remote-backend.md
+index 6dfa779e..f3ef2798 100644
+--- a/docs/recipes/remote-backend.md
++++ b/docs/recipes/remote-backend.md
+@@ -97,16 +97,16 @@ uvx --from git+https://github.com/ZahiriNatZuke/local-delegate.git@<COMMIT_SHA>
+ 
+ Esto no publica una release y evita que un cambio posterior en la rama altere la prueba. Despues
+ de aprobar el canary se crea la version nueva, se publica en PyPI y se vuelve al comando estable.
+-Para el rollout aprobado de 0.10.0 ya no uses el SHA de canary:
++Para el rollout aprobado de 0.11.0 ya no uses el SHA de canary:
+ 
+ ```text
+-uvx --from local-delegate-mcp==0.10.0 local-delegate-mcp
++uvx --from local-delegate-mcp==0.11.0 local-delegate-mcp
+ ```
+ 
+ En la configuracion MCP estable, reemplaza los argumentos del bloque de canary por:
+ 
+ ```json
+-"args": ["--from", "local-delegate-mcp==0.10.0", "local-delegate-mcp"]
++"args": ["--from", "local-delegate-mcp==0.11.0", "local-delegate-mcp"]
+ ```
+ 
+ En la entrada `local-delegate` del cliente MCP conserva `command: uvx` y añade este entorno:
+@@ -118,7 +118,7 @@ En la entrada `local-delegate` del cliente MCP conserva `command: uvx` y añade
+       "command": "uvx",
+       "args": [
+         "--from",
+-        "local-delegate-mcp==0.10.0",
++        "local-delegate-mcp==0.11.0",
+         "local-delegate-mcp"
+       ],
+       "env": {
+@@ -206,7 +206,7 @@ text = re.sub(pattern, "", text).rstrip()
+ base_url = json.dumps(os.environ["LOCAL_DELEGATE_BASE_URL"])
+ block = f'''[mcp_servers.local-delegate]
+ command = "uvx"
+-args = ["--from", "local-delegate-mcp==0.10.0", "local-delegate-mcp"]
++args = ["--from", "local-delegate-mcp==0.11.0", "local-delegate-mcp"]
+ env_vars = ["LOCAL_DELEGATE_API_KEY"]
+ 
+ [mcp_servers.local-delegate.env]
+diff --git a/docs/wiki/Home.md b/docs/wiki/Home.md
+index 3558887f..f1842c93 100644
+--- a/docs/wiki/Home.md
++++ b/docs/wiki/Home.md
+@@ -21,4 +21,4 @@ Documentación extendida del MCP `local-delegate`. Para empezar rápido, ve al
+ - **[llama-swap (RTX 5060 Ti Blackwell)](../recipes/llama-swap-blackwell.md)**
+ - **[Ollama](../recipes/ollama.md)**
+ - **[Integración con Claude Code](../recipes/claude-code-integration.md)** (subagentes + skill)
+-- **[Recipe técnica del backend remoto](https://github.com/ZahiriNatZuke/local-delegate/blob/v0.10.0/docs/recipes/remote-backend.md)** (canary, rollback y alternativa MCP remoto completo)
++- **[Recipe técnica del backend remoto](https://github.com/ZahiriNatZuke/local-delegate/blob/v0.11.0/docs/recipes/remote-backend.md)** (canary, rollback y alternativa MCP remoto completo)
+diff --git a/docs/wiki/Remote-backend.md b/docs/wiki/Remote-backend.md
+index eefdd1f9..f7a1cc39 100644
+--- a/docs/wiki/Remote-backend.md
++++ b/docs/wiki/Remote-backend.md
+@@ -5,7 +5,7 @@ PC. Así `local_summarize(path="/Users/...")` abre el archivo en la Mac y conser
+ contexto; un MCP ejecutado entero en Windows no puede abrir ese path.
+ 
+ ```text
+-Codex/Claude (Mac) -> local-delegate 0.10.0 (Mac) -> HTTPS privado -> llama-swap (PC) -> GPU
++Codex/Claude (Mac) -> local-delegate 0.11.0 (Mac) -> HTTPS privado -> llama-swap (PC) -> GPU
+ ```
+ 
+ ## Requisitos ya listos en la PC
+@@ -67,7 +67,7 @@ source "$HOME/.zshrc"
+ 
+ ## Claude Code en la Mac
+ 
+-La entrada se fija a 0.10.0 durante el rollout. La key no se pega en el JSON: Claude expande la
++La entrada se fija a 0.11.0 durante el rollout. La key no se pega en el JSON: Claude expande la
+ variable que cargaste desde Keychain al iniciar la sesión.
+ 
+ ```bash
+@@ -78,7 +78,7 @@ claude mcp add-json --scope user local-delegate "$(cat <<JSON
+   \"command\": \"uvx\",
+   \"args\": [
+     \"--from\",
+-    \"local-delegate-mcp==0.10.0\",
++    \"local-delegate-mcp==0.11.0\",
+     \"local-delegate-mcp\"
+   ],
+   \"env\": {
+@@ -113,7 +113,7 @@ text = re.sub(pattern, "", text).rstrip()
+ base_url = json.dumps(os.environ["LOCAL_DELEGATE_BASE_URL"])
+ block = f'''[mcp_servers.local-delegate]
+ command = "uvx"
+-args = ["--from", "local-delegate-mcp==0.10.0", "local-delegate-mcp"]
++args = ["--from", "local-delegate-mcp==0.11.0", "local-delegate-mcp"]
+ env_vars = ["LOCAL_DELEGATE_API_KEY"]
+ 
+ [mcp_servers.local-delegate.env]
+@@ -168,6 +168,6 @@ Después de reiniciar el cliente:
+ 4. abre el dashboard con `open "https://${PC_MAGICDNS}:9393"`.
+ 
+ El canary completo y el rollback están en la
+-[recipe técnica de v0.10.0](https://github.com/ZahiriNatZuke/local-delegate/blob/v0.10.0/docs/recipes/remote-backend.md).
++[recipe técnica de v0.11.0](https://github.com/ZahiriNatZuke/local-delegate/blob/v0.11.0/docs/recipes/remote-backend.md).
+ El canary autenticado pasó 20/20,
+ concurrencia 2, dos arranques, `path` exclusivo de macOS y 401 sin key.

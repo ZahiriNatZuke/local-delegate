@@ -1,0 +1,176 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 97ee2f2a..34c11977 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -18,6 +18,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
+   deliberada con un aviso explícito.
+ - El autoarranque acepta `LLAMASWAP_WATCH_CONFIG=1` para añadir `-watch-config` cuando existe
+   `LLAMASWAP_CONFIG`, evitando reinicios manuales en cambios futuros del catálogo o los grupos.
++- Backpressure configurable con `LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS` (default `2`). En el
++  daemon singleton el límite se comparte entre todos los clientes HTTP.
+ 
+ ## [0.8.1] - 2026-07-11
+ 
+diff --git a/README.md b/README.md
+index 22261fd9..23709aea 100644
+--- a/README.md
++++ b/README.md
+@@ -103,6 +103,7 @@ cámbialos por los de tu backend.
+ | `LOCAL_DELEGATE_BASE_URL` | `http://127.0.0.1:9292/v1` | Endpoint OpenAI-compatible |
+ | `LOCAL_DELEGATE_API_KEY` | *(vacío)* | Bearer token, si tu endpoint lo exige |
+ | `LOCAL_DELEGATE_TIMEOUT` | `180` | Timeout HTTP (segundos) |
++| `LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS` | `2` | Backpressure máximo por proceso; compartido por todos los clientes del daemon |
+ | `LOCAL_DELEGATE_LOG_DIR` | *(dir de datos de usuario)* | Directorio de los `usage-YYYYMM.jsonl` rotados por mes |
+ | `LOCAL_DELEGATE_LOG` | *(vacío = rotación activa)* | Si se fija, ruta de un `usage.jsonl` explícito sin rotar (compatibilidad) |
+ | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | Modelo para clasificar/extraer/resumen corto |
+diff --git a/docs/wiki/Configuration.md b/docs/wiki/Configuration.md
+index 47d509fb..1b86dc51 100644
+--- a/docs/wiki/Configuration.md
++++ b/docs/wiki/Configuration.md
+@@ -10,6 +10,7 @@ Nada está hardcodeado.
+ | `LOCAL_DELEGATE_BASE_URL` | `http://127.0.0.1:9292/v1` | Endpoint OpenAI-compatible |
+ | `LOCAL_DELEGATE_API_KEY` | *(vacío)* | Bearer token, si el endpoint lo exige |
+ | `LOCAL_DELEGATE_TIMEOUT` | `180` | Timeout HTTP (segundos) |
++| `LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS` | `2` | Máximo de llamadas al backend simultáneas por proceso; en el daemon se comparte entre clientes |
+ 
+ ## Catálogo de modelos (roles)
+ 
+diff --git a/docs/wiki/Daemon.md b/docs/wiki/Daemon.md
+index b83f6105..3d03864c 100644
+--- a/docs/wiki/Daemon.md
++++ b/docs/wiki/Daemon.md
+@@ -62,6 +62,10 @@ Configura todos los clientes contra la misma URL. El daemon y `llama-swap` queda
+ únicos procesos persistentes relevantes: el primero posee MCP/dashboard/telemetría; el segundo
+ posee el ciclo de vida y routing de modelos.
+ 
++El daemon aplica además backpressure global con `LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS` (default
++`2`). Este límite evita que una ráfaga de clientes cree solicitudes ilimitadas; `llama-swap`
++continúa siendo la única fuente de verdad para decidir qué modelos pueden convivir en VRAM.
++
+ ## Inicio de sesión y rollback
+ 
+ En Windows puede registrarse `local-delegate serve` como tarea *AtLogOn*. En Linux/macOS usa el
+diff --git a/src/local_delegate/config.py b/src/local_delegate/config.py
+index 685eed91..5f7ce1c7 100644
+--- a/src/local_delegate/config.py
++++ b/src/local_delegate/config.py
+@@ -49,6 +49,9 @@ def _env_float(name: str, default: float) -> float:
+ BASE_URL = _env("LOCAL_DELEGATE_BASE_URL", "http://127.0.0.1:9292/v1").rstrip("/")
+ API_KEY = _env("LOCAL_DELEGATE_API_KEY", "")  # opcional; algunos endpoints lo exigen
+ HTTP_TIMEOUT = _env_float("LOCAL_DELEGATE_TIMEOUT", 180.0)
++# Backpressure del proceso MCP. En el daemon singleton este límite se comparte entre
++# todos los clientes HTTP; llama-swap sigue siendo la autoridad del routing/VRAM.
++MAX_CONCURRENT_REQUESTS = max(1, _env_int("LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS", 2))
+ 
+ 
+ # --- Log de uso/ahorro (JSONL) ----------------------------------------------
+diff --git a/src/local_delegate/server.py b/src/local_delegate/server.py
+index c41d05ea..9cb1f56e 100644
+--- a/src/local_delegate/server.py
++++ b/src/local_delegate/server.py
+@@ -53,6 +53,7 @@ def _get_version() -> str:
+ # --- Cliente httpx module-level (keep-alive entre delegaciones) -------------
+ _client: httpx.Client | None = None
+ _client_lock = threading.Lock()
++_chat_slots = threading.BoundedSemaphore(config.MAX_CONCURRENT_REQUESTS)
+ 
+ 
+ def _get_client() -> httpx.Client:
+@@ -450,16 +451,17 @@ def _chat(
+     entry_id = _inflight_start(tool=tool, model=model, source=source, chars_in=chars_in)
+     try:
+         t0 = time.monotonic()
+-        result = _post_chat(model, payload)
+-        json_schema_status = "used" if response_format is not None else None
+-        if response_format is not None and not result.ok and result.error == "http_400":
+-            if json_schema_fallback:
+-                # El backend no soporta response_format con schema: reintenta en modo libre.
+-                payload.pop("response_format", None)
+-                result = _post_chat(model, payload)
+-                json_schema_status = "fallback"
+-            else:
+-                json_schema_status = "error"
++        with _chat_slots:
++            result = _post_chat(model, payload)
++            json_schema_status = "used" if response_format is not None else None
++            if response_format is not None and not result.ok and result.error == "http_400":
++                if json_schema_fallback:
++                    # El backend no soporta response_format con schema: reintenta en modo libre.
++                    payload.pop("response_format", None)
++                    result = _post_chat(model, payload)
++                    json_schema_status = "fallback"
++                else:
++                    json_schema_status = "error"
+         latency_ms = int((time.monotonic() - t0) * 1000)
+     finally:
+         _inflight_end(entry_id)
+@@ -1178,6 +1180,7 @@ def local_status() -> str:
+     ):
+         lines.append(f"  {role}: {model} (max_chars={config.max_chars_for(model)})")
+     lines.append(f"  vision: {config.MODEL_VISION} (max_image_mb={config.MAX_IMAGE_MB})")
++    lines.append(f"  concurrencia máxima del proceso: {config.MAX_CONCURRENT_REQUESTS}")
+ 
+     current_log = _current_log_path()
+     n_events = 0
+diff --git a/tests/test_core.py b/tests/test_core.py
+index a1b90cff..454be724 100644
+--- a/tests/test_core.py
++++ b/tests/test_core.py
+@@ -483,6 +483,45 @@ def test_inflight_snapshot_during_and_after_chat(tmp_path, monkeypatch):
+     assert server.inflight_snapshot() == []
+ 
+ 
++def test_chat_applies_process_wide_concurrency_limit(tmp_path, monkeypatch):
++    active = 0
++    peak = 0
++    state_lock = threading.Lock()
++    two_active = threading.Event()
++    release = threading.Event()
++
++    def slow_post_chat(_model, _payload):
++        nonlocal active, peak
++        with state_lock:
++            active += 1
++            peak = max(peak, active)
++            if active == 2:
++                two_active.set()
++        release.wait(timeout=5)
++        with state_lock:
++            active -= 1
++        return server.ChatResult(text="ok", ok=True, finish_reason="stop")
++
++    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
++    monkeypatch.setattr(config, "USAGE_LOG", tmp_path / "usage.jsonl")
++    monkeypatch.setattr(server, "_post_chat", slow_post_chat)
++    monkeypatch.setattr(server, "_chat_slots", threading.BoundedSemaphore(2))
++
++    threads = [threading.Thread(target=server._chat, args=("m", "s", "u", 8)) for _ in range(5)]
++    for thread in threads:
++        thread.start()
++
++    assert two_active.wait(timeout=5)
++    with state_lock:
++        assert active == 2
++        assert peak == 2
++    release.set()
++    for thread in threads:
++        thread.join(timeout=5)
++        assert not thread.is_alive()
++    assert peak == 2
++
++
+ # --- F5: LOCAL_DELEGATE_ALLOWED_DIRS ----------------------------------------------------
+ def test_allowed_dirs_empty_means_unrestricted(monkeypatch, tmp_path):
+     monkeypatch.setattr(config, "ALLOWED_DIRS", [])
+diff --git a/tests/test_smoke.py b/tests/test_smoke.py
+index 45be49b2..c92aac64 100644
+--- a/tests/test_smoke.py
++++ b/tests/test_smoke.py
+@@ -32,6 +32,7 @@ def test_config_defaults():
+     assert config.BASE_URL == "http://127.0.0.1:9292/v1"
+     assert config.AUTOSTART is False  # opt-in por defecto
+     assert config.WEB_ENABLED is True
++    assert config.MAX_CONCURRENT_REQUESTS == 2
+     # el log vive en el dir de datos de usuario, no en una ruta de máquina concreta
+     assert config.USAGE_LOG.name == "usage.jsonl"
+ 
