@@ -200,6 +200,53 @@ def by_side(
     return {side: {key: result[side][key] for key in keys} for side in sides}
 
 
+#: The roads that offer through a hook (their offers are in the hook telemetry) and the roads that
+#: only show up as delegations by caller (the log of use has no offer for them).
+OFFER_ROADS = ("read", "shell", "prompt")
+CALLER_ROADS = ("subagent", "mod", "codex")
+NO_RESPONSE = "no_response"
+
+
+def road_of(event: dict) -> str:
+    """The road of a hook event: `prompt`, `shell` or `read` (the same rule as `hook_script`)."""
+    if event.get("event") == "UserPromptSubmit":
+        return "prompt"
+    return "shell" if event.get("category") == "shell" else "read"
+
+
+def by_road(hooks: list[dict], delegated_ids: set[str], by_caller: Counter) -> dict:
+    """Offered, accepted and rejected per road (REQ-091).
+
+    Accepted = an offer whose `id` shows up as the `block_id` of a delegation; rejected = the rest,
+    with the event's `reason` as the reason_key when it has one and `no_response` when it has not.
+    The roads that only exist as a caller (subagent, mod, Codex) have no offer in the telemetry:
+    their offered, accepted and rejected are `None` and only `delegations` carries a figure.
+    """
+    table: dict[str, dict] = {}
+    for road in OFFER_ROADS:
+        offers = [e for e in hooks if e.get("suggested") and road_of(e) == road]
+        accepted = [e for e in offers if e.get("id") in delegated_ids]
+        reasons = Counter(
+            e.get("reason") or NO_RESPONSE for e in offers if e.get("id") not in delegated_ids
+        )
+        table[road] = {
+            "offered": len(offers),
+            "accepted": len(accepted),
+            "rejected": len(offers) - len(accepted),
+            "rejected_by_reason": dict(reasons),
+            "delegations": None,
+        }
+    for road in CALLER_ROADS:
+        table[road] = {
+            "offered": None,
+            "accepted": None,
+            "rejected": None,
+            "rejected_by_reason": {},
+            "delegations": by_caller[road],
+        }
+    return table
+
+
 def measure(
     since: str | None,
     include_tests: bool = False,
@@ -311,6 +358,7 @@ def measure(
         "excluded_self": excluded_self,
         "unknown_project": unknown_project,
         "by_side": by_side(reads, usages, delegated_ids, boundaries),
+        "by_road": by_road(hooks, delegated_ids, by_caller),
     }
 
 
@@ -420,6 +468,36 @@ def main() -> int:
             f"{counts['blocks']}, aceptados {counts['accepted']}, delegaciones "
             f"{counts['delegations']}"
         )
+
+    print()
+    print(i18n.t("cli.script.measure_adoption.by_road.title"))
+    for road, row in result["by_road"].items():
+        label = i18n.t(f"cli.script.measure_adoption.by_road.name.{road}")
+        if row["offered"] is None:
+            print(
+                i18n.t(
+                    "cli.script.measure_adoption.by_road.caller_row",
+                    road=label,
+                    delegations=row["delegations"],
+                )
+            )
+            continue
+        print(
+            i18n.t(
+                "cli.script.measure_adoption.by_road.row",
+                road=label,
+                offered=row["offered"],
+                accepted=row["accepted"],
+                rejected=row["rejected"],
+            )
+        )
+        for reason_key, how_many in sorted(row["rejected_by_reason"].items()):
+            shown = (
+                i18n.t("cli.script.measure_adoption.by_road.no_response")
+                if reason_key == NO_RESPONSE
+                else reason_key
+            )
+            print(f"      {shown}: {how_many}")
 
     versions = result["script_versions"]
     if "?" in versions:
