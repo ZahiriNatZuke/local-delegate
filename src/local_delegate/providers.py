@@ -1,0 +1,139 @@
+"""providers.py - profiles for `install --provider` (REQ-031).
+
+A profile is data: the endpoint, one model per role (the direct equivalents of the local models,
+decided 2026-11-29) and what the provider promises about the content that leaves the machine. The
+API key is NOT here: it goes to the system credential store (`credential_store`) and is read by
+the MCP process through `keychain.credential`.
+
+Leaf module: standard library only, so `cli` and `install` can import it without cycles.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+
+ROLES = ("mechanical", "long", "code", "vision")
+
+# Environment variable per role, the same ones `config.py` reads.
+ROLE_ENV = {
+    "mechanical": "LOCAL_DELEGATE_MODEL_MECHANICAL",
+    "long": "LOCAL_DELEGATE_MODEL_LONG",
+    "code": "LOCAL_DELEGATE_MODEL_CODE",
+    "vision": "LOCAL_DELEGATE_MODEL_VISION",
+}
+
+# Privacy notes: the catalog key `install.provider.privacy.<note>` says it in Spanish and English.
+PRIVACY_ZERO_RETENTION = "zero_retention"  # OpenRouter: only ZDR providers, `provider` block
+PRIVACY_EU = "eu"  # Scaleway: hosted in the EU, retention per its terms
+PRIVACY_UNKNOWN = "unknown"  # custom endpoint: we know nothing about it
+
+CATALOG_TIMEOUT_S = 8.0
+
+
+@dataclass(frozen=True)
+class Profile:
+    name: str
+    base_url: str | None
+    models: dict[str, str] = field(default_factory=dict)
+    privacy: str = PRIVACY_UNKNOWN
+    needs_key: bool = True
+
+
+PROFILES: dict[str, Profile] = {
+    "openrouter": Profile(
+        name="openrouter",
+        base_url="https://openrouter.ai/api/v1",
+        models={
+            "mechanical": "google/gemma-3-4b-it",
+            "long": "google/gemma-4-26b-a4b-it",
+            "code": "qwen/qwen3.6-35b-a3b",
+            "vision": "google/gemma-4-26b-a4b-it",
+        },
+        privacy=PRIVACY_ZERO_RETENTION,
+    ),
+    "scaleway": Profile(
+        name="scaleway",
+        base_url="https://api.scaleway.ai/v1",
+        models={
+            "mechanical": "gemma-4-26b-a4b-it",
+            "long": "gemma-4-26b-a4b-it",
+            "code": "qwen3.6-35b-a3b",
+            "vision": "gemma-4-26b-a4b-it",
+        },
+        privacy=PRIVACY_EU,
+    ),
+    # Any OpenAI-compatible endpoint: URL and models come from the command line.
+    "custom": Profile(name="custom", base_url=None, needs_key=False),
+}
+
+PROVIDER_NAMES = tuple(PROFILES)
+
+
+class ProviderError(ValueError):
+    """A profile that cannot be built from what the user passed (message is a catalog key)."""
+
+    def __init__(self, key: str, **values: object) -> None:
+        super().__init__(key)
+        self.key = key
+        self.values = values
+
+
+def resolve(
+    name: str, base_url: str | None = None, models: dict[str, str] | None = None
+) -> Profile:
+    """The profile `name` with the user's overrides. `custom` needs `base_url`."""
+    profile = PROFILES.get(name)
+    if profile is None:
+        raise ProviderError("install.provider.unknown", provider=name)
+    chosen = dict(profile.models)
+    chosen.update({role: value for role, value in (models or {}).items() if value})
+    url = (base_url or profile.base_url or "").strip() or None
+    if url is None:
+        raise ProviderError("install.provider.needs_base_url", provider=name)
+    if not url.lower().startswith(("https://", "http://")):
+        raise ProviderError("install.provider.bad_url", url=url)
+    return Profile(
+        name=profile.name,
+        base_url=url.rstrip("/"),
+        models=chosen,
+        privacy=profile.privacy,
+        needs_key=profile.needs_key,
+    )
+
+
+def client_env(profile: Profile) -> dict[str, str]:
+    """Variables for the MCP entry: endpoint kind, one model per role. Never the key."""
+    env = {"LOCAL_DELEGATE_BACKEND_KIND": "other"}
+    for role in ROLES:
+        model = profile.models.get(role)
+        if model:
+            env[ROLE_ENV[role]] = model
+    return env
+
+
+def catalog_ids(
+    base_url: str, key: str, *, timeout_s: float = CATALOG_TIMEOUT_S
+) -> set[str] | None:
+    """The model ids the endpoint lists on `GET /models`, or None if it cannot be read.
+
+    No environment proxy (the key must not travel through `HTTP_PROXY`, T87). Any failure is
+    None: the check is advisory and must never block an install.
+    """
+    try:
+        request = urllib.request.Request(f"{base_url.rstrip('/')}/models", method="GET")
+        if key:
+            request.add_header("Authorization", f"Bearer {key}")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=timeout_s) as response:
+            payload = json.loads(response.read(2_000_000).decode("utf-8", "replace"))
+        return {str(item["id"]) for item in payload["data"] if "id" in item}
+    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def missing_models(profile: Profile, ids: set[str]) -> list[str]:
+    """Models of the profile that the catalog does not list (sorted, without repeats)."""
+    return sorted({model for model in profile.models.values() if model and model not in ids})

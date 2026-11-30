@@ -669,6 +669,65 @@ def _health_path() -> Path:
     return Path(tempfile.gettempdir()) / f"{FILE_NAMES['health_prefix'][1]}{digest}.json"
 
 
+# Plazo de la sonda según el origen del backend (REQ-033): el hook corre en cada lectura y no puede
+# esperar a un servidor lejano, pero con uno remoto sano 0,3 s lo daría por muerto (un VPS por la
+# tailnet o una API de pago tardan más que eso solo en el TLS) y apagaría el bloqueo en silencio.
+PROBE_TIMEOUT_LOCAL_S = 0.3
+PROBE_TIMEOUT_REMOTE_S = 1.5
+PROBE_TIMEOUT_PAID_S = 3.0
+_LOCAL_HOST_SUFFIXES = (".local", ".lan", ".ts.net", ".internal", ".home.arpa", ".localdomain")
+
+
+def _host_is_local(host: str) -> bool:
+    """Loopback, red privada o nombre de la red propia: lo mismo que `config.backend_is_llamaswap`.
+
+    Duplicado a propósito: el hook no importa `config` (cargaría el paquete entero en cada lectura).
+    """
+    import ipaddress
+
+    host = host.lower().rstrip(".")
+    if not host or host in {"localhost", "localhost.localdomain"}:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return "." not in host or host.endswith(_LOCAL_HOST_SUFFIXES)
+    return (
+        ip.is_loopback
+        or ip.is_private
+        or ip.is_link_local
+        or ip in ipaddress.ip_network("100.64.0.0/10")
+    )
+
+
+def probe_timeout_s(base_url: str | None = None) -> float:
+    """Plazo de la sonda: corto para un backend local, mayor para uno remoto o de pago.
+
+    `LOCAL_DELEGATE_BACKEND_ORIGIN=local|remote` (un túnel) y `LOCAL_DELEGATE_BACKEND_KIND=other`
+    (una API de pago en un host que parece local) mandan sobre lo que dice el host, igual que en
+    `config`.
+    """
+    from urllib.parse import urlsplit
+
+    url = base_url or os.environ.get("LOCAL_DELEGATE_BASE_URL", "http://127.0.0.1:9292/v1")
+    kind = os.environ.get("LOCAL_DELEGATE_BACKEND_KIND", "auto").strip().lower()
+    origin = os.environ.get("LOCAL_DELEGATE_BACKEND_ORIGIN", "auto").strip().lower()
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        host = ""
+    if kind in {"other", "paid", "api"}:
+        return PROBE_TIMEOUT_PAID_S
+    if origin == "local":
+        return PROBE_TIMEOUT_LOCAL_S
+    if origin == "remote":
+        return PROBE_TIMEOUT_REMOTE_S
+    if _host_is_local(host):
+        return PROBE_TIMEOUT_LOCAL_S
+    # Un host público sin declarar es una API de pago (como en `config.backend_is_llamaswap`).
+    return PROBE_TIMEOUT_REMOTE_S if kind in {"llama-swap", "llamaswap"} else PROBE_TIMEOUT_PAID_S
+
+
 def _probe(timeout_s: float) -> bool:
     """¿Contesta alguien en el endpoint? Un GET a /models con un plazo muy corto.
 
@@ -709,7 +768,9 @@ def _probe(timeout_s: float) -> bool:
         return False
 
 
-def backend_available(*, ttl_s: float = 60.0, timeout_s: float = 0.3, marker: Path | None = None):
+def backend_available(
+    *, ttl_s: float = 60.0, timeout_s: float | None = None, marker: Path | None = None
+):
     """¿Hay a donde delegar ahora mismo? Ante la duda, **False**, que es lo que no bloquea.
 
     La respuesta se cachea ``ttl_s`` segundos en un fichero, asi que el sondeo se paga como mucho
@@ -725,7 +786,7 @@ def backend_available(*, ttl_s: float = 60.0, timeout_s: float = 0.3, marker: Pa
         if now - float(data["ts"]) < ttl_s:
             return bool(data["ok"])
 
-    available = _probe(timeout_s)
+    available = _probe(probe_timeout_s() if timeout_s is None else timeout_s)
     try:
         marker_file.write_text(json.dumps({"ts": now, "ok": available}), encoding="utf-8")
     except OSError:

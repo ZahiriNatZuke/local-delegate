@@ -1496,7 +1496,12 @@ def uvx_command(version: str | None) -> list[str]:
     return ["uvx", "--from", package, "local-delegate-mcp"]
 
 
-def stdio_env(base_url: str | None, api_key_env: bool, key_ref: str) -> dict[str, str]:
+def stdio_env(
+    base_url: str | None,
+    api_key_env: bool,
+    key_ref: str,
+    extra_env: dict[str, str] | None = None,
+) -> dict[str, str]:
     """Variables de entorno del proceso stdio. ``key_ref`` es **cómo se referencia** la key.
 
     El único punto en el que los clientes difieren de verdad: Claude Code expande ``${VAR}`` y
@@ -1510,6 +1515,8 @@ def stdio_env(base_url: str | None, api_key_env: bool, key_ref: str) -> dict[str
     if api_key_env:
         # Nunca se escribe el secreto: se referencia la variable del entorno del cliente.
         env["LOCAL_DELEGATE_API_KEY"] = key_ref
+    # `install --provider`: tipo de backend y un modelo por rol (REQ-031). Nunca la clave.
+    env.update(extra_env or {})
     return env
 
 
@@ -1519,6 +1526,7 @@ def mcp_entry(
     api_key_env: bool,
     version: str | None,
     web_token_env: bool = False,
+    extra_env: dict[str, str] | None = None,
 ) -> dict:
     """Entrada de servidor MCP para Claude Code (stdio vía uvx, o HTTP contra el daemon)."""
     if mode == "http":
@@ -1534,7 +1542,7 @@ def mcp_entry(
         "command": command[0],
         "args": command[1:],
     }
-    env = stdio_env(base_url, api_key_env, "${LOCAL_DELEGATE_API_KEY}")
+    env = stdio_env(base_url, api_key_env, "${LOCAL_DELEGATE_API_KEY}", extra_env)
     if env:
         entry["env"] = env
     return entry
@@ -2034,6 +2042,7 @@ def opencode_mcp_entry(
     api_key_env: bool,
     version: str | None,
     web_token_env: bool = False,
+    extra_env: dict[str, str] | None = None,
 ) -> dict:
     """Entrada de servidor MCP para opencode.
 
@@ -2058,7 +2067,7 @@ def opencode_mcp_entry(
             entry["headers"] = {"Authorization": f"Bearer {{env:{WEB_TOKEN_VAR}}}"}
         return entry
     entry = {"type": "local", "command": uvx_command(version)}
-    env = stdio_env(base_url, api_key_env, "{env:LOCAL_DELEGATE_API_KEY}")
+    env = stdio_env(base_url, api_key_env, "{env:LOCAL_DELEGATE_API_KEY}", extra_env)
     if env:
         entry["environment"] = env
     return entry
@@ -2123,6 +2132,10 @@ class Options:
     claude_delivery: str | None = None
     # `--disable-read-hook`: with `uninstall`, the only way to turn the active layer off.
     disable_read_hook: bool = False
+    # `--provider` (REQ-031): variables del perfil para la entrada stdio y la clave que va al
+    # almacén del sistema. La clave no se imprime (`repr=False`) ni se escribe en ningún fichero.
+    extra_env: dict[str, str] = field(default_factory=dict)
+    provider_key: str | None = field(default=None, repr=False)
     # `--desktop` (REQ-012): the Claude Desktop chat entry, pointing at `desktop-bridge`.
     desktop: bool = False
     # Injectable for the tests: the `claude` runner and lookup, and an `ld_bin` already resolved.
@@ -3365,6 +3378,7 @@ def plan_install(opts: Options) -> list[Action]:
             opts.api_key_env,
             opts.pin_version,
             requested,
+            opts.extra_env or None,
         )
         detail = t("install.mcp.register_plan", server=SERVER_NAME, mode=opts.mcp_mode)
 
@@ -3435,6 +3449,7 @@ def plan_install(opts: Options) -> list[Action]:
                         opts.api_key_env,
                         opts.pin_version,
                         requested,
+                        opts.extra_env or None,
                     ),
                     kept,
                 ),
@@ -3456,6 +3471,8 @@ def plan_install(opts: Options) -> list[Action]:
     # HOME must never write a real secret or delete a real variable.
     if "mcp" in opts.components and opts.web_token_env is True and _touches_credentials(opts.home):
         actions.append(_credential_action(opts))
+    if "mcp" in opts.components and opts.provider_key and _touches_credentials(opts.home):
+        actions.append(_provider_key_action(opts))
     # REQ-012/REQ-038: only when asked, and only where Claude Desktop exists (the CLI refuses the
     # flag elsewhere).
     if opts.desktop and (opts.platform or sys.platform) in DESKTOP_PLATFORMS:
@@ -3563,6 +3580,32 @@ def _credential_action(opts: Options) -> Action:
         service=service,
     )
     return Action("credential", service, detail, _run)
+
+
+def _provider_key_action(opts: Options) -> Action:
+    """REQ-031: the provider key goes to the system store and nowhere else, then is read back.
+
+    The MCP process reads it with `keychain.credential`, so no client file ever holds it.
+    """
+    from . import credential_store, keychain
+
+    service = keychain.API_KEY_SERVICE
+    store_name = credential_store.backend_name() or "none"
+    store = t(f"install.credential.store.{store_name}")
+
+    def _run() -> str:
+        try:
+            credential_store.write(service, opts.provider_key or "")
+            keychain.forget(service)
+            if credential_store.read(service) != opts.provider_key:
+                raise RuntimeError(t("install.provider.key_verify_failed", store=store))
+        except credential_store.CredentialStoreError:
+            raise RuntimeError(t("install.provider.key_write_failed", store=store)) from None
+        return t("install.provider.key_saved", store=store, service=service)
+
+    return Action(
+        "credential", service, t("install.provider.key_plan", store=store, service=service), _run
+    )
 
 
 def _register_claude_mcp(opts: Options, entry: dict) -> str:

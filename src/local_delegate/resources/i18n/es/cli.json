@@ -766,5 +766,7 @@
   "cli.help.token": "Entrega el token del puerto, leído del almacén del sistema, al comando de cabeceras de un cliente MCP.",
   "cli.help.token.header": "imprime solo el JSON de cabeceras que espera `headersHelper` de Claude Code (Authorization: Bearer …); sin token en el almacén sale con 1 y no imprime nada",
   "cli.token.header_required": "error: falta `--header` (es la única forma de entregar el token, y solo la usa el helper de cabeceras del cliente).",
-  "cli.test_window.error.at_in_future": "el instante de cierre ({at}) es posterior a ahora ({now}); una fecha futura apartaría el uso real posterior"
+  "cli.test_window.error.at_in_future": "el instante de cierre ({at}) es posterior a ahora ({now}); una fecha futura apartaría el uso real posterior",
+  "cli.help.install.provider": "configura el backend de una API (openrouter, scaleway o custom): URL, un modelo por rol y la clave en el almacén del sistema; avisa de la privacidad antes de escribir",
+  "cli.help.install.model": "con --provider: id del modelo del rol {role} (por defecto, el del perfil)"
 }

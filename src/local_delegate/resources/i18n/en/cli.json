@@ -766,5 +766,7 @@
   "cli.help.token": "Hands the port token, read from the system store, to an MCP client's header command.",
   "cli.help.token.header": "prints only the header JSON that Claude Code's `headersHelper` expects (Authorization: Bearer …); with no token in the store it exits 1 and prints nothing",
   "cli.token.header_required": "error: `--header` is missing (it is the only way to hand out the token, and only the client's header helper uses it).",
-  "cli.test_window.error.at_in_future": "the closing instant ({at}) is later than now ({now}); a future date would set aside the real usage that follows"
+  "cli.test_window.error.at_in_future": "the closing instant ({at}) is later than now ({now}); a future date would set aside the real usage that follows",
+  "cli.help.install.provider": "set up an API backend (openrouter, scaleway or custom): URL, one model per role and the key in the system store; shows the privacy notice before writing",
+  "cli.help.install.model": "with --provider: model id for the {role} role (default: the profile's)"
 }

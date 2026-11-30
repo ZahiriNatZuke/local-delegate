@@ -372,5 +372,7 @@
   "doctor.probe.daemon_auth.plaintext_no_helper": "; {clients} have no header command like Claude Code's `headersHelper`, so the variable has to stay",
   "doctor.probe.daemon_auth.plaintext_claude_helper": "; Claude Code can switch to `headersHelper` with `local-delegate install --web-token-env`",
   "doctor.probe.daemon_auth.helper_without_token": "{client} asks `local-delegate token --header` for the header, but the store has no token: the port will answer it 401",
-  "doctor.hint.helper_without_token": "local-delegate install --web-token-env generates the token and keeps it in the store"
+  "doctor.hint.helper_without_token": "local-delegate install --web-token-env generates the token and keeps it in the store",
+  "doctor.probe.privacy.zero_retention": "The delegated content leaves this machine for {host}, with zero retention on (only providers that neither store it nor train on it)",
+  "doctor.probe.privacy.no_guarantee": "The delegated content leaves this machine for {host} and zero retention is not guaranteed: check the provider's policy"
 }

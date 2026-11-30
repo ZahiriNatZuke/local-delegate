@@ -2462,7 +2462,30 @@ def _probe_topology(ctx: Context) -> Result:
     """
     status, why = ctx.llamaswap_daemon()
     result, config_path = _local_turn(ctx, status, why)
-    return _with_remote_turn(ctx, result, config_path, daemon_silent=status is None)
+    result = _with_remote_turn(ctx, result, config_path, daemon_silent=status is None)
+    return _with_content_leaves_machine(result)
+
+
+_PAID_KINDS = {"other", "paid", "api"}
+
+
+def _with_content_leaves_machine(result: Result) -> Result:
+    """REQ-031: con una API de pago el contenido sale de la máquina, y el diagnóstico lo dice.
+
+    Con retención cero activa (OpenRouter con las preferencias por defecto) es una nota y el
+    veredicto no cambia; sin esa garantía es `warn`, porque quien instaló con `--provider` aceptó
+    el aviso pero un cambio posterior (`LOCAL_DELEGATE_PROVIDER_PREFS=off`) no lo avisa.
+    """
+    # Solo con el tipo declarado (`install --provider` lo escribe): un host público sin declarar
+    # sigue diciendo exactamente lo que decía antes.
+    if config.BACKEND_KIND_OVERRIDE not in _PAID_KINDS or config.backend_is_llamaswap():
+        return result
+    host = config.backend_host()
+    if config.provider_preferences() is not None:
+        return _appended(
+            result, result.status, i18n.t("doctor.probe.privacy.zero_retention", host=host)
+        )
+    return _appended(result, WARN, i18n.t("doctor.probe.privacy.no_guarantee", host=host))
 
 
 def _local_turn(ctx: Context, status, why: str) -> tuple[Result, Path | None]:

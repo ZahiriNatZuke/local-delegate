@@ -372,5 +372,7 @@
   "doctor.probe.daemon_auth.plaintext_no_helper": "; {clients} no tienen un comando de cabeceras como `headersHelper` de Claude Code, así que la variable tiene que quedarse",
   "doctor.probe.daemon_auth.plaintext_claude_helper": "; Claude Code puede pasar a `headersHelper` con `local-delegate install --web-token-env`",
   "doctor.probe.daemon_auth.helper_without_token": "{client} pide la cabecera a `local-delegate token --header`, pero el almacén no tiene el token: el puerto le responderá 401",
-  "doctor.hint.helper_without_token": "local-delegate install --web-token-env genera el token y lo guarda en el almacén"
+  "doctor.hint.helper_without_token": "local-delegate install --web-token-env genera el token y lo guarda en el almacén",
+  "doctor.probe.privacy.zero_retention": "El contenido de las delegaciones sale de esta máquina hacia {host}, con retención cero activa (solo proveedores que no guardan ni entrenan con él)",
+  "doctor.probe.privacy.no_guarantee": "El contenido de las delegaciones sale de esta máquina hacia {host} y no hay garantía de retención cero: revisa la política del proveedor"
 }

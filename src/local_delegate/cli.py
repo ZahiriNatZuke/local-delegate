@@ -20,12 +20,15 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import getpass
+import os
 import shutil
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
-from . import benchmark, cli_tools, completion, doctor, i18n
+from . import benchmark, cli_tools, completion, doctor, i18n, providers
 from . import llamaswap_config as lc
 from .i18n import t
 from .version import get_version
@@ -110,6 +113,97 @@ def _install_options(args: argparse.Namespace, targets: set[str], skip_codex_mcp
         claude_delivery=getattr(args, "claude_delivery", None),
         disable_read_hook=getattr(args, "disable_read_hook", False),
         desktop=getattr(args, "desktop", False),
+    )
+
+
+def _provider_key(profile, dry_run: bool) -> tuple[str | None, int]:
+    """La clave del proveedor: la del almacén (no se pide), la de la sesión o la de teclado.
+
+    Devuelve `(clave_nueva_o_None, código)`: `None` con código 0 significa «no hay que guardar
+    nada» (ya está en el almacén, `--dry-run` o un `custom` sin clave). La clave nunca se imprime.
+    """
+    from . import keychain
+
+    if keychain.read(keychain.API_KEY_SERVICE):
+        print(t("install.provider.key_in_store"))
+        return None, 0
+    session = keychain.usable(os.environ.get("LOCAL_DELEGATE_API_KEY"))
+    if session:
+        print(t("install.provider.key_from_env"))
+        return session, 0
+    if dry_run:
+        print(t("install.provider.key_would_prompt", provider=profile.name))
+        return None, 0
+    if _has_terminal():
+        typed = getpass.getpass(t("install.provider.key_prompt", provider=profile.name)).strip()
+        if typed:
+            return typed, 0
+        if profile.needs_key:
+            print(t("install.provider.key_empty"), file=sys.stderr)
+            return None, 2
+    elif profile.needs_key:
+        print(t("install.provider.key_required", provider=profile.name), file=sys.stderr)
+        return None, 2
+    print(t("install.provider.key_none"))
+    return None, 0
+
+
+def _apply_provider(args: argparse.Namespace, opts, dry_run: bool):
+    """`install --provider` (REQ-031): perfil, aviso de privacidad y clave, antes de escribir nada.
+
+    Devuelve `(opciones, 0)` o `(None, código)`. La clave va solo al almacén del sistema.
+    """
+    from . import install as inst
+
+    if opts.mcp_mode != "stdio":
+        print(t("install.provider.http_mode"), file=sys.stderr)
+        return None, 2
+    chosen = {role: getattr(args, f"model_{role}", None) for role in providers.ROLES}
+    try:
+        profile = providers.resolve(args.provider, getattr(args, "base_url", None), chosen)
+    except providers.ProviderError as exc:
+        print(t(exc.key, **exc.values), file=sys.stderr)
+        return None, 2
+    print(t("install.provider.heading", provider=profile.name, url=profile.base_url))
+    for role in providers.ROLES:
+        if profile.models.get(role):
+            print(t("install.provider.model_line", role=role, model=profile.models[role]))
+    print(t(f"install.provider.privacy.{profile.privacy}", url=profile.base_url))
+    key, code = _provider_key(profile, dry_run)
+    if code:
+        return None, code
+    if dry_run:
+        print(t("install.provider.catalog_dry_run"))
+    else:
+        from . import keychain
+
+        known = key or keychain.read(keychain.API_KEY_SERVICE) or ""
+        ids = providers.catalog_ids(profile.base_url, known)
+        if ids is None:
+            print(t("install.provider.catalog_unreadable", provider=profile.name))
+        else:
+            lost = providers.missing_models(profile, ids)
+            if lost:
+                print(
+                    t(
+                        "install.provider.catalog_missing",
+                        provider=profile.name,
+                        models=", ".join(lost),
+                    )
+                )
+            else:
+                print(t("install.provider.catalog_ok", provider=profile.name))
+    if key and inst.is_simulated_home(opts.home):
+        print(t("install.provider.key_simulated"))
+        key = None
+    return (
+        replace(
+            opts,
+            base_url=profile.base_url,
+            extra_env=providers.client_env(profile),
+            provider_key=key,
+        ),
+        0,
     )
 
 
@@ -301,6 +395,10 @@ def _run_install(args: argparse.Namespace, uninstall: bool) -> int:
             skip_codex_mcp = _decide_on_foreign_codex(detail, args)
 
     opts = _install_options(args, targets, skip_codex_mcp=skip_codex_mcp)
+    if getattr(args, "provider", None) and not uninstall:
+        opts, code = _apply_provider(args, opts, args.dry_run)
+        if code:
+            return code
     if opts.codex_direct_tools is not None and (
         "codex" not in targets or skip_codex_mcp or "mcp" not in opts.components
     ):
@@ -1740,6 +1838,20 @@ def _add_install_parsers(sub) -> None:
         default=None,
         help=t("cli.help.install.base_url"),
     )
+    install.add_argument(
+        "--provider",
+        choices=providers.PROVIDER_NAMES,
+        default=None,
+        help=t("cli.help.install.provider"),
+    )
+    for _role in providers.ROLES:
+        install.add_argument(
+            f"--model-{_role}",
+            dest=f"model_{_role}",
+            default=None,
+            metavar="ID",
+            help=t("cli.help.install.model", role=_role),
+        )
     install.add_argument(
         "--api-key-env",
         action="store_true",
