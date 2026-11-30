@@ -71,12 +71,12 @@ local-delegate install --provider custom --base-url https://api.example.com/v1 -
 - An API provider is not marked as a "Paid API" unless you declare it. With `custom`, the type
   is "untyped" until you pass `--backend-kind other`.
 
-To see which models and roles each profile uses, consult the [Tools Catalog](Tools.en.md#which-model-does-each-profile-use).
+To see which models and roles each profile uses, consult the [Tools Catalog](Tools.en.md#which-model-each-profile-uses).
 
 ## Rented GPU: `setup --serve` and `setup --join`
 
 The complete workflow, with its options and examples, is in
-[Remote Mac → PC Backend](Remote-backend.en.md#serving-and-joining-with-the-setup-assistant---serve-and-setup---join).
+[Remote Mac → PC Backend](Remote-backend.en.md#serving-and-joining-with-the-assistant-setup---serve-and-setup---join).
 Summary of what each part does:
 
 - `setup --serve` leaves your server serving the backend to other machines. It generates `serve.sh` (Docker,

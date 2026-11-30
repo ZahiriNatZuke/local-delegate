@@ -1,0 +1,20 @@
+**English** · [Español](_Sidebar.md)
+
+## local-delegate
+
+- [Home](Home.en)
+- [Tools Catalog](Tools.en)
+- [Cloud or Local](Cloud-or-local.en)
+- [Architecture](Architecture.en)
+- [Shared Daemon](Daemon.en)
+- [Integration Installation](Integration-install.en)
+- [Codex: What it has and what it doesn't](Codex-capabilities.en)
+- [Claude Plugin Delivery](Claude-plugin.en)
+- [Configuration](Configuration.en)
+- [Language](Language.en)
+- [Backend Versions](Backend-versions.en)
+- [Remote Backend Mac → PC](Remote-backend.en)
+- [Savings & Metrics](Savings-and-metrics.en)
+- [Publishing](Publishing.en)
+- [Repository Configuration](Repo-hardening.en)
+- [Troubleshooting](Troubleshooting.en)

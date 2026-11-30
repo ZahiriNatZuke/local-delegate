@@ -73,7 +73,7 @@ GPU details (CUDA build for Blackwell, `-ngl`, flash-attn) can be found in the
 
 It detects installed versions and warns if it is advisable to update relative to the tested ones (in addition
 to the scaffolding and the daemon, which are documented in
-[Integration Installation](./Integration-install.en.md#comprobar-la-instalación-local-delegate-doctor)):
+[Integration Installation](Integration-install.en.md#check-the-installation-local-delegate-doctor)):
 
 ```bash
 local-delegate doctor --config D:\Projects\llms\llama-swap\config.yaml
@@ -103,7 +103,7 @@ local-delegate benchmark --model <canary-id> --label gemma4-e4b-c16k \
 
 It is the tool for the "isolated canary" step mentioned above: it measures before promoting, instead of deciding based on impression.
 
-The corpus (`schema_version: 2`) comes from real delegations from the usage log: each case sends **its tool's production prompt** against a frozen source, and the runner **fails** if the source hash does not match. The synthetic corpus from July (`benchmarks/moe/`) is no longer loaded. `--role` and `--case` choose what runs; `--input-control` replaces the vision cases' image with the control image. `--reasoning-effort off` turns off reasoning (`enable_thinking: false`); another level (`minimal`, `low`, `medium`, `high`, `xhigh`, `max`) turns it on as production (`enable_thinking: true`, `reasoning_effort` at the root) and requires `--reasoning-budget N` (1–8192), which is added to the case's `max_tokens`: without it, the run exits with an error before calling the backend. A value specific to the case overrides the option value. The benchmark does not apply `backend-params.json` or `LOCAL_DELEGATE_BACKEND_PARAMS` (see [Configuration](Configuration.en.md#backend-parameters-per-role)), but it notes in the metadata which keys were active for each role. `--context-size` and `--load-mode` are kept in the record and must always be passed: the analysis only compares two models measured with the same ones.
+The corpus (`schema_version: 2`) comes from real delegations from the usage log: each case sends **its tool's production prompt** against a frozen source, and the runner **fails** if the source hash does not match. The synthetic corpus from July (`benchmarks/moe/`) is no longer loaded. `--role` and `--case` choose what runs; `--input-control` replaces the vision cases' image with the control image. `--reasoning-effort off` turns off reasoning (`enable_thinking: false`); another level (`minimal`, `low`, `medium`, `high`, `xhigh`, `max`) turns it on as production (`enable_thinking: true`, `reasoning_effort` at the root) and requires `--reasoning-budget N` (1–8192), which is added to the case's `max_tokens`: without it, the run exits with an error before calling the backend. A value specific to the case overrides the option value. The benchmark does not apply `backend-params.json` or `LOCAL_DELEGATE_BACKEND_PARAMS` (see [Configuration](Configuration.en.md#backend-parameters-by-role)), but it notes in the metadata which keys were active for each role. `--context-size` and `--load-mode` are kept in the record and must always be passed: the analysis only compares two models measured with the same ones.
 
 Each record brings an `outcome`, and not everything that is not `ok` is bad quality:
 
