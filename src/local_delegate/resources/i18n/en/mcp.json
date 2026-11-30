@@ -300,5 +300,9 @@
   "mcp.explain.pieces_selected": "(local-delegate: {sent} of the file's {total} pieces went to the model: those holding the question's identifiers ({names}) and their neighbours; the other {skipped} were not read)",
   "mcp.warning.question_cut": "the question had {chars} characters and the prompts got the first {limit}; if what matters comes last, ask a shorter one",
   "mcp.warning.sections_grouped": "max_words={max_words} is not enough for {sections} sections at {minimum} words each: {grouped} neighbouring sections were grouped into {groups} blocks, each titled «first … last»",
-  "mcp.warning.words_over": "the model wrote {written} words for max_words={max_words} (over 1.5 times; headings and the program's lines not counted)"
+  "mcp.warning.words_over": "the model wrote {written} words for max_words={max_words} (over 1.5 times; headings and the program's lines not counted)",
+  "mcp.warning.ungrounded_names": "proper names or technical terms the input does not hold ({items})",
+  "mcp.warning.ungrounded_focus_terms": "terms that only come from the focus and the input does not treat ({items}): the summary states them as facts",
+  "mcp.warning.no_text_replies": "the model answered that it got no text in {count} chunk(s); that answer was removed from the result and that part may be missing",
+  "mcp.warning.degraded_sections": "sections reduced to loose fragments ({items}): the summary of that part degraded; read it in the source"
 }

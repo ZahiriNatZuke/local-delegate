@@ -29,7 +29,7 @@ def _load():
 
 fb = _load()
 CASES = fb.load_cases()
-EXPECTED_ISSUES = {586, 733, 735, 736, 738, 739}
+EXPECTED_ISSUES = {586, 593, 733, 735, 736, 738, 739}
 
 
 def test_there_is_a_case_for_every_issue() -> None:

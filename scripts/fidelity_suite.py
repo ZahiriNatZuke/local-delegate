@@ -140,6 +140,37 @@ def check_focus_terms(output: str, check: dict, source: str) -> list[str]:
     return out
 
 
+def check_grounding(output: str, check: dict, source: str) -> list[str]:
+    """REQ-003: the program's own check (`grounding.check`) over the output, both ways.
+
+    Unlike the others it runs the code under test, offline: a name that only the focus carries,
+    stated as a fact, or a proper name the input does not hold, is a violation.
+    """
+    from local_delegate import grounding
+
+    found = grounding.check(
+        output, source, language=check.get("language", "es"), figures=False, focus=check["focus"]
+    )
+    return [f"{t}: only the focus has it, stated as fact" for t in found.focus_only] + [
+        f"{t}: a name the input does not hold" for t in found.names
+    ]
+
+
+def check_focus_coverage(output: str, check: dict, source: str) -> list[str]:
+    """REQ-064: the program's own focus check (`_focus_missing`) over the output, offline.
+
+    The summary must mention the focus term with a body under it; the text under the sub-headings
+    of a heading counts as the body of that heading.
+    """
+    from local_delegate import sections, server
+
+    clean = sections.sanitize_focus(check["focus"])
+    missing = server._focus_missing(
+        output, source, sections.focus_terms(clean), sections.literal_focus_terms(clean)
+    )
+    return [f"{t}: the input treats it and the summary has no text for it" for t in missing]
+
+
 def check_unit_counts(output: str, check: dict, source: str) -> list[str]:
     out = []
     for module, truth in check["modules"].items():
@@ -175,6 +206,8 @@ CHECKERS = {
     "fields": check_fields,
     "focus_terms": check_focus_terms,
     "unit_counts": check_unit_counts,
+    "grounding": check_grounding,
+    "focus_coverage": check_focus_coverage,
     "budget": check_budget,
 }
 

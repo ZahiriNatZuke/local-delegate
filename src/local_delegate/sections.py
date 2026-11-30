@@ -1078,7 +1078,9 @@ def chunks_by_sections(
             current = (start, segment_text)
     if current is not None:
         chunks.append(_chunk(*current))
-    return chunks
+    # REQ-003 (#739): a chunk of only blanks is no text; sent to the model it answers with a
+    # complaint that the concatenation carried into the result.
+    return [c for c in chunks if c.text.strip()]
 
 
 def allocate_words(chunks: list[Chunk], max_words: int, *, minimum: int = 40) -> list[Chunk]:
@@ -1229,3 +1231,77 @@ def focus_sections(text: str, terms: list[str]) -> list[str]:
         if focus_terms_in(text[heading.start : end], terms):
             found.append(heading.text)
     return found if len(found) <= FOCUS_MAX_SECTIONS else []
+
+
+# --- Answers that are no content (REQ-003, #739) ---------------------------------------------------
+
+#: A paragraph of the model that says it was given no text: «No se ha proporcionado ningún
+#: fragmento», «No text was provided», «El fragmento está vacío». The model writes it when a chunk
+#: reaches it empty, and the concatenation of the partials used to carry it into the result.
+_NO_TEXT_REPLY = re.compile(
+    r"^\W*(?:"
+    r"no\s+(?:se\s+(?:ha\s+|han\s+)?(?:proporcion|facilit|recibi|entreg|adjunt|incluy)\w*"
+    r"|(?:hay|he\s+recibido|recibí|veo|encuentro)\b)[^.\n]{0,60}"
+    r"(?:fragmento|texto|contenido|documento|secci[oó]n)"
+    r"|(?:el|este)\s+(?:fragmento|texto|contenido)\s+(?:est[aá]|viene|llega)\s+vac[ií]o"
+    r"|no\s+(?:text|fragment|content|document)\b[^.\n]{0,40}\b(?:was|were|has been|have been)?"
+    r"\s*(?:provided|given|supplied|received|included)"
+    r"|(?:there\s+is|i\s+(?:see|received))\s+no\s+(?:text|fragment|content)"
+    r")",
+    re.IGNORECASE,
+)
+#: A reply longer than this is content that happens to start like a complaint.
+_NO_TEXT_MAX_WORDS = 40
+
+
+def strip_no_text_replies(partial: str) -> tuple[str, int]:
+    """`partial` without the paragraphs where the model says it got no text, and how many.
+
+    A paragraph is dropped only when it is short and starts like the complaint, so a summary that
+    quotes the phrase inside a longer sentence stays. Headings and what they head are kept.
+    """
+    kept: list[str] = []
+    dropped = 0
+    for paragraph in re.split(r"\n\s*\n", partial):
+        if (
+            len(paragraph.split()) <= _NO_TEXT_MAX_WORDS
+            and not paragraph.lstrip().startswith("#")
+            and _NO_TEXT_REPLY.match(paragraph.strip().lstrip("*_>- "))
+        ):
+            dropped += 1
+            continue
+        kept.append(paragraph)
+    return "\n\n".join(kept).strip(), dropped
+
+
+#: A section body of this many words or fewer, made of pieces of two words or fewer, is a degraded
+#: one (#739: «**Instalación** y.» in place of a summary).
+_DEGRADED_MAX_WORDS = 12
+_DEGRADED_MIN_PIECES = 2
+_DEGRADED_PIECE_WORDS = 3
+_HEADING_LINE = re.compile(r"^ {0,3}#{1,6}[ \t].*$", re.MULTILINE)
+
+
+def degraded_sections(summary: str) -> list[str]:
+    """The headings of `summary` whose body is only a few loose fragments (REQ-003, #739).
+
+    The body is what stands under the heading to the next one; it is degraded when it has at least
+    two sentences, none longer than three words, and twelve words in all (a list of short items
+    without full stops is no sentence and is left alone).
+    """
+    matches = list(_HEADING_LINE.finditer(summary))
+    found: list[str] = []
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(summary)
+        body = summary[match.end() : end].replace("*", " ")
+        if WARNING_MARKER in body:
+            body = body[: body.index(WARNING_MARKER)]
+        pieces = [p for p in re.split(r"[.!?]+", body) if re.search(r"\w", p)]
+        words = sum(len(p.split()) for p in pieces)
+        if (
+            len(pieces) >= _DEGRADED_MIN_PIECES
+            and words <= _DEGRADED_MAX_WORDS
+            and all(len(p.split()) <= _DEGRADED_PIECE_WORDS for p in pieces)
+        ):
+            found.append(match.group().strip().lstrip("#").strip())
+    return found

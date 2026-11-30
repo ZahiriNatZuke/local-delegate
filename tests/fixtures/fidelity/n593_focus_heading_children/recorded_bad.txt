@@ -1,0 +1,9 @@
+## `local_extract`
+
+### Campos
+
+### Ejemplos
+
+## `local_summarize`
+
+Resume un fichero largo con el modelo del servidor.

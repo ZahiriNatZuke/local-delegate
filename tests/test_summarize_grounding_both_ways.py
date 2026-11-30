@@ -1,0 +1,229 @@
+"""REQ-003 (puesta al dia, #733, #739): the check of a summary goes both ways.
+
+The check after the answer looked for what the focus asked and the summary lacked, never for what
+the summary holds and neither the input nor the focus's own truth backs: a name the caller wrote in
+the `focus` («Zephyrix») stated as a fact of a text that never mentions it (#733), proper names
+the input does not hold, the model's complaint that it got no text (#739), empty chunks sent to the
+model, loose fragments in place of a section. The inputs are synthetic, with the shape of the issues.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from local_delegate import grounding, i18n, sections
+
+FIXTURE = Path(__file__).parent / "fixtures" / "fidelity" / "n733_focus_terms"
+FOCUS = "instalación, latencia y comparaciones con Zephyrix/Quorrel/Vantaris"
+
+
+def _check(summary: str, source: str, focus: str | None = None) -> grounding.Findings:
+    return grounding.check(summary, source, language="es", focus=focus)
+
+
+# --- #733: the focus names the summary states as facts --------------------------------------------
+
+
+def test_the_issue_summary_that_states_the_focus_names_is_marked():
+    source = (FIXTURE / "input.txt").read_text(encoding="utf-8")
+    bad = (FIXTURE / "recorded_bad.txt").read_text(encoding="utf-8")
+    found = _check(bad, source, FOCUS)
+    assert found.focus_only == ["Zephyrix", "Quorrel", "Vantaris"]
+    assert found  # and the notice has something to say
+
+
+def test_the_recorded_good_answer_gives_no_finding():
+    source = (FIXTURE / "input.txt").read_text(encoding="utf-8")
+    good = (FIXTURE / "recorded_good.txt").read_text(encoding="utf-8")
+    assert not _check(good, source, FOCUS)
+
+
+def test_a_focus_name_the_input_does_hold_is_no_finding():
+    source = "Comparamos Zephyrix con el servidor local y medimos la latencia de ambos."
+    summary = "Compara Zephyrix con el servidor local."
+    assert not _check(summary, source, "comparación con Zephyrix")
+
+
+def test_the_negation_in_english_and_spanish_is_the_right_answer():
+    source = "The video covers the install on Windows only."
+    for sentence in (
+        "The text does not mention vLLM.",
+        "Not mentioned: vLLM.",
+        "El texto no menciona vLLM.",
+    ):
+        assert not _check(sentence, source, "comparison with vLLM"), sentence
+
+
+def test_a_focus_name_in_a_sentence_without_negation_is_a_finding():
+    source = "The video covers the install on Windows only."
+    found = _check("It compares the install with vLLM.", source, "comparison with vLLM")
+    assert found.focus_only == ["vLLM"]
+
+
+def test_the_words_of_the_focus_that_are_no_names_are_not_judged():
+    # «instalación» and «latencia» are plain words of the focus: only names count as «only the focus».
+    source = "El video presenta el servidor."
+    assert not _check("Habla de la instalación y la latencia.", source, FOCUS)
+
+
+# --- proper names and technical terms of the summary ------------------------------------------------
+
+
+def test_a_proper_name_the_input_does_not_hold_is_marked():
+    source = "El servidor se instala en Windows y usa llama.cpp para cargar el modelo."
+    summary = "El servidor se instala en Windows y usa Ollama y vLLM, además de llama.cpp."
+    assert _check(summary, source).names == ["Ollama", "vLLM"]
+
+
+def test_dotted_and_hyphenated_terms():
+    source = "Se lee config.json y el modelo gemma3-4b."
+    summary = "Se lee settings.yaml y el modelo Qwen3-Coder, no config.json ni gemma3-4b."
+    assert _check(summary, source).names == ["settings.yaml", "Qwen3-Coder"]
+
+
+def test_what_the_input_holds_in_any_case_or_plural_is_not_marked():
+    source = "los windows de trabajo; el fixture de prueba; github actions."
+    summary = "Los Windows de trabajo usan Fixtures en GitHub Actions."
+    assert not _check(summary, source).names
+
+
+def test_a_capital_that_opens_a_sentence_a_line_or_a_cell_is_no_name():
+    source = "texto sin nada en particular."
+    summary = (
+        "Resumen breve. Después sigue otra frase.\n\n- Primero algo\n1. Segundo algo\n\n"
+        "| Columna | Valor |\n|---|---|\n| Alfa | Beta |\n\n**Nota:** Importante, sigue.\n"
+    )
+    assert not _check(summary, source).names
+
+
+def test_acronyms_days_and_figures_are_not_names():
+    source = "texto sin nada en particular."
+    summary = "El lunes salió la versión 2.5 con SDD y NVIDIA, el 3.14 de marzo en Junio."
+    assert not grounding.check(summary, source, language="es", figures=False).names
+
+
+def test_title_case_in_labels_is_no_name_but_the_shape_still_counts():
+    source = "texto sin nada en particular."
+    labels = (
+        "## Resumen de Problemas Graves\n\n**Línea Demasiado Larga** y más.\n\n"
+        "* **E501** Falta coma final: 12 errores.\n* Problemas de Importación: 2 (Este miembro)\n"
+    )
+    assert not _check(labels, source).names
+    # In a label a name that reads as one by its shape is still judged.
+    shaped = "## Comparación con vLLM\n\n**Servidor llama.cpp:** listo.\n"
+    assert _check(shaped, source).names == ["vLLM", "llama.cpp"]
+
+
+def test_a_name_in_parentheses_is_still_a_name():
+    assert _check("Usa un servidor (Ollama) en casa.", "nada").names == ["Ollama"]
+
+
+def test_the_code_spans_are_left_out():
+    assert not _check("Usa `Ollama.run` y `vLLM`.", "nada").names
+
+
+def test_a_name_of_the_focus_is_not_counted_twice_as_a_name():
+    source = "El video presenta el servidor."
+    found = _check("Compara el producto con Zephyrix.", source, "comparar con Zephyrix")
+    assert found.names == []
+    assert found.focus_only == ["Zephyrix"]
+
+
+def test_the_detector_is_linear_on_hostile_text():
+    text = "A" + "a-" * 20000 + "." + "B." * 20000
+    assert isinstance(_check(text, text[::-1]), grounding.Findings)
+
+
+# --- #739: empty chunks, «no text» template, degraded sections --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "No se ha proporcionado ningún fragmento para resumir.",
+        "No se ha proporcionado ningún texto.",
+        "No hay texto para resumir en este fragmento.",
+        "El fragmento está vacío.",
+        "No text was provided to summarize.",
+        "There is no text in this fragment.",
+    ],
+)
+def test_the_no_text_template_is_taken_out_and_counted(reply):
+    kept, dropped = sections.strip_no_text_replies(
+        f"## A\n\nResumen real de la sección A.\n\n{reply}"
+    )
+    assert dropped == 1
+    assert kept == "## A\n\nResumen real de la sección A."
+
+
+def test_a_long_summary_that_quotes_the_phrase_stays():
+    quoted = (
+        "El resumen explica por qué el modelo respondía «no se ha proporcionado ningún fragmento» "
+        "cuando le llegaba un trozo vacío."
+    )
+    assert sections.strip_no_text_replies(quoted) == (quoted, 0)
+
+
+def test_a_whole_partial_made_of_the_template_is_empty():
+    assert sections.strip_no_text_replies("No se ha proporcionado ningún fragmento.") == ("", 1)
+
+
+def _plan(text: str):
+    structure = sections.detect(text)
+    assert structure is not None
+    return sections.sections_for_summary(text, structure)
+
+
+def test_a_chunk_of_only_blanks_is_not_sent():
+    text = "# Doc\n\n## A\n\nTexto de A, largo.\n\n## B\n\nTexto de B.\n   \n   \n"
+    plan = _plan(text)
+
+    def split(piece: str, _budget: int) -> list[str]:
+        """The generic split leaves the blanks at the end of the section as a part of its own."""
+        body = piece.rstrip()
+        return [body, piece[len(body) :]] if piece[len(body) :] else [piece]
+
+    chunks = sections.chunks_by_sections(text, plan, 20, split)
+    assert chunks
+    assert all(c.text.strip() for c in chunks)
+    # The positions of the others are untouched: every chunk is still its own slice of the text.
+    assert all(text[c.start : c.start + len(c.text)] == c.text for c in chunks)
+
+
+def test_a_degraded_section_is_named():
+    summary = (
+        "## Instalación\n\n**Windows** y. **Puerto** y.\n\n"
+        "## Latencia\n\nLa primera respuesta tarda unos dos segundos en un equipo común.\n\n"
+        "## Lista\n\n- Uno\n- Dos\n"
+    )
+    assert sections.degraded_sections(summary) == ["Instalación"]
+
+
+# --- the two ways through the tool -------------------------------------------------------------------
+
+
+def test_the_focus_clause_asks_to_say_when_the_text_does_not_treat_it():
+    from local_delegate import server
+
+    clause = server._focus_clause("latencia")
+    assert "el texto no menciona" in clause
+
+
+def test_through_the_chunked_tool_the_no_text_template_never_reaches_the_result(
+    monkeypatch, tmp_path
+):
+    from test_summarize_retry_missing_sections import _listed, _summarize
+
+    complaint = "No se ha proporcionado ningún fragmento para resumir."
+
+    def _respond(payload, n):
+        listed = _listed(payload["messages"][1]["content"])
+        body = "\n\n".join(f"## {t}\nResumen de {t}." for t in listed) or "Continuación."
+        # Every other call adds the model's complaint at the end of its partial.
+        return 200, body + (f"\n\n{complaint}" if n % 2 else ""), "stop"
+
+    output, _seen = _summarize(monkeypatch, tmp_path, _respond)
+    assert complaint not in output
+    assert i18n.t("mcp.warning.no_text_replies", count=1).split("{")[0][:20] in output

@@ -62,3 +62,31 @@ Caso aparte que sí era un defecto y está arreglado en T2: la corrida roja del 
 (`vigilante/precios`) falló en `tests/test_pricing.py::test_the_table_covers_the_13_ids` porque el test
 fijaba la lista de ids de `prices.json`. Los tests de precios leen ahora `tests/fixtures/frozen_prices.json`
 y solo el test de carga sin red mira la tabla real.
+
+## T7: ruido del detector de nombres propios y términos técnicos (REQ-003)
+
+Medido el 2026-11-30 sobre los resúmenes guardados en el repo: las 306 respuestas de las tandas
+`main`, `c1` y `c2` de `.sdd/changes/english-names-bilingual-output/evidence/B2f/runs/`, cada una
+contra su entrada (`b2f-set.json`). Son resúmenes de logs de lint (ruff, biome, tsc), no de prosa:
+el repo no guarda el texto de los resúmenes de `local_summarize` (el log de uso solo guarda
+tamaños), así que esta es la única colección de pares entrada y resumen que se pudo usar, como en
+#630 (36 de 90 con cifras, 0 de 20 con tabla). El guion de medición no entra en el repo.
+
+| Versión del detector | Resúmenes con algún aviso de nombre | Qué dispara |
+| --- | --- | --- |
+| Primera (mayúscula a mitad de frase, forma mixta, `x.y`, guion) | 288 de 306 | «Claude» del recibo de ahorro (270) y títulos en Title Case |
+| Sin el recibo y con etiquetas (encabezados, negritas, palabra antes de «:») solo por forma | 13 de 306 | verbos y sustantivos sueltos tras una negrita o entre paréntesis |
+| Final (lo anterior más «tras negrita» y «paréntesis con más palabras») | 2 de 306 (0,7 %) | «TypeScript», que el log de tsc no escribe |
+
+Control positivo: añadiendo a cada resumen la frase «Se compara con Ollama y se usa vLLM junto a
+llama.cpp, según Zephyrix» el detector marca los 4 términos en las 306 (306 de 306). Límites: el
+corpus es de lint, con muchos nombres de fichero que el recibo y el código cubren; sobre prosa libre
+(transcripciones, informes) el ruido puede ser mayor y se mide en la prueba en vivo con la
+transcripción de #733. Una capitalizada suelta dentro de una etiqueta con forma de frase (primera
+palabra de una viñeta tras «:») no se juzga: se prefirió perder esos casos antes que el 94 % de ruido.
+
+Batería de fidelidad (`scripts/fidelity_suite.py --offline`): 8 casos, los 8 fallan con la
+grabación mala y los 8 pasan con la buena. El caso de #733 corre ahora además `grounding.check`
+sobre la salida: la buena grabada no da ningún hallazgo y la mala marca `Zephyrix`, `Quorrel` y
+`Vantaris`. El caso nuevo `n593_focus_heading_children` (REQ-064) corre `_focus_missing`: la
+grabación mala (encabezado con subtítulos pelados) avisa y la buena (texto bajo los subtítulos) no.

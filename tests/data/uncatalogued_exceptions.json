@@ -348,7 +348,7 @@
     },
     {
       "file": "src/local_delegate/server.py",
-      "text": " Prioriza este aspecto: «{}». Conserva literales los datos concretos que tengan que ver con él (cifras, nombres, decisiones).",
+      "text": " Prioriza este aspecto: «{}». Conserva literales los datos concretos que tengan que ver con él (cifras, nombres, decisiones). Si el texto no trata algo del aspecto, dilo («el texto no menciona X»): nunca lo des por hecho ni lo inventes.",
       "kind": "verbatim",
       "reason": "prompt del modelo local: entra en la huella de afinidad (`matrix.PROMPT_INPUTS`) y en los corpus congelados (`scripts/build_corpus.py`), que lo comparan tal cual; no es texto de interfaz y su idioma lo decide REQ-028 (B2b-2 no lo traduce)"
     },
@@ -1353,6 +1353,36 @@
       "text": "Mismatch",
       "kind": "machine_name",
       "reason": "nombre exportado en `__all__` (#738)"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "[a-zñáéíóúü][A-ZÑÁÉÍÓÚÜ]",
+      "kind": "verbatim",
+      "reason": "patrón: una minúscula seguida de una mayúscula dentro de un token (`vLLM`, `GitHub`) con las letras del español (REQ-003); es dato de una expresión regular, nunca salida"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "(?:^|[.!?:;|>\\n…])[\\s*_#>\\-+\\d.)(¿¡\\\"'«“]*$",
+      "kind": "verbatim",
+      "reason": "patrón: lo que puede ir antes de una palabra que abre frase, línea, viñeta o celda, con las comillas y los signos de apertura del español (REQ-003); es dato de una expresión regular, nunca salida"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december i",
+      "kind": "verbatim",
+      "reason": "días, meses y la «I» inglesa, que se escriben con mayúscula sin ser nombres propios (REQ-003): son datos, nunca salida"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "\\b(?:no (?:se )?(?:menciona|mencionan|aparece|aparecen|habla|hablan|trata|tratan|figura|figuran|incluye|incluyen|contiene|contienen|dice|cita|cubre|cubren)|(?:does|do) not (?:mention|cover|include|contain|discuss|treat)|not mentioned|(?:sin|ninguna) (?:menci[oó]n|referencia)|no (?:hay|existe|existen) (?:menci[oó]n|datos|informaci[oó]n))\\b",
+      "kind": "verbatim",
+      "reason": "patrón: frases en español e inglés que dicen que el texto no trata un término del foco (REQ-003, #733); es dato de una expresión regular, nunca salida"
+    },
+    {
+      "file": "src/local_delegate/sections.py",
+      "text": "^\\W*(?:no\\s+(?:se\\s+(?:ha\\s+|han\\s+)?(?:proporcion|facilit|recibi|entreg|adjunt|incluy)\\w*|(?:hay|he\\s+recibido|recibí|veo|encuentro)\\b)[^.\\n]{0,60}(?:fragmento|texto|contenido|documento|secci[oó]n)|(?:el|este)\\s+(?:fragmento|texto|contenido)\\s+(?:est[aá]|viene|llega)\\s+vac[ií]o|no\\s+(?:text|fragment|content|document)\\b[^.\\n]{0,40}\\b(?:was|were|has been|have been)?\\s*(?:provided|given|supplied|received|included)|(?:there\\s+is|i\\s+(?:see|received))\\s+no\\s+(?:text|fragment|content))",
+      "kind": "verbatim",
+      "reason": "patrón: la queja del modelo cuando recibe un trozo vacío («no se ha proporcionado ningún fragmento», «no text was provided»), que se quita del resultado (REQ-003, #739); es dato de una expresión regular, nunca salida"
     }
   ]
 }

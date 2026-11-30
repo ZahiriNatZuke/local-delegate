@@ -16,6 +16,11 @@
         "Quorrel",
         "Vantaris"
       ]
+    },
+    {
+      "type": "grounding",
+      "class": "invented_terms",
+      "focus": "instalación, latencia y comparaciones con Zephyrix/Quorrel/Vantaris"
     }
   ]
 }

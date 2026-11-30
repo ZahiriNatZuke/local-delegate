@@ -6431,7 +6431,7 @@ def _chat_map_reduce(
             if reduce == "concat":
                 # Los parciales ya están en el formato final (una sección tras otra): unirlos en
                 # orden ES el resultado. Un reduce por el modelo los volvería a aplanar en prosa.
-                text = "\n\n".join(s.strip() for s in summaries)
+                text = "\n\n".join(s.strip() for s in summaries if s.strip())
                 request = concat_retry(text, truncated_calls > 0) if concat_retry else None
                 if request is not None and _time_fits(1):
                     retry_system, retry_user, retry_tokens, merge = request
@@ -7835,7 +7835,8 @@ def _focus_clause(focus: str | None) -> str:
         return ""
     return (
         f" Prioriza este aspecto: «{focus}». Conserva literales los datos concretos que tengan que "
-        "ver con él (cifras, nombres, decisiones)."
+        "ver con él (cifras, nombres, decisiones). Si el texto no trata algo del aspecto, dilo "
+        "(«el texto no menciona X»): nunca lo des por hecho ni lo inventes."
     )
 
 
@@ -7871,17 +7872,24 @@ _TOP_HEADING = re.compile(r" {0,3}#[ \t]")
 
 
 def _without_bare_headings(summary: str) -> str:
-    """`summary` without the heading lines that are no mention of their section (#593).
+    """`summary` without the heading lines that are no mention of their section (#593, REQ-064).
 
-    A heading of level 2 or more counts when its own body (to the next heading of any level) has
-    `_HEADING_BODY_MIN_WORDS` words outside parentheses; a level-1 heading never does.
+    A heading of level 2 or more counts when its own body has `_HEADING_BODY_MIN_WORDS` words
+    outside parentheses; a level-1 heading never does. Its body runs to the next heading of its
+    own level or a higher one, so the text under its sub-headings counts too (a `## term` whose
+    text sits only under `### child` is not bare). The heading lines inside the body say nothing
+    by themselves: a heading with only bare children stays bare.
     """
     matches = list(_SUMMARY_HEADING_LINE.finditer(summary))
+    levels = [len(m.group().lstrip().split(maxsplit=1)[0]) for m in matches]
     kept: list[str] = []
     last = 0
     for i, match in enumerate(matches):
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(summary)
-        body = _PARENTHESIZED.sub(" ", summary[match.end() : end])
+        # The next heading of the same level or a higher one closes the body of this heading.
+        stop = next((j for j in range(i + 1, len(matches)) if levels[j] <= levels[i]), None)
+        end = matches[stop].start() if stop is not None else len(summary)
+        region = _SUMMARY_HEADING_LINE.sub(" ", summary[match.end() : end])
+        body = _PARENTHESIZED.sub(" ", region)
         kept.append(summary[last : match.start()])
         if (
             not _TOP_HEADING.match(match.group())
@@ -8069,6 +8077,14 @@ def _structured_summary(
     empty_in_document = frozenset(i for i, s in enumerate(plan) if s.empty)
     terms = focus_terms or []
     literal = focus_literal or set()
+    # REQ-003 (#739): the partials where the model says it got no text are taken out, and counted.
+    no_text_dropped = 0
+
+    def _drop_no_text(_piece, out: str) -> str:
+        nonlocal no_text_dropped
+        kept, dropped = sections.strip_no_text_replies(out)
+        no_text_dropped += dropped
+        return kept
 
     def _complete(text: str, truncated: bool, *, name_missing: bool = False) -> str:
         # #558: judged on what the model wrote, before `complete` puts back a missing heading
@@ -8085,6 +8101,13 @@ def _structured_summary(
         ).text
         text = after(text, truncated) if after is not None else text
         text = _with_notice(_with_notice(text, grouped_notice), over)
+        if no_text_dropped:
+            text = _with_notice(text, i18n.t("mcp.warning.no_text_replies", count=no_text_dropped))
+        degraded = sections.degraded_sections(text)
+        if degraded:
+            text = _with_notice(
+                text, i18n.t("mcp.warning.degraded_sections", items=_listed(degraded))
+            )
         return _with_focus_warning(text, missing)
 
     if len(content) <= max_chars:
@@ -8217,6 +8240,7 @@ def _structured_summary(
             minimum=_MIN_WORDS_PER_SECTION,
         ),
         reduce="concat",
+        map_partial_for=_drop_no_text,
         postprocess=lambda text, truncated: _complete(text, truncated, name_missing=True),
         num_sections=len(plan),
         focus=focus,
@@ -8261,7 +8285,7 @@ _FIGURE_TABLE_FORMATS = frozenset({"html", "aria", "markdown"})
 
 
 def _grounding_notice(
-    content: str, before: Callable[[str, bool], str]
+    content: str, before: Callable[[str, bool], str], focus: str | None = None
 ) -> Callable[[str, bool], str]:
     """#630: `before`, then a warning when the summary holds data the input does not.
 
@@ -8277,7 +8301,9 @@ def _grounding_notice(
     figures = table_detect.table_format(content, delimited=False) in _FIGURE_TABLE_FORMATS
 
     def _notice(text: str, truncated: bool) -> str:
-        found = grounding.check(text, content, language=_summary_language(), figures=figures)
+        found = grounding.check(
+            text, content, language=_summary_language(), figures=figures, focus=focus
+        )
         text = before(text, truncated)
         if not found:
             return text
@@ -8287,6 +8313,8 @@ def _grounding_notice(
                 ("mcp.warning.ungrounded_acronyms", found.acronyms),
                 ("mcp.warning.ungrounded_numbers", found.numbers),
                 ("mcp.warning.ungrounded_foreign_words", found.foreign_words),
+                ("mcp.warning.ungrounded_names", found.names),
+                ("mcp.warning.ungrounded_focus_terms", found.focus_only),
             )
             if items
         ]
@@ -8697,7 +8725,9 @@ def local_summarize(
     # data, and the structured path handed them to the model as the sections to follow.
     kind = _source_kind(path)
     # #630: the check of the summary against the input runs on every path, with the #539 notice.
-    literal_notice = _grounding_notice(content, _string_literal_notice(content, kind=kind))
+    literal_notice = _grounding_notice(
+        content, _string_literal_notice(content, kind=kind), focus=clean_focus
+    )
     # #684: and against the totals of a test runner, when the input carries them.
     literal_notice = _test_totals_notice(content, literal_notice)
     # #650: by size only; a small input the table rule raised keeps the single call.
