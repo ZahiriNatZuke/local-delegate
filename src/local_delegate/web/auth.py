@@ -106,12 +106,28 @@ def same_secret(presented: str, expected: str) -> bool:
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
-def is_panel_origin(origin: str | None) -> bool:
+def _host_port(host: str | None) -> int | None:
+    """Port of a `Host` header value, or ``None`` when it has none or is malformed."""
+    if not isinstance(host, str) or not host:
+        return None
+    try:
+        return urllib.parse.urlsplit("//" + host).port
+    except ValueError:
+        return None
+
+
+def is_panel_origin(
+    origin: str | None, host_header: str | None = None, panel_port: int | None = None
+) -> bool:
     """Is `origin` one a page of the panel can have: `http://localhost`, `http://127.0.0.1` or
     `http://[::1]` on any port, or `https://<name>.ts.net` (`tailscale serve`)? ``None`` (no
     `Origin`, what a script or the CLI sends) is not judged here: the caller decides.
 
     Not «the same as `Host`»: a DNS-rebinding page has an `Origin` equal to its own `Host`.
+
+    A local `http` origin must also be on the port of this request (`host_header`) or on
+    `panel_port` (where the panel listens): a page on `http://localhost:3000` carries the cookie too
+    (it is not isolated by port) but is not the panel. With neither given, the port is not judged.
     """
     if not isinstance(origin, str):
         return False
@@ -126,7 +142,10 @@ def is_panel_origin(origin: str | None) -> bool:
     if parts.path not in ("", "/") or parts.query or parts.fragment:
         return False
     if parts.scheme == "http":
-        return host in _LOCAL_HOSTS
+        if host not in _LOCAL_HOSTS:
+            return False
+        allowed = {p for p in (_host_port(host_header), panel_port) if p is not None}
+        return not allowed or (parts.port or 80) in allowed
     if parts.scheme == "https":
         return host.endswith(".ts.net") and len(host) > len(".ts.net")
     return False

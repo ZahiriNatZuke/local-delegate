@@ -1255,7 +1255,9 @@ def _require_panel_origin(request: Request) -> None:
     page on another local port, or a DNS-rebinding page, would otherwise act with it. A request with
     no `Origin` (the CLI, a script) is not a browser page and passes: it still needs the token."""
     origin = request.headers.get("origin")
-    if origin is not None and not auth.is_panel_origin(origin):
+    if origin is not None and not auth.is_panel_origin(
+        origin, request.headers.get("host"), config.WEB_PORT
+    ):
         raise HTTPException(status_code=403)
 
 

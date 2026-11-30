@@ -199,6 +199,8 @@ def test_watch_without_origin_still_works_for_the_cli(watch_client):
         ("http://localhost:9393", 200),
         ("https://box.tail1234.ts.net", 200),
         ("https://evil.example", 403),
+        ("http://localhost:3000", 403),  # otro puerto local con la misma cookie (T87, H1)
+        ("http://127.0.0.1:3000", 403),
         ("http://localhost:9393.evil.example", 403),
         ("null", 403),
     ],
@@ -209,6 +211,14 @@ def test_watch_with_a_session_cookie_needs_a_panel_origin(watch_client, origin, 
         "/api/llamaswap/watch", headers={"Origin": origin, "Cookie": cookie}
     )
     assert response.status_code == status, response.text
+
+
+def test_a_local_origin_may_use_the_port_of_the_host_header(watch_client):
+    cookie = f"{auth.COOKIE}={auth.create_session(TOKEN, 3600)}"
+    headers = {"Origin": "http://localhost:4000", "Host": "localhost:4000", "Cookie": cookie}
+    assert watch_client.post("/api/llamaswap/watch", headers=headers).status_code == 200
+    headers["Origin"] = "http://localhost:3000"
+    assert watch_client.post("/api/llamaswap/watch", headers=headers).status_code == 403
 
 
 def test_the_cookie_docstring_says_what_the_cookie_does():
