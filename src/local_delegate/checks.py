@@ -1417,7 +1417,8 @@ def _codex_plugin_result(plugin) -> Result:
     }
     # The marketplace name comes from a folder name: only a plain id goes into the command.
     fix = f"codex plugin remove {plugin.plugin_id}" if _safe_plugin_id(plugin.plugin_id) else ""
-    findings = list(plugin.findings or ())
+    findings: list[codex_plugin.Finding] = list(plugin.findings or ())
+
     if plugin.enabled is not True:
         # Disabled, or only in the cache: Codex does not load it, so nothing breaks. Still said,
         # so an `enable` later does not come as a surprise.
@@ -3679,7 +3680,9 @@ def _probe_mod_loaded(ctx):
     if age_days > checks_plugin.HEARTBEAT_MAX_AGE_DAYS:
         days = i18n.format_number(int(age_days))
         return Result(WARN, i18n.t("doctor.probe.mod_loaded.stale", days=days, path=path), hint)
-    pieces = beat.get("pieces") if isinstance(beat.get("pieces"), dict) else {}
+    raw_pieces = beat.get("pieces")
+    pieces = raw_pieces if isinstance(raw_pieces, dict) else {}
+
     where = {"session": beat.get("session_id") or path.stem, "at": beat.get("at") or "?"}
     failed = sorted(name for name, state in pieces.items() if state == "failed")
     if failed:

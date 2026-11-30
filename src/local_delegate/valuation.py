@@ -23,6 +23,7 @@ import statistics
 from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import cast
 
 from . import attribution, cost, i18n, legacy_names, pricing, server
 
@@ -267,7 +268,7 @@ def cost_block(
         },
         "fallback": {
             "model": r["model"],
-            "name": model_name(r["model"]),
+            "name": model_name(cast(str, r["model"])),
             "thread": r["thread"],
             "invalid": fallback_invalid,
             "variable": FALLBACK_VARIABLE,

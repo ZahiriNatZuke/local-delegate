@@ -23,7 +23,7 @@ import json
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 FORMAT_JSON = "json"
 FORMAT_YAML = "yaml"
@@ -395,7 +395,7 @@ def resolve(doc: Document, names: Iterable[Any]) -> list[tuple[str | int, ...]]:
 def _json_value(root: Any, path: Sequence[str | int]) -> Any:
     value = root
     for part in path:
-        value = value[part] if isinstance(value, list) else value[str(part)]
+        value = value[cast(int, part)] if isinstance(value, list) else value[str(part)]
     return value
 
 

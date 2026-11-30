@@ -29,6 +29,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from . import autostart, hardware
@@ -209,7 +210,7 @@ def detection_text(d: Detection) -> str:
 
 # ---------------------------------------------------------------- download
 
-Opener = Callable[[urllib.request.Request], object]
+Opener = Callable[..., Any]
 
 
 def _check_url(url: str) -> None:
@@ -757,7 +758,7 @@ class JoinOptions:
     opener: Opener | None = None
     runner: Runner = _default_runner
     ask: Callable[[str], str] | None = None
-    store: object | None = None
+    store: Any = None
     say: Callable[[str], None] = print
 
 

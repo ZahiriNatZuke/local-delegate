@@ -26,7 +26,7 @@ import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple, TypeGuard, cast
 
 # --- El entorno de quien pide la línea (F4-read-fixes) -------------------------------------------
 #
@@ -582,7 +582,7 @@ def read_mod_covers(payload: dict, classified: dict) -> bool:
     return read_mod_active(payload.get("session_id"))
 
 
-def emit(event: str, context: str, **metadata: object) -> None:
+def emit(event: str, context: str, **metadata: Any) -> None:
     """Camino CONSULTIVO: le pasa un texto al modelo y el modelo hace lo que quiera con el."""
     if not enabled():
         return
@@ -600,7 +600,7 @@ def emit(event: str, context: str, **metadata: object) -> None:
     )
 
 
-def deny(event: str, message: str, **metadata: object) -> None:
+def deny(event: str, message: str, **metadata: Any) -> None:
     """Camino que BLOQUEA: la tool no llega a ejecutarse y el modelo lee ``message``.
 
     El contrato es el de ``PreToolUseHookSpecificOutput``: ``permissionDecision`` acepta
@@ -1284,7 +1284,7 @@ _NAMES_SEEN: dict[str, set[str]] = {}
 _NAMES_LOCK = threading.Lock()
 
 
-def is_project_hash(value: object) -> bool:
+def is_project_hash(value: object) -> TypeGuard[str]:
     """Whether `value` has the shape of `caller_project` (16 lower-case hex characters)."""
     return isinstance(value, str) and _PROJECT_HASH_SHAPE.fullmatch(value) is not None
 
@@ -1303,7 +1303,7 @@ def _valid_project_name(name: object) -> bool:
     return _clean_text(name, PROJECT_NAME_MAX_CHARS)
 
 
-def _valid_project_path(path: object) -> bool:
+def _valid_project_path(path: object) -> TypeGuard[str]:
     return _clean_text(path, PROJECT_PATH_MAX_CHARS)
 
 
@@ -1333,7 +1333,7 @@ def _verified_path(name: str, path: object) -> str | None:
     return path if segments and _valid_project_name(segments[-1]) else None
 
 
-def transcript_cwd(transcript: object, *, max_bytes: int | None = None) -> str | None:
+def transcript_cwd(transcript: Any, *, max_bytes: int | None = None) -> str | None:
     """The `cwd` of the first line that carries one in the head of `transcript`, or `None`.
 
     It reads at most `max_bytes` (by default `PROJECT_CWD_MAX_BYTES`) and keeps nothing else of
@@ -2427,7 +2427,8 @@ def nudge_skip_reason(payload: object) -> str | None:
         return "auto_mode"
     if _NAMES_LOCAL_TOOLS.search(prompt):
         return "already_named"
-    subagent_type = tool_input.get("subagent_type")
+    subagent_type = cast(Mapping, tool_input).get("subagent_type")
+
     if isinstance(subagent_type, str) and closed_agent_without_local_tools(
         {**payload, "agent_type": subagent_type}
     ):

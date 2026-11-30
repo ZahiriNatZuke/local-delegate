@@ -48,6 +48,7 @@ from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files as _resource_files
 from pathlib import Path
+from typing import cast
 
 import httpx2
 import uvicorn
@@ -193,7 +194,7 @@ def _resolve_range(from_: str | None, to_: str | None) -> tuple[datetime, dateti
         range_to = datetime.now(UTC)
     elif range_from is None:
         range_from = datetime(2000, 1, 1, tzinfo=UTC)
-    return range_from, range_to
+    return cast(datetime, range_from), range_to  # a missing end was filled in above
 
 
 def _load(range_from: datetime, range_to: datetime) -> tuple[list[dict], list[str]]:
@@ -1392,7 +1393,7 @@ _HOOK_CHECKS = [
 
 async def _hook_body(
     request: Request, names: tuple[str, ...] | None = None
-) -> tuple[object, dict[str, str]]:
+) -> tuple[dict, dict[str, str]]:
     """(`payload`, entorno) de la petición: `{"payload": {...}, "env": {NOMBRE: valor}}`.
 
     Del entorno solo pasan las variables de `names` (por defecto `CLASSIFY_ENV`) con valor de texto;

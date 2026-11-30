@@ -18,11 +18,11 @@ import io
 import re
 import tokenize
 from bisect import bisect_right
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import chain, pairwise
 from pathlib import PurePath
-from typing import Literal
+from typing import Literal, cast
 
 from local_delegate import line_check, locate_ts, sections
 
@@ -389,7 +389,7 @@ def _python_index(content: str) -> FileIndex:
     return FileIndex("python", _ordered(blocks), _python_comment_lines(content))
 
 
-def _assigned_names(targets: list[ast.expr]) -> list[str]:
+def _assigned_names(targets: Sequence[ast.expr]) -> list[str]:
     names: list[str] = []
     for target in targets:
         if isinstance(target, ast.Name):
@@ -1099,7 +1099,8 @@ def section_only(req: FieldRequest, items: list[Item], index: FileIndex) -> bool
     if not located or not headings:
         return False
     for item in located:
-        before = [h for h in headings if h <= item.start]
-        if item.end <= item.start or not before or item.start - before[-1] > _SECTION_SLACK:
+        start, end = cast(int, item.start), cast(int, item.end)
+        before = [h for h in headings if h <= start]
+        if end <= start or not before or start - before[-1] > _SECTION_SLACK:
             return False
     return True

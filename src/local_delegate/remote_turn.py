@@ -41,7 +41,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, ClassVar, NoReturn
+from typing import Any, ClassVar, NoReturn, TypeGuard
 from urllib.parse import urlsplit
 
 import httpx2
@@ -548,9 +548,11 @@ class _Transport:
     @classmethod
     def get(cls) -> httpx2.Client:
         with cls.lock:
-            if cls.client is None:
-                cls.client = cls.factory()
-            return cls.client
+            client = cls.client
+            if client is None:
+                # `factory` is a `staticmethod` field: the checker does not see it from the class.
+                client = cls.client = cls.factory()  # pyright: ignore[reportAttributeAccessIssue]
+            return client
 
     @classmethod
     def close(cls) -> None:
@@ -648,7 +650,7 @@ def _parse(status_code: int, body: bytes) -> Answer:
 MAX_PARTS = 10_000
 
 
-def _small_count(value: Any) -> bool:
+def _small_count(value: Any) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_PARTS
 
 
@@ -843,7 +845,7 @@ class RemoteLease:
                 self._left_by_another()
                 continue
             except Unusable as error:
-                self._fail(error.reason)
+                raise self._fail(error.reason) from None
             retried_lost = False
             self.busy = False
             self.heartbeat_s = answer.heartbeat_s

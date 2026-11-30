@@ -13,7 +13,7 @@ import json
 import re
 from array import array
 from collections import Counter
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 _EXTENSIONS = (
     r"\.(?:py|pyi|ts|tsx|js|jsx|mjs|cjs|json|jsonl|md|txt|toml|ya?ml|"
@@ -45,7 +45,7 @@ def _run_spans(text: str, start: int, end: int) -> list[tuple[int, int]]:
         last_dot = text.rfind(".", start, last_dot)
     if last_dot == -1:
         return []
-    end = _EXT.match(text, last_dot, end).end()
+    end = cast(re.Match[str], _EXT.match(text, last_dot, end)).end()
     # Match end from each position of the run, -1 if none: 8 bytes per character.
     best = array("q", [-1]) * (end - start + 1)
     f_end = -1  # where `F` ends from left of here in the current `[\w.-]` stretch, -1 if none
@@ -534,7 +534,10 @@ def count_mismatches(answer: str, per_file: dict[str, Counter[str]]) -> list[Cou
                 entry
                 and first is not None
                 # `2 errores de E501` is the figure of a code (checked below), not the total.
-                and RULE.match(line, _TOTAL_TO_CODE.match(line, first.end()).end()) is None
+                and RULE.match(
+                    line, cast(re.Match[str], _TOTAL_TO_CODE.match(line, first.end())).end()
+                )
+                is None
                 # `core.py y util.py: 4 avisos` is a total of both, not of this file.
                 and not _names_other(line, entry, per_file)
                 and int(first.group(1)) != sum(per_file[entry].values())

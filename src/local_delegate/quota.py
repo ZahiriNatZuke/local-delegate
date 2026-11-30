@@ -19,6 +19,7 @@ import statistics
 from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
+from typing import TypeGuard, cast
 
 from . import i18n, legacy_names
 
@@ -134,7 +135,7 @@ def sanitize(lines: Iterable[str]) -> tuple[dict[str, list], set, dict[str, Coun
             for kind in TYPES:
                 discards[kind]["corrupt_line"] += 1
             continue
-        rows.append((t, r))
+        rows.append((t, cast(dict, r)))
     rows.sort(key=lambda x: x[0])
     sessions = {r.get("session_id") for _, r in rows}
     by_type: dict[str, list] = {kind: [] for kind in TYPES}
@@ -150,7 +151,12 @@ def sanitize(lines: Iterable[str]) -> tuple[dict[str, list], set, dict[str, Coun
     return by_type, sessions, discards
 
 
-def _is_number(v: object) -> bool:
+def _known_instant(value: object) -> datetime:
+    """`_instant` of a value already checked by `well_formed`: it parses."""
+    return cast(datetime, _instant(value))
+
+
+def _is_number(v: object) -> TypeGuard[int | float]:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
@@ -175,7 +181,7 @@ def statusline_points(
                 d = xs[-1][1] - xs[0][1]
                 if best is None or d > best[0] or (d == best[0] and xs[0][0] < best[1][0][0]):
                     best = (d, xs)
-            delta, xs = best
+            delta, xs = cast(tuple, best)
             if delta < MIN_DELTA:
                 discards[kind]["small_delta"] += 1
                 continue
@@ -217,7 +223,7 @@ def statusline_points(
 SOURCES = ("statusline", "rejection")
 
 
-def well_formed(p: object) -> bool:
+def well_formed(p: object) -> TypeGuard[dict]:
     """Si el punto tiene todo lo que leen `drop_overlapping` y `status`. El JSON lo escribe solo
     el comando, pero alguien puede editarlo a mano: un punto roto no debe tumbar el panel."""
     if not isinstance(p, dict) or p.get("source") not in SOURCES or p.get("type") not in TYPES:
@@ -255,14 +261,14 @@ def drop_overlapping(points: list[dict]) -> tuple[list[dict], dict[str, Counter]
     discards = empty_discards()
     accepted: list[dict] = []
     # Mayor Δ% primero y, dentro del mismo Δ%, el más reciente.
-    ordered = sorted(points, key=lambda p: (-p["delta_pct"], -_instant(p["end"]).timestamp()))
+    ordered = sorted(points, key=lambda p: (-p["delta_pct"], -_known_instant(p["end"]).timestamp()))
     for p in ordered:
-        start, end = _instant(p["start"]), _instant(p["end"])
+        start, end = _known_instant(p["start"]), _known_instant(p["end"])
         clashes = any(
             q["source"] == p["source"]
             and q["type"] == p["type"]
-            and start < _instant(q["end"])
-            and _instant(q["start"]) < end
+            and start < _known_instant(q["end"])
+            and _known_instant(q["start"]) < end
             for q in accepted
         )
         if clashes:

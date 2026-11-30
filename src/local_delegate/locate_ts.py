@@ -17,6 +17,7 @@ from __future__ import annotations
 import bisect
 import re
 from dataclasses import dataclass
+from typing import cast
 
 #: One entry: (name, kind, first line, last line, top_level). `locate` turns it into a `Block`.
 Entry = tuple[str, str, int, int, bool]
@@ -105,7 +106,7 @@ def _tokenize(src: str) -> tuple[list[_Token], list[tuple[int, int]]]:
 
     def template(start: int, body_from: int) -> int:
         """Scan a template chunk from `body_from`; returns where the lexer goes on."""
-        m = _TEMPLATE_BODY.match(src, body_from)
+        m = cast(re.Match[str], _TEMPLATE_BODY.match(src, body_from))
         j = m.end()
         if j >= n:
             raise _Unbalanced
@@ -121,7 +122,7 @@ def _tokenize(src: str) -> tuple[list[_Token], list[tuple[int, int]]]:
     while i < n:
         m = simple(src, i)
         if m:  # the common tokens in one match, with the blanks before them
-            group = m.lastindex
+            group = cast(int, m.lastindex)
             j = m.end()
             if group == 5:
                 if "\n" in m.group(5):
@@ -171,7 +172,8 @@ def _tokenize(src: str) -> tuple[list[_Token], list[tuple[int, int]]]:
                 i = m.end()
             else:  # a quote that does not close on its line (JSX text: «don't»): one mark
                 if i >= dead[c]:
-                    dead[c] = _STRING_REACH[c].match(src, i).end()
+                    dead[c] = cast(re.Match[str], _STRING_REACH[c].match(src, i)).end()
+
                 add("p", i, i + 1)
                 i += 1
             continue

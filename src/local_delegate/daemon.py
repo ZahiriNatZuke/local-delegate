@@ -566,7 +566,7 @@ def daemon_accepts_token(host: str, port: int, token: str, timeout: float = 1.0)
     return True if 200 <= response.status_code < 300 else None
 
 
-def query_backend(host: str, port: int, timeout: float = 1.0) -> dict | None:
+def query_backend(host: str, port: int, timeout: float | httpx2.Timeout = 1.0) -> dict | None:
     """Lo que el daemon ve del backend de inferencia, o ``None`` si no se le pudo preguntar.
 
     Existe porque el diagnóstico y el daemon **no tienen las mismas credenciales**: la clave del

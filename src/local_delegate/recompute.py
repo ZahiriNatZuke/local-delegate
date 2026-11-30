@@ -379,7 +379,9 @@ def _run(claude_dir: Path, log_dir: Path, *, now: datetime, reset: str | None) -
             target = fresh_n.setdefault(month, {})
             for group, values in groups.items():
                 target.setdefault(group, []).extend(values)
-    previous_n = previous.get("n_by_month") if isinstance(previous.get("n_by_month"), dict) else {}
+    raw_previous_n = previous.get("n_by_month")
+    previous_n = raw_previous_n if isinstance(raw_previous_n, dict) else {}
+
     n_by_month = _merge_n_by_month(fresh_n, previous_n, now=now)
 
     # 3. Cotejo real; sin filas `cost-state`, se conserva el último.
@@ -388,9 +390,11 @@ def _run(claude_dir: Path, log_dir: Path, *, now: datetime, reset: str | None) -
         check = previous["check"]
 
     # 4. Puntos de cuota y reinicios.
-    previous_points = previous.get("points") if isinstance(previous.get("points"), list) else []
+    raw_points = previous.get("points")
+    previous_points = raw_points if isinstance(raw_points, list) else []
     points, discards, has_statusline = _points(claude_dir, index, previous_points, now=now)
-    resets = {kind: None for kind in quota.TYPES}
+    resets: dict[str, str | None] = {kind: None for kind in quota.TYPES}
+
     if isinstance(previous.get("resets"), dict):
         resets.update({t: previous["resets"].get(t) for t in quota.TYPES})
     if reset:

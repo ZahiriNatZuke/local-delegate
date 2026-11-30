@@ -215,3 +215,10 @@ markers = [
     "perf: mide el coste con tests/perf.py (crecimiento entre dos tamaños); job `perf` de ci.yml",
     "real_io: espera a procesos, sockets o relojes reales con un tope; paso propio en serie",
 ]
+
+# Type check (T70): not a dependency. Run once with `uvx basedpyright@1.40.2 src/`
+# and by .github/workflows/typecheck.yml (informational only, never blocks).
+[tool.basedpyright]
+include = ["src"]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"

@@ -26,7 +26,7 @@ import os
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -48,7 +48,7 @@ class Names:
     unit: str
 
 
-def names(env: dict[str, str] | None = None) -> Names:
+def names(env: Mapping[str, str] | None = None) -> Names:
     """Nombres canónicos, o los de prueba si la variable lo pide y es un nombre de prueba."""
     env = os.environ if env is None else env
     test = env.get(TEST_NAME_ENV, "")

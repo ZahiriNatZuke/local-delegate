@@ -13,9 +13,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import desktop_bridge, token_source
 from .i18n import t
@@ -31,7 +31,7 @@ TOOLS = {
     "lint-summary": ("local_lint_summary", "text"),
 }
 
-Caller = Callable[[str, dict[str, Any]], Awaitable[str]]
+Caller = Callable[[str, dict[str, Any]], Coroutine[Any, Any, str]]
 
 
 class DaemonUnavailableError(Exception):
@@ -80,7 +80,9 @@ async def call_daemon(tool: str, arguments: dict[str, Any]) -> str:
                 result = await session.call_tool(tool, arguments)
     except* Exception as group:
         raise DaemonUnavailableError(_describe(statuses, url, group)) from group
-    text = "".join(block.text for block in result.content if getattr(block, "type", "") == "text")
+    text = "".join(
+        cast(Any, block).text for block in result.content if getattr(block, "type", "") == "text"
+    )
     if result.is_error and not text.startswith(ERROR_PREFIX):
         text = f"{ERROR_PREFIX} {text}"
     return text

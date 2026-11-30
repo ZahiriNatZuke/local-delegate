@@ -218,7 +218,9 @@ def _with_overtake(answer: dict) -> dict:
     `overtake`: whether it is on, its cap and, while the operation waits in the queue, how many
     calls went ahead of it. Extra field: an older client ignores it.
     """
-    lease = turn_leases.table().get(answer.get("lease")) if answer.get("lease") else None
+    lease_id = answer.get("lease")
+    lease = turn_leases.table().get(lease_id) if lease_id else None
+
     if lease is not None:
         answer = {**answer, "overtake": lease.turn.overtake_status(lease.op_id)}
     return answer

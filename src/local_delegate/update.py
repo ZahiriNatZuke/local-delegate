@@ -122,10 +122,13 @@ class Options:
     version: str | None = None
     restart_backend: bool = False
     no_restart: bool = False
-    runner: Runner | None = None
-    daemon_status: Callable[[str, int], dict | None] | None = None
-    sleep: Callable[[float], None] | None = None
-    clock: Callable[[], float] | None = None
+    # `runner`, `sleep` and `clock` are always filled in `__post_init__`, so they are typed as set.
+    runner: Runner = None  # pyright: ignore[reportAssignmentType]
+    daemon_status: Callable[[str, int], dict | None] = None  # pyright: ignore[reportAssignmentType]
+
+    sleep: Callable[[float], None] = None  # pyright: ignore[reportAssignmentType]
+    clock: Callable[[], float] = None  # pyright: ignore[reportAssignmentType]
+
     spawn: Callable[[list[str]], None] | None = None
     # Lo mismo que en `install.Options`: dónde va `language.json` y la regla del idioma (REQ-047).
     data_dir: Path | None = None

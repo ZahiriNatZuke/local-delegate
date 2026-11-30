@@ -47,15 +47,19 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import i18n, topology
 from . import llamaswap_config as lc
 
 try:
-    import yaml
+    import yaml as _yaml
 except ImportError:  # pragma: no cover - depende del entorno de instalación
-    yaml = None  # type: ignore[assignment]
+    _yaml = None
+
+#: PyYAML o `None` si falta el extra; `Any` porque cada función lo comprueba antes de usarlo.
+yaml: Any = _yaml
+
 
 BOM = b"\xef\xbb\xbf"
 # Campo de `GET /api/llamaswap/status` (T13) con la ruta de la config que usa el daemon. Lo
@@ -581,7 +585,7 @@ def _sensitive_lines(text: str) -> set[int]:
         key = m.group(2) if m else None
         if key and _SENSITIVE_KEY.search(key) and not clean.startswith("#"):
             sensitive.add(i)
-            rest = m.group(3).strip()
+            rest = cast(re.Match[str], m).group(3).strip()
             if not rest or rest.startswith("#") or rest[0] in "|>":
                 block = indent
         elif "key" in clean.lower():

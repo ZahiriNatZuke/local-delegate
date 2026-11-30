@@ -32,7 +32,7 @@ import time
 import uuid
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 
@@ -670,7 +670,7 @@ class Watcher:
                     self._new += text
         finally:
             self._close_stream()
-        return self.outcome
+        return cast(str, self.outcome)  # the loop above only ends with an outcome
 
 
 class WatchRegistry:

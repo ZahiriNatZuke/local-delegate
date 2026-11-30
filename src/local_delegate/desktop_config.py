@@ -223,11 +223,12 @@ def write_entry(
 
 def remove_entry(path: Path) -> WriteResult:
     """Quita `mcpServers.local-delegate` (sea cual sea), con copia previa. No toca nada más."""
-    data = _load(path)
-    servers = (data or {}).get("mcpServers") or {}
+    data = _load(path) or {}
+    servers = data.get("mcpServers") or {}
     if ENTRY_KEY not in servers:
         return WriteResult(changed=False)
     backup = _backup(path)
+
     data["mcpServers"] = {key: value for key, value in servers.items() if key != ENTRY_KEY}
     _save(path, data)
     return WriteResult(changed=True, backup=backup)

@@ -19,7 +19,7 @@ import re
 import time
 import zlib
 from pathlib import Path
-from typing import Self
+from typing import BinaryIO, Self, cast
 
 MAX_CALL_BYTES = 32 << 20  # inflated plus delta bytes, for the whole walk
 MAX_CALL_SECONDS = 1.5
@@ -156,7 +156,7 @@ class _Pack:
         if not (_regular_file(idx) and _regular_file(idx.with_suffix(".pack"))):
             raise _Unreadable  # not regular files
         self.idx = idx.open("rb")
-        self.pack = None
+        self.pack: BinaryIO = None  # pyright: ignore[reportAttributeAccessIssue]  # set below
         try:
             header = self.idx.read(8 + 256 * 4)
             if len(header) != 8 + 1024 or header[:4] != _IDX_MAGIC or header[4:8] != b"\0\0\0\2":
@@ -313,9 +313,10 @@ class _ObjectStore:
             return self.cache[key]
         kind, data, base = pack.entry(offset, self.budget)
         if kind == _OBJ_OFS_DELTA:
-            base_kind, base_body = self._from_pack(pack, base, depth + 1)
+            base_kind, base_body = self._from_pack(pack, cast(int, base), depth + 1)
         elif kind == _OBJ_REF_DELTA:
-            base_kind, base_body = self.read(base.hex(), depth + 1)
+            base_kind, base_body = self.read(cast(bytes, base).hex(), depth + 1)
+
         else:
             return self._keep(key, (_OBJ_TYPES[kind], data))
         return self._keep(key, (base_kind, _apply_delta(base_body, data, self.budget)))

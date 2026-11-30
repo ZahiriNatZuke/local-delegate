@@ -23,6 +23,10 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 #: Nombre del fichero de estado dentro de `LOG_DIR`.
 FILE_NAME = "read-hook.json"
@@ -131,7 +135,9 @@ def write(active: bool) -> Path:  # firma fijada por el contrato del plan
     return target
 
 
-def enabled(argv: list[str] | tuple[str, ...] = (), environ: dict | None = None) -> bool:
+def enabled(
+    argv: list[str] | tuple[str, ...] = (), environ: Mapping[str, str] | None = None
+) -> bool:
     """La capa «activo» entera: el fichero, la variable o el argumento de settings.
 
     El interruptor general (REQ-027) gana a las tres: con la delegación apagada, el hook de lectura

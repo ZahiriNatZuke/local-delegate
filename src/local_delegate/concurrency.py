@@ -304,11 +304,13 @@ class SendWatch:
 
     def _write(self, others: dict[str, str] | None) -> bool:
         """Mark (`others`) or unmark (`None`) unless stopped. False once stopped."""
+        was_marked = False
         with self._lock:
             if self._stop.is_set():
                 return False
             if others is None:
                 was_marked, self.marked = self.marked, False
+
             else:
                 self.marked = True
         if others is None:

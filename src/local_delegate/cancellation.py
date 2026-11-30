@@ -34,9 +34,10 @@ import anyio
 from mcp.server.mcpserver.exceptions import ToolError
 
 try:  # el token del bucle de un hilo de anyio; ver `run_abandonable`
-    from anyio._core._eventloop import threadlocals as _anyio_threadlocals
+    from anyio._core._eventloop import threadlocals as _threadlocals
 except ImportError:  # pragma: no cover - otra versión de anyio: se pierde solo la pregunta
-    _anyio_threadlocals = None
+    _threadlocals = None
+_anyio_threadlocals: Any = _threadlocals
 
 T = TypeVar("T")
 
@@ -346,7 +347,9 @@ def middleware(
             try:
                 if disconnected is None:
                     await anyio.sleep_forever()
-                await disconnected.wait()
+                else:
+                    await disconnected.wait()
+
                 if not finished:
                     token.cancel(REASON_DISCONNECT)
             except anyio.get_cancelled_exc_class():
