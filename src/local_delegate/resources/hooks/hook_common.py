@@ -696,7 +696,9 @@ def _probe(timeout_s: float) -> bool:
         request = urllib.request.Request(f"{base}/models", method="GET")
         if api_key:
             request.add_header("Authorization", f"Bearer {api_key}")
-        with urllib.request.urlopen(request, timeout=timeout_s) as response:
+        # Sin proxy del entorno: la clave del backend no debe pasar por `HTTP_PROXY` (T87, H2).
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=timeout_s) as response:
             return response.status < 500
     except urllib.error.HTTPError:
         # 401, 403, 404... da igual cual: hubo respuesta, luego hay alguien escuchando.

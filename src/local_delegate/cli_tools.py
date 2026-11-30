@@ -43,8 +43,10 @@ class DaemonUnavailableError(Exception):
 
 async def call_daemon(tool: str, arguments: dict[str, Any]) -> str:
     """Llama a `tool` en el `/mcp` del daemon y devuelve su texto. El token solo va en la cabecera."""
+    import httpx2
     from mcp import ClientSession, types
-    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+    from mcp.client.streamable_http import streamable_http_client
+    from mcp.shared._httpx_utils import MCP_DEFAULT_SSE_READ_TIMEOUT, MCP_DEFAULT_TIMEOUT
 
     url = desktop_bridge.daemon_url()
     headers = {}
@@ -57,7 +59,13 @@ async def call_daemon(tool: str, arguments: dict[str, Any]) -> str:
         statuses.append(response.status_code)
 
     try:
-        async with create_mcp_http_client(headers=headers) as http:
+        # `create_mcp_http_client` del SDK no apaga `trust_env` y mandaría el token del daemon por
+        # `HTTP_PROXY`; el cliente es propio, con los plazos del SDK (T87, H3).
+        async with httpx2.AsyncClient(
+            headers=headers,
+            timeout=httpx2.Timeout(MCP_DEFAULT_TIMEOUT, read=MCP_DEFAULT_SSE_READ_TIMEOUT),
+            trust_env=False,
+        ) as http:
             http.event_hooks["response"].append(note_status)
             async with (
                 streamable_http_client(url, http_client=http) as streams,
