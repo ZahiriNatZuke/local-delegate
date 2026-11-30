@@ -290,15 +290,17 @@ export function daemonIdentityProof(key, nonce) {
   return daemonHmacHex(key, `ld-identity|v1|${nonce}`)
 }
 
-/** 16 random bytes in hex (`crypto.getRandomValues`; `Math.random` only where there is none). */
+/**
+ * 16 random bytes in hex from `crypto.getRandomValues`, or `null` where there is none: a nonce that
+ * can be guessed would let a fake daemon replay a proof, so without it no proof is asked for and the
+ * token is not sent (T87, H8).
+ */
 function daemonNonce() {
   const bytes = new Uint8Array(16)
   try {
     globalThis.crypto.getRandomValues(bytes)
   } catch {
-    for (let i = 0; i < bytes.length; i++) {
-      bytes[i] = Math.floor(Math.random() * 256)
-    }
+    return null
   }
   return daemonHex(Array.from(bytes))
 }
@@ -318,7 +320,8 @@ function daemonSame(left, right) {
 /**
  * Whether the daemon on the loopback port holds `key` (the token): it answers a fresh nonce with the
  * HMAC only the token's holder can compute. A proof that holds is remembered for
- * `DAEMON_PROOF_TTL_MS` (tied to the key, so a rotated token asks again); one that fails is not.
+ * `DAEMON_PROOF_TTL_MS` (tied to the key, so a rotated token asks again) and dropped when a later
+ * request does not connect; one that fails is not.
  * The request carries no `Authorization`. `false` for anything but a matching proof.
  */
 async function daemonProven($, key) {
@@ -329,6 +332,9 @@ async function daemonProven($, key) {
   }
   STATE.proof = null
   const nonce = daemonNonce()
+  if (nonce === null) {
+    return false
+  }
   const answer = await daemonRequest($, `${DAEMON_IDENTITY_PATH}?nonce=${nonce}`, { method: 'GET' }, DAEMON_IDENTITY_TIMEOUT_MS)
   const proof = answer && answer.ok && answer.json ? answer.json.proof : null
   if (!daemonSame(proof, daemonIdentityProof(key, nonce))) {
@@ -393,7 +399,13 @@ export async function daemonFetch($, path, init = {}) {
     if (secret && (await daemonProven($, secret))) {
       headers.Authorization = `Bearer ${secret}`
     }
-    return await daemonRequest($, path, { ...request, headers }, limit)
+    const answer = await daemonRequest($, path, { ...request, headers }, limit)
+    if (answer === null) {
+      // No connection: the listener may have changed, so the next request proves itself again
+      // instead of trusting a proof remembered from before the failure (T87, H8).
+      STATE.proof = null
+    }
+    return answer
   } catch {
     return null
   }
