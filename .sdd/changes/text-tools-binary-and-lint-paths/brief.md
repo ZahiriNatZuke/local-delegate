@@ -13,7 +13,7 @@ Binarios rechazados antes del modelo con un mensaje útil; rutas del lint tratad
 
 ## In scope
 
-- Arreglos R3 y R4 de `.sdd/changes/text-tools-common-cause/research.md`.
+- Arreglos R3 y R4 de `.sdd/reference/text-tools-common-cause/research.md`.
 
 ## Out of scope
 
@@ -36,4 +36,4 @@ stopped and what remains. -->
 
 - L1 2026-11-23 Original request, verbatim:
 
-  > Arreglos 3 y 4 de .sdd/changes/text-tools-common-cause/research.md (R3 y R4): rechazar entradas binarias con path en un único punto común antes del modelo (#693); rutas exactas en local_lint_summary: unir absoluta y relativa, descartar URLs, validar ruta completa y carpetas (#688, #690).
+  > Arreglos 3 y 4 de .sdd/reference/text-tools-common-cause/research.md (R3 y R4): rechazar entradas binarias con path en un único punto común antes del modelo (#693); rutas exactas en local_lint_summary: unir absoluta y relativa, descartar URLs, validar ruta completa y carpetas (#688, #690).

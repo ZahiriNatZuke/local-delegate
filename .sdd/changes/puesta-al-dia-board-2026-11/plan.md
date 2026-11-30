@@ -342,8 +342,8 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Haiku/medium — traducción
   - Estimación: 2 h
   - Depends on: T32, T33
-- [ ] T35 — Regularizar el SDD suelto `text-tools-common-cause` (REQ-049)
-  - Files or modules: .sdd/changes/text-tools-common-cause/
+- [x] T35 — Regularizar el SDD suelto `text-tools-common-cause` (REQ-049)
+  - Files or modules: .sdd/reference/text-tools-common-cause/
   - Verification: `personal-harness sdd list` sin carpetas sueltas; las 11 citas siguen llevando a un fichero que existe
   - Agente: Haiku/low — mecánico
   - Estimación: 1 h
