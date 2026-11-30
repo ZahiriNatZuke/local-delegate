@@ -642,7 +642,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — secretos y configuración de cuatro clientes
   - Estimación: 5 h
   - Depends on: T16, T6
-- [ ] T85 — F-5 del rol `code`: el `conftest.py` fija `code` en Inkling 2 Mini y los 18 ficheros de tests que nombran `qwen36-35b-a3b` como modelo del rol pasan a leerlo de la config (REQ-009)
+- [x] T85 — F-5 del rol `code`: el `conftest.py` fija `code` en Inkling 2 Mini y los 18 ficheros de tests que nombran `qwen36-35b-a3b` como modelo del rol pasan a leerlo de la config (REQ-009)
   - Files or modules: tests/conftest.py, tests/test_fallback.py, tests/test_backend_params_file.py, tests/test_chains.py, tests/test_affinity.py y el resto de los 18 que falla con el cambio
   - Verification: suite entera verde con el conftest nuevo; ningún test nombra el id del modelo del rol a mano
   - Agente: Sonnet/medium — adaptación mecánica de tests con criterio claro
