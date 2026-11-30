@@ -624,7 +624,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Haiku/medium — documentación con el comportamiento ya fijado
   - Estimación: 3 h
   - Depends on: T79
-- [ ] T81 — Entradas nuevas de «Para Yohan»: piloto de citas y GPU alquilada (REQ-085, REQ-094)
+- [x] T81 — Entradas nuevas de «Para Yohan»: piloto de citas y GPU alquilada (REQ-085, REQ-094)
   - Files or modules: evidence/para-yohan.md
   - Verification: cada entrada con pasos y coste estimado
   - Agente: Haiku/low — lista mecánica
