@@ -684,7 +684,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — credenciales entre backends
   - Estimación: 4 h
   - Depends on: T45
-- [ ] T92 — Arreglos de la revisión del bloque «producto»: interruptor único entre procesos, mod apagado de verdad, `SubagentStop` sin hilo ajeno, `install --agents` sin tocar lo no elegido y tope real de espera del turno común (REQ-022, REQ-023, REQ-025, REQ-027, REQ-028)
+- [x] T92 — Arreglos de la revisión del bloque «producto»: interruptor único entre procesos, mod apagado de verdad, `SubagentStop` sin hilo ajeno, `install --agents` sin tocar lo no elegido y tope real de espera del turno común (REQ-022, REQ-023, REQ-025, REQ-027, REQ-028)
   - Files or modules: src/local_delegate/switch.py, src/local_delegate/cli.py, src/local_delegate/checks.py, src/local_delegate/resources/hooks/hook_common.py, src/local_delegate/resources/hooks/subagent_stop.py, src/local_delegate/resources/hooks/suggest_delegate_shell.py, src/local_delegate/resources/claude-plugin/local-delegate/mod/pinned-tools.js, src/local_delegate/agents.py, src/local_delegate/install.py, src/local_delegate/turn.py, tests/test_switch.py, tests/test_agents.py, tests/test_turn_fairness.py
   - Verification: `evidence/review-bloque-producto.md` con H1–H4 y H7–H11 cerrados y su test; turno común: una llamada adelantada nunca espera más de 30 s añadidos (se estima lo que le queda a la que se cuela con la mediana reciente de su tool y, si pasaría del tope, no se adelanta; decisión del usuario del 2026-11-30); el test de equidad deja de aceptar esperas añadidas de más de 30 s; suite verde
   - Agente: Opus/medium — interruptor entre procesos y turno común
