@@ -1860,6 +1860,101 @@ def test_inflight_rows_keep_time_and_chars_on_one_line(tmp_path, monkeypatch, ne
     assert not any("#2" in t or "esperando turno" in t for t in queued), queued
 
 
+def _long_name_row(tool, model, chars, state, **extra):
+    return _inflight_row(3, 7, chars, state, tool=tool, model=model, **extra)
+
+
+IN_FLIGHT_LONG_NAMES = [
+    _long_name_row("local_summarize", "qwen36-35b-a3b-vision", 94745, "running"),
+    _long_name_row("local_extract", "gemma4-26b-a4b-long-custom", 118284, "running", host="mac-1"),
+    _long_name_row(
+        "local_translate", "gemma4-26b-a4b-long-custom", 83193, "running", part=2, parts=3
+    ),
+    _long_name_row(
+        "local_summarize",
+        "gemma4-26b-a4b-long-custom",
+        94825,
+        "queued",
+        local_wait="slot",
+        wait_s=41,
+    ),
+    _long_name_row(
+        "local_lint_summary",
+        "qwen36-35b-a3b-vision",
+        95006,
+        "queued",
+        local_wait="turn",
+        wait_s=113,
+    ),
+]
+
+_INFLIGHT_OVERLAP = """() => [...document.querySelectorAll('#inflightBody .ifrow')].map(row => {
+  const box = row.getBoundingClientRect();
+  const meta = row.querySelector('.ifmeta').getBoundingClientRect();
+  const chips = [...row.querySelectorAll('.ifchips > *')];
+  const cut = chips.some(e => e.scrollWidth > e.clientWidth + 1);
+  const outside = chips.some(e => e.getBoundingClientRect().right > box.right + 1);
+  // A chip on the first line (the meta's band) must end before the time starts.
+  const overlap = chips.some(e => { const r = e.getBoundingClientRect();
+    return r.top < meta.bottom && r.bottom > meta.top && r.right > meta.left + 1 && r.left < meta.right; });
+  return {text: row.innerText, cut, outside, overlap, metaRight: Math.round(meta.right),
+          metaWide: meta.width, body: document.getElementById('inflightBody').clientWidth,
+          pageOverflow: document.documentElement.scrollWidth > window.innerWidth};
+})"""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_inflight_rows_with_long_names_are_not_cut_or_overlapping(
+    tmp_path, monkeypatch, new_page, theme
+):
+    """REQ-103 (T94): long model names (`gemma4-26b-a4b-long-custom`), several tools at once, chunked
+    calls («Trozo 3/7 · dividido en 3 · parte 2») and queued ones never cut a chip nor run under the
+    time; the time stays on the right with one right edge; at a wide monitor the card is clearly
+    wider than the old 1280 px page cap and every row is one line.
+
+    Positive control: with the old fixed model width (`width:calc(14ch + 14px)`) or the old
+    `.ifchips{overflow:hidden;flex-wrap:nowrap}` the `cut` assert fails; with `.wrap{max-width:1280px}`
+    the wide-card assert fails.
+    """
+    _cost_and_image_log(tmp_path, monkeypatch)
+    in_flight = {
+        "inflight": IN_FLIGHT_LONG_NAMES,
+        "count": len(IN_FLIGHT_LONG_NAMES),
+        "last_event_ts": datetime.now(UTC).isoformat(),
+        "now": datetime.now(UTC).isoformat(),
+    }
+    with PanelServer() as server, sync_playwright() as pw:
+        browser = _browser(pw)
+        page = new_page(browser, viewport={"width": 1366, "height": 1000}, color_scheme=theme)
+        page.add_init_script(f"try{{localStorage.setItem('ld-theme','{theme}')}}catch(e){{}}")
+        page.route(re.compile(r"^https://fonts\.(googleapis|gstatic)\.com/"), lambda r: r.abort())
+        page.route(re.compile(r"/api/inflight(\?|$)"), _json(in_flight))
+        page.goto(server.url)
+        page.wait_for_function(
+            "() => document.querySelectorAll('#inflightBody .ifrow').length === 5"
+        )
+        by_width = {}
+        for width in (390, 800, 1366, 2560):
+            page.set_viewport_size({"width": width, "height": 1000})
+            by_width[width] = page.evaluate(_INFLIGHT_OVERLAP)
+        browser.close()
+    metrics._FILE_CACHE.clear()
+    for width, rows in by_width.items():
+        assert len(rows) == 5, (width, rows)  # guard: the five rows were drawn
+        for row in rows:
+            assert row["cut"] is False, (width, row)
+            assert row["outside"] is False, (width, row)
+            assert row["overlap"] is False, (width, row)
+            assert row["pageOverflow"] is False, (width, row)
+        assert len({row["metaRight"] for row in rows}) == 1, (width, rows)
+        for row in rows:
+            assert (
+                "gemma4-26b-a4b-long-custom" in row["text"]
+                or "qwen36-35b-a3b-vision" in row["text"]
+            )
+    assert by_width[2560][0]["body"] >= 800, by_width[2560][0]  # was 615 at the old cap
+
+
 def test_the_input_origin_legend_is_in_spanish(panel, new_page):
     """«path»/«inline» pasan a «Por ruta (path)» y «Texto en línea (inline)»; el centro dice «por
     ruta». Se lee del gráfico de Chart.js: la leyenda se pinta en el canvas."""

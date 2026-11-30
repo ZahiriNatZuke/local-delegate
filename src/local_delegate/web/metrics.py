@@ -1797,7 +1797,7 @@ a{color:var(--blue);text-decoration:none}
 ::-webkit-scrollbar-thumb{background:var(--bd2);border-radius:8px;border:3px solid transparent;background-clip:content-box}
 ::-webkit-scrollbar-thumb:hover{background:var(--mut);background-clip:content-box}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
-.wrap{max-width:1280px;margin:0 auto;padding:0 22px 40px}
+.wrap{max-width:1760px;margin:0 auto;padding:0 22px 40px}
 
 /* ---------- top bar / marca ---------- */
 .topbar{position:sticky;top:0;z-index:40;margin:0 -22px 24px;padding:16px 22px;
@@ -2052,20 +2052,20 @@ td.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .tchip{font-family:var(--mono);font-size:10.5px;color:var(--mut);border:1px solid var(--bd);border-radius:7px;padding:3px 8px;cursor:default;transition:.13s}
 .tchip:hover{color:var(--acc);border-color:color-mix(in srgb,var(--acc) 40%,transparent)}
 .tchip.busy{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 50%,transparent);background:color-mix(in srgb,var(--amber) 12%,transparent)}
-.ifrow{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;padding:6px 2px;font-size:12.5px;color:var(--tx2);font-family:var(--mono)}
-.ifchips{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;flex:1 1 0;min-width:0;overflow:hidden}
-.ifchips>*{flex:0 0 auto;white-space:nowrap}
+.ifrow{display:flex;flex-wrap:nowrap;align-items:flex-start;gap:6px;padding:6px 2px;font-size:12.5px;color:var(--tx2);font-family:var(--mono)}
+.ifchips{display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 0;min-width:0}
+.ifchips>*{flex:0 1 auto;max-width:100%;white-space:nowrap}
 .ifchips .chunkchip{margin-left:0}
 .ifchips>.badge{padding:3px 7px}.ifchips>.org{padding:2px 6px}
-/* The model chip has ONE width for every row: the catalogue's longest name (14 characters,
-   `gemma4-26b-a4b`, `qwen36-35b-a3b`) whole. A longer custom name ends in «…», the same in every
-   row. When the card cannot hold that and the longest row (a queued «Espera 1/4 · 1 min 53 s») on
-   one line, every row goes to the same two lines (the container query on #inflightBody). */
-.ifchips>.badge.model{width:calc(14ch + 14px);overflow:hidden;text-overflow:ellipsis}
-.ifmeta{flex:0 0 auto;margin-left:auto;white-space:nowrap;color:var(--mut-tx);font-size:11.5px}
+/* REQ-103: a model name is never cut to fit a column. The chip is as wide as its name (no less than
+   the catalogue's 14 characters, so the short ones line up) and the chips of a row wrap to a second
+   line when they do not fit, the time staying on the right of the first line. Only a name wider than
+   the whole row ends in «…», with its full name in the title. */
+.ifchips>.badge.model{min-width:calc(14ch + 14px);overflow:hidden;text-overflow:ellipsis}
+.ifrow>.queue-dot,.ifrow>.wait-dot,.ifrow>.spin{margin-top:5px}
+.ifmeta{flex:0 0 auto;margin-left:auto;padding-top:3px;white-space:nowrap;color:var(--mut-tx);font-size:11.5px}
 #inflightBody{container-type:inline-size}
 @container (max-width:609px){.ifrow{flex-wrap:wrap;row-gap:2px}.ifmeta{flex-basis:100%;margin-left:18px;text-align:left}}
-@media (max-width:560px){.ifchips{flex-wrap:wrap}}
 .spin{width:12px;height:12px;border-radius:50%;flex:0 0 auto;
   border:2px solid color-mix(in srgb,var(--amber) 28%,transparent);border-top-color:var(--amber);animation:rot .8s linear infinite}
 .queue-dot{width:12px;height:12px;border-radius:50%;flex:0 0 auto;border:2px dashed var(--faint)}
