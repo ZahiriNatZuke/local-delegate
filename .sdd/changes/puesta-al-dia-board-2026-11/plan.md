@@ -450,7 +450,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — pieza pequeña pero de seguridad: el caché nunca puede dejar pasar una ruta protegida
   - Estimación: 3 h
   - Depends on: T10
-- [ ] T53 — `doctor` y `local_status` avisan de host fuera de loopback sin token y de números mal escritos; el arranque de desarrollo del panel exige token fuera de loopback (REQ-062, REQ-063)
+- [x] T53 — `doctor` y `local_status` avisan de host fuera de loopback sin token y de números mal escritos; el arranque de desarrollo del panel exige token fuera de loopback (REQ-062, REQ-063)
   - Files or modules: src/local_delegate/config.py, src/local_delegate/checks.py, src/local_delegate/server.py (solo `local_status`), src/local_delegate/web/metrics.py (solo el bloque `__main__`), src/local_delegate/resources/i18n/es/doctor.json, src/local_delegate/resources/i18n/en/doctor.json, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_config_warnings.py
   - Verification: tests/test_config_warnings.py; `tests/test_env_empty*.py` (variables vacías) intactos; `doctor` real en esta PC sin avisos nuevos con la config actual
   - Agente: Sonnet/medium — defecto localizado con causa y ficheros
