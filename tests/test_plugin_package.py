@@ -32,7 +32,12 @@ HOOK_NAMES = {
     ("PreToolUse", "mcp__.+__(read_[a-z_]*|get_file_contents)"): "mcp-read",
     ("PreToolUse", "Bash|PowerShell"): "shell",
     ("SubagentStart", None): "subagent-start",
+    ("SubagentStop", None): "subagent-stop",
 }
+
+#: Hooks that `hooks.json` declares and the settings delivery of `install` does not write yet (the
+#: registration in `install.py` belongs to T24 of puesta-al-dia-board-2026-11).
+PLUGIN_ONLY = {("SubagentStop", None)}
 
 
 def _json(path: Path) -> dict:
@@ -100,8 +105,8 @@ def test_hooks_json_matches_settings_delivery_0_39():
     }
     declared = [(event, matcher) for event, matcher, _hook in _hook_entries()]
     assert len(declared) == len(set(declared)), "an event/matcher pair is declared twice"
-    assert set(declared) == expected
-    assert set(HOOK_NAMES) == expected
+    assert set(declared) == expected | PLUGIN_ONLY
+    assert set(HOOK_NAMES) == expected | PLUGIN_ONLY
     for event, matcher, hook in _hook_entries():
         assert hook["args"][-1] == HOOK_NAMES[(event, matcher)], (event, matcher)
 

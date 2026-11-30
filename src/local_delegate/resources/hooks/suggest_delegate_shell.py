@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+from pathlib import Path
 
 import read_classifier
 from hook_common import (
@@ -36,6 +38,7 @@ from hook_common import (
     context_of,
     cooled_model,
     deny,
+    emit,
     hook_text,
     local_tools_absent,
     mod_decision_fields,
@@ -54,6 +57,101 @@ from suggest_delegate_read import (
     is_enabled,
     step_aside_for_read_mod,
 )
+
+# --- Sugerencia para tests y lint (T22, REQ-023) ----------------------------------------------
+#
+# Solo comandos conocidos y solo una línea. Como el hook corre ANTES del comando, no sabe cuánto
+# sacará: lo que se decide aquí es si Claude Code ya guardaría en fichero una salida grande. Su
+# umbral es `bashOutputMaxChars` (por defecto 30000); con 8000 o menos ya la guarda y avisar sería
+# repetir. Un comando que redirige a fichero o pasa por `tee` ya hizo lo que se sugiere.
+
+#: Un comando de tests o de lint que se sugiere volcar a fichero.
+DUMP_HINT_TOOLS = frozenset({"pytest", "jest", "ruff", "eslint", "tsc"})
+DUMP_HINT_PAIRS = frozenset({("cargo", "test"), ("go", "test")})
+#: Si Claude Code guarda la salida a partir de este umbral (o menos), la sugerencia sobra.
+CLAUDE_STORES_OUTPUT_AT = 8000
+DEFAULT_OUTPUT_MAX_CHARS = 30000
+
+_SEPARATORS = re.compile(r"&&|\|\||;|\||\r?\n")
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+#: Envoltorios que no cambian cuál es el comando: se saltan para ver el de verdad.
+_WRAPPERS = frozenset(
+    {"uv", "run", "npx", "pnpm", "exec", "dlx", "poetry", "time", "env", "bun", "bunx", "yarn"}
+)
+
+
+def _command_words(segment: str) -> list[str]:
+    words: list[str] = []
+    for raw in segment.split():
+        word = raw.strip("\"'")
+        base = os.path.basename(word.replace("\\", "/")).lower()
+        for suffix in (".exe", ".cmd", ".ps1"):
+            base = base.removesuffix(suffix)
+        words.append(base)
+    return words
+
+
+def known_test_or_lint(command: str) -> bool:
+    """¿Algún tramo del comando arranca (tras envoltorios) con un comando de tests o lint conocido?"""
+    for segment in _SEPARATORS.split(command):
+        words = [w for w in _command_words(segment) if w and not _ASSIGNMENT.match(w)]
+        index = 0
+        while index < len(words):
+            word = words[index]
+            if word in _WRAPPERS or word in {"-m", "bash", "sh"} or word.endswith(".sh"):
+                index += 1
+            elif word in {"python", "python3", "py"} and words[index + 1 : index + 2] == ["-m"]:
+                index += 2
+            else:
+                break
+        head = words[index : index + 2]
+        if head and (head[0] in DUMP_HINT_TOOLS or tuple(head) in DUMP_HINT_PAIRS):
+            return True
+    return False
+
+
+def already_to_a_file(command: str) -> bool:
+    """El comando ya manda la salida a un fichero (redirección o `tee`): no hay nada que sugerir."""
+    return ">" in command or bool(re.search(r"(^|[\s|])tee(\s|$)", command))
+
+
+def _settings_files(cwd: str) -> list[Path]:
+    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    files = [Path(base) / "settings.json"]
+    if cwd:
+        folder = Path(cwd) / ".claude"
+        files += [folder / "settings.json", folder / "settings.local.json"]
+    return files
+
+
+def output_max_chars(cwd: str) -> int:
+    """`bashOutputMaxChars` vigente (el último fichero que lo fija gana); el de Claude Code si ninguno."""
+    override = os.environ.get("LD_HOOK_BASH_OUTPUT_MAX_CHARS")
+    if override:
+        try:
+            return int(override)
+        except ValueError:
+            pass
+    value = DEFAULT_OUTPUT_MAX_CHARS
+    for path in _settings_files(cwd):
+        try:
+            if path.stat().st_size > 1024 * 1024:
+                continue
+            found = json.loads(path.read_text(encoding="utf-8")).get("bashOutputMaxChars")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(found, int) and not isinstance(found, bool):
+            value = found
+    return value
+
+
+def dump_hint(command: str, cwd: str) -> str | None:
+    """La sugerencia de una línea para este comando, o None si no corresponde."""
+    if not known_test_or_lint(command) or already_to_a_file(command):
+        return None
+    if output_max_chars(cwd) <= CLAUDE_STORES_OUTPUT_AT:
+        return None
+    return hook_text("shell.dump_hint")
 
 
 def main() -> None:
@@ -87,6 +185,12 @@ def main() -> None:
 
     path = read_classifier.simple_whole_dump(found)
     if path is None:
+        hint = None
+        if not backend_down() and not local_tools_absent(payload):
+            hint = dump_hint(command, str(payload.get("cwd") or ""))
+        if hint:
+            emit("PreToolUse", hint, reason="dump_hint", **common)
+            return
         # Se cuenta igual: sin el denominador no se sabe cuánta lectura se va por aquí, y esa era
         # justo la pregunta que la cuarta medición no pudo responder.
         record("PreToolUse", suggested=False, reason="not_a_dump", **common)

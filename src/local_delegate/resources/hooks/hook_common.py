@@ -1698,6 +1698,13 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "Ante un archivo grande, pide a `local_extract` o `local_explain_code` (con `path`) las "
             "lineas que necesitas y lee solo ese rango con `offset` y `limit`."
         ),
+        "subagent.stop.none": "El subagente termino sin llamar a ninguna tool `local_*`.",
+        "subagent.stop.one": "El subagente hizo 1 llamada `local_*` ({detail}).",
+        "subagent.stop.some": "El subagente hizo {n} llamadas `local_*` ({detail}).",
+        "shell.dump_hint": (
+            "Si la salida es larga, vuelca la salida a un fichero y pasalo a "
+            "`local_lint_summary` con `path`."
+        ),
         "shell.block": (
             "Este comando vuelca {size_kb} KB de prosa al contexto. Pasalo por una tool local "
             'con `path="{path}"`: `local_summarize` para el contenido, `local_extract` para '
@@ -1802,6 +1809,13 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             'local_extract,mcp__local-delegate__local_explain_code,mcp__local-delegate__local_summarize")`. '
             "For a large file, ask `local_extract` or `local_explain_code` (with `path`) for the "
             "lines you need and read only that range with `offset` and `limit`."
+        ),
+        "subagent.stop.none": "The subagent finished without calling any `local_*` tool.",
+        "subagent.stop.one": "The subagent made 1 `local_*` call ({detail}).",
+        "subagent.stop.some": "The subagent made {n} `local_*` calls ({detail}).",
+        "shell.dump_hint": (
+            "If the output is long, dump the output to a file and pass it to "
+            "`local_lint_summary` with `path`."
         ),
         "shell.block": (
             "This command dumps {size_kb} KB of prose into the context. Pass it to a local tool "
