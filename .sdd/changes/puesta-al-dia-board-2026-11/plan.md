@@ -482,7 +482,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — varios sondeos de `doctor` con datos reales de la Mac que no se pueden reproducir aquí
   - Estimación: 9 h
   - Depends on: T6, T16, T18, T24, T53, T59
-- [ ] T59 — Ventana de prueba automática: clientes de prueba conocidos y llamadas de autodiagnóstico del CLI (REQ-074, REQ-075)
+- [x] T59 — Ventana de prueba automática: clientes de prueba conocidos y llamadas de autodiagnóstico del CLI (REQ-074, REQ-075)
   - Files or modules: src/local_delegate/attribution.py, src/local_delegate/clients.py, src/local_delegate/cli.py, src/local_delegate/benchmark.py, tests/test_auto_test_window.py
   - Verification: tests/test_auto_test_window.py; `tests/test_test_windows*.py` y los de atribución intactos; log temporal (`LOCAL_DELEGATE_LOG`), nunca el real
   - Agente: Sonnet/medium — regla única que ya existe (`test_reason`) y una constante nueva
