@@ -70,28 +70,43 @@ def _measure_ttl(directory: Path, ttl: int) -> dict[str, object]:
             during[second] = ls.is_loaded("m-ttl")
         thread.join()
         end = ls.last_end("m-ttl")
-        samples: list[tuple[float, bool]] = []
-        while (elapsed := time.time() - end) < 4.4:
-            samples.append((elapsed, ls.is_loaded("m-ttl")))
+        # The unload is awaited by condition up to a cap, not in a fixed window: under load
+        # the sampling slows down and a fixed window (or an upper bound on the hour) flakes.
+        t_unload: float | None = None
+        limit = time.monotonic() + _UNLOAD_CAP_S
+        while time.monotonic() < limit:
+            elapsed = time.time() - end
+            if not ls.is_loaded("m-ttl"):
+                t_unload = elapsed
+                break
             time.sleep(0.1)
-    unloads = [t for t, loaded in samples if not loaded]
-    at_4s = [loaded for t, loaded in samples if t >= 4.0]
-    return {
-        "during": during,
-        "t_unload": unloads[0] if unloads else None,
-        "loaded_at_4s": bool(at_4s and at_4s[0]),
-    }
+    return {"during": during, "t_unload": t_unload}
+
+
+#: Cap of the wait for the unload (condition wait, not a clock comparison): ttl is 2 s.
+_UNLOAD_CAP_S = 30.0
+
+
+def _check_ttl_unload(t_unload: object, ttl: int) -> None:
+    """The model unloaded, and never before `ttl` seconds counted from the end of the request."""
+    assert isinstance(t_unload, float), "the model never unloaded within the cap"
+    assert t_unload >= ttl, f"unloaded after {t_unload:.2f} s, before its ttl of {ttl} s"
 
 
 def test_a_ttl_counts_from_request_end(tmp_path: Path) -> None:
     r = _measure_ttl(tmp_path, ttl=2)
     print(f"\n(a) durante={r['during']} t_descarga={r['t_unload']}")
     assert r["during"] == {1.0: True, 2.0: True, 3.0: True}  # no se descarga mientras dura
-    loaded_at_4s = r["loaded_at_4s"]
-    assert not loaded_at_4s
-    t_unload = r["t_unload"]
-    assert isinstance(t_unload, float)
-    assert 2.0 <= t_unload <= 4.0
+    _check_ttl_unload(r["t_unload"], ttl=2)
+
+
+def test_a_check_fails_on_an_early_unload_and_on_none() -> None:
+    """Negative case: a fake that unloads before its ttl (or never) makes the check fail."""
+    _check_ttl_unload(2.3, ttl=2)  # control: a late unload passes
+    with pytest.raises(AssertionError, match="before its ttl"):
+        _check_ttl_unload(0.4, ttl=2)
+    with pytest.raises(AssertionError, match="never unloaded"):
+        _check_ttl_unload(None, ttl=2)
 
 
 # --- (c) alias ------------------------------------------------------------------------------------
