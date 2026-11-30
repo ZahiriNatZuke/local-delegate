@@ -247,7 +247,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — campo nuevo y script con plan claro
   - Estimación: 5,5 h
   - Depends on: T17
-- [ ] T21 — Asistente `setup --detect` y camino todo local con descarga fijada y verificada (REQ-035)
+- [x] T21 — Asistente `setup --detect` y camino todo local con descarga fijada y verificada (REQ-035)
   - Files or modules: src/local_delegate/setup.py, src/local_delegate/hardware.py, src/local_delegate/cli.py, src/local_delegate/llamaswap_config.py, src/local_delegate/resources/setup/profiles.json, src/local_delegate/resources/i18n/es/setup.json, src/local_delegate/resources/i18n/en/setup.json, tests/test_setup_local.py
   - Verification: tests/test_setup_local.py (detección simulada, hash erróneo que se rechaza, reanudación); `setup --detect` real en esta PC
   - Decidido 2026-11-29 (opción 1): «Tabla de perfiles por VRAM y fuentes de descarga»
@@ -666,6 +666,12 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — hallazgos localizados con arreglo decidido en `evidence/review-bloque-defectos.md`
   - Estimación: 3 h
   - Depends on: T44
+- [ ] T89 — URLs y SHA-256 reales de `resources/setup/profiles.json` sacados de las fuentes oficiales, perfiles por nivel revisados y puerta de release encendida (REQ-035)
+  - Files or modules: src/local_delegate/resources/setup/profiles.json, scripts/release.py, tests/test_setup_local.py, .sdd/changes/puesta-al-dia-board-2026-11/evidence/setup-hashes.md
+  - Verification: cada `sha256` sale del `digest` de la API de releases de GitHub o del `lfs.oid` de la API de Hugging Face, con la consulta anotada; cada URL responde 200/302 a un HEAD; ningún `PENDING`; `release.py` corre la puerta con `LOCAL_DELEGATE_RELEASE_GATE=1`; sin descargar los binarios ni los modelos
+  - Agente: Sonnet/medium — consulta de APIs públicas con criterio claro
+  - Estimación: 2 h
+  - Depends on: T21
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
   - Verification: antes de empezar se comprueba el canal de alta del directorio de plugins de Claude Code (si es un formulario con la cuenta de Yohan, pasa a T41 como «alta en el directorio de plugins»); cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` por un PR propio con CI en verde (`main` está protegido) solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)
