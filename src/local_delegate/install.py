@@ -41,7 +41,7 @@ from datetime import UTC, datetime
 from importlib import import_module
 from importlib.resources import files as _resource_files
 from pathlib import Path, PurePath
-from typing import TypeVar
+from typing import Any, TypeVar, cast
 
 from . import completion, config, deprecations, i18n, shell_profiles
 from .i18n import t
@@ -1117,7 +1117,7 @@ def plan_completion_install(
         for path in profiles[shell]:
             edit = upsert_profile_block(path, block)
             if edit.reason:
-                plan.warnings.append(edit.skip_message())
+                plan.warnings.append(cast(str, edit.skip_message()))
                 continue
             previous = listed.get(str(path))
             if previous:
@@ -1272,7 +1272,7 @@ def plan_completion_uninstall(
     for path in paths:
         edit = remove_profile_block(path)
         if edit.reason:
-            plan.warnings.append(edit.skip_message())
+            plan.warnings.append(cast(str, edit.skip_message()))
             continue
         if not edit.changed:
             continue
@@ -1314,7 +1314,7 @@ def plan_completion_uninstall(
         plan.actions.append(_remove_owned_action("remove", directory, detail))
         # Only when no entry is left: the folders above `completion/` are shared by all shells.
         ancestors = (manifest or {}).get("created_ancestors", [])
-        if ancestors and completion.manifest_without(manifest, shells) is None:
+        if ancestors and completion.manifest_without(cast(dict, manifest), shells) is None:
             plan.actions.append(_remove_ancestors_action(ancestors))
     return plan
 
@@ -1438,7 +1438,7 @@ def merge_hook_settings(
         settings["hooks"] = hooks
 
     for event, matcher, command in entries:
-        group = {"hooks": [{"type": "command", "command": command}]}
+        group: dict[str, Any] = {"hooks": [{"type": "command", "command": command}]}
         if matcher:
             group["matcher"] = matcher
         hooks.setdefault(event, []).append(group)
@@ -1537,12 +1537,13 @@ def mcp_entry(
 ) -> dict:
     """Entrada de servidor MCP para Claude Code (stdio vía uvx, o HTTP contra el daemon)."""
     if mode == "http":
-        entry: dict = {"type": "http", "url": daemon_mcp_url()}
+        http_entry: dict = {"type": "http", "url": daemon_mcp_url()}
         if web_token_env:
             # Se referencia la variable, nunca su valor. Medido contra Claude Code 2.1.220: la
             # expansión de `${VAR}` dentro de `headers` funciona y llega al servidor ya resuelta.
-            entry["headers"] = {"Authorization": f"Bearer ${{{WEB_TOKEN_VAR}}}"}
-        return entry
+            http_entry["headers"] = {"Authorization": f"Bearer ${{{WEB_TOKEN_VAR}}}"}
+        return http_entry
+
     command = uvx_command(version)
     entry: dict = {
         "type": "stdio",
@@ -2454,6 +2455,7 @@ def _run_env_migration(path: Path, directory: Path | None) -> str:
     migrated, moved = _migrated_env(env) if isinstance(env, dict) else ({}, [])
     if not moved:
         return t("install.migrate.nothing")
+    data = cast(dict, data)  # `moved` is only filled from `data["env"]`
     data["env"] = migrated
     backup = _write_migrated_settings(path, raw, data)
     done = t("install.migrate.settings_done", names=_names(moved), backup=backup)
@@ -2463,7 +2465,7 @@ def _run_env_migration(path: Path, directory: Path | None) -> str:
 def _run_switch_migration(
     claude: Path, entry: deprecations.DeprecatedName, directory: Path | None
 ) -> str:
-    old, new = claude / entry.old, claude / entry.new
+    old, new = claude / cast(str, entry.old), claude / cast(str, entry.new)
     if not _switch_to_migrate(claude, entry):
         return t("install.migrate.nothing")
     if new.exists() or new.is_symlink():
@@ -2508,7 +2510,7 @@ def plan_retired_name_migration(home: Path, data_dir: Path | None = None) -> lis
     for entry in retired_names_with_successor("switch_file"):
         if not _switch_to_migrate(claude, entry):
             continue
-        new = claude / entry.new
+        new = claude / cast(str, entry.new)
         key = "switch_remove_plan" if new.exists() or new.is_symlink() else "switch_rename_plan"
 
         def _run_switch(entry=entry, directory=directory) -> str:
@@ -3019,7 +3021,7 @@ def _with_delivery_choice(opts: Options, action: Action) -> Action:
     def _run() -> str | None:
         result = inner() if callable(inner) else None
         _record_delivery_choice(opts)
-        return result
+        return cast(str | None, result)
 
     return replace(action, run=_run)
 
@@ -3828,8 +3830,9 @@ def _register_opencode_mcp(opts: Options, entry: dict) -> str:
     reason = failure or _reason_not_to_write(text)
     if reason:
         return t("install.opencode.untouched", path=path, reason=reason, server=SERVER_NAME)
-    data = json.loads(strip_jsonc(text)) if text.strip() else {"$schema": OPENCODE_SCHEMA}
+    data: dict = json.loads(strip_jsonc(text)) if text.strip() else {"$schema": OPENCODE_SCHEMA}
     servers = data.setdefault("mcp", {})
+
     servers[SERVER_NAME] = entry
     _write_json(path, data)
     return t("install.mcp.written_to", path=path)

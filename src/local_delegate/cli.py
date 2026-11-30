@@ -27,6 +27,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 from . import benchmark, cli_tools, clients, completion, doctor, i18n, providers
 from . import llamaswap_config as lc
@@ -73,7 +74,7 @@ def _resolve_clients(args: argparse.Namespace, home: Path) -> tuple[set[str], st
         raise ValueError(t("cli.install.clients_and_target"))
 
     if target:  # semántica histórica intacta: `all` fuerza los dos, existan o no
-        chosen = set(_ALL_TARGETS) if "all" in target else set(target)
+        chosen: set[str] = set(_ALL_TARGETS) if "all" in target else set(target)
         return chosen, t("cli.install.clients_by_target", clients=", ".join(sorted(chosen)))
 
     explicit = {c for c in (clients or []) if c != "auto"}
@@ -162,7 +163,7 @@ def _provider_key(profile, dry_run: bool) -> tuple[str | None, int]:
     return None, 0
 
 
-def _apply_provider(args: argparse.Namespace, opts, dry_run: bool):
+def _apply_provider(args: argparse.Namespace, opts, dry_run: bool) -> tuple[Any, int]:
     """`install --provider` (REQ-031): perfil, aviso de privacidad y clave, antes de escribir nada.
 
     Devuelve `(opciones, 0)` o `(None, código)`. La clave va solo al almacén del sistema.
@@ -192,7 +193,7 @@ def _apply_provider(args: argparse.Namespace, opts, dry_run: bool):
         from . import keychain
 
         known = key or keychain.bound_key(profile.base_url) or ""
-        ids = providers.catalog_ids(profile.base_url, known)
+        ids = providers.catalog_ids(cast(str, profile.base_url), known)
         if ids is None:
             print(t("install.provider.catalog_unreadable", provider=profile.name))
         else:
@@ -755,7 +756,7 @@ def cmd_test_window(args: argparse.Namespace) -> int:
                     "cli.test_window.stopped",
                     id=w.id,
                     start=tw.format_instant(w.start),
-                    end=tw.format_instant(w.end),
+                    end=tw.format_instant(cast(Any, w.end)),
                 )
             )
             return 0
@@ -2239,12 +2240,14 @@ def _argparse_in_language() -> Iterator[None]:
     solo proceso y, sin restaurarlos, el argparse de los scripts y de otros tests quedaría en el
     idioma del último `run()`, según el orden en que `xdist` reparta los tests.
     """
-    saved = (argparse._, argparse.ngettext)
-    argparse._, argparse.ngettext = i18n.argparse_gettext, i18n.argparse_ngettext
+    # `argparse` keeps its translation hooks as module attributes the stubs do not declare.
+    argparse_module: Any = argparse
+    saved = (argparse_module._, argparse_module.ngettext)
+    argparse_module._, argparse_module.ngettext = i18n.argparse_gettext, i18n.argparse_ngettext
     try:
         yield
     finally:
-        argparse._, argparse.ngettext = saved
+        argparse_module._, argparse_module.ngettext = saved
 
 
 def _reject_retired_names(argv: list[str]) -> int | None:
@@ -2286,7 +2289,7 @@ def _fix_stream_errors() -> None:
         if encoding in ("utf-8", "utf8") or not hasattr(stream, "reconfigure"):
             continue
         with contextlib.suppress(ValueError, OSError):
-            stream.reconfigure(errors="replace")
+            cast(Any, stream).reconfigure(errors="replace")
 
 
 #: Subcommands that delegate on their own account, to check the product (REQ-075). Not

@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -99,7 +100,7 @@ class ProviderError(ValueError):
 
 
 def resolve(
-    name: str, base_url: str | None = None, models: dict[str, str] | None = None
+    name: str, base_url: str | None = None, models: Mapping[str, str | None] | None = None
 ) -> Profile:
     """The profile `name` with the user's overrides. `custom` needs `base_url`."""
     profile = PROFILES.get(name)

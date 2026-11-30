@@ -33,7 +33,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 from filelock import FileLock, Timeout
@@ -560,8 +560,8 @@ def _inflight_parts(entry_id: int, part: int | None, parts: int | None) -> None:
     """
     key = f"{os.getpid()}:{entry_id}"
     clear = part is None or parts is None
-    part = None if clear else int(part)
-    parts = None if clear else int(parts)
+    part = None if clear else int(cast(int, part))
+    parts = None if clear else int(cast(int, parts))
     _call_status(part=part, parts=parts)
     _entry_beat_set(key, part=part, parts=parts)
 
@@ -4505,7 +4505,7 @@ def _with_fallback(
         if last.ok:
             return last, schema, attempts
 
-    base = original if original is not None else _cooldown_error(model, cooling)
+    base = original if original is not None else _cooldown_error(model, cast(Any, cooling))
     tried = [i for i in attempts if i.model != model]
     if not tried:
         return base, schema, attempts
@@ -4617,7 +4617,7 @@ class _RoleParams:
         thinking = self.values.get("enable_thinking")
         self.thinking: bool | None = thinking if isinstance(thinking, bool) else None
         budget = self.values.get("reasoning_budget_tokens")
-        self.budget: int | None = budget if self.thinking is True else None
+        self.budget: int | None = cast("int | None", budget) if self.thinking is True else None
         #: REQ-015: the call without parameters was already tried in this operation (once, however
         #: it went) and, if it worked, the parameters are off for the rest of the operation.
         self.probed = False
@@ -6681,7 +6681,7 @@ def _chat_map_reduce(
                         _discard_last()
                         return _map_parts(parts, depth, max_tokens)
                     time_short = True
-                truncated_pieces.append((current.chunk, piece))
+                truncated_pieces.append((cast(int, current.chunk), piece))
             split.done()
             # A tool that reads each piece's answer against the piece itself (extract, REQ-013).
             return [map_partial_for(piece, out) if map_partial_for is not None else out]
@@ -6899,7 +6899,7 @@ def _chat_map_reduce(
         _inflight_end(entry_id)
 
     ok = failed is None
-    if not ok:
+    if failed is not None:  # `not ok`
         text, error, finish_reason = failed.text, failed.error, failed.finish_reason
         text += current.timeout_note(failed, len(pieces))  # issue #572: which piece ran out
         if _is_context_overflow(failed):
@@ -9671,7 +9671,7 @@ def _typed_partials(
             out.append(partial)
             continue
         for name, info in bad.items():
-            data[name] = None
+            cast(dict, data)[name] = None  # `bad` is only filled when `data` is a dict
             found.setdefault(name, info)
         out.append(json.dumps(data, ensure_ascii=False))
     return out
@@ -9836,7 +9836,7 @@ def _extract_located_shortcut(location_fields: list[str]) -> Callable[[list[str]
         if not objects or any(o is None for o in objects):
             return None
         merged: dict = {}
-        for obj in objects:
+        for obj in cast(list[dict], objects):  # the `None` ones returned above
             for name, value in obj.items():
                 if name in location_fields or value is None:
                     continue
@@ -9991,7 +9991,7 @@ def local_extract(
         if path
         else []
     )
-    index = locate.build_index(content, path) if location_fields else None
+    index = locate.build_index(content, cast(str, path)) if location_fields else None
     requests = {name: locate.classify_field(name) for name in location_fields}
     answered: dict[str, list[locate.Item]] = {}
     for name, req in requests.items():
@@ -10105,14 +10105,18 @@ def local_extract(
         if data is None or not isinstance(piece, _LocatedPiece):
             return partial
         _normalize_extract_keys(data, model_fields)
-        bad = extract_schema.validate(data, location_kinds)
+        bad = extract_schema.validate(data, cast(Any, location_kinds))
         found: dict[str, list[locate.Item]] = {}
         for name in model_location:
             if name in bad:
                 type_mismatch.setdefault(name, bad[name])
             elif data.get(name):
                 found[name] = locate.resolve(
-                    requests[name], data[name], index, content, piece_range=piece.lines
+                    requests[name],
+                    data[name],
+                    cast(locate.FileIndex, index),
+                    content,
+                    piece_range=piece.lines,
                 )
             data[name] = None
         piece_items.append(found)
@@ -10353,16 +10357,16 @@ def local_extract(
         elif pieces > 1 or piece_items:
             items = locate.merge([found.get(name, []) for found in piece_items])
         elif isinstance(data.get(name), list):
-            items = locate.resolve(req, data[name], index, content)
+            items = locate.resolve(req, data[name], cast(locate.FileIndex, index), content)
         else:
             items = []
         data[name] = locate.to_value(req, items)
         if not items:
             continue
-        located[name], misses = _location_meta(req, items, index)
+        located[name], misses = _location_meta(req, items, cast(locate.FileIndex, index))
         if misses:
             unlocated[name] = misses
-        if locate.section_only(req, items, index):
+        if locate.section_only(req, items, cast(locate.FileIndex, index)):
             section_only.append(name)
     missing_keys = [
         name
@@ -12047,7 +12051,8 @@ def _job_start(tool: str | None, arguments: dict[str, Any] | None) -> str:
     except ValueError as exc:
         # The SDK's validation error (a `ValueError`): only where the arguments fail, never their
         # values, which may carry the input.
-        errors = exc.errors() if callable(getattr(exc, "errors", None)) else []
+        errors = cast(Any, exc).errors() if callable(getattr(exc, "errors", None)) else []
+
         where = ", ".join(".".join(str(p) for p in e.get("loc", ())) for e in errors)
         return ERROR_PREFIX + i18n.t("mcp.job.error.arguments", tool=tool, detail=where or "-")
     # REQ-027 (T25/T92): with delegation switched off a job does not start.
