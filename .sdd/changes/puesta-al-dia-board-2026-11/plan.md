@@ -209,7 +209,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — función nueva con forma clara
   - Estimación: 4 h
   - Depends on: T4
-- [ ] T15 — Backend por API de pago: 429 con `Retry-After`, 402, `usage.cost`, sin sondeo ni clave a lo que no es llama-swap, `remote_panel_url`, retención cero, plazos del cliente (REQ-029)
+- [x] T15 — Backend por API de pago: 429 con `Retry-After`, 402, `usage.cost`, sin sondeo ni clave a lo que no es llama-swap, `remote_panel_url`, retención cero, plazos del cliente (REQ-029)
   - Files or modules: src/local_delegate/server.py, src/local_delegate/failures.py, src/local_delegate/config.py, src/local_delegate/concurrency.py, src/local_delegate/web/metrics.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_paid_backend.py
   - Verification: tests/test_paid_backend.py con servidor simulado (429, 402, `usage.cost`, backend que no es llama-swap: ni `server.py` ni `web/metrics.py` sondean `/running` ni mandan la clave)
   - Agente: Sonnet/medium — semántica HTTP definida; la parte de la clave la revisa T37
