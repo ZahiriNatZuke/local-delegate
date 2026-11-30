@@ -146,6 +146,16 @@ def _forbidden_in_sdist(sdist: Path) -> list[str]:
     return sorted(found)
 
 
+def _bilingual_docs_failures(root: Path = ROOT) -> list[str]:
+    """Run the strict bilingual-docs check (README and wiki in Spanish and English, REQ-039)."""
+    spec = importlib.util.spec_from_file_location(
+        "check_bilingual_docs", root / "scripts" / "check_bilingual_docs.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.check(root)
+
+
 def _checks(version: str) -> None:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         _failure(f"la versión '{version}' no tiene forma X.Y.Z")
@@ -166,6 +176,14 @@ def _checks(version: str) -> None:
             + "\n       ".join(stale)
             + "\n       Ejecuta antes, en el PR de release:  uv run python scripts/bump_version.py "
             f"{version}  (regenera huellas y capturas)"
+        )
+
+    doc_failures = _bilingual_docs_failures()
+    if doc_failures:
+        _failure(
+            "la documentación no está completa en español e inglés:\n       "
+            + "\n       ".join(doc_failures)
+            + "\n       Compruébalo con:  uv run python scripts/check_bilingual_docs.py"
         )
 
     branch = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
