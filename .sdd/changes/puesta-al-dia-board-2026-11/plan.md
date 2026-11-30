@@ -660,7 +660,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — hallazgos localizados con arreglo decidido en `evidence/review-bloque-defectos.md`
   - Estimación: 4 h
   - Depends on: T44
-- [ ] T88 — Arreglos del segundo juez del bloque de defectos (T44): S-1 a S-6 y S-8 (REQ-008, REQ-012, REQ-015, REQ-016, REQ-018, REQ-020)
+- [x] T88 — Arreglos del segundo juez del bloque de defectos (T44): S-1 a S-6 y S-8 (REQ-008, REQ-012, REQ-015, REQ-016, REQ-018, REQ-020)
   - Files or modules: scripts/release.py, src/local_delegate/test_windows.py, src/local_delegate/residency.py, src/local_delegate/desktop_config.py, src/local_delegate/install_state.py, src/local_delegate/resources/hooks/read_classifier.py, src/local_delegate/resources/claude-plugin/local-delegate/mod/read.js, tests/test_code_role_inkling.py, tests/
   - Verification: un test por hallazgo que falla sin su arreglo; huellas de hooks regeneradas
   - Agente: Sonnet/medium — hallazgos localizados con arreglo decidido en `evidence/review-bloque-defectos.md`
