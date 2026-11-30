@@ -2818,6 +2818,44 @@ def _deprecated_names_in_file(
     return found
 
 
+def _retired_name_surfaces(ctx: Context) -> list[tuple[str, Path, list[dict]]]:
+    """(texto, ruta, bloques `env`) de `settings.local.json` y `~/.claude.json` (REQ-019).
+
+    En `~/.claude.json` se miran solo las entradas MCP cuyo nombre empieza por `local-delegate`,
+    la de usuario y las de cada proyecto: el `env` de un servidor ajeno no es asunto nuestro. Un
+    fichero que no existe no dice nada; uno ilegible se queda sin mirar, porque el aviso de
+    ilegible ya lo da su propio check.
+    """
+    out: list[tuple[str, Path, list[dict]]] = []
+    local_path = ctx.claude_dir / "settings.local.json"
+    local, _reason = read_json(local_path)
+    env = local.get("env") if local else None
+    if isinstance(env, dict):
+        out.append(("doctor.probe.deprecated_names.in_settings_local_env", local_path, [env]))
+
+    claude_path = ctx.home / ".claude.json"
+    config_data, _reason = read_json(claude_path)
+    if config_data:
+        servers = [config_data.get("mcpServers")]
+        projects = config_data.get("projects")
+        if isinstance(projects, dict):
+            servers += [p.get("mcpServers") for p in projects.values() if isinstance(p, dict)]
+        blocks = [
+            entry["env"]
+            for group in servers
+            if isinstance(group, dict)
+            for name, entry in group.items()
+            if str(name).startswith("local-delegate")
+            and isinstance(entry, dict)
+            and isinstance(entry.get("env"), dict)
+        ]
+        if blocks:
+            out.append(
+                ("doctor.probe.deprecated_names.in_claude_json_mcp_env", claude_path, blocks)
+            )
+    return out
+
+
 def _probe_deprecated_names(ctx: Context) -> Result:
     """Nombres obsoletos que siguen en uso: variables renombradas o retiradas e interruptores viejos.
 
@@ -2863,6 +2901,13 @@ def _probe_deprecated_names(ctx: Context) -> Result:
         for entry in deprecations.env_vars():
             if entry.old in env:
                 _note(i18n.t("doctor.probe.deprecated_names.in_settings_env"), entry)
+
+    # REQ-019: los mismos nombres también pueden estar en `settings.local.json` (el `env` de la
+    # máquina, que no se versiona) y en el `env` de nuestro MCP dentro de `~/.claude.json`.
+    for where_key, _path, blocks in _retired_name_surfaces(ctx):
+        for entry in deprecations.env_vars():
+            if any(entry.old in block for block in blocks):
+                _note(i18n.t(where_key), entry)
 
     for entry in deprecations.switch_files():
         if (ctx.claude_dir / entry.old).exists():

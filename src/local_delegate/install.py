@@ -82,6 +82,8 @@ _HOOK_EVENTS: tuple[tuple[str, str, str | None], ...] = (
     # Issue #443: las tools `local_*` son diferidas y un subagente no las carga sin motivo; este
     # hook le recuerda, al arrancar, que las cargue y que localice antes de leer. Solo aconseja.
     ("subagent_start.py", "SubagentStart", None),
+    # T22/T24: al terminar un subagente, cuántas `local_*` usó (también cuando son cero).
+    ("subagent_stop.py", "SubagentStop", None),
 )
 _READ_HOOK = ("suggest_delegate_read.py", "PreToolUse", "Read")
 
@@ -1369,6 +1371,7 @@ _SCRIPT_NAMES = (
     "suggest_delegate_shell.py",
     "record_call.py",
     "subagent_start.py",
+    "subagent_stop.py",
 )
 
 
@@ -2138,6 +2141,9 @@ class Options:
     provider_key: str | None = field(default=None, repr=False)
     # `--desktop` (REQ-012): the Claude Desktop chat entry, pointing at `desktop-bridge`.
     desktop: bool = False
+    # `--agents` (REQ-025): the subagent files (`name.md`) the user picked to receive the `local_*`
+    # tools although they did not declare them. Empty = only the agents that already delegate.
+    agent_names: frozenset[str] = frozenset()
     # Injectable for the tests: the `claude` runner and lookup, and an `ld_bin` already resolved.
     # `None` means the real ones (`claude_plugin.run_subprocess`, `shutil.which`, the `uv tool`
     # environment that is running).
@@ -2654,6 +2660,12 @@ def _agents_action(agents_dir: Path, changes: list, opts: Options | None = None)
         return detail + _not_written(failed)
 
     plan = t("install.agents.update_plan", n=len(changes), summary=summary)
+    from . import agents as agents_mod
+
+    versioned = [path.name for path, *_rest in changes if agents_mod.is_versioned(path)]
+    if versioned:
+        # REQ-025: these files may be tracked in a repository; say so before writing them.
+        plan += " " + t("install.agents.versioned_warning", names=", ".join(versioned))
     return Action("agents", agents_dir, plan, _run)
 
 
@@ -3339,7 +3351,9 @@ def plan_install(opts: Options) -> list[Action]:
         # módulo (cerraría un ciclo que CodeQL marcó), así que la fuente del catálogo se le da.
         from . import agents as agents_mod
 
-        changes = agents_mod.pending(claude / "agents", skill_source(lang), lang)
+        changes = agents_mod.pending(
+            claude / "agents", skill_source(lang), lang, opts.agent_names or None
+        )
         if changes:
             actions.append(_agents_action(claude / "agents", changes, opts))
 

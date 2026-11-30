@@ -134,6 +134,7 @@ opencode mcp list      # debe decir: ✓ local-delegate connected
 | `--target claude \| codex \| opencode \| all` | histórico, equivale a `--clients`; `all` fuerza los tres aunque no estén instalados. No se combina con `--clients` |
 | `--no-hooks` / `--no-skill` / `--no-memory` / `--no-mcp` | excluye ese componente |
 | `--agents` | actualiza tus subagentes de `~/.claude/agents/` (opt-in, ver abajo) |
+| `--agent NOMBRE` | con `--agents`: añade las tools `local_*` al subagente `NOMBRE` (el fichero sin `.md`) que declara `tools:` pero no las trae; repetible |
 | `--enable-read-hook` | registra **y enciende** los dos hooks de lectura: `PreToolUse`/`Read` y `PreToolUse`/`Bash|PowerShell`. Van juntos porque son una regla sola sobre dos caminos —cerrar `Read` y dejar `cat informe.md` abierto solo muda la conducta de sitio—. Registra además el mismo hook para las tools de lectura de otros MCP (`mcp__*__read_*`, `mcp__*__get_file_contents`), que solo dejan el evento (`camino: mcp`) y nunca bloquean. Antes solo registraba: el script exigía además `LD_HOOK_READ_ENABLED=1` y la bandera no encendía nada. El **bloqueo** viene aparte y apagado (`LD_HOOK_READ_BLOCK`, ver Configuration) |
 | `--mcp-mode stdio\|http` | proceso por sesión (`uvx`) o daemon compartido en `/mcp`. **Si tu backend exige API key, `http` suele ser la única opción que funciona**: el proceso `stdio` lo lanza el cliente y hereda *su* entorno, no el del lanzador del daemon, que es quien tiene el secreto. Lo avisa el check «credencial del backend» |
 | `--base-url URL` | fija `LOCAL_DELEGATE_BASE_URL` en la entrada MCP (backend remoto) |
@@ -166,12 +167,31 @@ subagentes los escribiste tú, no son andamiaje nuestro.
 Cuatro reglas gobiernan lo que toca:
 
 1. **Solo los agentes que ya declaran nuestras tools** (los que tienen
-   `mcp__local-delegate__local_delegate` en su `tools:`). Un subagente ajeno ni se abre.
+   `mcp__local-delegate__local_delegate` en su `tools:`) se actualizan solos. Un subagente ajeno
+   no se escribe, salvo que lo elijas tú (ver «Añadir las tools a otros subagentes»).
 2. **El catálogo se deriva de la tabla de la skill**, así que dice siempre las tools que hay de
    verdad. Un test del propio paquete falla si esa tabla y el servidor MCP se separan.
 3. **Fuera de los marcadores `<!-- local-delegate:catalog:begin/end -->` no se toca nada**, y si
    no se reconoce dónde va el bloque, no se inserta: no se adivina.
 4. **Cada fichero modificado deja su `.bak`** la primera vez que se toca, y no se pisa después.
+
+### Añadir las tools a otros subagentes
+
+La evidencia de una máquina real fue 78 de 84 subagentes con `tools:` explícito y ninguno con las
+`local_*`: un subagente con `tools:` no hereda las tools del MCP, así que no puede delegar. Con
+`--agents`, `install` lista esos agentes y deja elegir cuáles reciben las tools:
+
+```bash
+local-delegate install --agents --dry-run              # lista los candidatos, no escribe
+local-delegate install --agents --agent revisor        # añade las local_* a revisor.md
+```
+
+En una terminal, sin `--agent`, pregunta con una lista numerada (números separados por coma,
+«todos» o Enter para ninguno). Sin terminal y sin `--agent` solo lista y no toca nada. Un agente sin
+`tools:` hereda todas las tools y no es candidato; uno con `tools:` escrito como lista YAML de
+varias líneas tampoco, porque no se reescribe lo que no se entiende. Si `~/.claude/agents/` está
+dentro de un repositorio git, el plan avisa antes de escribir: el cambio quedará como modificación
+sin confirmar. `uninstall` devuelve esos agentes a como estaban.
 
 `update` hace una parte de esto sin `--agents`: si un subagente **ya** trae los marcadores de
 catálogo y su bloque no es el del paquete (por ejemplo, el de la 0.34.0, que nombraba la skill
@@ -659,7 +679,7 @@ local-delegate doctor --home /tmp/x  # diagnostica contra un HOME simulado (solo
 | Entorno | clientes | si existen `~/.claude`, `~/.codex` y `~/.config/opencode` |
 | Entorno | avisos de configuración | si el panel escucha fuera de loopback (`LOCAL_DELEGATE_WEB_HOST`) sin token del panel, y si alguna variable numérica de `config` está mal escrita (`LOCAL_DELEGATE_TIMEOUT=30s`) y cayó en silencio al valor por defecto. Solo lee la configuración; da aviso con el nombre de la variable y el valor que se usa (nunca el valor escrito si el nombre lleva `KEY`, `TOKEN` o `PASSWORD`). `local_status` muestra los mismos avisos |
 | Entorno | clientes MCP observados | con qué clientes se ha **hablado** de verdad: versión, revisión de protocolo negociada y si declaran `elicitation` (o sea, si las tools pueden preguntarles en vez de fallar). Sale de `clients.jsonl`, en `LOG_DIR`, y es **informativo**: nunca sube el exit code |
-| Entorno | nombres obsoletos | nombres del registro de obsoletos que siguen puestos: variables en la shell o en el `env` de `~/.claude/settings.json`, ficheros interruptor viejos en `~/.claude` y lo que la telemetría de los hooks dice que leyeron. El aviso dice el nombre por el que cambiarlo: sin él, quien lo tuviera puesto seguiría creyendo que configura algo. Es un aviso, no un fallo. Lo que solo ve el daemon lo dice `local_status`. Desde la 0.41.0 el registro está vacío: los siete nombres retirados en la 0.38.0 dejaron de avisarse (ver [Configuración](Configuration.md#nombres-retirados-en-la-0380)), así que hoy da siempre `OK` |
+| Entorno | nombres obsoletos | nombres del registro de obsoletos que siguen puestos: variables en la shell o en el `env` de `~/.claude/settings.json` y de `settings.local.json`, el `env` de nuestro MCP en `~/.claude.json` (usuario y proyectos), ficheros interruptor viejos en `~/.claude` y lo que la telemetría de los hooks dice que leyeron. El aviso dice el nombre por el que cambiarlo: sin él, quien lo tuviera puesto seguiría creyendo que configura algo. Es un aviso, no un fallo. Lo que solo ve el daemon lo dice `local_status`. Desde la 0.41.0 el registro está vacío: los siete nombres retirados en la 0.38.0 dejaron de avisarse (ver [Configuración](Configuration.md#nombres-retirados-en-la-0380)), así que hoy da siempre `OK` |
 | Entorno | settings.json de Claude Code | dos avisos sobre `~/.claude/settings.json`, que solo aparecen si hay algo que avisar. `warn` si el fichero **no es UTF-8 válido** aunque su contenido sea un JSON correcto, con la ruta y el byte que falla: los demás checks lo leen sustituyendo los caracteres que no entienden y no lo notarían (un UTF-8 con BOM sí es válido). Y `warn` si queda la **copia que deja la migración de nombres retirados** (`settings.json.retired-names.bak` o sus variantes con fecha, `….retired-names.<AAAAMMDDhhmmss>.bak`): da su ruta, avisa de que puede contener claves del `env` y sugiere borrarla cuando compruebes que la migración quedó bien; nunca muestra su contenido, y el aviso desaparece al borrarla. Sin `~/.claude`, `unknown` como los demás checks de Claude Code |
 | Entorno | cadenas de respaldo | que cada `LOCAL_DELEGATE_FALLBACK_<ROL>` nombre solo roles (`mechanical`, `long`, `code`), el paso `loaded` o modelos del catálogo de texto —lo que no, se ignora al delegar y un rol se queda sin el respaldo que creías—; `warn` también si una variable usa `residente` o `resident`, que siguen valiendo como sinónimos obsoletos de `loaded`. Con todo bien, dice «sin residente» o «residente: X» según la config de llama-swap tenga algún modelo con TTL efectivo 0 |
 | Entorno | coste y relleno | si la cifra de coste es de fiar y si se está perdiendo histórico. Lee `cost-aggregates.json` (o `coste-agregados.json` de una versión anterior, si aún no hay nuevo), el log de uso y los `attribution-AAAAMM.json` de `LOG_DIR` (o los `atribucion-AAAAMM.json` de una versión anterior, si de ese mes aún no hay nuevo), y `cleanupPeriodDays` de `~/.claude/settings.json`; **nunca** los transcripts. `warn` si hay delegaciones pendientes de relleno con más de `cleanupPeriodDays` − 10 días (30 si no está puesto: avisa a los 20), aunque `local-delegate recompute-cost` no se haya lanzado nunca, porque Claude Code borra los transcripts a ese plazo y con ellos el relleno; `warn` también si el último cotejo de la tabla de precios contra lo que cobra Claude Code falló, nombrando los modelos sin precio; `ok` si cuadró; `unknown` sin cotejo (máquina sin transcripts o comando nunca lanzado). Nunca `missing` |

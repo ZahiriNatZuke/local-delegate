@@ -828,5 +828,12 @@
   "cli.switch.on.already": "Delegation was already on ({path} does not exist).",
   "cli.switch.on.plugin_disabled": "Note: the local-delegate plugin is still disabled in Claude Code; enable it with /plugin so it delegates there too.",
   "cli.switch.off.done": "Delegation off: hooks, mod and server stop delegating in every client until `local-delegate on`. (Wrote {path})",
-  "cli.switch.off.already": "Delegation was already off ({path}). To switch it on: local-delegate on"
+  "cli.switch.off.already": "Delegation was already off ({path}). To switch it on: local-delegate on",
+  "cli.help.install_common.agent": "with --agents: add the local_* tools to subagent NAME (file without .md) that declares tools: but lacks them; repeatable",
+  "cli.install.agents.candidates": "Subagents with an explicit tools: line that do not have the local_* tools yet:",
+  "cli.install.agents.warn_versioned": "Warning: {names} is inside a git repository; the change will be left uncommitted.",
+  "cli.install.agents.pick_hint": "To add them, repeat the command with --agent NAME (once per agent).",
+  "cli.install.agents.question": "Comma-separated numbers, 'all' or Enter for none: ",
+  "cli.install.agents.unknown": "Not a candidate subagent (ignored): {names}",
+  "cli.install.agents.none_picked": "No subagent picked: only the ones that already delegate are updated."
 }

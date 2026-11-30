@@ -88,7 +88,12 @@ def _resolve_clients(args: argparse.Namespace, home: Path) -> tuple[set[str], st
     return present, t("cli.install.clients_auto_none")
 
 
-def _install_options(args: argparse.Namespace, targets: set[str], skip_codex_mcp: bool = False):
+def _install_options(
+    args: argparse.Namespace,
+    targets: set[str],
+    skip_codex_mcp: bool = False,
+    agent_names: frozenset[str] = frozenset(),
+):
     from . import install as inst
 
     home = Path(args.home).expanduser() if args.home else Path.home()
@@ -113,6 +118,7 @@ def _install_options(args: argparse.Namespace, targets: set[str], skip_codex_mcp
         claude_delivery=getattr(args, "claude_delivery", None),
         disable_read_hook=getattr(args, "disable_read_hook", False),
         desktop=getattr(args, "desktop", False),
+        agent_names=agent_names,
     )
 
 
@@ -214,6 +220,51 @@ def _has_terminal() -> bool:
     except (AttributeError, ValueError, OSError):
         # stdin cerrado, redirigido o un objeto sin `isatty` usable: no hay a quién preguntar.
         return False
+
+
+def _choose_agents(args: argparse.Namespace, home: Path) -> frozenset[str]:
+    """Subagent files (``name.md``) the user picked to receive the ``local_*`` tools (REQ-025).
+
+    Only the agents with an explicit ``tools:`` that do not carry our tools are candidates. They
+    are picked by ``--agent NAME`` (repeatable) or, on a terminal, from a numbered list; with no
+    terminal and no ``--agent`` the candidates are listed and none is touched. Nothing is written
+    here: the choice only feeds the plan.
+    """
+    from . import agents as agents_mod
+
+    found = agents_mod.candidates(home / ".claude" / "agents")
+    if not found:
+        return frozenset()
+    by_name = {path.stem: path for path in found}
+    asked = list(getattr(args, "agent", None) or [])
+    if asked:
+        unknown = [name for name in asked if name not in by_name]
+        if unknown:
+            print(t("cli.install.agents.unknown", names=", ".join(unknown)))
+        return frozenset(f"{name}.md" for name in asked if name in by_name)
+    print(t("cli.install.agents.candidates"))
+    for number, path in enumerate(found, start=1):
+        print(f"  {number}. {path.stem}")
+    versioned = [path.name for path in found if agents_mod.is_versioned(path)]
+    if versioned:
+        print(t("cli.install.agents.warn_versioned", names=", ".join(versioned)))
+    if args.dry_run or not _has_terminal():
+        print(t("cli.install.agents.pick_hint"))
+        return frozenset()
+    try:
+        answer = input(t("cli.install.agents.question")).strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        answer = ""
+    if answer in ("todos", "all", "a"):
+        return frozenset(path.name for path in found)
+    picked = set()
+    for part in answer.replace(" ", "").split(","):
+        if part.isdigit() and 1 <= int(part) <= len(found):
+            picked.add(found[int(part) - 1].name)
+    if not picked:
+        print(t("cli.install.agents.none_picked"))
+    return frozenset(picked)
 
 
 def _codex_mcp_set_by_hand(results) -> str:
@@ -394,7 +445,12 @@ def _run_install(args: argparse.Namespace, uninstall: bool) -> int:
         if detail:
             skip_codex_mcp = _decide_on_foreign_codex(detail, args)
 
-    opts = _install_options(args, targets, skip_codex_mcp=skip_codex_mcp)
+    agent_names: frozenset[str] = frozenset()
+    if not uninstall and getattr(args, "agents", False) and "claude" in targets:
+        agent_names = _choose_agents(
+            args, Path(args.home).expanduser() if args.home else Path.home()
+        )
+    opts = _install_options(args, targets, skip_codex_mcp=skip_codex_mcp, agent_names=agent_names)
     if getattr(args, "provider", None) and not uninstall:
         opts, code = _apply_provider(args, opts, args.dry_run)
         if code:
@@ -1829,6 +1885,12 @@ def _add_common_install_args(p: argparse.ArgumentParser) -> None:
         dest="agents",
         action="store_true",
         help=t("cli.help.install_common.agents"),
+    )
+    p.add_argument(
+        "--agent",
+        action="append",
+        metavar="NAME",
+        help=t("cli.help.install_common.agent"),
     )
     p.add_argument(
         "--no-client-cli",

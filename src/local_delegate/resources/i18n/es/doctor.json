@@ -385,5 +385,7 @@
   "doctor.hint.config_warnings.host": "pon LOCAL_DELEGATE_WEB_TOKEN (local-delegate install --web-token-env lo guarda en el almacén) o vuelve a LOCAL_DELEGATE_WEB_HOST=127.0.0.1",
   "doctor.probe.config_warnings.number_written": "{name}={written} no es un número ({expected}); se usa {used}",
   "doctor.probe.config_warnings.number_hidden": "{name} no es un número ({expected}); se usa {used}",
-  "doctor.hint.config_warnings.number": "escribe el número sin unidades ni texto (por ejemplo 30, no 30s)"
+  "doctor.hint.config_warnings.number": "escribe el número sin unidades ni texto (por ejemplo 30, no 30s)",
+  "doctor.probe.deprecated_names.in_settings_local_env": "en el env de settings.local.json",
+  "doctor.probe.deprecated_names.in_claude_json_mcp_env": "en el env del MCP de ~/.claude.json"
 }

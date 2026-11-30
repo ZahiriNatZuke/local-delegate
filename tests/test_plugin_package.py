@@ -35,9 +35,9 @@ HOOK_NAMES = {
     ("SubagentStop", None): "subagent-stop",
 }
 
-#: Hooks that `hooks.json` declares and the settings delivery of `install` does not write yet (the
-#: registration in `install.py` belongs to T24 of puesta-al-dia-board-2026-11).
-PLUGIN_ONLY = {("SubagentStop", None)}
+#: Hooks that `hooks.json` declares and the settings delivery of `install` does not write. Empty
+#: since T24 of puesta-al-dia-board-2026-11 registered `SubagentStop` in `install.py`.
+PLUGIN_ONLY: set[tuple[str, str | None]] = set()
 
 
 def _json(path: Path) -> dict:

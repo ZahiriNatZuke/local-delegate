@@ -232,5 +232,6 @@
   "install.provider.catalog_ok": "Model ids checked against the {provider} catalog.",
   "install.provider.catalog_missing": "NOTICE: the {provider} catalog does not list these models: {models}. Change them with --model-<role>.",
   "install.provider.catalog_unreadable": "Could not read the {provider} catalog: model ids were not checked.",
-  "install.provider.catalog_dry_run": "On install the model ids will be checked against the provider's catalog."
+  "install.provider.catalog_dry_run": "On install the model ids will be checked against the provider's catalog.",
+  "install.agents.versioned_warning": "Warning: {names} is inside a git repository; the change will show up as an uncommitted modification."
 }
