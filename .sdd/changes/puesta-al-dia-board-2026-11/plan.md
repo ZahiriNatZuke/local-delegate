@@ -402,13 +402,13 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — revisor de solo lectura (`personal-sdd-result-reviewer`)
   - Estimación: 3 h
   - Depends on: T13, T14
-- [ ] T45 — Revisión de resultado del bloque «nube y setup» (T15 a T21, T23 y T27) (REQ-029 a REQ-036, REQ-038)
+- [x] T45 — Revisión de resultado del bloque «nube y setup» (T15 a T21, T23 y T27) (REQ-029 a REQ-036, REQ-038)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/review-bloque-nube.md
   - Verification: un juez `standard` de solo lectura; con atención a credenciales, la clave hacia backends que no son llama-swap y `apiKeys`; sin hallazgos bloqueantes abiertos; lo confirmado vuelve a su tarea
   - Agente: Opus/medium — revisor de solo lectura (`personal-sdd-result-reviewer`)
   - Estimación: 3 h
   - Depends on: T19, T20, T21, T23, T27
-- [ ] T46 — Revisión de resultado del bloque «producto» (T22, T24, T25 y T26) (REQ-019, REQ-022 a REQ-028)
+- [x] T46 — Revisión de resultado del bloque «producto» (T22, T24, T25 y T26) (REQ-019, REQ-022 a REQ-028)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/review-bloque-producto.md
   - Verification: un juez `standard` de solo lectura; con atención al interruptor en los cuatro clientes y al tope del turno común; sin hallazgos bloqueantes abiertos; lo confirmado vuelve a su tarea
   - Agente: Opus/medium — revisor de solo lectura (`personal-sdd-result-reviewer`)
@@ -678,7 +678,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — dos huecos concretos que vio T89
   - Estimación: 1,5 h
   - Depends on: T89
-- [ ] T91 — Arreglos de la revisión del bloque «nube y setup»: clave atada a su host y H2 a H12 (REQ-029, REQ-031, REQ-035, REQ-036)
+- [x] T91 — Arreglos de la revisión del bloque «nube y setup»: clave atada a su host y H2 a H12 (REQ-029, REQ-031, REQ-035, REQ-036)
   - Files or modules: src/local_delegate/keychain.py, src/local_delegate/credential_store.py, src/local_delegate/config.py, src/local_delegate/cli.py, src/local_delegate/install.py, src/local_delegate/providers.py, src/local_delegate/setup.py, src/local_delegate/checks.py, src/local_delegate/resources/setup/, tests/test_backend_key_host.py, tests/test_install_provider.py, tests/test_setup_serve.py, tests/test_setup_local.py
   - Verification: `evidence/review-bloque-nube.md` con cada hallazgo cerrado y su test; test de cambio de proveedor (la clave de un host nunca sale hacia otro); test de redirección que no reenvía `Authorization`; `doctor` con HOME simulado tras `install --provider` avisa de la privacidad; suite verde
   - Agente: Opus/medium — credenciales entre backends
