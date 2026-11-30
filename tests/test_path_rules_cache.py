@@ -128,6 +128,7 @@ def test_cache_is_bounded(home, tmp_path):
     assert len(path_rules._RULES_CACHE) <= 16
 
 
+@pytest.mark.perf
 def test_cached_check_is_fast(home):
     env = _env(home)
     path_rules.check(str(home / "a.txt"), path_rules.READ, environ=env)
