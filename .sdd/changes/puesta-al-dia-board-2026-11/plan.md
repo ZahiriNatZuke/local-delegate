@@ -254,7 +254,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — muchas piezas ya existen; el diseño lo fija la tabla decidida
   - Estimación: 10 h
   - Depends on: T18, T19
-- [ ] T22 — Hooks nuevos: aviso al terminar un subagente, sugerencia del hook de shell y medición de lo que escapa al bloqueo (REQ-022, REQ-023, REQ-024)
+- [x] T22 — Hooks nuevos: aviso al terminar un subagente, sugerencia del hook de shell y medición de lo que escapa al bloqueo (REQ-022, REQ-023, REQ-024)
   - Files or modules: src/local_delegate/resources/hooks/subagent_stop.py, src/local_delegate/resources/hooks/suggest_delegate_shell.py, src/local_delegate/resources/claude-plugin/local-delegate/hooks/hooks.json, scripts/measure_read_escapes.py, tests/test_subagent_stop_notice.py, tests/test_shell_hook_dump_hint.py, tests/test_read_escape_measure.py
   - Verification: tests nuevos; prueba en Claude Code en T29 (el aviso llega al hilo principal); si el registro necesita `install.py`, se hace en T24
   - Decidido 2026-11-29 (opción 1): «Sugerencia del hook de shell» y «Bloqueo de lectura fuera de Claude Code»
