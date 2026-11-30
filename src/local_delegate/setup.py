@@ -407,27 +407,40 @@ def _server_flags(model_id: str, role_name: str) -> str:
     return " ".join(_FLAGS_SMALL if role_name == "mechanical" else _FLAGS_BIG)
 
 
-def write_swap_config(profiles: dict, tier: int, directory: Path, server: Path) -> Path:
-    """The llama-swap config of the tier, one model per role (several roles can share one)."""
-    from . import llamaswap_config as lc
+def _swap_models(
+    profiles: dict, tier: int, server: str, path_of: Callable[[str, str], str]
+) -> dict:
+    """`{model: {"cmd": ...}}` of the tier, with the reference flags (one per model).
 
+    The same flags for the local config and for `setup --serve` (T91, H4): only the server path
+    and where the model files live change. `path_of(model_id, filename)` gives a file's path.
+    """
     models: dict[str, dict] = {}
     for role_name, role in profiles["tiers"][str(tier)]["roles"].items():
         mid = role["model"]
         if mid in models:
             continue
-        folder = directory / "models" / mid
         cmd = (
             f"{server} --port ${{PORT}} --host 127.0.0.1 "
-            f"--model {folder / profiles['models'][mid]['filename']} --fit off -ngl 99"
+            f"--model {path_of(mid, profiles['models'][mid]['filename'])} --fit off -ngl 99"
         )
         if role.get("n_cpu_moe"):
             cmd += f" -ncmoe {role['n_cpu_moe']}"
         cmd += f" --ctx-size {role['ctx_size']} {_server_flags(mid, role_name)}"
         for extra in role.get("files") or []:
             if extra.endswith("-mmproj"):
-                cmd += f" --mmproj {folder / profiles['models'][extra]['filename']}"
+                cmd += f" --mmproj {path_of(mid, profiles['models'][extra]['filename'])}"
         models[mid] = {"cmd": cmd}
+    return models
+
+
+def write_swap_config(profiles: dict, tier: int, directory: Path, server: Path) -> Path:
+    """The llama-swap config of the tier, one model per role (several roles can share one)."""
+    from . import llamaswap_config as lc
+
+    models = _swap_models(
+        profiles, tier, str(server), lambda mid, name: str(directory / "models" / mid / name)
+    )
     path = directory / "llama-swap" / "config.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
     lc.dump_config({"models": models}, path)
@@ -561,7 +574,13 @@ def backend_call(*, timeout: float = 120.0) -> bool:
 # ---------------------------------------------------------------- serve this machine (REQ-036)
 
 TLS_TAILSCALE, TLS_CADDY = "tailscale", "caddy"
-SERVE_IMAGE = "ghcr.io/mostlygeek/llama-swap:cuda"
+# Pinned (T91, H11): the tag whose llama.cpp build is next to the one of the local profiles
+# (b12845; the flags of `_swap_models` are those of that build) plus its digest, checked on
+# 2026-11-30 against ghcr.io. A moving tag (`:cuda`) changed the server under the same script.
+SERVE_IMAGE = (
+    "ghcr.io/mostlygeek/llama-swap:v277-cuda-b12843"
+    "@sha256:718c4a614579d6ae8ebfa0f56552a745aced1b518e9aed5e993fe2c7ba605a3f"
+)
 #: Marker in the unit that `serve.sh` replaces with its `$IMAGE`.
 _RUNTIME_IMAGE = "__LD_IMAGE__"
 SERVE_PORT = 8080
@@ -597,22 +616,9 @@ def serve_models_yaml(profiles: dict, tier: int) -> str:
     """The models of the tier as llama-swap sees them inside the image (`/models`)."""
     from . import llamaswap_config as lc
 
-    models: dict[str, dict] = {}
-    for role in profiles["tiers"][str(tier)]["roles"].values():
-        mid = role["model"]
-        if mid in models:
-            continue
-        folder = f"/models/{mid}"
-        cmd = (
-            f"/app/llama-server --port ${{PORT}} --host 127.0.0.1 "
-            f"--model {folder}/{profiles['models'][mid]['filename']} -ngl 99 -c {role['ctx_size']}"
-        )
-        if role.get("n_cpu_moe"):
-            cmd += f" -ncmoe {role['n_cpu_moe']}"
-        for extra in role.get("files") or []:
-            if extra.endswith("-mmproj"):
-                cmd += f" --mmproj {folder}/{profiles['models'][extra]['filename']}"
-        models[mid] = {"cmd": cmd}
+    models = _swap_models(
+        profiles, tier, "/app/llama-server", lambda mid, name: f"/models/{mid}/{name}"
+    )
     return lc.dump_config_str({"models": models}).rstrip("\n")
 
 

@@ -8,6 +8,7 @@ import http.server
 import shutil
 import subprocess
 import threading
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
@@ -279,3 +280,47 @@ def test_the_image_is_set_in_the_unit_when_the_script_runs(served):
     assert "s|__LD_IMAGE__|$IMAGE|" in script
     assert script.index("__LD_IMAGE__|$IMAGE") > script.index("UNIT_EOF")
     assert f'IMAGE="${{LOCAL_DELEGATE_IMAGE:-{setup.SERVE_IMAGE}}}"' in script
+
+
+# --- T91: H4 (same flags as the local config), H5 (Caddyfile kept), H11 (pinned image) ----------
+
+
+def test_serve_models_carry_the_same_flags_as_the_local_config(served, tmp_path):
+    """H4: the server gets the reference flags of `write_swap_config`, only the paths change."""
+    opts, _ = served
+    served_doc = yaml.safe_load(setup.serve_models_yaml(opts.profiles, 24))
+    local = setup.write_swap_config(opts.profiles, 24, tmp_path / "local", Path("llama-server"))
+    local_doc = yaml.safe_load(local.read_text("utf-8"))
+
+    def flags(cmd: str) -> list[str]:
+        # Without the server path and the file paths: those are the only differences allowed.
+        words = cmd.split()[1:]
+        paths = {i + 1 for i, w in enumerate(words) if w in ("--model", "--mmproj")}
+        return [w for i, w in enumerate(words) if i not in paths]
+
+    assert served_doc["models"].keys() == local_doc["models"].keys()
+    for mid, model in served_doc["models"].items():
+        assert flags(model["cmd"]) == flags(local_doc["models"][mid]["cmd"])
+        assert "--fit off" in model["cmd"] and "--ctx-size" in model["cmd"]
+
+
+def test_caddy_never_overwrites_an_existing_caddy_config(served):
+    """H5: our site goes in its own file and is imported; the Caddyfile is copied, not replaced."""
+    opts, _ = served
+    opts.tls = setup.TLS_CADDY
+    opts.domain = "ld.example.com"
+    script = setup.render_serve(opts)["serve.sh"]
+    assert "cat > /etc/caddy/Caddyfile" not in script and "> /etc/caddy/Caddyfile" not in script
+    assert 'cat > "$SITE"' in script and "SITE=/etc/caddy/local-delegate.caddy" in script
+    assert 'cp -p "$CADDYFILE" "$BACKUP"' in script
+    assert "import %s" in script and '"$SITE" >> "$CADDYFILE"' in script  # appended, not replaced
+    assert "caddy validate" in script and 'cp -p "$BACKUP" "$CADDYFILE"' in script
+
+
+def test_server_image_is_pinned_by_tag_and_digest():
+    """H11: no moving tag; the default image carries a version tag and a sha256 digest."""
+    image = setup.SERVE_IMAGE
+    assert not image.endswith((":cuda", ":latest"))
+    name, _, digest = image.partition("@")
+    assert digest.startswith("sha256:") and len(digest) == len("sha256:") + 64
+    assert name.rsplit(":", 1)[1].startswith("v")

@@ -1,8 +1,28 @@
 command -v caddy >/dev/null || { echo "Install Caddy first (https://caddyserver.com/docs/install)." >&2; exit 1; }
 # Caddy: public HTTPS on @@DOMAIN@@ (ports 80/443 open); the backend still demands the key.
-cat > /etc/caddy/Caddyfile <<'CADDY_EOF'
+# Our site goes in a file of its own, imported from the Caddyfile: an existing Caddyfile is never
+# overwritten (a copy is kept, and it is put back if the result does not validate).
+SITE=/etc/caddy/local-delegate.caddy
+CADDYFILE=/etc/caddy/Caddyfile
+mkdir -p /etc/caddy
+cat > "$SITE" <<'CADDY_EOF'
 @@DOMAIN@@ {
 	reverse_proxy 127.0.0.1:@@PORT@@
 }
 CADDY_EOF
+BACKUP=""
+if [ -f "$CADDYFILE" ]; then
+  if ! grep -qxF "import $SITE" "$CADDYFILE"; then
+    BACKUP="$CADDYFILE.bak-local-delegate-$(date +%Y%m%d%H%M%S)"
+    cp -p "$CADDYFILE" "$BACKUP"
+    printf '\nimport %s\n' "$SITE" >> "$CADDYFILE"
+  fi
+else
+  printf 'import %s\n' "$SITE" > "$CADDYFILE"
+fi
+if ! caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null; then
+  [ -n "$BACKUP" ] && cp -p "$BACKUP" "$CADDYFILE"
+  echo "The Caddyfile with the local-delegate site does not validate; the previous one was kept." >&2
+  exit 1
+fi
 systemctl reload caddy || systemctl restart caddy
