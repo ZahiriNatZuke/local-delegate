@@ -15,7 +15,8 @@ from conftest import make_home
 from local_delegate import cli, install, keychain, providers
 
 FAKE_KEY = "sk-fake-provider-key-for-tests"
-SERVICE = keychain.API_KEY_SERVICE
+# T91, H1: the key is bound to the provider host (`local-delegate-remote@https://openrouter.ai:443`).
+SERVICE = keychain.api_key_service("https://openrouter.ai/api/v1")
 BASE = ["--no-client-cli", "--clients", "claude", "--no-hooks", "--no-skill", "--no-memory"]
 
 

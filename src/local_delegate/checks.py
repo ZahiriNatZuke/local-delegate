@@ -52,6 +52,7 @@ from . import (
     i18n,
     install,
     install_state,
+    keychain,
     legacy_names,
     probes,
     recompute,
@@ -1613,9 +1614,11 @@ def _probe_mcp_credential(ctx: Context) -> Result:
         # En macOS el entorno de este proceso NO es testigo del de los clientes: `doctor` corre en
         # un shell, y Claude Desktop abierto desde el Dock (o una sesión de Code cuyo entorno de
         # login no se resolvió) solo tiene el de launchd (issue #409). El Llavero sí lo ven todos.
-        service = token_source.KEYCHAIN_SERVICES[token_source.API_KEY_VARIABLE]
-        in_keychain = token_source.read_keychain(service) is not None
-        if in_keychain:
+        # T91, H1: the key that counts is the one bound to this backend's host (or the old one
+        # without a host, which the MCP adopts for it); another host's key is not this one.
+        stored = keychain.stored_backend_service(config.BASE_URL)
+        service = stored or token_source.KEYCHAIN_SERVICES[token_source.API_KEY_VARIABLE]
+        if stored:
             key = (
                 "doctor.probe.credential.in_env_and_keychain"
                 if in_env
@@ -1628,7 +1631,7 @@ def _probe_mcp_credential(ctx: Context) -> Result:
             )
     elif in_env:
         return Result(OK, i18n.t("doctor.probe.credential.in_env"))
-    elif token_source.read_keychain(token_source.KEYCHAIN_SERVICES[token_source.API_KEY_VARIABLE]):
+    elif keychain.stored_backend_service(config.BASE_URL):
         # REQ-030: fuera de macOS la clave también puede salir del almacén del sistema
         # (Administrador de credenciales, `secret-tool`), que ven todos los procesos del usuario.
         return Result(OK, i18n.t("doctor.probe.credential.in_store"))

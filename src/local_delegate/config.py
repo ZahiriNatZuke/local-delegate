@@ -142,10 +142,11 @@ MAX_CONCURRENT_REQUESTS = max(1, _env_int("LOCAL_DELEGATE_MAX_CONCURRENT_REQUEST
 def auth_headers() -> dict[str, str]:
     """Headers del backend sin registrar ni exponer el secreto configurado.
 
-    La clave sale de `keychain.credential`: la variable `API_KEY` y, si falta, en macOS el
-    Llavero (issue #409). `API_KEY` sigue siendo solo lo que trae el entorno del proceso.
+    La clave sale de `keychain.backend_credential`: la variable `API_KEY` y, si falta, la del
+    almacén del sistema atada al host de `BASE_URL` (T91, H1): la clave de otro backend nunca se
+    manda aquí. `API_KEY` sigue siendo solo lo que trae el entorno del proceso.
     """
-    key, _source = keychain.credential(API_KEY, keychain.API_KEY_SERVICE)
+    key, _source = keychain.backend_credential(API_KEY, BASE_URL)
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 

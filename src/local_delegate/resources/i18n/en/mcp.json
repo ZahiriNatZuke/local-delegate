@@ -327,5 +327,7 @@
   "mcp.status.warn.number_written": "Warning: {name}={written} is not a number ({expected}); {used} is used",
   "mcp.status.warn.number_hidden": "Warning: {name} is not a number ({expected}); {used} is used",
   "mcp.citations.header": "Data with their line:",
-  "mcp.citations.entry": "- L{line}: «{token}» → {text}"
+  "mcp.citations.entry": "- L{line}: «{token}» → {text}",
+  "mcp.keychain.key_adopted": "the stored key without a host is now bound to {url}: it will not be sent to any other backend",
+  "mcp.keychain.key_other_host": "no key stored for {url}; the previous one was for another backend and is not sent (setup --join or install --provider ask for it)"
 }

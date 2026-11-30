@@ -204,7 +204,8 @@ def test_join_pairs_stores_key_and_installs_without_key_in_argv(backend):
     store = FakeStore()
     code, calls, lines = _join(backend, ask=lambda _p: KEY, store=store)
     assert code == 0
-    assert store.data == {keychain.API_KEY_SERVICE: KEY}
+    # T91, H1: the key is stored bound to the backend's host.
+    assert store.data == {keychain.api_key_service(backend): KEY}
     assert calls[0][1:] == ["-m", "local_delegate", "install", "--base-url", backend + "/v1"]
     assert KEY not in " ".join(calls[0]) and not any(KEY in ln for ln in lines)
     assert _Backend.seen == ["/v1/models"]
@@ -220,7 +221,7 @@ def test_join_key_from_named_variable(backend, monkeypatch):
     monkeypatch.setenv("MY_LD_KEY", KEY)
     store = FakeStore()
     code, _, _ = _join(backend, store=store, key_env="MY_LD_KEY")
-    assert code == 0 and store.data[keychain.API_KEY_SERVICE] == KEY
+    assert code == 0 and store.data[keychain.api_key_service(backend)] == KEY
     monkeypatch.delenv("MY_LD_KEY")
     assert _join(backend, store=FakeStore(), key_env="MY_LD_KEY")[0] == 1
 

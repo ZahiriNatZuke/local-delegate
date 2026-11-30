@@ -127,12 +127,16 @@ def _provider_key(profile, dry_run: bool) -> tuple[str | None, int]:
 
     Devuelve `(clave_nueva_o_None, código)`: `None` con código 0 significa «no hay que guardar
     nada» (ya está en el almacén, `--dry-run` o un `custom` sin clave). La clave nunca se imprime.
+    Solo se reutiliza la clave atada al host del perfil (T91, H1): la de otro host, o la vieja
+    sin host, no sale hacia este proveedor y se pide la suya.
     """
     from . import keychain
 
-    if keychain.read(keychain.API_KEY_SERVICE):
+    if keychain.read(keychain.api_key_service(profile.base_url)):
         print(t("install.provider.key_in_store"))
         return None, 0
+    if keychain.read(keychain.API_KEY_SERVICE):
+        print(t("install.provider.key_other_host", url=keychain.origin(profile.base_url)))
     session = keychain.usable(os.environ.get("LOCAL_DELEGATE_API_KEY"))
     if session:
         print(t("install.provider.key_from_env"))
@@ -183,7 +187,7 @@ def _apply_provider(args: argparse.Namespace, opts, dry_run: bool):
     else:
         from . import keychain
 
-        known = key or keychain.read(keychain.API_KEY_SERVICE) or ""
+        known = key or keychain.read(keychain.api_key_service(profile.base_url)) or ""
         ids = providers.catalog_ids(profile.base_url, known)
         if ids is None:
             print(t("install.provider.catalog_unreadable", provider=profile.name))

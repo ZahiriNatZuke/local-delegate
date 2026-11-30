@@ -799,7 +799,7 @@ def run_join(opts: JoinOptions) -> int:
     cli = [sys.executable, "-m", "local_delegate", "install", "--base-url", base]
     if opts.dry_run:
         opts.say(t("setup.join.plan_check", url=base))
-        opts.say(t("setup.join.plan_store", service=keychain.API_KEY_SERVICE))
+        opts.say(t("setup.join.plan_store", service=keychain.api_key_service(base)))
         opts.say(t("setup.join.plan_install", url=base))
         opts.say(t("setup.join.planned"))
         return 0
@@ -807,7 +807,9 @@ def run_join(opts: JoinOptions) -> int:
         key = _read_join_key(opts)
         opts.say(t("setup.join.checking", url=base))
         pair_check(base, key, opts.opener)
-        service = keychain.API_KEY_SERVICE
+        # T91, H1: the key is bound to this backend's host and the old one without a host is
+        # retired, so no later `--provider` or `BASE_URL` change can send it somewhere else.
+        service = keychain.api_key_service(base) or keychain.API_KEY_SERVICE
         try:
             store.write(service, key)
             keychain.forget(service)
@@ -816,6 +818,8 @@ def run_join(opts: JoinOptions) -> int:
         except credential_store.CredentialStoreError:
             raise SetupError(t("setup.join.error.store_write")) from None
         opts.say(t("setup.join.stored", service=service))
+        if keychain.retire_unbound_key(store):
+            opts.say(t("install.provider.key_unbound_retired"))
         if opts.runner(cli) != 0:
             raise SetupError(t("setup.error.step_failed", step="install"))
     except SetupError as exc:

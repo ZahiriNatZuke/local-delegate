@@ -327,5 +327,7 @@
   "mcp.status.warn.number_written": "Aviso: {name}={written} no es un número ({expected}); se usa {used}",
   "mcp.status.warn.number_hidden": "Aviso: {name} no es un número ({expected}); se usa {used}",
   "mcp.citations.header": "Datos con su línea:",
-  "mcp.citations.entry": "- L{line}: «{token}» → {text}"
+  "mcp.citations.entry": "- L{line}: «{token}» → {text}",
+  "mcp.keychain.key_adopted": "la clave guardada sin host quedó atada a {url}: no se enviará a ningún otro backend",
+  "mcp.keychain.key_other_host": "no hay clave guardada para {url}; la que había era de otro backend y no se envía (setup --join o install --provider la piden)"
 }

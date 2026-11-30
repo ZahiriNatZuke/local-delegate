@@ -166,7 +166,10 @@ def test_keychain_supplies_the_api_key_when_the_variable_is_missing(macos):
         SECRET,
         token_source.SOURCE_KEYCHAIN,
     )
-    argv, timeout = macos.calls[0]
+    # T91, H1: first the key bound to the host of BASE_URL, then the old entry the wiki documents
+    # (adopted for that host).
+    assert macos.calls[0][0][5] == keychain.api_key_service(config.BASE_URL)
+    argv, timeout = macos.calls[1]
     # El mismo comando que documenta la wiki, con la ruta absoluta: el PATH de launchd no manda.
     assert argv == [
         "/usr/bin/security",
@@ -242,7 +245,9 @@ def test_a_failed_or_empty_lookup_is_no_credential(macos, answer):
 
     assert token_source.resolve(token_source.API_KEY_VARIABLE) == ("", None)
     assert config.auth_headers() == {}
-    assert len(macos.calls) == 1
+    # One lookup per service (host-bound, old, retired), never repeated in the process (T91, H1).
+    services = [argv[5] for argv, _ in macos.calls]
+    assert len(services) == len(set(services)) == 3
 
 
 def test_the_lookup_runs_once_per_process_also_when_there_is_nothing(macos):
@@ -253,7 +258,12 @@ def test_the_lookup_runs_once_per_process_also_when_there_is_nothing(macos):
         assert token_source.web_token() == SECRET
 
     services = [argv[5] for argv, _ in macos.calls]
-    assert services == ["local-delegate-remote", "local-delegate-web-token"]
+    assert services == [
+        keychain.api_key_service(config.BASE_URL),
+        "local-delegate-remote",
+        keychain.UNBOUND_API_KEY_SERVICE,
+        "local-delegate-web-token",
+    ]
 
 
 @pytest.mark.real_io

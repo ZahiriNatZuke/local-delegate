@@ -233,5 +233,7 @@
   "install.provider.catalog_missing": "NOTICE: the {provider} catalog does not list these models: {models}. Change them with --model-<role>.",
   "install.provider.catalog_unreadable": "Could not read the {provider} catalog: model ids were not checked.",
   "install.provider.catalog_dry_run": "On install the model ids will be checked against the provider's catalog.",
-  "install.agents.versioned_warning": "Warning: {names} is inside a git repository; the change will show up as an uncommitted modification."
+  "install.agents.versioned_warning": "Warning: {names} is inside a git repository; the change will show up as an uncommitted modification.",
+  "install.provider.key_other_host": "The stored key belongs to another backend or does not say which: it is not sent to {url}. Type this provider's key.",
+  "install.provider.key_unbound_retired": "The old key without a host was set aside (service local-delegate-remote-unbound): it is no longer sent to any backend; if you go back to that server, `setup --join` asks for it."
 }

@@ -233,5 +233,7 @@
   "install.provider.catalog_missing": "AVISO: el catálogo de {provider} no lista estos modelos: {models}. Cámbialos con --model-<rol>.",
   "install.provider.catalog_unreadable": "No se pudo leer el catálogo de {provider}: los ids de modelo no se comprobaron.",
   "install.provider.catalog_dry_run": "Al instalar se comprobarán los ids de modelo contra el catálogo del proveedor.",
-  "install.agents.versioned_warning": "Aviso: {names} está dentro de un repositorio git; el cambio quedará como modificación sin confirmar."
+  "install.agents.versioned_warning": "Aviso: {names} está dentro de un repositorio git; el cambio quedará como modificación sin confirmar.",
+  "install.provider.key_other_host": "La clave guardada es de otro backend o no dice de cuál: no se envía a {url}. Escribe la de este proveedor.",
+  "install.provider.key_unbound_retired": "La clave vieja sin host se apartó (servicio local-delegate-remote-unbound): ya no se envía a ningún backend; si vuelves a aquel servidor, `setup --join` la pide."
 }

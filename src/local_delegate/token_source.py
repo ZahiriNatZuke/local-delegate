@@ -112,6 +112,9 @@ def resolve(name: str) -> tuple[str, str | None]:
     La fuente es `SOURCE_ENVIRONMENT`, `SOURCE_KEYCHAIN` o `None` (cadena vacía: no hay). El
     registro de Windows no entra aquí: solo lo usa el puente, por `web_token`.
     """
+    if name == API_KEY_VARIABLE:
+        # T91, H1: la clave del backend sale atada al host de `BASE_URL`, como en `auth_headers`.
+        return keychain.backend_credential(_environment_raw(name), config.BASE_URL)
     return keychain.credential(_environment_raw(name), KEYCHAIN_SERVICES[name])
 
 

@@ -3603,7 +3603,8 @@ def _provider_key_action(opts: Options) -> Action:
     """
     from . import credential_store, keychain
 
-    service = keychain.API_KEY_SERVICE
+    # T91, H1: the key is bound to the provider's host; the old entry without a host is retired.
+    service = keychain.api_key_service(opts.base_url) or keychain.API_KEY_SERVICE
     store_name = credential_store.backend_name() or "none"
     store = t(f"install.credential.store.{store_name}")
 
@@ -3615,7 +3616,10 @@ def _provider_key_action(opts: Options) -> Action:
                 raise RuntimeError(t("install.provider.key_verify_failed", store=store))
         except credential_store.CredentialStoreError:
             raise RuntimeError(t("install.provider.key_write_failed", store=store)) from None
-        return t("install.provider.key_saved", store=store, service=service)
+        done = t("install.provider.key_saved", store=store, service=service)
+        if service != keychain.API_KEY_SERVICE and keychain.retire_unbound_key():
+            done += " " + t("install.provider.key_unbound_retired")
+        return done
 
     return Action(
         "credential", service, t("install.provider.key_plan", store=store, service=service), _run
