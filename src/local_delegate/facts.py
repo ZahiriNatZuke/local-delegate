@@ -163,6 +163,36 @@ def register(name: str, reader: Reader) -> None:
     READERS[name] = reader
 
 
+#: A line of a run that is not a plain passing test: a word of trouble. Fixed words, bounded.
+_PROBLEM_WORD = re.compile(
+    r"\b(?:warn[a-z]{0,10}|error[a-z]{0,10}|fail[a-z]{0,10}|traceback|exception|deprecat[a-z]{0,10}"
+    r"|skip[a-z]{0,10}|fatal|panic)\b",
+    re.IGNORECASE,
+)
+
+
+def is_clean_run(log: str, found: Facts) -> bool:
+    """T42, REQ-002, #738: the program read the totals and there is nothing to summarize.
+
+    True when a runner's totals were read, no category of trouble is above zero (failures, errors,
+    skips), no module has a failing test, there are no diagnostics per file, and no line (outside
+    the `... ok` ones, whose name may say anything) carries a word of trouble. Conservative: any
+    doubt sends the log to the model as before.
+    """
+    if not found.totals or not found.totals.parts or any(found.totals.counts.values()):
+        return False
+    if found.per_file or any(set(counts) - {"tests"} for counts in found.per_module.values()):
+        return False
+    for line in log.splitlines():
+        if len(line) > _MAX_LINE:
+            return False
+        if line.rstrip().endswith(" ... ok"):
+            continue
+        if _PROBLEM_WORD.search(line):
+            return False
+    return True
+
+
 def read(log: str) -> Facts:
     """Every figure the readers of the registry find in `log`."""
     found = Facts()

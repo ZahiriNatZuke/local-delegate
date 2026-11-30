@@ -7613,6 +7613,20 @@ def _lint_no_findings(verdict: str, path: str | None, chars_in: int) -> str:
     return text
 
 
+def _lint_clean_by_program(log: str, read: facts.Facts, path: str | None, chars_in: int) -> str:
+    """T42, REQ-002, #738: the answer to a run whose totals the program read and are all clean.
+
+    The lines of the program (`_lint_facts_first`: totals and tests per module) and a note that
+    says so. No model is called, so no delegation is logged (as `_lint_no_findings`).
+    """
+    text = _lint_facts_first(log, "", "", read).rstrip()
+    text += "\n\n" + i18n.t("mcp.lint.clean_by_program")
+    if path and config.FEEDBACK_ENABLED:
+        event = cost.in_flight_row(tool="local_lint_summary", source="path", path=path)
+        text += _savings_feedback(chars_in, "chars", event=event)
+    return text
+
+
 def _lint_single_user(
     content: str,
     log: str,
@@ -10226,6 +10240,10 @@ def local_lint_summary(
     # #738 (REQ-001): the figures of the log, read once by the program (`facts`): with them the
     # prompts ask for none and the answer opens with them (`_lint_facts_first`).
     read = facts.read(log)
+    # T42, REQ-002, #738: the program read the totals and nothing is above zero: its lines are the
+    # whole answer. Asking the model for words over «Ran 15 tests: OK» only fills the budget.
+    if facts.is_clean_run(log, read):
+        return _with_input_encoding_notice(_lint_clean_by_program(log, read, path, len(log)))
 
     if len(content) > config.max_chars_for_role(role):
         # Un log de CI es justo el caso donde truncar duele: los errores interesantes suelen

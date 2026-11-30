@@ -200,7 +200,9 @@ def test_lint_counts_only_the_model_words_and_not_the_program_lines(captured):
     """#738 on `max_words`: the program's figure lines open the answer outside the budget; the
     model's 12 words are under 20 and no warning is added. Over it, the warning comes."""
     log = (
-        "\n".join(f"test_{i} (tests.test_a.A.test_{i}) ... ok" for i in range(15))
+        # A warning line: a clean run is answered by the program, with no model (T42, REQ-002).
+        "DeprecationWarning: old api\n"
+        + "\n".join(f"test_{i} (tests.test_a.A.test_{i}) ... ok" for i in range(15))
         + "\n\n"
         + "-" * 70
         + "\nRan 15 tests in 0.321s\n\nOK\n"

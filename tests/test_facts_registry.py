@@ -319,6 +319,8 @@ def test_the_738_counts_case_is_ok_through_the_tool(captured):
     assert suite.score_case(case, bad)["failed"]  # control: the "before"
     captured.answer = bad
     source = (case["dir"] / case["input"]).read_text(encoding="utf-8")
+    # A warning line: a clean run is answered by the program, with no model (T42, REQ-002).
+    source = "DeprecationWarning: old api\n" + source
     out = server.local_lint_summary(text=source, **case["arguments"])
     result = suite.score_case(case, out)
     assert not result["failed"], result["violations"]
