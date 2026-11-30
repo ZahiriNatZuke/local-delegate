@@ -1884,7 +1884,24 @@ def _reject_retired_names(argv: list[str]) -> int | None:
     return None
 
 
+def _fix_stream_errors() -> None:
+    """Una tubería o fichero cp1252 no debe tumbar la CLI con `UnicodeEncodeError` (#743).
+
+    Solo toca un flujo cuya codificación no es UTF-8, y solo cambia `errors`: la codificación y la
+    consola interactiva quedan como estaban.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("_", "-")
+        if encoding in ("utf-8", "utf8") or not hasattr(stream, "reconfigure"):
+            continue
+        try:
+            stream.reconfigure(errors="replace")
+        except (ValueError, OSError):
+            pass
+
+
 def run(argv: list[str]) -> int:
+    _fix_stream_errors()
     with _argparse_in_language():
         rejected = _reject_retired_names(argv)
         if rejected is not None:

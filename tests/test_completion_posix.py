@@ -273,7 +273,7 @@ def test_bash_subcommands_at_every_level(bash_run):
     assert cases["root_ba"] == ["backend-params"]
     assert cases["bp"] == ["show", "set", "unset", "reset"]
     assert cases["llamaswap"] == ["residency"]
-    assert cases["test_window"] == ["start", "stop", "add", "list"]
+    assert cases["test_window"] == ["start", "stop", "remove", "add", "list"]
     assert cases["case_sensitive"] == root
     assert cases["after_flag"] == ["show", "set", "unset", "reset"]
     assert cases["mid_line"] == ["backend-params"]
@@ -497,7 +497,7 @@ def test_zsh_subcommands_with_descriptions(zsh_stub_run):
     assert entry == "d\tbackend-params\t" + i18n.t("cli.help.backend_params")
     assert _names(cases["bp"]) == ["show", "set", "unset", "reset"]
     assert _names(cases["llamaswap"]) == ["residency"]
-    assert _names(cases["test_window"]) == ["start", "stop", "add", "list"]
+    assert _names(cases["test_window"]) == ["start", "stop", "remove", "add", "list"]
     assert _names(cases["after_flag"]) == ["show", "set", "unset", "reset"]
     assert _names(cases["mid_line"]) == ["backend-params"]
 

@@ -238,7 +238,7 @@ def test_subcommands_at_every_level(ps_run):
     assert _texts(report, "dot", "root_ba") == ["backend-params"]
     assert _texts(report, "dot", "bp") == ["show", "set", "unset", "reset"]
     assert _texts(report, "dot", "llamaswap") == ["residency"]
-    assert _texts(report, "dot", "test_window") == ["start", "stop", "add", "list"]
+    assert _texts(report, "dot", "test_window") == ["start", "stop", "remove", "add", "list"]
     assert _texts(report, "dot", "after_flag") == ["show", "set", "unset", "reset"]
 
 
