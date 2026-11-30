@@ -62,3 +62,36 @@ def test_warning_line_in_an_otherwise_ok_log_goes_to_the_model(calls) -> None:
     )
     server.local_lint_summary(text=log, max_words=20)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "crash_line",
+    [
+        "Segmentation fault (core dumped)",
+        "Killed",
+        "Command timed out after 600 seconds",
+        "npm ERR! code ELIFECYCLE",
+        "AssertionError: 3 != 4",
+    ],
+)
+def test_a_crash_word_in_an_otherwise_ok_log_goes_to_the_model(calls, crash_line) -> None:
+    """T86, H3: these lines carried no word of the old list, so the log was called clean."""
+    log = FIXTURE.read_text(encoding="utf-8").replace("Ran 15 tests", f"{crash_line}\nRan 15 tests")
+    server.local_lint_summary(text=log, max_words=20)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("crash_line", ["Killed", "npm ERR! code 1", "Segmentation fault"])
+def test_clean_verdict_also_rejects_a_crash_word(crash_line) -> None:
+    """T86, H3: the two detectors share one list: a known clean line does not hide a crash."""
+    from local_delegate import lint_patterns
+
+    assert lint_patterns.clean_verdict("All checks passed!") == "All checks passed!"
+    assert lint_patterns.clean_verdict(f"All checks passed!\n{crash_line}") is None
+    assert lint_patterns.clean_verdict(f"42 passed in 3.21s\n{crash_line}") is None
+
+
+def test_a_word_that_only_contains_killed_is_not_a_crash() -> None:
+    from local_delegate import lint_patterns
+
+    assert not lint_patterns.has_crash_word("skilled workers, Skilledness")

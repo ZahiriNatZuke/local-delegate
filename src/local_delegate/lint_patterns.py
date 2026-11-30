@@ -809,6 +809,30 @@ def _json_is_clean(text: str) -> bool:
     return False
 
 
+#: T86, H3: what a run says when it died or was cut, which no figure line would show. The one list
+#: of the program's two "clean log" decisions (`clean_verdict` here and `facts.is_clean_run`).
+_CRASH_WORD = re.compile(
+    r"\b(?:segmentation fault|killed|timed out|assertionerror)\b|\bnpm err!", re.IGNORECASE
+)
+
+#: A line of a run that is not a plain passing test: a word of trouble. Fixed words, bounded.
+_PROBLEM_WORD = re.compile(
+    r"\b(?:warn[a-z]{0,10}|error[a-z]{0,10}|fail[a-z]{0,10}|traceback|exception|deprecat[a-z]{0,10}"
+    r"|skip[a-z]{0,10}|fatal|panic)\b",
+    re.IGNORECASE,
+)
+
+
+def has_crash_word(text: str) -> bool:
+    """Whether `text` says the run crashed, was killed or timed out (T86, H3)."""
+    return _CRASH_WORD.search(text) is not None
+
+
+def line_has_trouble(line: str) -> bool:
+    """Whether a line of a log carries a word of trouble (T86, H3: shared by both clean checks)."""
+    return _PROBLEM_WORD.search(line) is not None or _CRASH_WORD.search(line) is not None
+
+
 def clean_verdict(log: str) -> str | None:
     """Whether `log` carries nothing to summarize, decided by the program (issue #525).
 
@@ -821,6 +845,8 @@ def clean_verdict(log: str) -> str | None:
     text = _ANSI.sub("", log).strip()
     if not text:
         return ""
+    if has_crash_word(text):
+        return None
     if text[0] in "[{" or text == "null":
         return "" if _json_is_clean(text) else None
     lines = [line.strip() for line in text.splitlines() if line.strip()]

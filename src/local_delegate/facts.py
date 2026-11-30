@@ -163,14 +163,6 @@ def register(name: str, reader: Reader) -> None:
     READERS[name] = reader
 
 
-#: A line of a run that is not a plain passing test: a word of trouble. Fixed words, bounded.
-_PROBLEM_WORD = re.compile(
-    r"\b(?:warn[a-z]{0,10}|error[a-z]{0,10}|fail[a-z]{0,10}|traceback|exception|deprecat[a-z]{0,10}"
-    r"|skip[a-z]{0,10}|fatal|panic)\b",
-    re.IGNORECASE,
-)
-
-
 def is_clean_run(log: str, found: Facts) -> bool:
     """T42, REQ-002, #738: the program read the totals and there is nothing to summarize.
 
@@ -188,7 +180,7 @@ def is_clean_run(log: str, found: Facts) -> bool:
             return False
         if line.rstrip().endswith(" ... ok"):
             continue
-        if _PROBLEM_WORD.search(line):
+        if lint_patterns.line_has_trouble(line):
             return False
     return True
 
