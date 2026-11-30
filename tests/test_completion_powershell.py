@@ -151,6 +151,37 @@ def _synthetic_script(language: str) -> str:
     return completion.render_powershell(completion.build_model(parser), lang=language)
 
 
+STARTUP_RETRIES: list[str] = []
+"""Editions whose process died at startup and was run again (REQ-058: the retry is recorded)."""
+
+_STARTUP_CRASH_MARKERS = ("Unhandled exception", "Fatal error", "Process terminated")
+
+
+def died_at_startup(proc, out: Path) -> bool:
+    """True when the shell died before running the script, not when the script failed.
+
+    The runner writes `out` as its last step, so a missing file with a negative exit code or a .NET
+    exception in stderr is a crash of the host; a positive exit code without it is the script's own
+    failure (an assertion, a parse error) and must show.
+    """
+    if proc.returncode == 0 or out.exists():
+        return False
+    stderr = proc.stderr.decode("utf-8", "replace") if isinstance(proc.stderr, bytes) else ""
+    return proc.returncode < 0 or any(marker in stderr for marker in _STARTUP_CRASH_MARKERS)
+
+
+def run_with_startup_retry(run, edition: str, out: Path):
+    """Run `run()`; if the process died at startup, run it once more and record the retry."""
+    proc = run()
+    if died_at_startup(proc, out):
+        STARTUP_RETRIES.append(edition)
+        sys.stderr.write(
+            f"[retry] {edition} died at startup (exit={proc.returncode}); running again\n"
+        )
+        proc = run()
+    return proc
+
+
 @pytest.fixture(scope="module", params=EDITIONS)
 def ps_run(request, tmp_path_factory):
     """Runs every phase once per edition and returns the parsed report."""
@@ -184,14 +215,21 @@ def ps_run(request, tmp_path_factory):
     env["LD_TEST_PYTHON"] = sys.executable
     # Module scope runs before the per-test isolation: point the Python child at the work dir.
     env["LOCAL_DELEGATE_LOG_DIR"] = str(work)
-    proc = subprocess.run(
-        powershell_command(executable, runner, str(spec_file), str(out)),
-        cwd=empty,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=SHELL_TIMEOUT,
-        check=False,
+    # `LANG=C.UTF-8` only for this child: a Spanish locale (`es_ES.UTF-8`) with .NET 10 is the
+    # suspected cause of pwsh dying at startup on CI (REQ-058).
+    env["LANG"] = "C.UTF-8"
+    proc = run_with_startup_retry(
+        lambda: subprocess.run(
+            powershell_command(executable, runner, str(spec_file), str(out)),
+            cwd=empty,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=SHELL_TIMEOUT,
+            check=False,
+        ),
+        edition,
+        out,
     )
     stderr = proc.stderr.decode("utf-8", "replace")
     assert proc.returncode == 0, f"{edition} exit={proc.returncode}\n{stderr}"
@@ -367,3 +405,57 @@ def test_tooltip_with_accents_by_dot_source_and_invoke_expression(ps_run):
     assert by_dot["tip"] == expected, edition
     assert by_iex["tip"] == expected, edition
     assert by_iex["text"] == "backend-params"
+
+
+class _Proc:
+    def __init__(self, returncode: int, stderr: bytes = b"") -> None:
+        self.returncode = returncode
+        self.stderr = stderr
+
+
+def _fake_runs(results: list[_Proc]):
+    calls: list[int] = []
+
+    def run():
+        calls.append(1)
+        return results[len(calls) - 1]
+
+    return run, calls
+
+
+def test_startup_crash_is_retried_once_and_recorded(tmp_path):
+    STARTUP_RETRIES.clear()
+    run, calls = _fake_runs(
+        [_Proc(-1073741819), _Proc(0)]  # first run dies at startup, second is fine
+    )
+    proc = run_with_startup_retry(run, "pwsh", tmp_path / "out.json")
+    assert proc.returncode == 0 and len(calls) == 2
+    assert STARTUP_RETRIES == ["pwsh"]
+
+
+def test_dotnet_exception_at_startup_is_retried(tmp_path):
+    run, calls = _fake_runs(
+        [_Proc(134, b"Unhandled exception. System.TypeInitializationException"), _Proc(0)]
+    )
+    assert run_with_startup_retry(run, "pwsh", tmp_path / "out.json").returncode == 0
+    assert len(calls) == 2
+
+
+def test_real_script_failure_is_not_retried(tmp_path):
+    run, calls = _fake_runs([_Proc(1, b"Cannot bind argument"), _Proc(0)])
+    proc = run_with_startup_retry(run, "pwsh", tmp_path / "out.json")
+    assert proc.returncode == 1 and len(calls) == 1
+
+
+def test_a_failure_after_the_report_exists_is_not_retried(tmp_path):
+    out = tmp_path / "out.json"
+    out.write_bytes(b"{}")
+    run, calls = _fake_runs([_Proc(-1), _Proc(0)])
+    assert run_with_startup_retry(run, "pwsh", out).returncode == -1
+    assert len(calls) == 1
+
+
+def test_second_startup_crash_is_reported_not_hidden(tmp_path):
+    run, calls = _fake_runs([_Proc(-1), _Proc(-1)])
+    assert run_with_startup_retry(run, "pwsh", tmp_path / "out.json").returncode == -1
+    assert len(calls) == 2
