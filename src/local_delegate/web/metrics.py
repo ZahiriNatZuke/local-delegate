@@ -749,6 +749,12 @@ def stats(
     cost_rows = _of_project(rows, chosen)
     data["cost"] = valuation.cost_block(cost_rows, aggregates, now=now, language=language)
     data["images"] = valuation.images_block(usage)
+    # REQ-032: with a paid API the cost of the backend (real `usage.cost`, table price when missing)
+    # goes beside the value in Claude. With llama-swap there is nothing to pay: no block.
+    data["backend_kind"] = server.backend_kind()
+    data["backend_spend"] = (
+        valuation.backend_spend_block(cost_rows) if data["backend_kind"] == "paid" else None
+    )
     # El contenido es `density.json` tal cual (sin las claves `_`): sus claves cambian con su lector.
     data["density_table"] = {
         k: v for k, v in pricing.load_density().items() if not k.startswith("_")
@@ -1004,6 +1010,7 @@ def backend(lang: str | None = Query(None)):
             "available": probe.available,
             "running": running,
             "running_ok": running_ok,
+            "backend_kind": server.backend_kind(),
             "models": probe.models,
             "models_stale": probe.models_stale,
             # The model of each role with the daemon's config, for `doctor`'s `service.role_models`:
@@ -1110,6 +1117,9 @@ def backend_stats(lang: str | None = Query(None)):
     solo con una respuesta HTTP). El panel solo culpa a la versión de llama-swap con un 404.
     """
     language = _lang(lang)
+    if not config.backend_is_llamaswap():
+        # REQ-032: a paid API has no `/api/metrics/stats`, and the request would carry its key.
+        return JSONResponse({"available": False, "backend_kind": "paid", "stats": None})
     base = config.BASE_URL.removesuffix("/v1")
     endpoint = f"{base}/api/metrics/stats"
     loopback = server._backend_on_loopback()
@@ -1195,6 +1205,7 @@ def status(lang: str | None = Query(None)):
                 # dónde corre la inferencia de ESTE proceso MCP: loopback = local, si no remoto
                 "origin": config.backend_origin(),
                 "host": config.backend_host(),
+                "kind": server.backend_kind(),
             },
             "catalog": catalog,
             "tools": tools,
@@ -1214,11 +1225,14 @@ def system():
     `platform`, `origin` y `host` (REQ-025) le dicen al panel por qué puede no haber procesos:
     el cómputo corre en otra máquina, o esta plataforma no los lista todavía.
     """
+    # REQ-032: the VRAM and the processes of this machine say nothing of a paid API.
+    llamaswap = config.backend_is_llamaswap()
     return JSONResponse(
         {
             "ram": sysinfo.ram_stats(),
-            "vram": sysinfo.vram_stats(),
-            "processes": sysinfo.interesting_processes(),
+            "vram": sysinfo.vram_stats() if llamaswap else None,
+            "processes": sysinfo.interesting_processes() if llamaswap else [],
+            "backend_kind": server.backend_kind(),
             "platform": sys.platform,
             "origin": config.backend_origin(),
             "host": config.backend_host(),
@@ -2206,7 +2220,7 @@ footer{color:var(--faint);font-size:11.5px;margin-top:26px;padding-top:18px;bord
         <span id="originPill" class="pill org local" style="display:none" data-i18n="backend.origin_local"></span>
         <span id="backendPill" class="pill down" data-i18n="backend.no_data"></span></span></div>
       <div id="modelsBody"><div class="empty" style="padding:16px" data-i18n="backend.querying"></div></div>
-      <div class="subh"><span data-i18n="backend.stats_head"></span> <span class="mut" id="bstatsHead"></span></div>
+      <div class="subh" id="bstatsSub"><span data-i18n="backend.stats_head"></span> <span class="mut" id="bstatsHead"></span></div>
       <div id="backendStats"><div class="empty" style="padding:12px" data-i18n="stats.no_data"></div></div>
       <div class="subh" id="inflightHead" data-i18n="backend.inflight"></div>
       <div id="inflightBody"></div>
@@ -2236,6 +2250,16 @@ footer{color:var(--faint);font-size:11.5px;margin-top:26px;padding-top:18px;bord
         <button class="ibtn" id="costInfo" data-group="cost" data-section="dlgCost" aria-haspopup="dialog"
           data-i18n-title="cost.info_title" data-i18n-aria="cost.info_aria"></button></span></div>
     <div id="costBody"></div>
+  </div>
+
+  <!-- REQ-032: gasto del backend con una API de pago. Solo se pinta si /api/stats trae
+       `backend_spend`; con llama-swap la tarjeta no existe. -->
+  <div class="card tablecard" id="spendCard" style="--hc:var(--cyan);display:none">
+    <div class="panel-h"><h2 data-i18n="spend.title"></h2>
+      <span class="ph-r"><span class="mut" id="spendHead"></span>
+        <button class="ibtn" id="spendInfo" data-group="cost" data-section="dlgSpend" aria-haspopup="dialog"
+          data-i18n-title="spend.info_title" data-i18n-aria="spend.info_aria"></button></span></div>
+    <div id="spendBody"></div>
   </div>
 
   <div class="grid cols2" id="quotaImgRow" style="display:none">
@@ -2349,6 +2373,7 @@ footer{color:var(--faint);font-size:11.5px;margin-top:26px;padding-top:18px;bord
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
     <section id="dlgCost" data-group="cost" style="--hc:var(--amber)"><h4 data-i18n="cost.title"></h4><div id="dlgCostBody"></div></section>
+    <section id="dlgSpend" data-group="cost" style="--hc:var(--cyan)"><h4 data-i18n="spend.title"></h4><div id="dlgSpendBody"></div></section>
     <section id="dlgQuota" data-group="cost" style="--hc:var(--violet)"><h4 data-i18n="quota.title"></h4><div id="dlgQuotaBody"></div></section>
     <section id="dlgImages" data-group="cost" style="--hc:var(--cyan)"><h4 data-i18n="images.title"></h4><div id="dlgImagesBody"></div></section>
     <section id="dlgTests" data-group="tests" style="--hc:var(--amber)"><h4 data-i18n="dialog.tests.title"></h4><div id="dlgTestsBody"></div></section>
@@ -2454,7 +2479,7 @@ function fmtCompact(n){
 function plural(n, key){ return fmtNum(n, 0) + ' ' + T(key + (n === 1 ? '.one' : '.other')); }
 const state = {events:[], stats:null, hooks:null, system:null, range:'today', auto:true, tests:false, project:'', projectNames:{}, charts:{},
   page:0, status:null, running:{}, backendUp:undefined, inflight:[],
-  activity:null, lastEvent:null, backendOrigin:null, backendHost:null};
+  activity:null, lastEvent:null, backendOrigin:null, backendHost:null, backendKind:null};
 const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 // floor, no round: `_accounting` en Python usa `// CHARS_PER_TOKEN`, y con redondeo las series
 // del gráfico se irían un token respecto a la tarjeta que tienen encima.
@@ -2950,7 +2975,58 @@ function quotaMeter(e, name){
     + '<div class="qscale"><span>0 %</span><span>100 %</span></div>';
 }
 
+// REQ-032: spend of a paid backend. `b` is `stats.backend_spend` (null with llama-swap).
+function spendSource(g){
+  if(g.reported && g.estimated) return T('spend.source.mixed');
+  if(g.reported) return T('spend.source.reported');
+  if(g.estimated) return T('spend.source.table');
+  return T('spend.source.none');
+}
+function spendText(j){
+  const b = j && j.backend_spend;
+  if(!b) return [];
+  const L = [T('spend.line.what'), T('spend.line.reported', {reported: F.format(b.n_reported||0)})];
+  if(b.n_estimated) L.push(T('spend.line.estimated', {estimated: F.format(b.n_estimated)}));
+  const u = b.unpriced || {};
+  if(u.n) L.push(T('spend.line.unpriced', {unpriced: F.format(u.n), ids: (u.ids||[]).join(', ')}));
+  const p = b.prices || {};
+  L.push(Object.keys(p.models||{}).length ? T('spend.line.prices', {consulted: p.consulted||'–'}) : T('spend.line.no_prices'));
+  return L;
+}
+function usd(x){ return '$' + fmtNum(x, x && Math.abs(x) < 1 ? 4 : 2); }
+function renderSpend(s){
+  const card = document.getElementById('spendCard'); if(!card) return;
+  const b = s && s.backend_spend;
+  card.style.display = b ? '' : 'none';
+  const dlg = document.getElementById('dlgSpendBody');
+  if(!b){ if(dlg) dlg.innerHTML = '<p>' + T('spend.dialog_empty') + '</p>'; return; }
+  document.getElementById('spendHead').textContent = F.format(b.events||0) + ' ' + T('spend.col.calls').toLowerCase();
+  const u = b.unpriced || {};
+  const rows = (b.by_model||[]).map(g => '<tr><td class="mono">' + escHooks(g.model) + '</td>'
+    + '<td class="num">' + F.format(g.calls) + '</td>'
+    + '<td class="num">' + (g.reported || g.estimated ? usd(g.cost) : '–') + '</td>'
+    + '<td class="mono">' + escHooks(spendSource(g)) + '</td></tr>').join('');
+  document.getElementById('spendBody').innerHTML = '<div class="kstats">'
+    + kstat(T('spend.total'), usd(b.total), T('spend.total_hint'), 'var(--cyan)')
+    + kstat(T('spend.reported'), usd(b.reported), T('spend.reported_hint'))
+    + kstat(T('spend.estimated'), usd(b.estimated), T('spend.estimated_hint'))
+    + (u.n ? kstat(T('spend.unpriced'), F.format(u.n), T('spend.unpriced_hint'), 'var(--amber)') : '')
+    + '</div>'
+    + (rows ? '<div style="overflow-x:auto"><table><thead><tr><th>' + T('spend.col.model') + '</th><th>'
+      + T('spend.col.calls') + '</th><th>' + T('spend.col.cost') + '</th><th>' + T('spend.col.source')
+      + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '');
+  const pm = (b.prices||{}).models || {};
+  const priceRows = Object.keys(pm).map(id => '<tr><td class="mono">' + escHooks(id) + '</td><td class="num">'
+    + usd(pm[id].input) + '</td><td class="num">' + usd(pm[id].output) + '</td></tr>').join('');
+  if(dlg) dlg.innerHTML = paragraphsHtml(spendText(s), true)
+    + (priceRows ? '<div style="overflow-x:auto"><table><thead><tr><th>' + T('spend.col.model') + '</th><th>'
+      + T('spend.col.input') + '</th><th>' + T('spend.col.output') + '</th></tr></thead><tbody>' + priceRows
+      + '</tbody></table></div>' : '');
+  fitFigures(); watchFigures();
+}
+
 function renderCost(s){
+  renderSpend(s);
   const cc = document.getElementById('costCard'), qc = document.getElementById('quotaCard');
   const ic = document.getElementById('imagesCard'), row = document.getElementById('quotaImgRow');
   const c = s && s.cost;
@@ -3064,6 +3140,7 @@ async function fetchStatus(){
   try{
     const r = await fetch('/api/status?' + langQuery()); const j = await r.json();
     state.status = j;
+    if(j && j.backend && j.backend.kind) state.backendKind = j.backend.kind;
     if(j.version){ const v=document.getElementById('ver'); v.textContent='v'+j.version; v.style.display=''; }
     renderBackend(); renderTools();
   }catch(e){ /* el panel de backend es opcional: si falla, la web sigue funcionando */ }
@@ -3200,7 +3277,8 @@ function renderBackend(){
   if(oPill){
     if(origin){
       oPill.className = ['pill', 'org', origin].join(' ');
-      oPill.textContent = T(origin==='remote' ? 'backend.origin_remote' : 'backend.origin_local');
+      oPill.textContent = state.backendKind==='paid' ? T('backend.kind_paid')
+        : T(origin==='remote' ? 'backend.origin_remote' : 'backend.origin_local');
       oPill.title = T(origin==='remote' ? 'backend.origin_remote_title' : 'backend.origin_local_title',
         {host: host||st.base_url||''});
       oPill.style.display='';
@@ -3247,6 +3325,11 @@ function statsText(j){
 function renderBackendStats(j){
   const el = document.getElementById('backendStats'); if(!el) return;
   const head = document.getElementById('bstatsHead');
+  // REQ-032: the activity stats are llama-swap's; with a paid API there is nothing to wait for.
+  const paid = !!(j && j.backend_kind==='paid');
+  el.hidden = paid;
+  const sub = document.getElementById('bstatsSub'); if(sub) sub.hidden = paid;
+  if(paid){ if(head) head.textContent=''; return; }
   if(!j || !j.available || !j.stats){
     el.innerHTML = '<div class="empty" style="padding:12px" title="'+escHooks((j&&j.detail)||'')+'">'
       + escHooks(statsText(j))+'</div>';
@@ -3319,6 +3402,9 @@ function applyBackend(bj){
   state.view = visibleState(prev, bj);
   if(bj && bj.origin) state.backendOrigin = bj.origin;
   if(bj && bj.host) state.backendHost = bj.host;
+  if(bj && bj.backend_kind){
+    state.backendKind = bj.backend_kind;
+  }
   if(prev && !prev.available && state.view.available) fetchStatus();
   renderBackend();
 }

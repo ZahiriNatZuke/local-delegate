@@ -11318,6 +11318,11 @@ def _port_listening(host: str, port: int) -> bool:
         return False
 
 
+def backend_kind() -> str:
+    """`llama-swap` o `paid` (API de pago): lo que el panel y `local_status` enseñan depende de esto."""
+    return "llama-swap" if config.backend_is_llamaswap() else "paid"
+
+
 def _vram_info() -> str | None:
     """Libre/total de VRAM vía nvidia-smi (best-effort; None si el binario no está)."""
     try:
@@ -11708,6 +11713,10 @@ def local_status() -> str:
         )
     )
     lines.append(i18n.t("mcp.status.compute", origin=origin, host=config.backend_host()))
+    # REQ-032: the kind is decided once; a paid API has no VRAM, residency or `/running` to show.
+    paid = backend_kind() == "paid"
+    if paid:
+        lines.append(i18n.t("mcp.status.kind.paid"))
     if backend_up:
         if models:
             shown = ", ".join(
@@ -11740,6 +11749,7 @@ def local_status() -> str:
     backend_calls = 0
     saved_tokens = 0
     net_tokens = 0
+    spend_rows: list[dict] = []
     if current_log.is_file():
         records: list[dict] = []
         with current_log.open(encoding="utf-8") as f:
@@ -11758,6 +11768,8 @@ def local_status() -> str:
             legacy_names.normalize("usage", r) if isinstance(r, dict) else r for r in records
         ]
         for rec in cost.merge(records, log_dir=config.LOG_DIR):
+            # El gasto es dinero de verdad: cuenta tambien lo que el panel aparta como prueba.
+            spend_rows.append(rec)
             # Las pruebas no cuentan, con la misma regla que el panel (test-windows-out-of-metrics,
             # REQ-018): cliente `mcp`, banco o ventana de prueba.
             if attribution.test_reason(rec):
@@ -11782,6 +11794,8 @@ def local_status() -> str:
         )
         + (i18n.t("mcp.status.log.tests_out", n=n_tests) if n_tests else "")
     )
+    if paid:
+        lines.extend(_describe_backend_spend(spend_rows))
     for window in test_windows.load(config.LOG_DIR).open_windows():
         lines.append(
             i18n.t(
@@ -11809,7 +11823,7 @@ def local_status() -> str:
     else:
         lines.append(i18n.t("mcp.status.web.disabled"))
 
-    vram = _vram_info()
+    vram = _vram_info() if not paid else None
     if vram:
         lines.append("")
         lines.append(i18n.t("mcp.status.vram_line", info=vram))
@@ -11820,16 +11834,47 @@ def local_status() -> str:
 
     # REQ-013: `/running` solo si `/models` respondió. Con el backend inalcanzable, un plazo de
     # conexión y no dos.
-    running = _llamaswap_running() if backend_up else None
+    running = _llamaswap_running() if backend_up and not paid else None
     if running:
         lines.append(i18n.t("mcp.status.running", running=running))
 
-    groups = _llamaswap_groups()
+    groups = _llamaswap_groups() if not paid else None
     if groups:
         lines.append(i18n.t("mcp.status.groups", groups=groups))
 
     lines.extend(_describe_deprecated_names())
     return "\n".join(lines)
+
+
+def _describe_backend_spend(rows: list[dict]) -> list[str]:
+    """REQ-032: el gasto del backend de pago en el mes del log, con lo que no se pudo valuar.
+
+    Los mismos numeros que el bloque «gasto del backend» del panel (`valuation.backend_spend_block`).
+    Observar no rompe la tool: sin la tabla o con una fila rara, el informe sale sin estas lineas.
+    """
+    from . import valuation
+
+    try:
+        block = valuation.backend_spend_block(rows)
+    except Exception:
+        return []
+    lines = [
+        i18n.t(
+            "mcp.status.spend",
+            total=f"{block['total']:.4f}",
+            reported=block["n_reported"],
+            estimated=block["n_estimated"],
+        )
+    ]
+    if block["unpriced"]["n"]:
+        lines.append(
+            i18n.t(
+                "mcp.status.spend.unpriced",
+                n=block["unpriced"]["n"],
+                ids=", ".join(block["unpriced"]["ids"][:5]),
+            )
+        )
+    return lines
 
 
 def _describe_language() -> list[str]:

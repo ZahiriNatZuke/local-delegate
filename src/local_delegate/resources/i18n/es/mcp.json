@@ -314,5 +314,8 @@
   "mcp.fallback.reason.with_detail": "{reason}: {detail}",
   "mcp.error.payment_required": "Sin saldo en {host}: la API de pago rechazó la llamada (402). Recarga los créditos de la cuenta; no se reintenta ni se prueba otro modelo. {body}",
   "mcp.error.rate_limited": "{model} está limitado por la API (429){wait}: {body}",
-  "mcp.error.rate_limited_wait": " y pide esperar {seconds} s"
+  "mcp.error.rate_limited_wait": " y pide esperar {seconds} s",
+  "mcp.status.kind.paid": "  backend: API de pago (sin VRAM ni residencia; gasto abajo)",
+  "mcp.status.spend": "gasto del backend: ${total} ({reported} llamadas con coste real, {estimated} con precio de tabla)",
+  "mcp.status.spend.unpriced": "  sin precio ni coste real: {n} llamadas ({ids})"
 }

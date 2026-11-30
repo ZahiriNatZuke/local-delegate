@@ -1,0 +1,6 @@
+{
+  "_note": "Precios de modelos de una API de pago (REQ-032). USD por millon de tokens. Solo se usan cuando el backend no reporta `usage.cost`: el gasto real manda siempre. Claves = id del modelo tal como lo manda el backend (por ejemplo `proveedor/modelo`), busqueda exacta. Sin entrada para un modelo, sus llamadas se cuentan aparte como «sin precio» y nunca se inventa una cifra. Se rellena con el catalogo del proveedor; `consulted` = fecha del ultimo cambio.",
+  "source": null,
+  "consulted": null,
+  "models": {}
+}

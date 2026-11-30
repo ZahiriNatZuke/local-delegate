@@ -314,5 +314,8 @@
   "mcp.fallback.reason.with_detail": "{reason}: {detail}",
   "mcp.error.payment_required": "No credit left at {host}: the paid API refused the call (402). Top up the account; the call is not retried and no other model is tried. {body}",
   "mcp.error.rate_limited": "{model} is rate limited by the API (429){wait}: {body}",
-  "mcp.error.rate_limited_wait": " and asks to wait {seconds} s"
+  "mcp.error.rate_limited_wait": " and asks to wait {seconds} s",
+  "mcp.status.kind.paid": "  backend: paid API (no VRAM or residency; spend below)",
+  "mcp.status.spend": "backend spend: ${total} ({reported} calls with real cost, {estimated} priced from the table)",
+  "mcp.status.spend.unpriced": "  without price or real cost: {n} calls ({ids})"
 }

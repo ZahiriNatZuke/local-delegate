@@ -189,6 +189,7 @@ def test_api_backend_unavailable(monkeypatch):
         "available": False,
         "running": [],
         "running_ok": False,  # /running ni se pide con /models caído (REQ-013)
+        "backend_kind": "llama-swap",  # REQ-032: un host sin punto es un llama-swap
         "models": [],
         "models_stale": True,
         # Each role's model with the daemon's config, for `doctor` (`service.role_models`).
@@ -310,6 +311,7 @@ def test_api_status_backend_down(monkeypatch):
         "detail": "fallo de red con test-backend (ConnectError)",
         "origin": "remote",
         "host": "test-backend",
+        "kind": "llama-swap",  # REQ-032
     }
     assert data["catalog"]  # el catálogo local no depende del backend
 
@@ -421,6 +423,8 @@ def test_api_backend_stats_states_the_code_on_a_404(monkeypatch):
 def test_api_backend_stats_states_the_cause_on_a_name_that_does_not_resolve(monkeypatch):
     """Red real: un nombre `.invalid` no resuelve nunca (RFC 6761). Sin código HTTP."""
     monkeypatch.setattr(config, "BASE_URL", "http://missing.invalid:9292/v1")
+    # Un llama-swap en un nombre público se declara (REQ-032); si no, es una API de pago y no se sondea.
+    monkeypatch.setattr(config, "BACKEND_KIND_OVERRIDE", "llama-swap")
 
     j = TestClient(metrics.app).get("/api/backend/stats").json()
 

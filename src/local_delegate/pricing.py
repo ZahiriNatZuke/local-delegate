@@ -50,6 +50,24 @@ def load_prices() -> dict:
 
 
 @functools.cache
+def load_cloud_prices() -> dict:
+    """La tabla de precios de una API de pago (`resources/data/cloud-prices.json`). Sin sockets."""
+    return _read_table("cloud-prices.json")
+
+
+def cloud_price(model: object, table: dict | None = None) -> dict | None:
+    """`{input, output}` en USD por millon de tokens del modelo `model`, o None si no hay precio."""
+    models = (table if table is not None else load_cloud_prices()).get("models") or {}
+    p = models.get(model) if isinstance(model, str) else None
+    if not isinstance(p, dict):
+        return None
+    try:
+        return {"input": float(p["input"]), "output": float(p["output"])}
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+@functools.cache
 def load_density() -> dict:
     """La tabla de densidad del paquete (`resources/data/density.json`). No abre sockets."""
     return _read_table("density.json")
