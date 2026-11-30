@@ -751,5 +751,16 @@
   "cli.tools.daemon_down": "the local-delegate daemon does not answer at {url}. Start it with `local-delegate serve` or check `local-delegate doctor`.",
   "cli.tools.token_rejected": "the daemon rejected the token. Check the {variable} variable (it must be the one the daemon uses).",
   "cli.tools.http_error": "the daemon answered with HTTP error {status} at {url}. Check `local-delegate doctor`.",
-  "cli.tools.failed": "the daemon at {url} failed: {detail}"
+  "cli.tools.failed": "the daemon at {url} failed: {detail}",
+  "cli.help.service": "Registers the daemon to start at login (scheduled task, LaunchAgent or systemd --user).",
+  "cli.help.service.install": "Creates the user service under the names «update» looks for.",
+  "cli.help.service.uninstall": "Removes the user service.",
+  "cli.help.service.status": "Tells whether the service is registered (exit 0) or not (exit 1).",
+  "cli.service.install.ok": "Service {name} registered: the daemon will start at login using {exe}.",
+  "cli.service.install.failed": "Could not register service {name}: {reason}",
+  "cli.service.uninstall.ok": "Service {name} removed.",
+  "cli.service.uninstall.absent": "Service {name} was not registered; nothing to remove.",
+  "cli.service.uninstall.failed": "Could not remove service {name}: {reason}",
+  "cli.service.status.installed": "Service {name} is registered.",
+  "cli.service.status.absent": "Service {name} is not registered."
 }

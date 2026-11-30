@@ -1413,6 +1413,18 @@
       "text": "Attributes",
       "kind": "machine_name",
       "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
+    },
+    {
+      "file": "src/local_delegate/service.py",
+      "text": "Library",
+      "kind": "machine_name",
+      "reason": "componente de ruta de macOS (~/Library/LaunchAgents)"
+    },
+    {
+      "file": "src/local_delegate/service.py",
+      "text": "[Unit]\nDescription=local-delegate\n\n[Service]\nExecStart={}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n",
+      "kind": "machine_name",
+      "reason": "fichero de unidad de systemd: formato fijo del sistema, no salida para personas"
     }
   ]
 }

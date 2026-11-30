@@ -308,6 +308,18 @@ y relanzar `serve` desacoplado), que funciona pero deja el arranque automático 
 debe ejecutarse en **primer plano** dentro del gestor; no hace falta que `local-delegate` se
 daemonice a sí mismo.
 
+### El comando `service`
+
+No hace falta escribir las plantillas a mano: `local-delegate service install` registra el daemon
+al iniciar sesión con los nombres de la tabla, `service status` dice si está registrado (salida 0
+o 1) y `service uninstall` lo quita. En Windows crea la tarea con el `pythonw.exe` del entorno,
+directo y sin ventana, con `InteractiveToken` (nunca S4U ni «ejecutar aunque el usuario no haya
+iniciado sesión»): el token del puerto y la clave del backend se leen del Administrador de
+credenciales, y eso solo funciona con la sesión del usuario abierta. En macOS escribe el LaunchAgent
+y en Linux la unidad `systemd --user`. Es idempotente: repetir `install` reemplaza lo registrado, y
+`local-delegate update` lo encuentra por los mismos nombres. Las secciones siguientes explican lo
+que el comando hace por dentro, para quien prefiera registrarlo a mano.
+
 ### Windows sin ventana visible
 
 Una tarea marcada como `Hidden` queda oculta en el Programador de tareas, pero un ejecutable de

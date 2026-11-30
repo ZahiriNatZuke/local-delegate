@@ -396,6 +396,12 @@ def cmd_update(args: argparse.Namespace) -> int:
     return upd.run_update(_update_options(args))
 
 
+def cmd_service(args: argparse.Namespace) -> int:
+    from . import service
+
+    return getattr(service, args.service_command)()
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     return _run_install(args, uninstall=False)
 
@@ -1805,6 +1811,13 @@ def _add_install_parsers(sub) -> None:
     )
     upd.add_argument("--no-restart", action="store_true", help=t("cli.help.update.no_restart"))
     upd.set_defaults(func=cmd_update)
+
+    service_parser = sub.add_parser("service", help=t("cli.help.service"))
+    service_sub = service_parser.add_subparsers(dest="service_command", required=True)
+    service_sub.add_parser("install", help=t("cli.help.service.install"))
+    service_sub.add_parser("uninstall", help=t("cli.help.service.uninstall"))
+    service_sub.add_parser("status", help=t("cli.help.service.status"))
+    service_parser.set_defaults(func=cmd_service)
 
     uninstall = sub.add_parser(
         "uninstall",

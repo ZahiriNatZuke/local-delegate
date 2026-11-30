@@ -751,5 +751,16 @@
   "cli.tools.daemon_down": "el daemon de local-delegate no responde en {url}. Arráncalo con `local-delegate serve` o revisa `local-delegate doctor`.",
   "cli.tools.token_rejected": "el daemon rechazó el token. Revisa la variable {variable} (debe ser la misma que usa el daemon).",
   "cli.tools.http_error": "el daemon respondió con un error HTTP {status} en {url}. Revisa `local-delegate doctor`.",
-  "cli.tools.failed": "el daemon en {url} falló: {detail}"
+  "cli.tools.failed": "el daemon en {url} falló: {detail}",
+  "cli.help.service": "Registra el daemon para que arranque al iniciar sesión (tarea programada, LaunchAgent o systemd --user).",
+  "cli.help.service.install": "Crea el servicio del usuario con los nombres que busca «update».",
+  "cli.help.service.uninstall": "Quita el servicio del usuario.",
+  "cli.help.service.status": "Dice si el servicio está registrado (salida 0) o no (salida 1).",
+  "cli.service.install.ok": "Servicio {name} registrado: el daemon arrancará al iniciar sesión con {exe}.",
+  "cli.service.install.failed": "No se pudo registrar el servicio {name}: {reason}",
+  "cli.service.uninstall.ok": "Servicio {name} quitado.",
+  "cli.service.uninstall.absent": "El servicio {name} no estaba registrado; no hay nada que quitar.",
+  "cli.service.uninstall.failed": "No se pudo quitar el servicio {name}: {reason}",
+  "cli.service.status.installed": "El servicio {name} está registrado.",
+  "cli.service.status.absent": "El servicio {name} no está registrado."
 }
