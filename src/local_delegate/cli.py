@@ -28,7 +28,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 
-from . import benchmark, cli_tools, completion, doctor, i18n, providers
+from . import benchmark, cli_tools, clients, completion, doctor, i18n, providers
 from . import llamaswap_config as lc
 from .i18n import t
 from .version import get_version
@@ -2215,6 +2215,18 @@ def _fix_stream_errors() -> None:
             pass
 
 
+#: Subcommands that delegate on their own account, to check the product (REQ-075). Not
+#: `summarize`, `commit-msg` or `lint-summary`: those are the user's real use.
+_SELF_DIAGNOSTIC_COMMANDS = frozenset({"doctor", "benchmark", "check-llamaswap", "setup"})
+
+
+def _is_self_diagnostic(args: argparse.Namespace) -> bool:
+    command = getattr(args, "command", None)
+    if command == "setup":
+        return bool(getattr(args, "detect", False))
+    return command in _SELF_DIAGNOSTIC_COMMANDS
+
+
 def run(argv: list[str]) -> int:
     _fix_stream_errors()
     with _argparse_in_language():
@@ -2222,4 +2234,7 @@ def run(argv: list[str]) -> int:
         if rejected is not None:
             return rejected
         args = build_parser().parse_args(argv)
+        if _is_self_diagnostic(args):
+            with clients.as_client(clients.CLI_CLIENT):
+                return args.func(args)
         return args.func(args)

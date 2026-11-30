@@ -50,8 +50,17 @@ NON_CLAUDE_CLIENTS = {
 #: `caller_src` of a Codex row whose hook note was found (#669).
 CODEX_HOOK_SRC = "codex-hook"
 
-#: El cliente `mcp` es el de los scripts del repo: lo que hace es una prueba (test-windows-out-of-metrics).
-TEST_CLIENTS = {"mcp": "tests"}
+#: Clientes que hacen pruebas y su motivo (REQ-074, REQ-075): `mcp` es el de los scripts del repo
+#: (test-windows-out-of-metrics); `probe`, `t` y `mcp-remote-fallback-test` son los de las pruebas a
+#: mano; `local-delegate-cli` firma lo que el propio CLI lanza por su cuenta (`doctor`, `benchmark`...).
+#: `test_reason` la lee y `doctor` aparta de ella a los clientes de prueba (REQ-070).
+TEST_CLIENTS = {
+    "mcp": "tests",
+    "probe": "tests",
+    "t": "tests",
+    "mcp-remote-fallback-test": "tests",
+    clients.CLI_CLIENT: "tests",
+}
 
 #: Clientes cuyas delegaciones no se valoran, con el rótulo del tramo `excluido` (REQ-007). Se
 #: conserva como unión de los dos de arriba; la regla vive en `exclusion_reason` y `test_reason`.

@@ -25,6 +25,7 @@ Tres cosas medidas contra el SDK instalado, no leídas de la documentación (tra
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import json
 import os
@@ -109,6 +110,22 @@ TOOL_USE_ID_KEY = "claudecode/toolUseId"
 # (the `session_id` of that hook: both are `sess.session_id()`, `core/src/mcp_tool_call.rs` of
 # `rust-v0.169.0`). They are read ONLY from that client; the session only as its one-way key.
 CODEX_CLIENT = "codex-mcp-client"
+
+#: Name the CLI signs with the delegations it launches on its own account (`doctor`, `benchmark`,
+#: `setup --detect`...; REQ-075). `attribution.TEST_CLIENTS` counts it as a test.
+CLI_CLIENT = "local-delegate-cli"
+
+
+@contextlib.contextmanager
+def as_client(name: str):
+    """Sign the delegations made inside the block with `name` (the CLI's own calls, REQ-075)."""
+    token = _CURRENT_CLIENT.set(name)
+    try:
+        yield
+    finally:
+        _CURRENT_CLIENT.reset(token)
+
+
 CODEX_CALL_ID_KEY = "callId"
 CODEX_SESSION_ID_KEY = "sessionId"
 
