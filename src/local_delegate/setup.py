@@ -504,3 +504,267 @@ def backend_call(*, timeout: float = 120.0) -> bool:
             return 200 <= resp.status < 300
     except (OSError, urllib.error.URLError):
         return False
+
+
+# ---------------------------------------------------------------- serve this machine (REQ-036)
+
+TLS_TAILSCALE, TLS_CADDY = "tailscale", "caddy"
+SERVE_IMAGE = "ghcr.io/mostlygeek/llama-swap:cuda"
+SERVE_PORT = 8080
+SERVE_FILES = ("serve.sh", "cloud-init.yaml")
+_DOMAIN = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+
+
+def _serve_template(name: str) -> str:
+    return files("local_delegate").joinpath(f"resources/setup/serve/{name}").read_text("utf-8")
+
+
+def _fill(text: str, values: dict[str, str]) -> str:
+    for key, value in values.items():
+        text = text.replace(f"@@{key}@@", value)
+    return text
+
+
+@dataclass
+class ServeOptions:
+    directory: Path
+    tier: int = 24
+    tls: str = TLS_TAILSCALE
+    domain: str | None = None
+    image: str = SERVE_IMAGE
+    port: int = SERVE_PORT
+    dry_run: bool = False
+    profiles: dict | None = None
+    say: Callable[[str], None] = print
+    written: list[Path] = field(default_factory=list)
+
+
+def serve_models_yaml(profiles: dict, tier: int) -> str:
+    """The models of the tier as llama-swap sees them inside the image (`/models`)."""
+    from . import llamaswap_config as lc
+
+    models: dict[str, dict] = {}
+    for role in profiles["tiers"][str(tier)]["roles"].values():
+        mid = role["model"]
+        if mid in models:
+            continue
+        folder = f"/models/{mid}"
+        cmd = (
+            f"/app/llama-server --port ${{PORT}} --host 127.0.0.1 "
+            f"--model {folder}/{profiles['models'][mid]['filename']} -ngl 99 -c {role['ctx_size']}"
+        )
+        if role.get("n_cpu_moe"):
+            cmd += f" -ncmoe {role['n_cpu_moe']}"
+        for extra in role.get("files") or []:
+            if extra.endswith("-mmproj"):
+                cmd += f" --mmproj {folder}/{profiles['models'][extra]['filename']}"
+        models[mid] = {"cmd": cmd}
+    return lc.dump_config_str({"models": models}).rstrip("\n")
+
+
+def _shell_quote(value: str) -> str:
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def serve_fetch_lines(profiles: dict, tier: int) -> str:
+    lines: list[str] = []
+    seen: set[str] = set()
+    for role in profiles["tiers"][str(tier)]["roles"].values():
+        for key in role.get("files") or [role["model"]]:
+            if key in seen:
+                continue
+            seen.add(key)
+            asset = profiles["models"][key]
+            _check_url(asset["url"])
+            folder = key.removesuffix("-mmproj")
+            dest = f"$DATA/models/{folder}/{asset['filename']}"
+            lines.append(
+                f'fetch {_shell_quote(asset["url"])} "{dest}" {_shell_quote(asset["sha256"])}'
+            )
+    return "\n".join(lines)
+
+
+def render_serve(opts: ServeOptions) -> dict[str, str]:
+    """The generated files by name. Pure: nothing is written and no network is touched."""
+    profiles = opts.profiles or load_profiles()
+    if str(opts.tier) not in profiles["tiers"]:
+        raise SetupError(t("setup.error.unknown_tier", tier=opts.tier))
+    if opts.tls not in (TLS_TAILSCALE, TLS_CADDY):
+        raise SetupError(t("setup.serve.error.tls", tls=opts.tls))
+    domain = (opts.domain or "").strip().lower()
+    if opts.tls == TLS_CADDY and not _DOMAIN.match(domain):
+        raise SetupError(t("setup.serve.error.domain"))
+    if not 1024 <= opts.port <= 65535:
+        raise SetupError(t("setup.serve.error.port", port=opts.port))
+    if not re.fullmatch(r"[A-Za-z0-9._/:@-]+", opts.image):
+        raise SetupError(t("setup.serve.error.image"))
+    values = {"PORT": str(opts.port), "IMAGE": opts.image, "DOMAIN": domain}
+    unit = _fill(_serve_template("local-delegate.service.tmpl"), values).rstrip("\n")
+    if opts.tls == TLS_CADDY:
+        tls_block = _fill(_serve_template("tls-caddy.sh.tmpl"), values).rstrip("\n")
+        tls_name, join_url = "Caddy", f"https://{domain}"
+    else:
+        tls_block = _serve_template("tls-tailscale.sh.tmpl").rstrip("\n")
+        tls_name, join_url = "Tailscale Serve (tailnet only)", "https://<machine>.<tailnet>.ts.net"
+    script = _fill(
+        _serve_template("serve.sh.tmpl"),
+        {
+            **values,
+            "FETCH_LINES": serve_fetch_lines(profiles, opts.tier),
+            "MODELS_YAML": serve_models_yaml(profiles, opts.tier),
+            "UNIT": unit,
+            "TLS_BLOCK": tls_block,
+            "TLS_NAME": tls_name,
+            "JOIN_URL": join_url,
+        },
+    )
+    indented = "\n".join(("      " + ln) if ln else "" for ln in script.rstrip("\n").split("\n"))
+    cloud = _fill(_serve_template("cloud-init.yaml.tmpl"), {"SCRIPT_INDENTED": indented})
+    return {"serve.sh": script, "cloud-init.yaml": cloud}
+
+
+def run_serve(opts: ServeOptions) -> int:
+    """`setup --serve`: write the server script and cloud-init. Applies nothing on this machine."""
+    profiles = opts.profiles or load_profiles()
+    opts.profiles = profiles
+    try:
+        pending = [p for p in pending_artifacts(profiles) if p.startswith("models.")]
+        if pending and not opts.dry_run:
+            raise PendingHash(t("setup.error.pending_hash", name=", ".join(pending)))
+        rendered = render_serve(opts)
+    except SetupError as exc:
+        opts.say(str(exc))
+        return 2
+    for name in SERVE_FILES:
+        opts.say(t("setup.serve.file", name=name, dir=opts.directory))
+    if opts.tls == TLS_TAILSCALE:
+        opts.say(t("setup.serve.tls_tailscale"))
+    else:
+        opts.say(t("setup.serve.tls_caddy", domain=opts.domain))
+    if opts.dry_run:
+        opts.say(t("setup.serve.planned"))
+        return 0
+    opts.directory.mkdir(parents=True, exist_ok=True)
+    for name in SERVE_FILES:
+        path = opts.directory / name
+        # newline="\n": the script runs on Linux whatever system generated it.
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(rendered[name])
+        if sys.platform != "win32":
+            path.chmod(0o700)
+        opts.written.append(path)
+    opts.say(t("setup.serve.done", dir=opts.directory))
+    return 0
+
+
+# ---------------------------------------------------------------- join another machine's backend (REQ-036)
+
+_LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+
+
+def normalize_join_url(raw: str) -> str:
+    """The base URL of the remote backend: https (plain http only to this machine), `/v1` default."""
+    parts = urlsplit(raw.strip())
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not host:
+        raise SetupError(t("setup.join.error.url", url=raw))
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise SetupError(t("setup.join.error.url", url=raw))
+    if parts.scheme == "http" and host not in _LOOPBACK:
+        raise SetupError(t("setup.join.error.insecure", url=raw))
+    path = parts.path.rstrip("/") or "/v1"
+    return f"{parts.scheme}://{parts.netloc}{path}"
+
+
+@dataclass
+class JoinOptions:
+    url: str
+    key_env: str | None = None
+    dry_run: bool = False
+    opener: Opener | None = None
+    runner: Runner = _default_runner
+    ask: Callable[[str], str] | None = None
+    store: object | None = None
+    say: Callable[[str], None] = print
+
+
+def _read_join_key(opts: JoinOptions) -> str:
+    import os
+
+    if opts.key_env:
+        value = os.environ.get(opts.key_env, "").strip()
+        if not value:
+            raise SetupError(t("setup.join.error.key_env", name=opts.key_env))
+        return value
+    ask = opts.ask
+    if ask is None:
+        import getpass
+
+        if not sys.stdin.isatty():
+            raise SetupError(t("setup.join.error.no_terminal"))
+        ask = getpass.getpass
+    value = ask(t("setup.join.prompt")).strip()
+    if not value:
+        raise SetupError(t("setup.join.error.empty"))
+    return value
+
+
+def pair_check(base_url: str, key: str, opener: Opener | None = None) -> None:
+    """One authenticated GET over TLS: 2xx pairs, 401/403 is a wrong key, else a failure."""
+    open_ = opener or urllib.request.build_opener().open
+    req = urllib.request.Request(f"{base_url}/models", headers={"Authorization": f"Bearer {key}"})
+    try:
+        with open_(req, timeout=TIMEOUT_S) as resp:
+            if not 200 <= resp.status < 300:
+                raise SetupError(t("setup.join.error.status", status=resp.status))
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise SetupError(t("setup.join.error.rejected")) from None
+        raise SetupError(t("setup.join.error.status", status=exc.code)) from None
+    except (OSError, urllib.error.URLError, http.client.HTTPException) as exc:
+        raise SetupError(
+            t("setup.join.error.unreachable", url=base_url, reason=type(exc).__name__)
+        ) from None
+
+
+def run_join(opts: JoinOptions) -> int:
+    """`setup --join <url>`: verify the key over TLS, keep it in the system store, run `install`.
+
+    The key is typed (or read from the environment variable NAMED by `--key-env`), so it is never
+    in the command line; it is only ever sent in an `Authorization` header to an https URL.
+    """
+    from . import credential_store, keychain
+
+    store = opts.store or credential_store
+    try:
+        base = normalize_join_url(opts.url)
+    except SetupError as exc:
+        opts.say(str(exc))
+        return 2
+    cli = [sys.executable, "-m", "local_delegate", "install", "--base-url", base]
+    if opts.dry_run:
+        opts.say(t("setup.join.plan_check", url=base))
+        opts.say(t("setup.join.plan_store", service=keychain.API_KEY_SERVICE))
+        opts.say(t("setup.join.plan_install", url=base))
+        opts.say(t("setup.join.planned"))
+        return 0
+    try:
+        key = _read_join_key(opts)
+        opts.say(t("setup.join.checking", url=base))
+        pair_check(base, key, opts.opener)
+        service = keychain.API_KEY_SERVICE
+        try:
+            store.write(service, key)
+            keychain.forget(service)
+            if store.read(service) != key:
+                raise SetupError(t("setup.join.error.store_verify"))
+        except credential_store.CredentialStoreError:
+            raise SetupError(t("setup.join.error.store_write")) from None
+        opts.say(t("setup.join.stored", service=service))
+        if opts.runner(cli) != 0:
+            raise SetupError(t("setup.error.step_failed", step="install"))
+    except SetupError as exc:
+        opts.say(str(exc))
+        return 1
+    opts.say(t("setup.join.done", url=base))
+    return 0

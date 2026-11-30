@@ -34,6 +34,50 @@ curl --fail --max-time 5 \
 Debe devolver JSON de modelos. `401` significa key ausente/incorrecta; timeout significa ruta,
 grant o Serve; error DNS significa MagicDNS.
 
+## Servir y unirse con el asistente (`setup --serve` y `setup --join`)
+
+Para montar esto sin hacerlo a mano hay dos comandos. Ninguno abre nada a internet sin clave.
+
+**En la máquina que sirve (Linux con GPU NVIDIA, Docker y el NVIDIA container toolkit):**
+
+```bash
+local-delegate setup --serve --dry-run          # muestra qué generaría; no escribe nada
+local-delegate setup --serve --tier 24          # escribe serve.sh y cloud-init.yaml
+local-delegate setup --serve --tls caddy --domain ld.example.com   # Caddy en vez de Tailscale
+```
+
+- Genera `serve.sh` (y `cloud-init.yaml`, que lleva ese mismo script, para pegarlo al crear una
+  máquina alquilada). Se copia al servidor y se ejecuta allí con `sudo bash serve.sh`.
+- El script descarga los modelos del nivel con su SHA-256 fijado (si no coincide, borra el fichero),
+  levanta llama-swap en Docker sobre `127.0.0.1` y lo deja como servicio de systemd.
+- **La clave (`apiKeys`) se crea en el servidor**, en `/etc/local-delegate/api-key` con permisos
+  `0600`; el `config.yaml` de llama-swap también es `0600`. No sale por pantalla, no va en la
+  unidad de systemd, ni en una línea de comandos ni en `docker run -e`. El `cloud-init.yaml` no
+  lleva ningún secreto (el user-data de un proveedor no es un sitio para claves).
+- **TLS**: por defecto, Tailscale Serve (`tailscale serve --bg --https=443`): solo dentro de tu
+  tailnet y sin abrir puertos. Con `--tls caddy --domain …` pone Caddy delante, que sí expone los
+  puertos 80 y 443, pero el backend sigue exigiendo la clave.
+- Mientras los hashes de los modelos sigan marcados como pendientes en `profiles.json`, el comando
+  se niega a escribir (con `--dry-run` sí enseña el plan).
+
+**En la máquina que usa ese backend:**
+
+```bash
+local-delegate setup --join https://pc.example-tailnet.ts.net --dry-run   # solo muestra los pasos
+local-delegate setup --join https://pc.example-tailnet.ts.net
+```
+
+- Pide la clave por teclado (sin eco) o la toma de la variable de entorno cuyo **nombre** le pases
+  con `--key-env NOMBRE`; nunca se pasa como argumento. Se lee en el servidor con
+  `sudo cat /etc/local-delegate/api-key`.
+- Rechaza `http://` (salvo hacia esta misma máquina): la clave no viaja sin TLS.
+- Comprueba la clave con una petición autenticada a `<url>/v1/models`. Si el servidor la rechaza o
+  no responde, no guarda nada.
+- Guarda la clave en el almacén de credenciales del sistema (servicio `local-delegate-remote`, el
+  mismo del Llavero de abajo) y ejecuta `install --base-url <url>`.
+- Para usar una API en la nube en vez de tu propia GPU, es `install --provider` (no hace falta
+  servir nada).
+
 ## Carga automática desde Keychain
 
 Este bloque deja la URL y la lectura segura de Keychain en `~/.zshrc`. No guarda la key en texto

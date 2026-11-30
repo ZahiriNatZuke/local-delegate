@@ -508,6 +508,23 @@ def cmd_setup(args: argparse.Namespace) -> int:
     from . import config
     from . import setup as setup_mod
 
+    if args.serve and args.join:
+        print(t("cli.setup.exclusive"), file=sys.stderr)
+        return 2
+    if args.serve:
+        return setup_mod.run_serve(
+            setup_mod.ServeOptions(
+                directory=Path(args.dir) if args.dir else Path(config.LOG_DIR) / "setup" / "serve",
+                tier=args.tier or 24,
+                tls=args.tls,
+                domain=args.domain,
+                dry_run=args.dry_run,
+            )
+        )
+    if args.join:
+        return setup_mod.run_join(
+            setup_mod.JoinOptions(url=args.join, key_env=args.key_env, dry_run=args.dry_run)
+        )
     if args.local:
         opts = setup_mod.LocalOptions(
             directory=Path(args.dir) if args.dir else Path(config.LOG_DIR) / "setup",
@@ -1964,6 +1981,13 @@ def _add_install_parsers(sub) -> None:
         "--tier", type=int, choices=(8, 12, 16, 24, 48), default=None, help=t("cli.help.setup.tier")
     )
     setup_parser.add_argument("--dry-run", action="store_true", help=t("cli.help.setup.dry_run"))
+    setup_parser.add_argument("--serve", action="store_true", help=t("cli.help.setup.serve"))
+    setup_parser.add_argument("--join", default=None, metavar="URL", help=t("cli.help.setup.join"))
+    setup_parser.add_argument(
+        "--tls", choices=("tailscale", "caddy"), default="tailscale", help=t("cli.help.setup.tls")
+    )
+    setup_parser.add_argument("--domain", default=None, help=t("cli.help.setup.domain"))
+    setup_parser.add_argument("--key-env", default=None, help=t("cli.help.setup.key_env"))
     setup_parser.set_defaults(func=cmd_setup)
 
     uninstall = sub.add_parser(

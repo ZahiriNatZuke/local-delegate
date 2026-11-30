@@ -1,0 +1,3 @@
+command -v tailscale >/dev/null || { echo "Install Tailscale and run 'tailscale up' first." >&2; exit 1; }
+# Tailscale Serve: HTTPS inside the tailnet only; no port is opened to the internet (no Funnel).
+tailscale serve --bg --https=443 "http://127.0.0.1:$PORT"

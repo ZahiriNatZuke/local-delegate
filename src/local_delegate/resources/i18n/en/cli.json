@@ -815,5 +815,11 @@
   "cli.script.measure_adoption.side_row": "  {side:6} reads {reads}, offered {offered}, blocks {blocks}, accepted {accepted}, delegations {delegations}",
   "cli.script.measure_adoption.by_road.reason_row": "      {reason}: {how_many}",
   "cli.script.measure_adoption.warn_no_version": "WARNING: there are events WITHOUT a script version, i.e. from before it was recorded.\nThey cannot be attributed to a specific policy; narrow the window with --since.",
-  "cli.script.measure_adoption.warn_multi_versions": "WARNING: there is more than one script version in the window. An open session inherits\nthe launcher's environment, so the sample may mix two policies."
+  "cli.script.measure_adoption.warn_multi_versions": "WARNING: there is more than one script version in the window. An open session inherits\nthe launcher's environment, so the sample may mix two policies.",
+  "cli.help.setup.serve": "make this machine serve the backend to others: writes serve.sh (Docker + systemd + key in a 0600 file) and cloud-init.yaml; --dry-run writes nothing",
+  "cli.help.setup.join": "use another machine's backend: checks the key over https, stores it in the system store and runs install --base-url",
+  "cli.help.setup.tls": "with --serve: tailscale (default, tailnet only) or caddy (needs --domain)",
+  "cli.help.setup.domain": "with --serve --tls caddy: public domain of the server",
+  "cli.help.setup.key_env": "with --join: NAME of the environment variable that holds the key (not the key); if missing, it is asked on the keyboard",
+  "cli.setup.exclusive": "Use only one of --serve and --join."
 }

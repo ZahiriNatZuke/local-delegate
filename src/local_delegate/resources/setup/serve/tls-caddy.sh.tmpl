@@ -1,0 +1,8 @@
+command -v caddy >/dev/null || { echo "Install Caddy first (https://caddyserver.com/docs/install)." >&2; exit 1; }
+# Caddy: public HTTPS on @@DOMAIN@@ (ports 80/443 open); the backend still demands the key.
+cat > /etc/caddy/Caddyfile <<'CADDY_EOF'
+@@DOMAIN@@ {
+	reverse_proxy 127.0.0.1:@@PORT@@
+}
+CADDY_EOF
+systemctl reload caddy || systemctl restart caddy

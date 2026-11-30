@@ -815,5 +815,11 @@
   "cli.script.measure_adoption.side_row": "  {side:6} lecturas {reads}, ofrecidos {offered}, bloqueos {blocks}, aceptados {accepted}, delegaciones {delegations}",
   "cli.script.measure_adoption.by_road.reason_row": "      {reason}: {how_many}",
   "cli.script.measure_adoption.warn_no_version": "AVISO: hay eventos SIN version de script, o sea anteriores a que se registrara.\nEsos no se pueden atribuir a una politica concreta; acota la ventana con --since.",
-  "cli.script.measure_adoption.warn_multi_versions": "AVISO: hay mas de una version de script en la ventana. Una sesion abierta hereda\nel entorno del lanzador, asi que la muestra puede mezclar dos politicas."
+  "cli.script.measure_adoption.warn_multi_versions": "AVISO: hay mas de una version de script en la ventana. Una sesion abierta hereda\nel entorno del lanzador, asi que la muestra puede mezclar dos politicas.",
+  "cli.help.setup.serve": "deja esta máquina sirviendo el backend a otras: genera serve.sh (Docker + systemd + clave en fichero 0600) y cloud-init.yaml; con --dry-run no escribe nada",
+  "cli.help.setup.join": "usa el backend de otra máquina: comprueba la clave por https, la guarda en el almacén del sistema y ejecuta install --base-url",
+  "cli.help.setup.tls": "con --serve: tailscale (por defecto, solo dentro del tailnet) o caddy (necesita --domain)",
+  "cli.help.setup.domain": "con --serve --tls caddy: dominio público del servidor",
+  "cli.help.setup.key_env": "con --join: nombre de la variable de entorno que contiene la clave (no la clave); si falta, se pide por teclado",
+  "cli.setup.exclusive": "Usa solo uno de --serve y --join."
 }
