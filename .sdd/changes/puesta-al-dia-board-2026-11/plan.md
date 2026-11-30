@@ -307,7 +307,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: sesión principal (Opus/medium) — recurso único y verificación final de la causa común
   - Estimación: 4 h
   - Depends on: T1-T28, T30, T42-T46
-- [ ] T30 — Check de CI de documentación bilingüe y regla de release (REQ-039)
+- [x] T30 — Check de CI de documentación bilingüe y regla de release (REQ-039)
   - Files or modules: scripts/check_bilingual_docs.py, .github/workflows/ci.yml, scripts/release.py, tests/test_check_bilingual_docs.py
   - Verification: tests/test_check_bilingual_docs.py; el check falla si cambia una sola versión de una página; el job nuevo de `ci.yml` no cambia los checks exigidos del ruleset ni pasa a exigido sin quererlo (se compara `gh api repos/ZahiriNatZuke/local-delegate/rulesets` antes y después)
   - Agente: Sonnet/medium — script pequeño con CI
