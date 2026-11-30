@@ -104,13 +104,13 @@ Estimación: unas 237 horas de agente; con dos agentes en paralelo, unas 132 hor
 
 ## Ordered tasks
 
-- [ ] T1 — Batería de fidelidad de las tools con un caso por issue y corrida «antes» (REQ-005)
-  - Files or modules: scripts/fidelity_battery.py, tests/fixtures/fidelity/, tests/test_fidelity_battery.py
-  - Verification: `pesado.sh uv run pytest tests/test_fidelity_battery.py`; `scripts/fidelity_battery.py --offline` da la cifra «antes» en evidence/fidelity-before.json
+- [x] T1 — Batería de fidelidad de las tools con un caso por issue y corrida «antes» (REQ-005)
+  - Files or modules: scripts/fidelity_suite.py, tests/fixtures/fidelity/, tests/test_fidelity_suite.py
+  - Verification: `pesado.sh uv run pytest tests/test_fidelity_suite.py`; `scripts/fidelity_suite.py --offline` da la cifra «antes» en evidence/fidelity-before.json
   - Agente: Sonnet/medium — armazón de medición con plan claro; no toca `src/`
   - Estimación: 6 h
   - Depends on: none
-- [ ] T2 — CI y tests: `IncompleteRead`, tabla de precios congelada, sdist limpio (también sin `docs/launch/` ni `docs/assets/`), historial de dos intermitentes (REQ-018)
+- [x] T2 — CI y tests: `IncompleteRead`, tabla de precios congelada, sdist limpio (también sin `docs/launch/` ni `docs/assets/`), historial de dos intermitentes (REQ-018)
   - Files or modules: scripts/ci_gate.py, scripts/release.py, pyproject.toml, tests/test_ci_gate.py, tests/test_pricing.py, tests/test_valuation.py, tests/test_dashboard_cost.py, tests/test_dashboard_ui.py, tests/test_quota.py, tests/fixtures/frozen_prices.json
   - Verification: tests/test_ci_gate.py y los cinco de precios; `bash ~/.claude/scripts/pesado.sh uv build --sdist` (y la rueda) en un worktree sin `.claude/`, `register.js`, `docs/launch/` ni `docs/assets/` dentro; historial con `gh run list` anotado en verification.md
   - Agente: Sonnet/medium — cambios acotados de CI y tests con criterio claro

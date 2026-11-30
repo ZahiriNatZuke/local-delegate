@@ -59,7 +59,7 @@ en inglés) si conserva el criterio observable.
   corre antes y después de REQ-001 a REQ-004 sin backend (respuestas grabadas) y en vivo contra el
   daemon; el resultado queda en `evidence/` y su método en la wiki.
   - Request: "ponernos al día con las tareas pendientes" (tarjeta «Medir y publicar la fidelidad de las tools»)
-  - Verify: cmd uv run python scripts/fidelity_battery.py --offline
+  - Verify: cmd uv run python scripts/fidelity_suite.py --offline
 - **REQ-006** — Cuando un rol cae al modelo de respaldo por un error HTTP, el aviso y el evento del
   log llevan un extracto corto y saneado del cuerpo del error (`fallback_detail`, sin URL con
   credenciales ni la clave). #737 se reprueba en vivo con Inkling 2 Mini en la 0.56.0 (punto de
