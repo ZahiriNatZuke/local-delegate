@@ -15,6 +15,7 @@ Documentación extendida del MCP `local-delegate`. Para empezar rápido, ve al
 - **[Idioma](Language.md)** — español o inglés: precedencia, `language.json`, cómo elegir y cómo volver a seguir al sistema.
 - **[Backend versions](Backend-versions.md)** — versiones probadas de llama-server/llama-swap, workspace de referencia y `local-delegate doctor`.
 - **[Backend remoto Mac → PC](Remote-backend.md)** — MCP local en la Mac, inferencia autenticada en la GPU de la PC y `path` correcto.
+- **[Local, API o GPU alquilada](Cloud-or-local.md)** — cuándo conviene cada backend, qué sale de la máquina, dónde va la clave, cómo ver el gasto y el método de la batería de fidelidad.
 - **[Savings & metrics](Savings-and-metrics.md)** — semántica del ahorro, la web y las APIs.
 - **[Publishing](Publishing.md)** — proceso de release (PyPI + registro MCP + CI/OIDC).
 - **[Configuración del repositorio](Repo-hardening.md)** — protección de `main`, CI, CodeQL, Dependabot y secret scanning.
@@ -28,3 +29,7 @@ Documentación extendida del MCP `local-delegate`. Para empezar rápido, ve al
 - **[Recipe técnica del backend remoto](../recipes/remote-backend.md)** (canary, rollback y alternativa MCP remoto completo)
 - **[llama-swap · groups](../recipes/llama-swap-groups.md)** y **[llama-swap · visión](../recipes/llama-swap-vision.md)**
 - **[Hooks de Claude Code](../recipes/claude-code-hooks.md)**
+
+## Menú
+
+El menú lateral de la wiki publicada está en [_Sidebar](_Sidebar.md) y repite la lista de arriba.

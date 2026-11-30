@@ -735,3 +735,4 @@ compensa un resultado que hay que rehacer.
 - **[Savings & metrics](Savings-and-metrics.md)** — cómo se cuenta el ahorro de cada llamada.
 - **[Backend remoto](Remote-backend.md)** — dónde se resuelve `path` cuando el modelo está en otra máquina.
 - **[Troubleshooting](Troubleshooting.md)** — qué hacer cuando una tool responde `401` o el backend no está.
+- **[Local, API o GPU alquilada](Cloud-or-local.md)** — cuándo conviene cada backend, qué sale de la máquina y cómo se midió la fidelidad de las tools de texto.

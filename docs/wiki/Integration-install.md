@@ -337,6 +337,10 @@ El completado se engancha al comando `local-delegate` (o `local-delegate-mcp`) q
 PATH, es decir, al que deja `uv tool install local-delegate-mcp`. Con `uvx local-delegate-mcp …` el
 comando que tecleas es `uvx`, así que no hay nada que completar.
 
+Para decidir entre un backend local, una API de pago o una GPU alquilada, y qué sale de la máquina
+en cada caso, lee [Local, API o GPU alquilada](Cloud-or-local.md). Los comandos `install --provider`
+y `--backend-kind` que aparecen allí son los de esta página.
+
 ## Caso Mac → PC (backend remoto)
 
 En la Mac, con el MCP local y la inferencia en la PC:

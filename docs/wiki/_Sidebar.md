@@ -1,0 +1,18 @@
+## local-delegate
+
+- [Inicio](Home)
+- [Catálogo de tools](Tools)
+- [Local, API o GPU alquilada](Cloud-or-local)
+- [Architecture](Architecture)
+- [Daemon compartido](Daemon)
+- [Instalación de la integración](Integration-install)
+- [Codex: qué tiene y qué no](Codex-capabilities)
+- [Entrega por plugin de Claude Code](Claude-plugin)
+- [Configuration](Configuration)
+- [Idioma](Language)
+- [Backend versions](Backend-versions)
+- [Backend remoto Mac → PC](Remote-backend)
+- [Savings & metrics](Savings-and-metrics)
+- [Publishing](Publishing)
+- [Configuración del repositorio](Repo-hardening)
+- [Troubleshooting](Troubleshooting)
