@@ -10,7 +10,8 @@ Dos capas:
   llamadas al backend en vuelo y el reloj de falta de progreso (REQ-007).
 
 La compatibilidad llega como función (`choca(a, b) -> bool`) desde la foto de topología: este
-módulo no lee la config ni conoce nombres de modelo.
+módulo no lee la config ni conoce nombres de modelo; la única excepción es
+`Overtake.from_config` (REQ-028), que lee el ajuste del turno común para quien construye el daemon.
 """
 
 from __future__ import annotations
@@ -69,10 +70,47 @@ class Wait:
 
     request: PendingRequest
     since: float
+    #: Turno común (REQ-028): cuántas veces se le adelantó otra y cuándo fue la primera. Fuera de
+    #: la comparación: la espera sigue siendo la misma aunque se la adelanten.
+    overtaken: int = field(default=0, compare=False)
+    overtaken_since: float | None = field(default=None, compare=False)
 
     @property
     def id(self) -> str:
         return self.request.id
+
+
+@dataclass(frozen=True)
+class Overtake:
+    """Tope de equidad del turno común (REQ-028).
+
+    Una espera detrás de una cabeza no concedida puede entrar antes si su propio modelo (el rol o
+    uno directo, nunca un alternativo de afinidad) ya lo eligió alguna activa (el que está
+    cargado) y no choca con ellas, aunque no cumpla E-1. Cada
+    espera de delante que ese adelanto retrasa suma uno; no se adelanta a quien ya lleva
+    `max_in_row` adelantos ni a quien recibió el primero hace `max_extra_s` segundos o más.
+    """
+
+    max_in_row: int = 2
+    max_extra_s: float = 30.0
+
+    def allows(self, wait: Wait, now: float) -> bool:
+        if wait.overtaken >= self.max_in_row:
+            return False
+        return wait.overtaken_since is None or now - wait.overtaken_since < self.max_extra_s
+
+    @classmethod
+    def from_config(cls) -> Overtake | None:
+        """El ajuste vigente de la config; `None` si está apagado (reparto de la 0.56.0)."""
+        from . import config  # diferido: el núcleo no depende de la config
+
+        if (
+            not config.TURN_OVERTAKE
+            or config.TURN_OVERTAKE_MAX <= 0
+            or config.TURN_OVERTAKE_EXTRA_S <= 0
+        ):
+            return None
+        return cls(config.TURN_OVERTAKE_MAX, config.TURN_OVERTAKE_EXTRA_S)
 
 
 @dataclass(frozen=True)
@@ -196,19 +234,70 @@ def _e1(
     )
 
 
+def _loaded_reserve(wait: Wait, actives: tuple[Active, ...], clashes: Clashes) -> frozenset[str]:
+    """Turno común (REQ-028): los modelos de `A'` que ya eligió alguna activa (el cargado).
+
+    Solo los directos (el rol o los que entran por ser compatibles): un alternativo de afinidad
+    sigue sin colarse delante de nadie (REQ-005), con o sin turno común.
+    """
+    loaded = {a.chosen for a in actives if a.chosen is not None}
+    if not loaded:
+        return frozenset()
+    return frozenset(
+        m
+        for m in grantable(wait.request, actives, clashes)
+        if m in loaded and wait.request.is_direct(m)
+    )
+
+
+def _overtake(
+    queue: list[Wait],
+    i: int,
+    actives: list[Active],
+    clashes: Clashes,
+    now: float,
+    overtake: Overtake,
+) -> bool:
+    """¿Puede `queue[i]` adelantarse con el modelo cargado? Si sí, apunta el adelanto.
+
+    Las retrasadas son las esperas de delante con algún modelo que choca con la reserva del
+    adelanto (las demás no pierden nada, como en E-1). Basta una en el tope para que no entre.
+    """
+    reserve = _loaded_reserve(queue[i], tuple(actives), clashes)
+    if not reserve:
+        return False
+    delayed = [
+        j for j in range(i) if not all(compatible(m, reserve, clashes) for m in queue[j].request.A)
+    ]
+    if not all(overtake.allows(queue[j], now) for j in delayed):
+        return False
+    for j in delayed:
+        w = queue[j]
+        queue[j] = replace(
+            w,
+            overtaken=w.overtaken + 1,
+            overtaken_since=now if w.overtaken_since is None else w.overtaken_since,
+        )
+    return True
+
+
 def evaluate(
     state: State,
     clashes: Clashes,
     now: float,
     no_progress_since: float | None,
     turn_max_s: float,
+    overtake: Overtake | None = None,
 ) -> Decision:
-    """Concede lo que se pueda conceder ahora (REQ-003, REQ-005 y REQ-007).
+    """Concede lo que se pueda conceder ahora (REQ-003, REQ-005, REQ-007 y REQ-028).
 
     1. La cabeza se concede si su `A'` no está vacío; después se mira la siguiente.
     2. Si la cabeza no se concede pero toca la red de seguridad, entra **forzada** con un solo
        modelo (como mucho una forzada por evaluación).
-    3. Detrás de una cabeza no concedida solo pasa quien cumple E-1.
+    3. Detrás de una cabeza no concedida pasa quien cumple E-1.
+    4. Con `overtake` (turno común), también quien pide el modelo ya cargado, si ninguna de las
+       esperas de delante que retrasa ha llegado al tope de equidad; a cada una se le suma el
+       adelanto. Con `overtake=None` el reparto es el de la 0.56.0.
     """
     actives = list(state.actives)
     queue = list(state.queue)
@@ -243,8 +332,12 @@ def evaluate(
             if reserve:
                 do_grant(r, reserve, False)
                 change = True
-            else:
-                i += 1
+                continue
+            if overtake is not None and _overtake(queue, i, actives, clashes, now, overtake):
+                do_grant(queue[i], _loaded_reserve(queue[i], tuple(actives), clashes), False)
+                change = True
+                continue
+            i += 1
 
     return Decision(State(tuple(actives), tuple(queue)), tuple(grants))
 
@@ -388,6 +481,7 @@ class Turn:
     (REQ-003, punto 6: 1 s por defecto). `on_tick`, opcional, se llama fuera del cerrojo antes de
     cada reevaluación por tic (añadido en T10 para releer la topología, REQ-009). `yield_s` es el
     `TURN_YIELD_S` de la cesión entre trozos (PC+Mac, REQ-030); `0`, el de partida, la apaga.
+    `overtake` es el tope del turno común (REQ-028); `None`, el de partida, lo apaga.
 
     Además de la espera con hilo (`request`), las operaciones remotas usan una API **sin bloqueo**
     (PC+Mac, REQ-011): `enqueue`, `poll`, `expire` y `remote_flight`; `wait_change` bloquea hasta
@@ -403,8 +497,12 @@ class Turn:
         clock: Callable[[], float] = time.monotonic,
         on_tick: Callable[[], None] | None = None,
         yield_s: float = 0.0,
+        overtake: Overtake | None = None,
     ) -> None:
         self._clashes = clashes
+        #: Turno común (REQ-028). `None`, el de partida, es el reparto de la 0.56.0; el daemon pasa
+        #: `Overtake.from_config()` (encendido por defecto, apagable en la config).
+        self._overtake = overtake
         #: Se llama FUERA del cerrojo antes de cada reevaluación por tic de una espera. El daemon
         #: lo usa para releer la topología: una espera ya en cola ve la config nueva (REQ-009).
         self._on_tick = on_tick
@@ -446,6 +544,19 @@ class Turn:
         with self._cond:
             start = self._version if since is None else since
             return self._changed.wait_for(lambda: self._version != start, timeout=max(0.0, timeout))
+
+    def overtake_status(self, op_id: str) -> dict[str, object]:
+        """El turno común para el panel y el endpoint (REQ-028): si está encendido, su tope y,
+        si `op_id` espera en la cola, cuántas veces se le adelantaron."""
+        with self._cond:
+            status: dict[str, object] = {"enabled": self._overtake is not None}
+            if self._overtake is not None:
+                status["max_in_row"] = self._overtake.max_in_row
+                status["max_extra_s"] = self._overtake.max_extra_s
+            wait = self._state.queued(op_id)
+            if wait is not None:
+                status["overtaken"] = wait.overtaken
+            return status
 
     def must_yield(self, op_id: str) -> bool:
         """`must_yield` puro con el reloj, la topología y el `yield_s` de este turno (REQ-030)."""
@@ -511,6 +622,7 @@ class Turn:
             self._clock(),
             self._no_progress_since(),
             self._turn_max_s,
+            self._overtake,
         )
         self._state = decision.state
         for c in decision.grants:

@@ -212,6 +212,18 @@ def _optional_names(raw: list[str] | dict[str, str]) -> list[str]:
     return [c for c in (config.clean_machine_name(x) for x in raw) if c]
 
 
+def _with_overtake(answer: dict) -> dict:
+    """Add the common turn's state (REQ-028) to an answer that carries a live lease.
+
+    `overtake`: whether it is on, its cap and, while the operation waits in the queue, how many
+    calls went ahead of it. Extra field: an older client ignores it.
+    """
+    lease = turn_leases.table().get(answer.get("lease")) if answer.get("lease") else None
+    if lease is not None:
+        answer = {**answer, "overtake": lease.turn.overtake_status(lease.op_id)}
+    return answer
+
+
 router = APIRouter(dependencies=[Depends(_require_turn_client)])
 
 
@@ -232,7 +244,7 @@ def acquire(body: Annotated[dict, Depends(_json_body)]) -> JSONResponse:
         answer = turn_leases.table().acquire(request)
     except turn_leases.TooManyLeases:
         raise TurnError(429, "too_many_leases") from None
-    return JSONResponse(answer)
+    return JSONResponse(_with_overtake(answer))
 
 
 @router.post(TURN_HEARTBEAT_PATH)
@@ -253,7 +265,7 @@ def heartbeat(body: Annotated[dict, Depends(_json_body)]) -> JSONResponse:
         part=data.part,
         parts=data.parts,
     )
-    return JSONResponse(turn_leases.table().heartbeat(data.lease, beat))
+    return JSONResponse(_with_overtake(turn_leases.table().heartbeat(data.lease, beat)))
 
 
 @router.post(TURN_RELEASE_PATH)

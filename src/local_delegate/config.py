@@ -475,6 +475,13 @@ TURN_MAX_S = _env_float("LOCAL_DELEGATE_TURN_MAX_S", 600.0)
 # goes back to the end of the queue. Bounds how long a long operation keeps a clashing one waiting
 # (REQ-031). `0` disables yielding (the wait then depends on the longest operation, as before).
 TURN_YIELD_S = max(0.0, _env_float("LOCAL_DELEGATE_TURN_YIELD_S", 120.0))
+# Common turn (REQ-028), on by default: a call for the model that is already loaded may go ahead of
+# an earlier one that would force a model switch. Fairness cap: a waiting call is overtaken at most
+# `TURN_OVERTAKE_MAX` times, and no new overtake happens once `TURN_OVERTAKE_EXTRA_S` seconds have
+# passed since its first one. `off` (or either cap at 0) gives back the 0.56.0 order exactly.
+TURN_OVERTAKE = _env_flag("LOCAL_DELEGATE_TURN_OVERTAKE", True)
+TURN_OVERTAKE_MAX = max(0, _env_int("LOCAL_DELEGATE_TURN_OVERTAKE_MAX", 2))
+TURN_OVERTAKE_EXTRA_S = max(0.0, _env_float("LOCAL_DELEGATE_TURN_OVERTAKE_EXTRA_S", 30.0))
 # Concurrency PC+Mac, lot 3 (REQ-010..017): the daemon's turn endpoint (`/api/turn/*`), through
 # which a process whose backend is THIS machine's (the Mac) joins the same turn. A lease expires
 # after this many seconds without an `acquire` or a `heartbeat` (REQ-012).
