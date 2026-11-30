@@ -16,6 +16,8 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from . import autostart
+
 Runner = Callable[[list[str]], "subprocess.CompletedProcess[str] | None"]
 
 PROBE_TIMEOUT_S = 5.0
@@ -52,7 +54,7 @@ def normalize_os(platform: str | None = None) -> str:
 def _default_runner(argv: list[str]) -> subprocess.CompletedProcess[str] | None:
     try:
         return subprocess.run(
-            argv,
+            autostart.resolve_argv(argv),
             capture_output=True,
             text=True,
             timeout=PROBE_TIMEOUT_S,

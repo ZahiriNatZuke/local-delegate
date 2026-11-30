@@ -31,7 +31,7 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import hardware
+from . import autostart, hardware
 from .i18n import t
 
 #: A "16 GB" card reports 15.9: a tier is reached with this much to spare.
@@ -311,7 +311,7 @@ Runner = Callable[[list[str]], int]
 
 
 def _default_runner(argv: list[str]) -> int:
-    return subprocess.run(argv, check=False).returncode
+    return subprocess.run(autostart.resolve_argv(argv), check=False).returncode
 
 
 @dataclass

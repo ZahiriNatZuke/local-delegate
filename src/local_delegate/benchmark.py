@@ -33,7 +33,7 @@ from typing import Any, Self
 
 import httpx2
 
-from . import backend_params, config, failures, legacy_names, token_source
+from . import autostart, backend_params, config, failures, legacy_names, token_source
 from .i18n import t
 
 # El muestreo frecuente de /metrics no debe convertir el benchmark en un log de cada GET.
@@ -590,7 +590,9 @@ def resolve_gpu_luid(run: Callable[..., Any] = subprocess.run) -> str | None:
     """Resuelve el LUID de la NVIDIA con `typeperf` y `nvidia-smi`; `None` si no es inequivoco."""
     try:
         adapters = run(
-            ["typeperf", r"\GPU Adapter Memory(*)\Dedicated Usage", "-sc", "1"],
+            autostart.resolve_argv(
+                ["typeperf", r"\GPU Adapter Memory(*)\Dedicated Usage", "-sc", "1"]
+            ),
             capture_output=True,
             text=True,
             encoding="mbcs" if sys.platform == "win32" else "utf-8",
@@ -598,7 +600,9 @@ def resolve_gpu_luid(run: Callable[..., Any] = subprocess.run) -> str | None:
             timeout=30,
         )
         smi = run(
-            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+            autostart.resolve_argv(
+                ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"]
+            ),
             capture_output=True,
             text=True,
             timeout=30,
@@ -760,7 +764,7 @@ class TypeperfStream:
             str(max(1, interval)),
         ]
         self._process = popen(
-            self.command,
+            autostart.resolve_argv(self.command),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             encoding="mbcs" if sys.platform == "win32" else "utf-8",

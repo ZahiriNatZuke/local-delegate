@@ -11376,7 +11376,9 @@ def _vram_info() -> str | None:
     """Libre/total de VRAM vía nvidia-smi (best-effort; None si el binario no está)."""
     try:
         out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader"],
+            autostart.resolve_argv(
+                ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader"]
+            ),
             capture_output=True,
             text=True,
             timeout=2,

@@ -41,6 +41,7 @@ from importlib import (
 from pathlib import Path
 
 from . import (
+    autostart,
     checks_plugin,
     claude_plugin,
     completion,
@@ -94,7 +95,9 @@ def mechanism_label(mechanism: str) -> str:
 def _default_runner(argv: list[str]) -> subprocess.CompletedProcess:
     """Ejecuta y captura. Nunca lanza: un binario ausente es un returncode, no una excepción."""
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=30)
+        return subprocess.run(
+            autostart.resolve_argv(argv), capture_output=True, text=True, timeout=30
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         return subprocess.CompletedProcess(argv, returncode=127, stdout="", stderr=str(exc))
 
@@ -1027,7 +1030,9 @@ def _spawn_detached(opts: Options, argv: list[str]) -> None:
         )
     else:
         kwargs["start_new_session"] = True
-    subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+    subprocess.Popen(
+        autostart.resolve_argv(argv), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs
+    )
 
 
 def _serve_argv() -> list[str]:
@@ -1199,8 +1204,6 @@ def restart_backend(opts: Options, out=print) -> int:
             out(t("install.update.kill_failed", pid=pid, reason=exc))
             return 1
         opts.sleep(2.0)
-
-    from . import autostart
 
     if autostart.ensure_backend(wait=15.0):
         out(t("install.update.backend_up"))

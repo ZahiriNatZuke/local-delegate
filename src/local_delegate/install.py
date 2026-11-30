@@ -3622,23 +3622,34 @@ def _provider_key_action(opts: Options) -> Action:
     )
 
 
+def _cli_exe(name: str) -> str | None:
+    """Absolute path of a client CLI (``claude``, ``opencode``), or None.
+
+    ``shutil.which`` can answer with a relative path when the program sits in the current folder
+    (Windows searches it first); that one is never run, so a planted binary cannot start here.
+    """
+    found = shutil.which(name)
+    return found if found and PurePath(found).anchor else None
+
+
 def _register_claude_mcp(opts: Options, entry: dict) -> str:
     """Registra el MCP en Claude Code: primero por CLI, si no editando ~/.claude.json.
 
     Se prefiere la CLI porque `~/.claude.json` es un archivo grande y vivo (estado de
     sesiones): que lo escriba el propio cliente evita pisar cambios concurrentes.
     """
-    if opts.use_cli and not has_literal_token(entry) and shutil.which("claude"):
+    claude_exe = _cli_exe("claude") if opts.use_cli and not has_literal_token(entry) else None
+    if claude_exe:
         try:
             subprocess.run(
-                ["claude", "mcp", "remove", "--scope", "user", SERVER_NAME],
+                [claude_exe, "mcp", "remove", "--scope", "user", SERVER_NAME],
                 capture_output=True,
                 text=True,
                 timeout=30,
             )
             done = subprocess.run(
                 [
-                    "claude",
+                    claude_exe,
                     "mcp",
                     "add-json",
                     "--scope",
@@ -3786,11 +3797,11 @@ def _register_opencode_mcp(opts: Options, entry: dict) -> str:
         opts.use_cli
         and not has_timeout
         and not has_literal_token(entry)
-        and shutil.which("opencode")
+        and (opencode_exe := _cli_exe("opencode"))
     ):
         try:
             done = subprocess.run(
-                ["opencode", *opencode_mcp_add_args(entry)],
+                [opencode_exe, *opencode_mcp_add_args(entry)],
                 capture_output=True,
                 text=True,
                 timeout=60,
@@ -4110,10 +4121,11 @@ def _remove_language_action(path: Path) -> Action:
 
 
 def _unregister_claude_mcp(opts: Options) -> str:
-    if opts.use_cli and shutil.which("claude"):
+    claude_exe = _cli_exe("claude") if opts.use_cli else None
+    if claude_exe:
         try:
             done = subprocess.run(
-                ["claude", "mcp", "remove", "--scope", "user", SERVER_NAME],
+                [claude_exe, "mcp", "remove", "--scope", "user", SERVER_NAME],
                 capture_output=True,
                 text=True,
                 timeout=30,
