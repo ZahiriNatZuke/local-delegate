@@ -470,7 +470,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — un valor nuevo en un campo que leen seis sitios y que puede cambiar precios sin avisar
   - Estimación: 5 h
   - Depends on: T20, T26
-- [ ] T57 — Telemetría de hooks por meses: escritor, lectores y compatibilidad con el fichero único (REQ-068, REQ-069)
+- [x] T57 — Telemetría de hooks por meses: escritor, lectores y compatibilidad con el fichero único (REQ-068, REQ-069)
   - Files or modules: src/local_delegate/resources/hooks/hook_common.py, src/local_delegate/config.py, src/local_delegate/checks.py, src/local_delegate/web/metrics.py, scripts/measure_adoption.py, scripts/measure_hook_latency.py, tests/test_hook_telemetry_rotation.py
   - Verification: tests/test_hook_telemetry_rotation.py (un mes fuera del intervalo no se abre); tests de telemetría y del panel de hooks intactos; el hook instalado se prueba en T47 (regla: hooks se prueban INSTALADOS)
   - Agente: Sonnet/medium — escritor stdlib y cuatro lectores con plan claro
@@ -672,7 +672,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — consulta de APIs públicas con criterio claro
   - Estimación: 2 h
   - Depends on: T21
-- [ ] T90 — El camino todo local arranca de verdad: DLLs de CUDA en Windows como segundo asset y comando de llama-swap con los flags de la config real (REQ-035)
+- [x] T90 — El camino todo local arranca de verdad: DLLs de CUDA en Windows como segundo asset y comando de llama-swap con los flags de la config real (REQ-035)
   - Files or modules: src/local_delegate/setup.py, src/local_delegate/resources/setup/profiles.json, tests/test_setup_local.py
   - Verification: `plan_artifacts` admite varios assets por sistema y en Windows con CUDA incluye `cudart-llama-bin-win-cuda-13.5-x64.zip` con su hash (de `evidence/setup-hashes.md`); `write_swap_config` emite `--jinja`, `--batch-size`/`--ubatch-size 2048`, `--fit off`, `--reasoning off` y los flags de razonamiento de Inkling como la config de esta PC; test que compara con un `config.yaml` de referencia sin datos privados
   - Agente: Sonnet/medium — dos huecos concretos que vio T89
