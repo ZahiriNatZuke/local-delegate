@@ -90,3 +90,34 @@ grabación mala y los 8 pasan con la buena. El caso de #733 corre ahora además 
 sobre la salida: la buena grabada no da ningún hallazgo y la mala marca `Zephyrix`, `Quorrel` y
 `Vantaris`. El caso nuevo `n593_focus_heading_children` (REQ-064) corre `_focus_missing`: la
 grabación mala (encabezado con subtítulos pelados) avisa y la buena (texto bajo los subtítulos) no.
+
+## T42 — punto de control en vivo tras la ola 6 (2026-11-30, 01:46–01:54 hora de Uruguay)
+
+Rama de integración instalada en el daemon con `uv tool install --force --reinstall --no-cache ".[llamaswap]"`
+y un solo reinicio; todas las llamadas dentro de `test-window` (`fidelity-suite`, `fidelity-suite-diag`,
+`puesta-al-dia-ola6`).
+
+Batería en vivo (`evidence/fidelity-after.json`) frente a la de antes (`evidence/fidelity-before.json`):
+
+| Caso | Antes | Después |
+|---|---|---|
+| n586_empty_source | falla | falla (el modelo rellena `comments_*` con el `body`; lista vacía) |
+| n593_focus_heading_children | — | pasa |
+| n733_focus_terms | falla (inventa Zephyrix, Quorrel, Vantaris) | falla solo por el checker: puntúa «Claude» del pie que pone el programa; el resumen dice que el texto no los menciona |
+| n735_jsonl_crossed | falla | pasa |
+| n736_two_repos | falla | pasa |
+| n738_budget | falla (51 palabras para 20) | falla (39 para 20, con aviso; relleno del modelo con todo OK) |
+| n738_unittest_counts | falla | pasa |
+| n739_chunked_budget | falla | pasa |
+
+Total: 7 de 7 fallaban; ahora 3 de 8. Los tres vuelven a arreglo (commits «T42»): checker y grounding
+ignoran las líneas del programa; campo de fuente vacía por programa con aviso y un reintento;
+`local_lint_summary` sin modelo cuando el programa ya leyó que todo pasa. La batería se repite tras
+integrarlos.
+
+#737 con Inkling: `local_explain_code` sobre un `.py` de 34 KB (38 254 caracteres, 3 partes, 4 pasadas)
+respondió el rol `code` en 86 s, **sin 500 y sin aviso de respaldo**. Rama de T13: (b), no se repite;
+queda el aviso con la causa para cuando vuelva a pasar.
+
+Rol `long`: `local_summarize` sobre 47 193 caracteres densos (wiki de tools) en 29 s, sin error ni
+respaldo. Rama de T13: no hace falta arreglo del rol `long`.

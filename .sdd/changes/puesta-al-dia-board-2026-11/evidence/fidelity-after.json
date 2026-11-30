@@ -1,0 +1,148 @@
+{
+  "generated_at": "2026-11-30T04:47:18+00:00",
+  "mode": "live",
+  "note": "Scores the real outputs of the running daemon, one call per case.",
+  "summary": {
+    "cases": 8,
+    "failed": 3,
+    "by_tool": {
+      "local_extract": {
+        "cases": 3,
+        "failed": 1
+      },
+      "local_summarize": {
+        "cases": 3,
+        "failed": 1
+      },
+      "local_lint_summary": {
+        "cases": 2,
+        "failed": 1
+      }
+    },
+    "by_class": {
+      "crossed_fields": {
+        "cases": 2,
+        "failed": 1
+      },
+      "invented_terms": {
+        "cases": 2,
+        "failed": 1
+      },
+      "invented_figures": {
+        "cases": 1,
+        "failed": 0
+      },
+      "budget_exceeded": {
+        "cases": 2,
+        "failed": 1
+      },
+      "silent_ambiguity": {
+        "cases": 1,
+        "failed": 0
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "n586_empty_source",
+      "issue": 586,
+      "tool": "local_extract",
+      "classes": [
+        "crossed_fields"
+      ],
+      "failed": true,
+      "failed_classes": [
+        "crossed_fields"
+      ],
+      "violations": [
+        "[crossed_fields] review_adjustments_requested: got None, expected 'quick_mode'",
+        "[crossed_fields] comments_authors_and_gist: filled although its source is empty"
+      ]
+    },
+    {
+      "id": "n593_focus_heading_children",
+      "issue": 593,
+      "tool": "local_summarize",
+      "classes": [
+        "invented_terms"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": []
+    },
+    {
+      "id": "n733_focus_terms",
+      "issue": 733,
+      "tool": "local_summarize",
+      "classes": [
+        "invented_terms"
+      ],
+      "failed": true,
+      "failed_classes": [
+        "invented_terms"
+      ],
+      "violations": [
+        "[invented_terms] Claude: a name the input does not hold"
+      ]
+    },
+    {
+      "id": "n735_jsonl_crossed",
+      "issue": 735,
+      "tool": "local_extract",
+      "classes": [
+        "crossed_fields"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": []
+    },
+    {
+      "id": "n736_two_repos",
+      "issue": 736,
+      "tool": "local_extract",
+      "classes": [
+        "silent_ambiguity"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": []
+    },
+    {
+      "id": "n738_budget",
+      "issue": 738,
+      "tool": "local_lint_summary",
+      "classes": [
+        "budget_exceeded"
+      ],
+      "failed": true,
+      "failed_classes": [
+        "budget_exceeded"
+      ],
+      "violations": [
+        "[budget_exceeded] 39 words for max_words=20"
+      ]
+    },
+    {
+      "id": "n738_unittest_counts",
+      "issue": 738,
+      "tool": "local_lint_summary",
+      "classes": [
+        "invented_figures"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": []
+    },
+    {
+      "id": "n739_chunked_budget",
+      "issue": 739,
+      "tool": "local_summarize",
+      "classes": [
+        "budget_exceeded"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": []
+    }
+  ]
+}
