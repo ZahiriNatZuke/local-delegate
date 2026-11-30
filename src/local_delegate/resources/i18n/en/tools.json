@@ -9,5 +9,6 @@
   "tools.local_lint_summary.summary": "Summarizes linter, test or CI output",
   "tools.local_status.summary": "Diagnostics of the local backend and the model catalog",
   "tools.local_summarize.summary": "Summarizes a text or file without it entering the context",
-  "tools.local_translate.summary": "Translates a text or file"
+  "tools.local_translate.summary": "Translates a text or file",
+  "tools.local_job.summary": "Runs a read tool in the background: start, check or cancel"
 }

@@ -43,6 +43,7 @@ delegated.
 | `local_translate` | Translate a text or file | `target_lang`, `text` **or** `path` | Translation |
 | `local_explain_code` | Explain what some code does | `code` **or** `path`, `question?` | Explanation (prose) |
 | `local_describe_image` | Describe an image or answer a question about it | `path`, `question?` | Description (prose) |
+| `local_job` | Run a long read tool with `path` in the background | `action` (`start`/`status`/`cancel`), `tool`, `arguments`, `job_id`, `wait_s?` | Job id; when checked, state and progress or the result |
 | `local_status` | Read-only diagnostics | — | Backend/catalog/log/VRAM |
 
 The model ids in the catalog (mechanical/long/code/vision) are configurable through

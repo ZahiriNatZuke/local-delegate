@@ -83,7 +83,7 @@ def _install(home: Path, **kw) -> int:
 # --- El catálogo sale de la skill, no de una constante -------------------------
 def test_the_catalog_comes_from_the_skill_table():
     catalog = agents.tool_catalog(SKILL_MD)
-    assert len(catalog) == 11
+    assert len(catalog) == 12
     names = [n for n, _ in catalog]
     assert "local_describe_image" in names, "la tool que la receta vieja se dejaba fuera"
     assert all(what.strip() for _n, what in catalog), "toda tool necesita su descripción"
@@ -91,7 +91,7 @@ def test_the_catalog_comes_from_the_skill_table():
 
 def test_the_block_states_how_many_tools_there_really_are():
     block = agents.catalog_block(agents.tool_catalog(SKILL_MD))
-    assert "11 tools" in block
+    assert "12 tools" in block
     assert block.startswith(agents.CATALOG_BEGIN)
     assert block.rstrip().endswith(agents.CATALOG_END)
 
@@ -135,7 +135,7 @@ def test_an_agent_that_delegates_is_updated(tmp_path):
 
     text = (d / "delegador.md").read_text(encoding="utf-8")
     assert "mcp__local-delegate__local_describe_image" in text, "faltaba y debía añadirse"
-    assert agents.CATALOG_BEGIN in text and "11 tools" in text
+    assert agents.CATALOG_BEGIN in text and "12 tools" in text
     assert "Texto que no se toca." in text
     assert (d / "delegador.md.bak").is_file(), "toda escritura deja copia"
 
@@ -204,11 +204,11 @@ def test_the_block_is_replaced_and_not_duplicated(tmp_path):
     _install(tmp_path)
     first = (d / "delegador.md").read_text(encoding="utf-8")
     # Se ensucia el contenido del bloque para forzar un segundo reemplazo.
-    (d / "delegador.md").write_text(first.replace("11 tools", "3 tools"), encoding="utf-8")
+    (d / "delegador.md").write_text(first.replace("12 tools", "3 tools"), encoding="utf-8")
     _install(tmp_path)
     text = (d / "delegador.md").read_text(encoding="utf-8")
     assert text.count(agents.CATALOG_BEGIN) == 1
-    assert "11 tools" in text
+    assert "12 tools" in text
 
 
 # --- D12: `update` regenera el bloque de catálogo ya marcado ------------------------------------

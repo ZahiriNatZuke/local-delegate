@@ -648,6 +648,12 @@
     },
     {
       "file": "src/local_delegate/server.py",
+      "text": "Run a read tool as a background job",
+      "kind": "verbatim",
+      "reason": "título o descripción que ve el cliente MCP: REQ-027 los quiere solo en inglés, literales y fuera del catálogo, sin depender de `LOCAL_DELEGATE_LANG` (el cliente los cachea por sesión)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
       "text": "Local backend diagnostics",
       "kind": "verbatim",
       "reason": "título o descripción que ve el cliente MCP: REQ-027 los quiere solo en inglés, literales y fuera del catálogo, sin depender de `LOCAL_DELEGATE_LANG` (el cliente los cachea por sesión)"

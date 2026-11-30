@@ -2052,7 +2052,7 @@ def test_api_status_roles_and_tool_summaries_come_from_the_catalog():
     assert [c["label"] for c in es["catalog"]] == ["mecánico", "largo", "código", "visión"]
     assert [c["label"] for c in en["catalog"]] == ["mechanical", "long", "code", "vision"]
     names = [t.name for t in server.mcp._tool_manager.list_tools()]
-    assert len(names) == 11 and [t["name"] for t in en["tools"]] == names
+    assert len(names) == 12 and [t["name"] for t in en["tools"]] == names
     for lang, data in (("es", es), ("en", en)):
         for tool in data["tools"]:
             assert tool["summary"] == i18n.t_lang(lang, "panel.tool." + tool["name"]), tool

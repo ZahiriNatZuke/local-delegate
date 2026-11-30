@@ -468,5 +468,8 @@
   "panel.spend.line.no_prices": "The price table has no model: only the real cost the provider reports counts.",
   "panel.spend.dialog_empty": "No spend to explain: the backend is local.",
   "panel.backend.kind_paid": "Paid API",
-  "panel.dev.refuse_open_host": "Refusing to listen on {host} (beyond loopback) without a panel token: set LOCAL_DELEGATE_WEB_TOKEN or use LOCAL_DELEGATE_WEB_HOST=127.0.0.1"
+  "panel.dev.refuse_open_host": "Refusing to listen on {host} (beyond loopback) without a panel token: set LOCAL_DELEGATE_WEB_TOKEN or use LOCAL_DELEGATE_WEB_HOST=127.0.0.1",
+  "panel.tool.local_job": "Runs a read tool in the background and returns its result when checked.",
+  "panel.backend.job_chip": "job",
+  "panel.backend.job_title": "Background job {job}"
 }

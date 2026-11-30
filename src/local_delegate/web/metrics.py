@@ -3480,9 +3480,12 @@ function renderInflight(){
       // (as in the mod's band) and the model gives way with an ellipsis when room runs out; both
       // carry their full name in the title. Time and characters never leave the line.
       const toolName = String(it.tool==null ? '' : it.tool);
+      // REQ-086: an operation run by a background job (`local_job`) carries a chip with its id.
+      const jobChip = typeof it.job==='string' && it.job
+        ? `<span class="chunkchip" title="${escHooks(T('backend.job_title', {job: it.job}))}">${escHooks(T('backend.job_chip'))}</span>` : '';
       const toolShort = toolName.startsWith('local_') ? toolName.slice(6) : toolName;
       return `<div class="ifrow${queued || waitBackend ? ' queued' : ''}"${rowTitle ? ` title="${escHooks(rowTitle)}"` : ''}><span class="${dot}"></span><span class="ifchips"><span class="badge" title="${escHooks(toolName)}">${escHooks(toolShort)}</span>
-        <span class="badge model" title="${escHooks(it.model)}">${escHooks(it.model)}</span>${chunk}${loadedChip}${org}${host}</span>
+        <span class="badge model" title="${escHooks(it.model)}">${escHooks(it.model)}</span>${chunk}${loadedChip}${org}${host}${jobChip}</span>
         <span class="num ifmeta">${escHooks(fmtSec((it.elapsed_s||0)*1000))} · ${F.format(it.chars_in||0)} ${T('unit.chars_short')}</span></div>`;
     };
     // Issue #477: with `state` (daemons from 0.45 on), «Processing (n)» and «Queued (m)» apart; a

@@ -60,6 +60,7 @@ from . import (
     git_history,
     grounding,
     i18n,
+    jobs,
     json_state,
     legacy_names,
     line_check,
@@ -127,6 +128,7 @@ TOOL_TITLES: dict[str, str] = {
     "local_translate": "Translate text or file",
     "local_explain_code": "Explain code",
     "local_describe_image": "Describe an image",
+    "local_job": "Run a read tool as a background job",
     "local_status": "Local backend diagnostics",
 }
 
@@ -482,6 +484,10 @@ def _inflight_start(
         "pid": pid,
         "backend": config.backend_origin(),
     }
+    # REQ-086: an operation run by a background job says which, for the panel's chip.
+    job_id = jobs.current_job_id()
+    if job_id:
+        entry["job"] = job_id
     # Concurrency PC+Mac, step 0: a call that came to this daemon from ANOTHER machine says which
     # (`host`, `host_via`). A local one keeps today's keys: no `host` means this machine.
     with suppress(Exception):
@@ -978,6 +984,9 @@ def inflight_snapshot() -> list[dict]:
             for origin_key in ("host", "host_via"):
                 if v.get(origin_key):
                     entry[origin_key] = v.get(origin_key)
+            # REQ-086: the background job that runs the operation, only for one (`local_job`).
+            if v.get("job"):
+                entry["job"] = v.get("job")
             result.append(entry)
         for key in stale:
             data.pop(key, None)
@@ -1644,6 +1653,11 @@ def _log_event(
             # keeps the rows of a version lower than 0.57.0; a row without it is older and counts.
             "version": _get_version(),
         }
+        # REQ-087: a row written by a background job (`local_job`) carries its id. The job adds no
+        # row of its own, so a job counts once, as the tool it ran.
+        job_id = jobs.current_job_id()
+        if job_id:
+            rec["job"] = job_id
         # Concurrency PC+Mac, step 0: the machine of origin on every entry, and the operation's
         # phases and backend observations (`concurrency.Trace`) when it went through the backend.
         with suppress(Exception):
@@ -11951,6 +11965,113 @@ def _backend_state_text(state: BackendState) -> str:
     return i18n.t("mcp.status.backend.down", detail=state.detail)
 
 
+#: REQ-087: never as a job, whatever their schema says: they write to the caller's disk.
+_JOB_REFUSED_ARGUMENTS = frozenset({"target"})
+
+
+def _job_tools() -> dict[str, Any]:
+    """The tools a job may run (REQ-086): read-only (`_annotations`) and with a `path` argument.
+
+    Computed from the registry, so a new read tool with `path` is a job tool without touching
+    this list, and a tool that writes (`local_boilerplate`) never is.
+    """
+    out: dict[str, Any] = {}
+    for registered in mcp._tool_manager.list_tools():
+        hints = registered.annotations
+        if registered.name == "local_job" or hints is None or not hints.read_only_hint:
+            continue
+        if "path" not in (registered.parameters.get("properties") or {}):
+            continue
+        out[registered.name] = registered
+    return out
+
+
+def _job_answer(job: jobs.Job) -> str:
+    return json.dumps(jobs.snapshot(job), ensure_ascii=False)
+
+
+def _job_start(tool: str | None, arguments: dict[str, Any] | None) -> str:
+    allowed = _job_tools()
+    if not tool or tool not in allowed:
+        return ERROR_PREFIX + i18n.t(
+            "mcp.job.error.tool", tool=tool or "-", tools=", ".join(sorted(allowed))
+        )
+    given = dict(arguments or {})
+    if _JOB_REFUSED_ARGUMENTS & set(given):
+        return ERROR_PREFIX + i18n.t("mcp.job.error.target")
+    registered = allowed[tool]
+    try:
+        kwargs = registered.fn_metadata.validate_arguments(given)
+    except ValueError as exc:
+        # The SDK's validation error (a `ValueError`): only where the arguments fail, never their
+        # values, which may carry the input.
+        errors = exc.errors() if callable(getattr(exc, "errors", None)) else []
+        where = ", ".join(".".join(str(p) for p in e.get("loc", ())) for e in errors)
+        return ERROR_PREFIX + i18n.t("mcp.job.error.arguments", tool=tool, detail=where or "-")
+    # REQ-027 (T25/T92): with delegation switched off a job does not start.
+    off = _delegation_off_text()
+    if off is not None:
+        return off
+    fn = registered.fn
+    try:
+        job = jobs.REGISTRY.start(
+            tool,
+            lambda: fn(**kwargs),
+            deadline_s=config.CALL_MAX_S,
+            on_stopped=_log_cancelled,
+            on_failed=_log_aborted,
+        )
+    except jobs.TooManyJobs:
+        return ERROR_PREFIX + i18n.t("mcp.job.error.too_many", count=jobs.REGISTRY.max_active)
+    return _job_answer(job)
+
+
+@mcp.tool(annotations=_annotations(TOOL_TITLES["local_job"]))
+def local_job(
+    action: str,
+    tool: str | None = None,
+    arguments: dict[str, Any] | None = None,
+    job_id: str | None = None,
+    wait_s: float = 20,
+) -> str:
+    """Runs a read tool as a background job, so a long call (a big file, many chunks) neither
+    holds the conversation nor gets cut by the client's timeout.
+
+    - action="start": `tool` is a read tool that takes `path` (local_summarize, local_extract,
+      local_lint_summary, local_commit_msg, local_translate, local_explain_code,
+      local_describe_image) and `arguments` its arguments as an object, e.g.
+      {"path": "...", "max_words": 200}. Returns {"job_id", "state": "running"} at once.
+    - action="status": `job_id`; waits up to `wait_s` seconds (20 at most) for the job to end.
+      Returns its `state`: "running" with `progress`, "done" with `result` (what the tool
+      returns on a direct call), "failed" or "cancelled" with `error`.
+    - action="cancel": `job_id`; stops the job and frees its place in the queue.
+
+    A finished job is kept 30 minutes. A job counts once in the usage log, as its tool.
+    Tools that write (local_boilerplate) and arguments with `target` are refused.
+
+    Args:
+        action: "start", "status" or "cancel".
+        tool: For "start": the read tool to run.
+        arguments: For "start": the tool's arguments, as on a direct call.
+        job_id: For "status" and "cancel": the id "start" returned.
+        wait_s: For "status": seconds to wait for the job to end (0 to 20).
+    """
+    if action == "start":
+        return _job_start(tool, arguments)
+    if action not in ("status", "cancel"):
+        return ERROR_PREFIX + i18n.t("mcp.job.error.action", action=action)
+    if not job_id:
+        return ERROR_PREFIX + i18n.t("mcp.job.error.job_id")
+    job = jobs.REGISTRY.cancel(job_id) if action == "cancel" else jobs.REGISTRY.get(job_id)
+    if job is None:
+        return ERROR_PREFIX + i18n.t(
+            "mcp.job.error.not_found", job_id=job_id, minutes=round(jobs.REGISTRY.ttl_s / 60)
+        )
+    if action == "status":
+        jobs.REGISTRY.wait(job, wait_s)
+    return _job_answer(job)
+
+
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_status"]))
 def local_status() -> str:
     """Read-only diagnostics of the local backend and the model catalog.
@@ -12286,8 +12407,9 @@ _RECEIPT_KEYS = (
 )
 
 #: Tools whose answer is consumed exactly, so a notice would break it: `local_classify` returns one
-#: label of the list, and whoever compares it with the labels fails if a line is added.
-_TURN_WAIT_NOTICE_EXCLUDED = frozenset({"local_classify"})
+#: label of the list, and whoever compares it with the labels fails if a line is added. `local_job`
+#: answers a JSON object, and the tool it ran already carries its own notice in `result`.
+_TURN_WAIT_NOTICE_EXCLUDED = frozenset({"local_classify", "local_job"})
 
 
 def _before_receipt_lines(text: str, notice: str) -> str:

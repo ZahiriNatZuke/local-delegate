@@ -1,6 +1,6 @@
 # Catálogo de tools
 
-Las **once** tools `local_*` que expone el servidor MCP, con su firma exacta, lo que devuelven y la
+Las **doce** tools `local_*` que expone el servidor MCP, con su firma exacta, lo que devuelven y la
 letra pequeña que solo estaba en el código. El [README](../../README.md) tiene la tabla de una
 ojeada; esta página es la referencia.
 
@@ -49,6 +49,7 @@ extensión. Un UTF-16 sin BOM cae aquí por sus bytes nulos: guárdalo como UTF-
 | [`local_translate`](#local_translate) | Traduce texto o archivo | mecánico / largo (auto) | **trozo a trozo** |
 | [`local_explain_code`](#local_explain_code) | Explica código en prosa | código | **map-reduce** (por definiciones) |
 | [`local_describe_image`](#local_describe_image) | Imagen → texto | visión | — |
+| [`local_job`](#local_job) | Corre en segundo plano una tool de lectura con `path` | el de la tool | el de la tool |
 | [`local_status`](#local_status) | Diagnóstico de solo lectura | — | — |
 
 Las dos formas de trocear **no** son la misma, y la diferencia se nota en el resultado:
@@ -627,6 +628,30 @@ de línea (en español o en inglés), detrás de la respuesta del modelo va un
 guarda por programa, por palabras: el prompt del rol `vision` no cambia, la respuesta del modelo
 se devuelve como vino y una descripción que use esas palabras sin medir nada («un margen amplio»)
 también lleva el aviso.
+
+## `local_job`
+
+```python
+local_job(action, tool=None, arguments=None, job_id=None, wait_s=20) -> str
+```
+
+Corre una tool de lectura en segundo plano, para que una lectura larga (un fichero enorme, muchos
+trozos) no te deje esperando ni la corte el plazo del cliente. Una sola tool con tres acciones:
+
+- `action="start"`: `tool` es una tool de solo lectura que acepta `path` (`local_summarize`,
+  `local_extract`, `local_lint_summary`, `local_commit_msg`, `local_translate`,
+  `local_explain_code`, `local_describe_image`) y `arguments`, sus argumentos como en una llamada
+  directa. Devuelve al momento `{"job_id", "state": "running"}`.
+- `action="status"`: espera como mucho `wait_s` segundos (20 como máximo) a que termine y
+  devuelve su `state`: `running` con `progress` e `inflight` (la fase: turno, plaza, trozo),
+  `done` con `result` (lo mismo que daría la llamada directa), o `failed`/`cancelled` con `error`.
+- `action="cancel"`: para el trabajo en su siguiente punto de parada y libera su turno y su plaza.
+
+Un trabajo vive en el daemon: corre con el mismo turno, la misma plaza y el mismo plazo
+(`LOCAL_DELEGATE_CALL_MAX_S`) que una llamada directa, y se guarda 30 minutos después de terminar.
+No arranca con la delegación apagada. Como mucho 8 a la vez. Escribe **una sola fila** en el log de
+uso, la de su tool, con el campo `job`; consultarlo no escribe nada, así que el ahorro no se cuenta
+dos veces. No admite tools que escriben (`local_boilerplate`) ni argumentos con `target`.
 
 ## `local_status`
 

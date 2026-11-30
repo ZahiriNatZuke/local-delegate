@@ -279,6 +279,67 @@
       "type": "object"
     }
   },
+  "local_job": {
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    },
+    "input_schema": {
+      "properties": {
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "tool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool"
+        },
+        "arguments": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arguments"
+        },
+        "job_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Id"
+        },
+        "wait_s": {
+          "default": 20,
+          "title": "Wait S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "local_jobArguments",
+      "type": "object"
+    }
+  },
   "local_lint_summary": {
     "annotations": {
       "openWorldHint": false,

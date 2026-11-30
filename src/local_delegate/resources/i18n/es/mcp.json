@@ -333,5 +333,12 @@
   "mcp.warning.extract_prefilter_applied": "prefiltro {format}: el modelo recibió solo {count} subárboles cuyas claves coinciden con los campos ({chars} de {total} caracteres)",
   "mcp.warning.extract_prefilter_no_match": "prefiltro {format}: ninguna clave del documento coincide con {fields}; se trató el documento entero, troceado como siempre",
   "mcp.warning.extract_prefilter_not_smaller": "prefiltro {format}: los subárboles que coinciden ocupan tanto como el documento; se trató entero, troceado como siempre",
-  "mcp.warning.extract_prefilter_yaml_flow": "YAML de estilo de flujo: el prefiltro por claves solo lee el estilo de bloque; se trató el documento entero, troceado como siempre"
+  "mcp.warning.extract_prefilter_yaml_flow": "YAML de estilo de flujo: el prefiltro por claves solo lee el estilo de bloque; se trató el documento entero, troceado como siempre",
+  "mcp.job.error.action": "acción desconocida «{action}»: usa start, status o cancel",
+  "mcp.job.error.tool": "`{tool}` no puede ir como trabajo: solo las tools de lectura con `path` ({tools})",
+  "mcp.job.error.target": "un trabajo no admite salidas con `target`: llama a la tool directamente",
+  "mcp.job.error.arguments": "argumentos no válidos para `{tool}` en: {detail}",
+  "mcp.job.error.job_id": "falta `job_id`: es el que devolvió action=\"start\"",
+  "mcp.job.error.not_found": "no hay ningún trabajo `{job_id}`: no existe o caducó (se guarda {minutes} minutos tras terminar)",
+  "mcp.job.error.too_many": "ya hay {count} trabajos en curso: espera a que acabe uno o cancela alguno"
 }

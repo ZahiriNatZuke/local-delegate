@@ -78,7 +78,7 @@ def test_descriptions_do_not_depend_on_the_language(tmp_path):
     spanish = _listing_in_a_process(tmp_path, "es")
     english = _listing_in_a_process(tmp_path, "en")
     assert spanish == english
-    assert len(spanish) == 11
+    assert len(spanish) == 12
 
 
 def test_server_description_and_titles_are_english_literals():

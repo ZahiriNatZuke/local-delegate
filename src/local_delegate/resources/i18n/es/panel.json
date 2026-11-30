@@ -468,5 +468,8 @@
   "panel.spend.line.no_prices": "La tabla de precios no tiene ningún modelo: solo cuenta el coste real que informa el proveedor.",
   "panel.spend.dialog_empty": "Sin gasto que explicar: el backend es local.",
   "panel.backend.kind_paid": "API de pago",
-  "panel.dev.refuse_open_host": "Me niego a escuchar en {host} (fuera de loopback) sin token del panel: pon LOCAL_DELEGATE_WEB_TOKEN o usa LOCAL_DELEGATE_WEB_HOST=127.0.0.1"
+  "panel.dev.refuse_open_host": "Me niego a escuchar en {host} (fuera de loopback) sin token del panel: pon LOCAL_DELEGATE_WEB_TOKEN o usa LOCAL_DELEGATE_WEB_HOST=127.0.0.1",
+  "panel.tool.local_job": "Corre una tool de lectura en segundo plano y devuelve su resultado al consultarla.",
+  "panel.backend.job_chip": "trabajo",
+  "panel.backend.job_title": "Trabajo en segundo plano {job}"
 }

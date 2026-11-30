@@ -333,5 +333,12 @@
   "mcp.warning.extract_prefilter_applied": "{format} prefilter: the model got only {count} subtrees whose keys match the fields ({chars} of {total} characters)",
   "mcp.warning.extract_prefilter_no_match": "{format} prefilter: no key of the document matches {fields}; the whole document was used, chunked as before",
   "mcp.warning.extract_prefilter_not_smaller": "{format} prefilter: the matching subtrees are as large as the document; it was used whole, chunked as before",
-  "mcp.warning.extract_prefilter_yaml_flow": "flow-style YAML: the key prefilter only reads block style; the whole document was used, chunked as before"
+  "mcp.warning.extract_prefilter_yaml_flow": "flow-style YAML: the key prefilter only reads block style; the whole document was used, chunked as before",
+  "mcp.job.error.action": "unknown action «{action}»: use start, status or cancel",
+  "mcp.job.error.tool": "`{tool}` cannot run as a job: only the read tools with `path` ({tools})",
+  "mcp.job.error.target": "a job takes no output with `target`: call the tool directly",
+  "mcp.job.error.arguments": "invalid arguments for `{tool}` at: {detail}",
+  "mcp.job.error.job_id": "`job_id` is missing: it is the one action=\"start\" returned",
+  "mcp.job.error.not_found": "there is no job `{job_id}`: it does not exist or it expired (kept {minutes} minutes after it ends)",
+  "mcp.job.error.too_many": "{count} jobs are running already: wait for one to end or cancel one"
 }
