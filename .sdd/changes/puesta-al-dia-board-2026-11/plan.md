@@ -654,6 +654,12 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — hallazgos localizados con arreglo decidido en `evidence/review-bloque-texto.md`
   - Estimación: 4 h
   - Depends on: T43, T13
+- [ ] T87 — Arreglos de la revisión del bloque de defectos (T44): H1, H2, H3, H7, H8, H9 (REQ-014, REQ-015, REQ-016, REQ-017, REQ-021)
+  - Files or modules: src/local_delegate/web/auth.py, src/local_delegate/web/metrics.py, src/local_delegate/resources/hooks/hook_common.py, src/local_delegate/cli_tools.py, src/local_delegate/install.py, src/local_delegate/web/static/common.js, tests/test_no_env_proxy.py, tests/
+  - Verification: un test por hallazgo que falla sin su arreglo (Origin de otro puerto local da 403; `urlopen` sin proxy; cliente MCP de la CLI sin proxy; resto `.old` tolerado); huellas de hooks regeneradas
+  - Agente: Sonnet/medium — hallazgos localizados con arreglo decidido en `evidence/review-bloque-defectos.md`
+  - Estimación: 4 h
+  - Depends on: T44
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
   - Verification: antes de empezar se comprueba el canal de alta del directorio de plugins de Claude Code (si es un formulario con la cuenta de Yohan, pasa a T41 como «alta en el directorio de plugins»); cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` por un PR propio con CI en verde (`main` está protegido) solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)
