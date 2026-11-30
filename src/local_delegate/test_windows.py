@@ -376,9 +376,18 @@ def stop(
     now = _floor_ms(now if now is not None else _now())
     if at is not None:
         try:
-            now = _floor_ms(parse_instant(at))
+            at_instant = _floor_ms(parse_instant(at))
         except (ValueError, TypeError) as exc:
             raise TestWindowError(i18n.t("cli.test_window.error.bad_date", value=exc)) from exc
+        if at_instant > now:
+            raise TestWindowError(
+                i18n.t(
+                    "cli.test_window.error.at_in_future",
+                    at=format_instant(at_instant),
+                    now=format_instant(now),
+                )
+            )
+        now = at_instant
     with _Locked(log_dir, lock_timeout) as f:
         if window_id is None:
             open_windows = [w for w in f.windows() if w.is_open]

@@ -765,5 +765,6 @@
   "cli.service.status.absent": "El servicio {name} no está registrado.",
   "cli.help.token": "Entrega el token del puerto, leído del almacén del sistema, al comando de cabeceras de un cliente MCP.",
   "cli.help.token.header": "imprime solo el JSON de cabeceras que espera `headersHelper` de Claude Code (Authorization: Bearer …); sin token en el almacén sale con 1 y no imprime nada",
-  "cli.token.header_required": "error: falta `--header` (es la única forma de entregar el token, y solo la usa el helper de cabeceras del cliente)."
+  "cli.token.header_required": "error: falta `--header` (es la única forma de entregar el token, y solo la usa el helper de cabeceras del cliente).",
+  "cli.test_window.error.at_in_future": "el instante de cierre ({at}) es posterior a ahora ({now}); una fecha futura apartaría el uso real posterior"
 }
