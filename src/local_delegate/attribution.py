@@ -228,7 +228,7 @@ _MANAGED_MD = re.compile(r"<!-- local-delegate:begin -->.*?<!-- local-delegate:e
 _LOCAL_MENTION = re.compile(
     r"local-delegate|mcp__local"
     r"|\blocal_(?:summarize|classify|extract|boilerplate|delegate|lint_summary|commit_msg"
-    r"|translate|explain_code|status|describe_image)\b"
+    r"|translate|explain_code|status|describe_image|job)\b"
 )
 _INSTRUCTION_FILES = ("CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md")
 _INSTRUCTIONS_MAX_BYTES = 256 * 1024

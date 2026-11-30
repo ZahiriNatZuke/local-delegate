@@ -532,7 +532,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/low — cambio acotado en un script
   - Estimación: 2 h
   - Depends on: T65
-- [ ] T67 — Trabajos en segundo plano para las tools de lectura (REQ-086, REQ-087)
+- [x] T67 — Trabajos en segundo plano para las tools de lectura (REQ-086, REQ-087)
   - Files or modules: src/local_delegate/jobs.py, src/local_delegate/server.py, src/local_delegate/cost.py, src/local_delegate/valuation.py, src/local_delegate/web/metrics.py, src/local_delegate/codex_plugin.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, src/local_delegate/resources/i18n/es/tools.json, src/local_delegate/resources/i18n/en/tools.json, src/local_delegate/resources/i18n/es/panel.json, src/local_delegate/resources/i18n/en/panel.json, src/local_delegate/resources/i18n/es/doctor.json, src/local_delegate/resources/i18n/en/doctor.json, src/local_delegate/resources/skills/local-delegation/SKILL.md, src/local_delegate/resources/skills/local-delegation/SKILL.en.md, src/local_delegate/resources/claude-plugin/local-delegate/mod/read.js, src/local_delegate/resources/claude-plugin/local-delegate/mod/i18n/es.json, src/local_delegate/resources/claude-plugin/local-delegate/mod/i18n/en.json, src/local_delegate/resources/claude-plugin/local-delegate/register.js, tests/test_jobs.py
   - Verification: tests/test_jobs.py (espera corta, caducidad, cancelar, una fila por trabajo); un test que cuente por programa todas las superficies que listan tools (`tests/test_smoke.py` ata la tabla de `SKILL.md` a `list_tools()`)
   - Decidido 2026-11-29 (opción 1): «Forma de los trabajos»
