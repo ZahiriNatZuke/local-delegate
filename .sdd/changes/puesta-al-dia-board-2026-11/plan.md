@@ -593,7 +593,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — futuro compartido y cancelación
   - Estimación: 8 h
   - Depends on: T74, T67
-- [ ] T76 — Empujón al subagente por `PreToolUse` sobre `Agent`, apagable y marcado en el log (REQ-099, REQ-100)
+- [x] T76 — Empujón al subagente por `PreToolUse` sobre `Agent`, apagable y marcado en el log (REQ-099, REQ-100)
   - Files or modules: src/local_delegate/resources/hooks/subagent_nudge.py, src/local_delegate/resources/claude-plugin/local-delegate/hooks/hooks.json, src/local_delegate/install.py, src/local_delegate/resources/hooks/hook_common.py, src/local_delegate/attribution.py, src/local_delegate/config.py, scripts/measure_adoption.py, tests/test_subagent_nudge.py
   - Verification: tests/test_subagent_nudge.py; comprobar `updatedInput` en la versión instalada; sesión real en T78
   - Decidido 2026-11-29 (opción 1): «Empujón al subagente»
