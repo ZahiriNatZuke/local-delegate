@@ -398,7 +398,7 @@ en inglés) si conserva el criterio observable.
 - **REQ-075** — Las delegaciones que lanza el propio CLI por su cuenta (`doctor`, `benchmark`, `setup --detect` y otros autodiagnósticos; no los subcomandos `summarize`, `commit-msg` y `lint-summary` de REQ-021, que son uso real del usuario) llevan un cliente propio (`local-delegate-cli`) y cuentan como `tests`; las filas históricas sin cliente no se tocan (la Mac las marca con `test-window add`, en «Para Yohan»).
   - Request: "ponernos al día con las tareas pendientes" (misma tarjeta)
   - Verify: test tests/test_auto_test_window.py
-- **REQ-076** — Los textos en español de `scripts/measure_adoption.py` (unos 30) pasan al catálogo `resources/i18n/{es,en}/` y el script los lee con `script_i18n.t`; la salida en español no cambia (prueba de igualdad con la corrida anterior sobre un log de ejemplo) y la salida en inglés sale con `LOCAL_DELEGATE_LANG=en`.
+- **REQ-076** — Los textos en español de `scripts/measure_adoption.py` (unos 30) pasan al catálogo `resources/i18n/{es,en}/cli.json` y el script los lee con `local_delegate.i18n.t` desde el espacio `cli.script.measure_adoption.*` de `cli.json`, que ya existe; la salida en español no cambia (prueba de igualdad con la corrida anterior sobre un log de ejemplo) y la salida en inglés sale con `LOCAL_DELEGATE_LANG=en`.
   - Request: "ponernos al día con las tareas pendientes" (tarjeta «Catalogar los ~30 textos viejos de scripts/measure_adoption.py (es/en)»)
   - Verify: test tests/test_measure_adoption_i18n.py
 - **REQ-077** — Lo de la Mac que no puede hacer el producto queda en `evidence/para-yohan-mac.md` con pasos concretos y sin datos privados (los diez arreglos de la tarjeta «Arreglos locales de la Mac…», más la prueba real del LaunchAgent, el Llavero y el `doctor` de REQ-070 a REQ-073) y T41 lo incorpora a `evidence/para-yohan.md`; la tarjeta queda en «Por hacer» con la nota de que espera a Yohan.
@@ -475,11 +475,13 @@ en inglés) si conserva el criterio observable.
 - **REQ-092** — Una pasada de basedpyright por `uvx` (sin añadirlo a `pyproject.toml` como dependencia) sobre
   `src/` se clasifica en `evidence/typecheck-once.md` (errores reales, falsos y ruido); se arreglan los
   errores reales y los falsos que se evitan con una anotación, sin cambiar el comportamiento, y el resto
-  queda con su motivo en la configuración mínima de la herramienta. Un job nuevo de `ci.yml` corre
-  basedpyright en cada PR sin bloquear (`continue-on-error`, fuera de `ci-gate` y de los checks exigidos
-  del ruleset, que no se tocan). Decisión 26 de Yohan del 2026-11-29.
+  queda con su motivo en la configuración mínima de la herramienta. Un workflow aparte, `.github/workflows/typecheck.yml`
+  (`on: pull_request`, `permissions: contents: read`), corre basedpyright fijado en cada PR, solo informa
+  en el resumen del paso (`$GITHUB_STEP_SUMMARY`, con el recuento frente a la línea base de
+  `evidence/typecheck-once.md`) y siempre sale con 0; no está en `ci.yml`, ni en `EXPECTED_JOBS` de
+  `scripts/ci_gate.py`, ni en el ruleset, que no se tocan. Decisión 26 de Yohan del 2026-11-29.
   - Request: derived: Yohan decidió el 2026-11-29 la pasada con arreglos y un job de CI que corre en cada PR sin bloquear
-  - Verify: cmd `bash ~/.claude/scripts/pesado.sh uvx basedpyright@1.40.2 src/` sin errores sin justificar, y `gh pr checks` muestra el job sin que figure entre los exigidos
+  - Verify: cmd `bash ~/.claude/scripts/pesado.sh uvx basedpyright@1.40.2 src/` sin errores sin justificar, `tests/test_ci_gate.py` y `scripts/ci_gate.py` intactos, y `gh pr checks` muestra el workflow `typecheck` en verde sin que figure entre los exigidos
 - **REQ-093** — Evaluación a ciegas de mensajes de commit `inkling2-mini` frente a `gemma4-26b-a4b`
   con el umbral escrito en `benchmarks/commits-2026-11/criterio.md` antes de la primera corrida; el
   modelo por defecto de `local_commit_msg` solo cambia si el 26B gana según ese umbral.
@@ -650,7 +652,7 @@ en inglés) si conserva el criterio observable.
 - **Prueba de `setup --serve` en un servidor con GPU** y **medición de latencia contra proveedores
   de pago**: tienen coste o necesitan claves; se dejan los scripts listos.
 - **Publicar fuera lo que solo puede hacer Yohan**: alta en Sponsors y Polar (identidad, datos
-  bancarios y fiscales), publicar Show HN y Reddit, fecha de lanzamiento. Los envíos por GitHub (PR a
+  bancarios y fiscales), publicar Show HN y Reddit (y cuándo publicarlos). Los envíos por GitHub (PR a
   listas awesome, marketplaces de Cline y de Claude Code, `FUNDING.yml`) no están aquí: los hace la
   sesión principal tras publicar la 0.57.0 (T82).
 - **Tarjetas de «Backlog» de enterprise y cobro (12 tarjetas)**, por grupo y todas con el motivo
