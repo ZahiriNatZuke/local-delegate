@@ -298,11 +298,21 @@ def extract_archive(archive: Path, target: Path) -> None:
             z.extractall(target)
     else:
         with tarfile.open(archive) as tf:
-            for member in tf.getmembers():
+            members = tf.getmembers()
+            for member in members:
                 safe(member.name)
-                if member.issym() or member.islnk():
+                # Only plain files and folders: links, devices and FIFOs are refused.
+                if not (member.isfile() or member.isdir()):
                     raise SetupError(t("setup.error.unsafe_member", name=member.name))
-            tf.extractall(target, filter="data")
+            # T91, H10: `filter=` exists from Python 3.11.4 (3.11.0-3.11.3 raise TypeError). Without
+            # it the members were already checked above; the setuid/setgid/sticky bits and
+            # group/other write are dropped by hand, as the "data" filter does.
+            if hasattr(tarfile, "data_filter"):
+                tf.extractall(target, filter="data")
+            else:
+                for member in members:
+                    member.mode &= 0o755
+                tf.extractall(target, members=members)
 
 
 # ---------------------------------------------------------------- the all-local chain
@@ -774,8 +784,12 @@ def _read_join_key(opts: JoinOptions) -> str:
 
 def pair_check(base_url: str, key: str, opener: Opener | None = None) -> None:
     """One authenticated GET over TLS: 2xx pairs, 401/403 is a wrong key, else a failure."""
-    open_ = opener or urllib.request.build_opener(urllib.request.ProxyHandler({})).open
-    req = urllib.request.Request(f"{base_url}/models", headers={"Authorization": f"Bearer {key}"})
+    from . import providers
+
+    # T91, H8: no proxy and no redirect that carries the key to another host or scheme.
+    open_ = opener or providers.key_safe_opener().open
+    req = urllib.request.Request(f"{base_url}/models")
+    req.add_unredirected_header("Authorization", f"Bearer {key}")
     try:
         with open_(req, timeout=TIMEOUT_S) as resp:
             if not 200 <= resp.status < 300:

@@ -5,7 +5,8 @@ decided 2026-11-29) and what the provider promises about the content that leaves
 API key is NOT here: it goes to the system credential store (`credential_store`) and is read by
 the MCP process through `keychain.credential`.
 
-Leaf module: standard library only, so `cli` and `install` can import it without cycles.
+Leaf module: standard library and the `keychain` leaf only, so `cli`, `install` and `setup` can
+import it without cycles.
 """
 
 from __future__ import annotations
@@ -14,6 +15,9 @@ import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
+
+from . import keychain
 
 ROLES = ("mechanical", "long", "code", "vision")
 
@@ -105,6 +109,10 @@ def resolve(
         raise ProviderError("install.provider.needs_base_url", provider=name)
     if not url.lower().startswith(("https://", "http://")):
         raise ProviderError("install.provider.bad_url", url=url)
+    # T91, H9: the same rule as `setup --join`: plain http only to this machine, since the key
+    # and the content would travel in clear text to any other host.
+    if url.lower().startswith("http://") and not _is_loopback(url):
+        raise ProviderError("install.provider.insecure_url", url=url)
     return Profile(
         name=profile.name,
         base_url=url.rstrip("/"),
@@ -128,6 +136,40 @@ def client_env(profile: Profile) -> dict[str, str]:
     return env
 
 
+_LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+
+
+def _is_loopback(url: str) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in _LOOPBACK
+
+
+class SameOriginRedirect(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to the same scheme, host and port, and only then with the key.
+
+    `urllib` copies the request headers to the redirected request, so an `Authorization` added
+    with `add_header` would go to whatever host or `http://` URL the server names (T91, H8). A
+    redirect to another origin is refused (urllib raises the 3xx as an `HTTPError`).
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if keychain.origin(req.full_url) != keychain.origin(newurl):
+            return None
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        auth = req.get_header("Authorization")
+        if new is not None and auth:
+            new.add_unredirected_header("Authorization", auth)
+        return new
+
+
+def key_safe_opener() -> urllib.request.OpenerDirector:
+    """An opener with no environment proxy (T87) and no key across origins (H8)."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), SameOriginRedirect())
+
+
 def catalog_ids(
     base_url: str, key: str, *, timeout_s: float = CATALOG_TIMEOUT_S
 ) -> set[str] | None:
@@ -139,8 +181,9 @@ def catalog_ids(
     try:
         request = urllib.request.Request(f"{base_url.rstrip('/')}/models", method="GET")
         if key:
-            request.add_header("Authorization", f"Bearer {key}")
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            # Unredirected: only `SameOriginRedirect` carries it, and only to the same origin.
+            request.add_unredirected_header("Authorization", f"Bearer {key}")
+        opener = key_safe_opener()
         with opener.open(request, timeout=timeout_s) as response:
             payload = json.loads(response.read(2_000_000).decode("utf-8", "replace"))
         return {str(item["id"]) for item in payload["data"] if "id" in item}

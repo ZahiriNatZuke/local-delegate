@@ -235,5 +235,6 @@
   "install.provider.catalog_dry_run": "Al instalar se comprobarán los ids de modelo contra el catálogo del proveedor.",
   "install.agents.versioned_warning": "Aviso: {names} está dentro de un repositorio git; el cambio quedará como modificación sin confirmar.",
   "install.provider.key_other_host": "La clave guardada es de otro backend o no dice de cuál: no se envía a {url}. Escribe la de este proveedor.",
-  "install.provider.key_unbound_retired": "La clave vieja sin host se apartó (servicio local-delegate-remote-unbound): ya no se envía a ningún backend; si vuelves a aquel servidor, `setup --join` la pide."
+  "install.provider.key_unbound_retired": "La clave vieja sin host se apartó (servicio local-delegate-remote-unbound): ya no se envía a ningún backend; si vuelves a aquel servidor, `setup --join` la pide.",
+  "install.provider.insecure_url": "error: {url} usa http:// hacia otra máquina; la clave y el contenido irían sin cifrar. Usa https:// (http:// solo vale para esta máquina)."
 }

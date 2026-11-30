@@ -8,6 +8,7 @@ import http.server
 import io
 import json
 import os
+import tarfile
 import threading
 import zipfile
 from pathlib import Path
@@ -197,6 +198,51 @@ def test_archive_member_escaping_the_target_is_refused(tmp_path):
     with pytest.raises(setup.SetupError):
         setup.extract_archive(archive, tmp_path / "out")
     assert not (tmp_path / "evil.txt").exists()
+
+
+def _tar(tmp_path, mode: int = 0o644) -> Path:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        data = b"#!/bin/sh"
+        info = tarfile.TarInfo("bin/llama-server")
+        info.size = len(data)
+        info.mode = mode
+        tf.addfile(info, io.BytesIO(data))
+    archive = tmp_path / "a.tar.gz"
+    archive.write_bytes(buf.getvalue())
+    return archive
+
+
+def test_tar_extracts_on_a_python_without_the_filter_argument(tmp_path, monkeypatch):
+    """T91, H10: Python 3.11.0-3.11.3 have no `filter=` and raise TypeError if it is passed."""
+    real = tarfile.TarFile.extractall
+
+    def old_extractall(self, path=".", members=None, *, numeric_owner=False, **kwargs):
+        if kwargs:
+            raise TypeError(f"unexpected keyword argument {next(iter(kwargs))!r}")
+        return real(self, path, members, numeric_owner=numeric_owner, filter="fully_trusted")
+
+    monkeypatch.delattr(tarfile, "data_filter", raising=False)
+    monkeypatch.setattr(tarfile.TarFile, "extractall", old_extractall)
+
+    setup.extract_archive(_tar(tmp_path, mode=0o4777), tmp_path / "out")
+
+    out = tmp_path / "out" / "bin" / "llama-server"
+    assert out.read_bytes() == b"#!/bin/sh"
+    if os.name != "nt":
+        assert out.stat().st_mode & 0o7022 == 0  # no setuid, no group/other write
+
+
+def test_tar_with_a_device_or_fifo_is_refused(tmp_path):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        info = tarfile.TarInfo("bin/pipe")
+        info.type = tarfile.FIFOTYPE
+        tf.addfile(info)
+    archive = tmp_path / "a.tar.gz"
+    archive.write_bytes(buf.getvalue())
+    with pytest.raises(setup.SetupError):
+        setup.extract_archive(archive, tmp_path / "out")
 
 
 # ---------------------------------------------------------------- the chain

@@ -280,3 +280,89 @@ class _Ok:
 
     def __exit__(self, *_exc):
         return False
+
+
+# --- H8: a redirect never carries the key to another origin -------------------------------------
+
+
+class _Redirector(http.server.BaseHTTPRequestHandler):
+    seen: list[str | None]
+    target: str = ""
+
+    def do_GET(self):
+        self.seen.append(self.headers.get("Authorization"))
+        if self.path.endswith("/models") and self.target:
+            self.send_response(302)
+            self.send_header("Location", self.target)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        body = b'{"data": [{"id": "m"}]}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
+
+
+def _redirector(target: str = ""):
+    seen: list[str | None] = []
+    handler = type("Handler", (_Redirector,), {"seen": seen, "target": target})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, seen, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+def _close(*servers):
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def test_catalog_redirect_to_another_origin_does_not_carry_the_key():
+    other, other_seen, other_url = _redirector()
+    first, first_seen, first_url = _redirector(target=f"{other_url}/v1/catalog")
+    try:
+        assert providers.catalog_ids(f"{first_url}/v1", PROVIDER_KEY) is None
+    finally:
+        _close(first, other)
+    assert first_seen == [f"Bearer {PROVIDER_KEY}"]
+    assert other_seen == []  # refused: not even asked without the key
+
+
+def test_pair_check_redirect_to_another_origin_is_refused_without_the_key():
+    other, other_seen, other_url = _redirector()
+    first, _seen, first_url = _redirector(target=f"{other_url}/v1/catalog")
+    try:
+        with pytest.raises(setup.SetupError):
+            setup.pair_check(f"{first_url}/v1", JOIN_KEY)
+    finally:
+        _close(first, other)
+    assert other_seen == []
+
+
+def test_redirect_within_the_same_origin_keeps_the_key():
+    server, seen, url = _redirector()
+    server.RequestHandlerClass.target = f"{url}/v1/catalog"
+    try:
+        assert providers.catalog_ids(f"{url}/v1", PROVIDER_KEY) == {"m"}
+    finally:
+        _close(server)
+    assert seen == [f"Bearer {PROVIDER_KEY}", f"Bearer {PROVIDER_KEY}"]
+
+
+# --- H9: `--provider custom` with plain http only to this machine --------------------------------
+
+
+@pytest.mark.parametrize("url", ["http://llm.example.org/v1", "http://10.0.0.5:8080/v1"])
+def test_custom_refuses_plain_http_to_another_machine(url):
+    with pytest.raises(providers.ProviderError) as info:
+        providers.resolve("custom", url)
+    assert info.value.key == "install.provider.insecure_url"
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1:9292/v1", "http://localhost:8080/v1"])
+def test_custom_accepts_plain_http_to_this_machine(url):
+    assert providers.resolve("custom", url).base_url == url
