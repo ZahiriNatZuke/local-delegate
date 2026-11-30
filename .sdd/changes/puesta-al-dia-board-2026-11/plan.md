@@ -234,7 +234,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — función con nombres y mecanismos ya existentes
   - Estimación: 6 h
   - Depends on: T16
-- [ ] T19 — `install --provider` con modelos por rol y aviso de privacidad; plazo de la sonda del hook según el origen; script de latencia listo (REQ-031, REQ-033)
+- [x] T19 — `install --provider` con modelos por rol y aviso de privacidad; plazo de la sonda del hook según el origen; script de latencia listo (REQ-031, REQ-033)
   - Files or modules: src/local_delegate/providers.py, src/local_delegate/cli.py, src/local_delegate/install.py, src/local_delegate/checks.py, src/local_delegate/resources/hooks/hook_common.py, scripts/measure_hook_latency.py, src/local_delegate/resources/i18n/es/install.json, src/local_delegate/resources/i18n/en/install.json, src/local_delegate/resources/i18n/es/cli.json, src/local_delegate/resources/i18n/en/cli.json, tests/test_install_provider.py, tests/test_hook_probe_timeout.py
   - Verification: tests nuevos (servidor simulado a 250 ms); `install --provider custom --dry-run` real
   - Decidido 2026-11-29 (opción 1): «Modelos por rol en cada proveedor de la nube»
