@@ -138,8 +138,28 @@ def _backup_names(path: Path) -> list[Path]:
 
 def backups(path: Path) -> list[Path]:
     """Las copias que existen: primero la de la entrada ajena reemplazada, luego las rotadas."""
-    names = [path.with_name(path.name + FOREIGN_BACKUP_SUFFIX), *_backup_names(path)]
+    names = [*_foreign_backups(path), *_backup_names(path)]
     return [name for name in names if name.exists()]
+
+
+def _foreign_backups(path: Path) -> list[Path]:
+    """Las copias de entradas ajenas reemplazadas: la primera sin sufijo, las demás con `.1`, `.2`…"""
+    first = path.with_name(path.name + FOREIGN_BACKUP_SUFFIX)
+    extra = sorted(
+        (p for p in path.parent.glob(first.name + ".*") if p.name[len(first.name) + 1 :].isdigit()),
+        key=lambda p: int(p.name[len(first.name) + 1 :]),
+    )
+    return [first, *extra]
+
+
+def _free_foreign_backup(path: Path) -> Path:
+    """Un nombre de copia ajena que no existe: una segunda sustitución no pisa la primera (S-4)."""
+    first = path.with_name(path.name + FOREIGN_BACKUP_SUFFIX)
+    candidate, n = first, 0
+    while candidate.exists():
+        n += 1
+        candidate = first.with_name(f"{first.name}.{n}")
+    return candidate
 
 
 def _backup(path: Path) -> Path:
@@ -192,7 +212,7 @@ def write_entry(
 
     backup = _backup(path)
     if foreign:
-        backup = path.with_name(path.name + FOREIGN_BACKUP_SUFFIX)
+        backup = _free_foreign_backup(path)
         backup.write_bytes(path.read_bytes())
     servers = dict(servers)
     servers[ENTRY_KEY] = wanted
