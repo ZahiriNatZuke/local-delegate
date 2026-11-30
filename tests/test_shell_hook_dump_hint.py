@@ -117,6 +117,7 @@ def test_the_threshold_is_read_from_settings(tmp_path, monkeypatch):
     project = tmp_path / "proj" / ".claude"
     project.mkdir(parents=True)
     monkeypatch.delenv("LD_HOOK_BASH_OUTPUT_MAX_CHARS", raising=False)
+    monkeypatch.delenv("BASH_MAX_OUTPUT_LENGTH", raising=False)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
     assert shell_hook.output_max_chars(str(tmp_path / "proj")) == 8000
     (project / "settings.local.json").write_text('{"bashOutputMaxChars": 20000}', encoding="utf-8")
@@ -126,6 +127,28 @@ def test_the_threshold_is_read_from_settings(tmp_path, monkeypatch):
     assert shell_hook.output_max_chars("") == 8000
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "vacio"))
     assert shell_hook.output_max_chars("") == shell_hook.DEFAULT_OUTPUT_MAX_CHARS
+
+
+def test_the_threshold_follows_bash_max_output_length_without_bash_output_max_chars(
+    tmp_path, monkeypatch
+):
+    """T92, H8: Claude Code reads `BASH_MAX_OUTPUT_LENGTH` when no settings file sets
+    `bashOutputMaxChars`, and ignores it when one does; the hook follows the same rule."""
+    monkeypatch.delenv("LD_HOOK_BASH_OUTPUT_MAX_CHARS", raising=False)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "empty"))
+    monkeypatch.delenv("BASH_MAX_OUTPUT_LENGTH", raising=False)
+    assert shell_hook.output_max_chars("") == shell_hook.DEFAULT_OUTPUT_MAX_CHARS  # control
+    monkeypatch.setenv("BASH_MAX_OUTPUT_LENGTH", "6000")
+    assert shell_hook.output_max_chars("") == 6000
+    assert shell_hook.dump_hint("pytest", "") is None  # Claude Code already stores it
+    monkeypatch.setenv("BASH_MAX_OUTPUT_LENGTH", "nope")
+    assert shell_hook.output_max_chars("") == shell_hook.DEFAULT_OUTPUT_MAX_CHARS
+    config = tmp_path / "cfg"
+    config.mkdir()
+    (config / "settings.json").write_text('{"bashOutputMaxChars": 20000}', encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.setenv("BASH_MAX_OUTPUT_LENGTH", "6000")
+    assert shell_hook.output_max_chars("") == 20000  # the setting wins
 
 
 def test_a_whole_file_dump_is_still_decided_before_the_hint(monkeypatch, capsys, tmp_path):

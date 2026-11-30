@@ -63,6 +63,14 @@ from suggest_delegate_read import (
 # sacará: lo que se decide aquí es si Claude Code ya guardaría en fichero una salida grande. Su
 # umbral es `bashOutputMaxChars` (por defecto 30000); con 8000 o menos ya la guarda y avisar sería
 # repetir. Un comando que redirige a fichero o pasa por `tee` ya hizo lo que se sugiere.
+#
+# T92, H8: la variable `BASH_MAX_OUTPUT_LENGTH` sigue vigente (doc de Claude Code, «Environment
+# variables», consultada el 2026-11-30): fija el mismo umbral, pero Claude Code la ignora si algún
+# fichero de settings pone `bashOutputMaxChars`. El hook hereda el entorno de Claude Code, así que
+# la lee de su propio entorno con esa misma precedencia.
+
+#: La variable de entorno de Claude Code con el mismo umbral; pierde ante `bashOutputMaxChars`.
+CLAUDE_OUTPUT_LENGTH_VARIABLE = "BASH_MAX_OUTPUT_LENGTH"
 
 #: Si Claude Code guarda la salida a partir de este umbral (o menos), la sugerencia sobra.
 CLAUDE_STORES_OUTPUT_AT = 8000
@@ -84,15 +92,26 @@ def _settings_files(cwd: str) -> list[Path]:
     return files
 
 
+def _from_environment() -> int | None:
+    """`BASH_MAX_OUTPUT_LENGTH` como entero positivo, o `None` si no está o no es un número."""
+    raw = os.environ.get(CLAUDE_OUTPUT_LENGTH_VARIABLE, "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def output_max_chars(cwd: str) -> int:
-    """`bashOutputMaxChars` vigente (el último fichero que lo fija gana); el de Claude Code si ninguno."""
+    """`bashOutputMaxChars` vigente (el último fichero que lo fija gana); si ninguno lo fija,
+    `BASH_MAX_OUTPUT_LENGTH`; si tampoco, el de Claude Code."""
     override = os.environ.get("LD_HOOK_BASH_OUTPUT_MAX_CHARS")
     if override:
         try:
             return int(override)
         except ValueError:
             pass
-    value = DEFAULT_OUTPUT_MAX_CHARS
+    value = _from_environment() or DEFAULT_OUTPUT_MAX_CHARS
     for path in _settings_files(cwd):
         try:
             if path.stat().st_size > 1024 * 1024:
