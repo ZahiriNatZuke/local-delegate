@@ -363,17 +363,19 @@ def measure(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=i18n.t("cli.script.measure_adoption.help._description")
+    )
     # `--desde` es el nombre de antes: sigue valiendo, porque así está escrito el comando en la wiki
     # y en el `verification.md` de `delegacion-precisa-y-fiable`.
+    parser.add_argument("--since", "--desde", help=i18n.t("cli.script.measure_adoption.help.since"))
     parser.add_argument(
-        "--since", "--desde", help="fecha ISO; se compara contra el `ts` del evento"
+        "--json", action="store_true", help=i18n.t("cli.script.measure_adoption.help.json")
     )
-    parser.add_argument("--json", action="store_true", help="salida cruda")
     parser.add_argument(
         "--include-tests",
         action="store_true",
-        help="no quitar las pruebas (ventanas y regla comun)",
+        help=i18n.t("cli.script.measure_adoption.help.include_tests"),
     )
     own = parser.add_mutually_exclusive_group()
     own.add_argument(
@@ -407,15 +409,31 @@ def main() -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
-    print(f"Ventana: {result['window_since']}  ({datetime.now(UTC):%Y-%m-%d %H:%M} UTC)")
-    print(f"Sesiones: {result['sessions']} | versiones de script: {result['script_versions']}")
+    print(
+        i18n.t(
+            "cli.script.measure_adoption.window",
+            since=result["window_since"],
+            now=f"{datetime.now(UTC):%Y-%m-%d %H:%M}",
+        )
+    )
+    print(
+        i18n.t(
+            "cli.script.measure_adoption.sessions",
+            sessions=result["sessions"],
+            versions=result["script_versions"],
+        )
+    )
     outside = result["excluded_tests"]
     if args.include_tests:
-        print("Pruebas: incluidas (--include-tests)")
+        print(i18n.t("cli.script.measure_adoption.tests_included"))
     else:
         print(
-            f"Pruebas fuera: {outside['hooks']} eventos de hooks y {outside['usage']} filas del log de "
-            f"uso ({len(result['test_windows'])} ventanas de prueba en el fichero)"
+            i18n.t(
+                "cli.script.measure_adoption.tests_excluded",
+                hooks=outside["hooks"],
+                usage=outside["usage"],
+                windows=len(result["test_windows"]),
+            )
         )
     own = result["excluded_self"]
     unknown = result["unknown_project"]
@@ -435,19 +453,35 @@ def main() -> int:
         )
     )
     print()
-    print(f"Lecturas vistas:        {result['reads']}")
+    print(i18n.t("cli.script.measure_adoption.reads", reads=result["reads"]))
     for reason, how_many in sorted(result["by_reason"].items(), key=lambda x: -x[1]):
-        print(f"    {reason:20} {how_many}")
-    print(f"Por camino:             {result['by_path']}")
+        print(i18n.t("cli.script.measure_adoption.by_reason_row", reason=reason, how_many=how_many))
+    print(i18n.t("cli.script.measure_adoption.by_path", by_path=result["by_path"]))
     if result["not_reads"]:
-        print(f"Sin contar (no_file):   {result['not_reads']}")
+        print(i18n.t("cli.script.measure_adoption.not_reads", not_reads=result["not_reads"]))
     print()
-    print(f"Ofrecidos:              {result['offered']}")
-    print(f"  de ellos, bloqueos:   {result['blocks']}")
-    print(f"  aceptados:            {result['accepted']}  (tasa: {result['acceptance_rate']})")
+    print(i18n.t("cli.script.measure_adoption.offered", offered=result["offered"]))
+    print(i18n.t("cli.script.measure_adoption.blocks", blocks=result["blocks"]))
+    print(
+        i18n.t(
+            "cli.script.measure_adoption.accepted",
+            accepted=result["accepted"],
+            acceptance_rate=result["acceptance_rate"],
+        )
+    )
     print()
-    print(f"Delegaciones totales:   {result['total_delegations']}")
-    print(f"  espontaneas:          {result['spontaneous_delegations']}")
+    print(
+        i18n.t(
+            "cli.script.measure_adoption.total_delegations",
+            total_delegations=result["total_delegations"],
+        )
+    )
+    print(
+        i18n.t(
+            "cli.script.measure_adoption.spontaneous",
+            spontaneous_delegations=result["spontaneous_delegations"],
+        )
+    )
     threads = result["delegations_by_caller"]
     print(i18n.t("cli.script.measure_adoption.by_thread", **threads))
     print(
@@ -456,17 +490,33 @@ def main() -> int:
         )
     )
     print()
-    print("Guarda de lectura acotada (REQ-F1-8):")
-    print(f"  agrupables por fichero: {result['bounded_with_footprint']}")
-    print(f"  convenia delegarlas:    {result['bounded_worth_delegating']}")
+    print(i18n.t("cli.script.measure_adoption.bounded_title"))
+    print(
+        i18n.t(
+            "cli.script.measure_adoption.bounded_footprint",
+            bounded_with_footprint=result["bounded_with_footprint"],
+        )
+    )
+    print(
+        i18n.t(
+            "cli.script.measure_adoption.bounded_worth",
+            bounded_worth_delegating=result["bounded_worth_delegating"],
+        )
+    )
 
     print()
-    print("Tramos por version (REQ-041; la fecha no cuenta):")
+    print(i18n.t("cli.script.measure_adoption.sides_title"))
     for side, counts in result["by_side"].items():
         print(
-            f"  {side:6} lecturas {counts['reads']}, ofrecidos {counts['offered']}, bloqueos "
-            f"{counts['blocks']}, aceptados {counts['accepted']}, delegaciones "
-            f"{counts['delegations']}"
+            i18n.t(
+                "cli.script.measure_adoption.side_row",
+                side=side,
+                reads=counts["reads"],
+                offered=counts["offered"],
+                blocks=counts["blocks"],
+                accepted=counts["accepted"],
+                delegations=counts["delegations"],
+            )
         )
 
     print()
@@ -497,17 +547,21 @@ def main() -> int:
                 if reason_key == NO_RESPONSE
                 else reason_key
             )
-            print(f"      {shown}: {how_many}")
+            print(
+                i18n.t(
+                    "cli.script.measure_adoption.by_road.reason_row",
+                    reason=shown,
+                    how_many=how_many,
+                )
+            )
 
     versions = result["script_versions"]
     if "?" in versions:
         print()
-        print("AVISO: hay eventos SIN version de script, o sea anteriores a que se registrara.")
-        print("Esos no se pueden atribuir a una politica concreta; acota la ventana con --since.")
+        print(i18n.t("cli.script.measure_adoption.warn_no_version"))
     if len([v for v in versions if v != "?"]) > 1:
         print()
-        print("AVISO: hay mas de una version de script en la ventana. Una sesion abierta hereda")
-        print("el entorno del lanzador, asi que la muestra puede mezclar dos politicas.")
+        print(i18n.t("cli.script.measure_adoption.warn_multi_versions"))
     return 0
 
 
