@@ -170,7 +170,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — cambios acotados con test claro
   - Estimación: 7 h
   - Depends on: none
-- [ ] T9 — Grupo D: JSONL y arrays como registros con índice y `ambiguous_keys` (REQ-004)
+- [x] T9 — Grupo D: JSONL y arrays como registros con índice y `ambiguous_keys` (REQ-004)
   - Files or modules: src/local_delegate/cross_fill.py, src/local_delegate/server.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_extract_ambiguous_keys.py
   - Verification: tests nuevos con los casos de #735 y #736; tests/test_extract_cross_fill.py y tests/test_extract_field_fidelity.py intactos; evidencia del 2026-11-30: `local_extract` con un campo `…_con_lineas` sobre `plan.md` dio el rango de la tarea T12 como 121-289 cuando acaba en la 197, sin aviso, y cortó un trozo sin ubicar T30 (esto sí avisó); un test con un plan en Markdown de checklist anidado donde cada ítem `- [ ] T<n>` termina antes del siguiente y el rango de cada uno acaba donde debe
   - Agente: Sonnet/medium — regla definida en la investigación
