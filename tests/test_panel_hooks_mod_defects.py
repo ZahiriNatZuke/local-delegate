@@ -182,7 +182,7 @@ def test_other_origins_are_refused(origin):
 def watch_client(monkeypatch):
     """`POST /api/llamaswap/watch` sin red: la vigía y el backend son de mentira."""
     monkeypatch.setattr(config, "WEB_TOKEN", TOKEN)
-    monkeypatch.setattr(metrics.llamaswap_api, "local_backend", lambda: object())
+    monkeypatch.setattr(metrics.llamaswap_api, "local_backend", object)
     monkeypatch.setattr(metrics.llamaswap_api.watches, "open", lambda _backend: "w1")
     return TestClient(metrics.app)
 

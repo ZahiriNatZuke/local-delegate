@@ -80,27 +80,30 @@ def _structures() -> tuple:
     global _STRUCTURES
     if _STRUCTURES is not None:
         return _STRUCTURES
-    from ctypes import wintypes
+    import ctypes.wintypes
 
     class FILETIME(ctypes.Structure):
-        _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+        _fields_ = [
+            ("dwLowDateTime", ctypes.wintypes.DWORD),
+            ("dwHighDateTime", ctypes.wintypes.DWORD),
+        ]
 
     class CREDENTIALW(ctypes.Structure):
         # Orden y tipos de `wincred.h`. Los punteros miden 8 bytes en 64 bits y ctypes pone el
         # relleno que exige la alineación, igual que el compilador de C.
         _fields_ = [
-            ("Flags", wintypes.DWORD),
-            ("Type", wintypes.DWORD),
-            ("TargetName", wintypes.LPWSTR),
-            ("Comment", wintypes.LPWSTR),
+            ("Flags", ctypes.wintypes.DWORD),
+            ("Type", ctypes.wintypes.DWORD),
+            ("TargetName", ctypes.wintypes.LPWSTR),
+            ("Comment", ctypes.wintypes.LPWSTR),
             ("LastWritten", FILETIME),
-            ("CredentialBlobSize", wintypes.DWORD),
+            ("CredentialBlobSize", ctypes.wintypes.DWORD),
             ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
-            ("Persist", wintypes.DWORD),
-            ("AttributeCount", wintypes.DWORD),
+            ("Persist", ctypes.wintypes.DWORD),
+            ("AttributeCount", ctypes.wintypes.DWORD),
             ("Attributes", ctypes.c_void_p),
-            ("TargetAlias", wintypes.LPWSTR),
-            ("UserName", wintypes.LPWSTR),
+            ("TargetAlias", ctypes.wintypes.LPWSTR),
+            ("UserName", ctypes.wintypes.LPWSTR),
         ]
 
     _STRUCTURES = (CREDENTIALW, ctypes.POINTER(CREDENTIALW))
@@ -117,25 +120,25 @@ def _last_error() -> int:
 
 def _windows_api():
     """Las funciones de `advapi32` con sus firmas (`wincred.h`)."""
-    from ctypes import wintypes
+    import ctypes.wintypes
 
     CREDENTIALW, PCREDENTIALW = _structures()
     advapi32 = _advapi32()
 
     cred_write = advapi32.CredWriteW
-    cred_write.argtypes = [PCREDENTIALW, wintypes.DWORD]
-    cred_write.restype = wintypes.BOOL
+    cred_write.argtypes = [PCREDENTIALW, ctypes.wintypes.DWORD]
+    cred_write.restype = ctypes.wintypes.BOOL
     cred_read = advapi32.CredReadW
     cred_read.argtypes = [
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        wintypes.DWORD,
+        ctypes.wintypes.LPCWSTR,
+        ctypes.wintypes.DWORD,
+        ctypes.wintypes.DWORD,
         ctypes.POINTER(PCREDENTIALW),
     ]
-    cred_read.restype = wintypes.BOOL
+    cred_read.restype = ctypes.wintypes.BOOL
     cred_delete = advapi32.CredDeleteW
-    cred_delete.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD]
-    cred_delete.restype = wintypes.BOOL
+    cred_delete.argtypes = [ctypes.wintypes.LPCWSTR, ctypes.wintypes.DWORD, ctypes.wintypes.DWORD]
+    cred_delete.restype = ctypes.wintypes.BOOL
     cred_free = advapi32.CredFree
     cred_free.argtypes = [ctypes.c_void_p]
     cred_free.restype = None

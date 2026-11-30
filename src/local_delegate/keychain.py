@@ -21,6 +21,7 @@ sola vez por proceso, también cuando no hay nada. El valor nunca se registra ni
 
 from __future__ import annotations
 
+import contextlib
 import getpass
 import importlib
 import re
@@ -181,11 +182,9 @@ def _warn_once(key: str, **values: object) -> None:
     if key in _WARNED:
         return
     _WARNED.add(key)
-    try:
+    with contextlib.suppress(OSError, ValueError, ImportError):
         message = importlib.import_module(f"{__package__}.i18n").t(key, **values)
         print(f"local-delegate: {message}", file=sys.stderr)
-    except (OSError, ValueError, ImportError):
-        pass
 
 
 def _store():
@@ -289,14 +288,10 @@ def retire_unbound_key(store=None) -> bool:
         return False
     if not legacy or bound:
         return False
-    try:
+    with contextlib.suppress(*errors):
         store.write(UNBOUND_API_KEY_SERVICE, legacy)
-    except errors:
-        pass
-    try:
+    with contextlib.suppress(*errors):
         store.delete(API_KEY_SERVICE)
-    except errors:
-        pass
     forget(API_KEY_SERVICE)
     forget(UNBOUND_API_KEY_SERVICE)
     return True

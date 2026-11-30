@@ -10,6 +10,7 @@ distinguen por el puerto (otro origen).
 from __future__ import annotations
 
 import http.server
+import re
 import threading
 import urllib.request
 from pathlib import Path
@@ -97,7 +98,7 @@ def test_old_key_without_host_is_adopted_for_the_configured_host_once(
         keychain.API_KEY_SERVICE: JOIN_KEY,
         keychain.API_KEY_HOST_SERVICE: "https://gpu.example.net:443",
     }
-    assert "gpu.example.net" in capsys.readouterr().err
+    assert re.search(r"(?<![\w.])gpu\.example\.net(?![\w.])", capsys.readouterr().err)
 
     # Otro host ya no la adopta: no hay nada para él.
     _use(monkeypatch, OPENROUTER_URL)

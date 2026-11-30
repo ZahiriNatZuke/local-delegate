@@ -2209,10 +2209,8 @@ def _fix_stream_errors() -> None:
         encoding = (getattr(stream, "encoding", None) or "").lower().replace("_", "-")
         if encoding in ("utf-8", "utf8") or not hasattr(stream, "reconfigure"):
             continue
-        try:
+        with contextlib.suppress(ValueError, OSError):
             stream.reconfigure(errors="replace")
-        except (ValueError, OSError):
-            pass
 
 
 #: Subcommands that delegate on their own account, to check the product (REQ-075). Not

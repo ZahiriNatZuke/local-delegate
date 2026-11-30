@@ -409,14 +409,13 @@ def _pid_alive(pid: int) -> bool:
 # La lectura y la escritura atómica viven en `json_state`, compartidas con el estado de
 # enfriamiento (F3, tarea 26). Se conservan estos nombres porque el resto del módulo y los tests
 # los usan.
-_read_inflight_data = json_state.read_json
 _atomic_write_json = json_state.write_json_atomic
 
 
 _INFLIGHT_LOCK_TIMEOUT_S = 2
 
 #: Warned once per run of broken states: one line in the daemon's error file, not one per delegation.
-_inflight_broken_warned = False
+_inflight_flags = {"broken_warned": False}
 
 
 def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
@@ -436,7 +435,6 @@ def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
     de 0 bytes o solo espacios no está roto: es lo que deja una escritura cortada, y se trata como
     ausente (T86, I-1).
     """
-    global _inflight_broken_warned
     path = _inflight_file()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -444,15 +442,15 @@ def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
             with FileLock(str(path) + ".lock", timeout=_INFLIGHT_LOCK_TIMEOUT_S):
                 state = json_state.read_json_state(path)
                 if state.broken:
-                    if not _inflight_broken_warned:
-                        _inflight_broken_warned = True
+                    if not _inflight_flags["broken_warned"]:
+                        _inflight_flags["broken_warned"] = True
                         json_state.warn_broken(
                             path,
                             state.status,
                             "the «in progress» marks are not written until it is fixed or deleted",
                         )
                     return
-                _inflight_broken_warned = False
+                _inflight_flags["broken_warned"] = False
                 data = state.data
                 before = json.dumps(data, sort_keys=True)
                 mutate_fn(data)

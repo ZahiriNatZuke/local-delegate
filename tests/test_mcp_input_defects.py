@@ -239,7 +239,7 @@ def test_an_empty_inflight_file_is_absent_not_broken(content):
 
 def test_a_broken_inflight_file_leaves_one_warning_in_the_daemon_log(caplog, monkeypatch):
     """T86, I-1: skipping a broken file used to be silent; now one line, not one per call."""
-    monkeypatch.setattr(server, "_inflight_broken_warned", False)
+    monkeypatch.setitem(server._inflight_flags, "broken_warned", False)
     path = server._inflight_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("{not json", encoding="utf-8")

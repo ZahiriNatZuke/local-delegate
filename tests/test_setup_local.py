@@ -301,15 +301,6 @@ def test_chain_with_pending_hashes_stops_at_the_first_download(tmp_path):
 
 
 def test_chain_resumes_and_skips_finished_steps(tmp_path, monkeypatch):
-    class _Opener:
-        def __init__(self):
-            self.calls = 0
-
-        def __call__(self, request):
-            self.calls += 1
-            payload = b"x"
-            return _Resp(payload)
-
     class _Resp:
         status = 200
 

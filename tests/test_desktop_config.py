@@ -13,7 +13,7 @@ import pytest
 from local_delegate import desktop_config
 
 EXE = Path(r"C:\Users\someone\.local\bin\local-delegate.exe")
-SECRET = "s3cr3t-port-token-value"
+SENTINEL = "sentinel-port-value-0451"
 
 
 def _write(path: Path, data: dict) -> None:
@@ -108,7 +108,7 @@ def test_foreign_existing_key_needs_explicit_replace(cfg):
             "mcp-remote",
             "http://127.0.0.1:9393/mcp",
             "--header",
-            f"Authorization: Bearer {SECRET}",
+            f"Authorization: Bearer {SENTINEL}",
         ],
     }
     _write(cfg, {"mcpServers": {"local-delegate": foreign}})
@@ -116,7 +116,7 @@ def test_foreign_existing_key_needs_explicit_replace(cfg):
 
     with pytest.raises(desktop_config.ForeignEntryError) as raised:
         desktop_config.write_entry(cfg, EXE)
-    assert SECRET not in str(raised.value)
+    assert SENTINEL not in str(raised.value)
     assert cfg.read_bytes() == before
     assert desktop_config.backups(cfg) == []
 
@@ -184,20 +184,20 @@ def test_detects_literal_token_without_printing(cfg, capsys):
             "mcp-remote",
             "http://127.0.0.1:9393/mcp",
             "--header",
-            f"Authorization: Bearer {SECRET}",
+            f"Authorization: Bearer {SENTINEL}",
         ],
     }
     _write(cfg, {"mcpServers": {"local-delegate": entry}})
 
-    report = desktop_config.check_entry(cfg, token=SECRET)
+    report = desktop_config.check_entry(cfg, token=SENTINEL)
 
     assert report.present is True
     assert report.is_bridge is False
     assert report.literal_token is True
     assert report.unexpanded_variable is False
-    assert SECRET not in repr(report)
+    assert SENTINEL not in repr(report)
     out = capsys.readouterr()
-    assert SECRET not in out.out + out.err
+    assert SENTINEL not in out.out + out.err
 
 
 def test_detects_literal_bearer_even_without_knowing_the_token(cfg):
@@ -208,7 +208,7 @@ def test_detects_literal_bearer_even_without_knowing_the_token(cfg):
 
 
 def test_detects_token_in_env_block(cfg):
-    entry = {"command": "x", "args": [], "env": {"LOCAL_DELEGATE_WEB_TOKEN": SECRET}}
+    entry = {"command": "x", "args": [], "env": {"LOCAL_DELEGATE_WEB_TOKEN": SENTINEL}}
     _write(cfg, {"mcpServers": {"local-delegate": entry}})
 
     assert desktop_config.check_entry(cfg, token=None).literal_token is True
@@ -221,7 +221,7 @@ def test_detects_unexpanded_var(cfg):
     }
     _write(cfg, {"mcpServers": {"local-delegate": entry}})
 
-    report = desktop_config.check_entry(cfg, token=SECRET)
+    report = desktop_config.check_entry(cfg, token=SENTINEL)
 
     assert report.unexpanded_variable is True
     assert report.literal_token is False
@@ -237,7 +237,7 @@ def test_a_variable_defined_in_the_entry_env_is_not_unexpanded(cfg):
             "--header",
             "Authorization:${AUTH_HEADER}",
         ],
-        "env": {"AUTH_HEADER": f"Bearer {SECRET}"},
+        "env": {"AUTH_HEADER": f"Bearer {SENTINEL}"},
     }
     _write(cfg, {"mcpServers": {"local-delegate": entry}})
 
@@ -262,7 +262,7 @@ def test_a_variable_the_env_leaves_empty_or_unset_is_still_unexpanded(cfg):
 def test_the_bridge_entry_is_clean(cfg):
     desktop_config.write_entry(cfg, EXE)
 
-    report = desktop_config.check_entry(cfg, token=SECRET)
+    report = desktop_config.check_entry(cfg, token=SENTINEL)
 
     assert report == desktop_config.EntryReport(
         present=True, is_bridge=True, unexpanded_variable=False, literal_token=False
@@ -270,9 +270,9 @@ def test_the_bridge_entry_is_clean(cfg):
 
 
 def test_check_without_file_or_entry(cfg):
-    assert desktop_config.check_entry(cfg, token=SECRET).present is False
+    assert desktop_config.check_entry(cfg, token=SENTINEL).present is False
     _write(cfg, {"mcpServers": {"other": {}}})
-    assert desktop_config.check_entry(cfg, token=SECRET).present is False
+    assert desktop_config.check_entry(cfg, token=SENTINEL).present is False
 
 
 # --- macOS (REQ-038): ruta, contenido y copias con `sys.platform` y HOME simulados ---
@@ -322,7 +322,7 @@ def test_macos_creates_the_folders_and_writes_the_bridge_without_token(tmp_path)
     text = path.read_text(encoding="utf-8")
     assert "Bearer" not in text and "${" not in text and "env" not in entry
     assert desktop_config.is_bridge_entry(entry)
-    report = desktop_config.check_entry(path, SECRET)
+    report = desktop_config.check_entry(path, SENTINEL)
     assert report.present and report.is_bridge
     assert not report.literal_token and not report.unexpanded_variable
 

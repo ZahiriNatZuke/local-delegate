@@ -105,9 +105,11 @@ def test_windows_missing_credential_is_none_and_delete_says_so(windows_api):
     store = credential_store.WindowsCredentialManager()
 
     assert store.read("absent") is None
-    assert store.delete("absent") is False
+    removed_absent = store.delete("absent")
+    assert removed_absent is False
     store.write("ld-test", FAKE_SECRET)
-    assert store.delete("ld-test") is True
+    removed = store.delete("ld-test")
+    assert removed is True
     assert store.read("ld-test") is None
 
 
@@ -184,7 +186,8 @@ def test_round_trip_never_puts_the_secret_on_the_command_line(fake_run, store):
     store.write("ld-test", "fake-token_ABC-123")
 
     assert store.read("ld-test") == "fake-token_ABC-123"
-    assert store.delete("ld-test") is True
+    removed = store.delete("ld-test")
+    assert removed is True
     assert store.read("ld-test") is None
     assert all("fake-token_ABC-123" not in " ".join(call["argv"]) for call in calls)
 
