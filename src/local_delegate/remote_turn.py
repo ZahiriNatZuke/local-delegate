@@ -268,6 +268,10 @@ def _auto_public(*, remote_backend: bool) -> bool:
     """`auto` with a remote backend whose host is not private: it does not ask (review of #502)."""
     if _mode() not in ("", "auto") or not remote_backend:
         return False
+    # The backend host itself: since T15 `remote_panel_url` is "" for a paid API, which is the
+    # public host this guard is about.
+    if not config.backend_is_llamaswap():
+        return True
     url = config.remote_panel_url()
     return bool(url) and not is_private_host(_host_of(url))
 
