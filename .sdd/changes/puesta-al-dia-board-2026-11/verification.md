@@ -2,8 +2,8 @@
 
 ## Environment
 
-- Revision:
-- Relevant runtime and tool versions:
+- Revision: 24f9cfa0 (base de esta verificación; rama chore/puesta-al-dia-0-57-0, PR 742, 206 commits sobre main)
+- Relevant runtime and tool versions: Python 3.11.15 (.venv), pytest con xdist (-n 2), ruff; Windows 11
 
 ## Evidence
 
@@ -11,7 +11,109 @@
 
 | Requirement | Check performed | Result | Evidence |
 | --- | --- | --- | --- |
-| REQ-001 | TBD | TBD | TBD |
+| REQ-001 | tests/test_facts_registry.py (unittest de 15 módulos, corte por length simulado); tests de #684, #714 y #717… | pass | T3,T43; commit 8a6ff88c; test tests/test_facts_registry.py, tests/test_lint_counts_by_program.py |
+| REQ-002 | tests/test_budget_plan.py (CHANGELOG sintético de 100 secciones con max_words=40, pregunta de 5 000… | pass | T5,T86; commit ed350b9f, fff2da9e, abdb69a0; test tests/test_lint_clean_by_program.py, tests/test_budget_plan.py |
+| REQ-003 | tests nuevos (incluido tests/test_focus_heading_children.py de REQ-064: un encabezado con solo subtítulos… | pass | T7; commit c18c22cf, 23c5c0b8; test tests/test_fidelity_suite.py, tests/test_summarize_grounding.py |
+| REQ-004 | tests nuevos con los casos de #735 y #736; tests/test_extract_cross_fill.py y… | pass | T9,T86; commit 3698779b, 35959424, 6bca9e84; test tests/test_extract_placeholder_values.py, tests/test_extract_ambiguous_keys.py |
+| REQ-005 | pesado.sh uv run pytest tests/test_fidelity_suite.py; scripts/fidelity_suite.py --offline da la cifra «antes»… | skip | parcial: hecho T1,T28,T42,T43,T86 (20ce6952, 35959424, c18c22cf); pendiente: T29, Prueba en vivo completa contra el backend real con la rama instalada en el daemon |
+| REQ-006 | tests/test_fallback_detail.py y tests/test_code_role_inkling.py; suite entera con el conftest nuevo. Ramas… | skip | parcial: hecho T13,T42,T44 (fff9f778, 5f87db33); pendiente: T29, Prueba en vivo completa contra el backend real con la rama instalada en el daemon |
+| REQ-007 | tests/test_benchmark_n_cpu_moe.py (el nombre viejo funciona y avisa de que solo etiqueta);… | pass | T12; commit c0230973; test tests/test_benchmark_n_cpu_moe.py |
+| REQ-008 | tests/test_fallback_detail.py y tests/test_code_role_inkling.py; suite entera con el conftest nuevo. Ramas… | pass | T13,T88; commit 5f87db33; test tests/test_code_role_inkling.py, tests/test_fallback_detail.py |
+| REQ-009 | tests/test_fallback_detail.py y tests/test_code_role_inkling.py; suite entera con el conftest nuevo. Ramas… | skip | parcial: hecho T13,T42,T85 (37f75ab8); pendiente: T29, Prueba en vivo completa contra el backend real con la rama instalada en el daemon |
+| REQ-010 | rama local de integración instalada con bash ~/.claude/scripts/pesado.sh uv tool install --force ., un solo… | skip | parcial: hecho T42,T43 (fff2da9e, 6bca9e84, c18c22cf); pendiente: T29,T47, Prueba en vivo completa contra el backend real con la rama instalada en el daemon |
+| REQ-011 | tests nuevos (un inflight.json roto no se toma por vacío: server.py ~397-431, _read_inflight_data e… | pass | T11,T86; commit 5a0e674c, 08d339fd; test tests/test_mcp_input_defects.py, tests/test_state_and_cost_defects.py |
+| REQ-012 | tests/test_state_and_cost_defects.py (contrato nuevo de json_state que no rompe a quien lo llama hoy: una… | pass | T4,T11,T86,T88; commit bc925ed1, fff9f778, 5a0e674c; test tests/test_state_and_cost_defects.py, tests/test_fallback_detail_sanitize.py |
+| REQ-013 | tests nuevos; tests/test_no_env_proxy.py recorre src/ y falla ante cualquier httpx2.Client, AsyncClient, get… | pass | T8; commit f4225436, 7bae4738; test tests/test_cli_output_encoding.py, tests/test_completion_posix.py |
+| REQ-014 | tests nuevos; tests/test_no_env_proxy.py recorre src/ y falla ante cualquier httpx2.Client, AsyncClient, get… | pass | T8,T11,T87; commit 08d339fd, 7bae4738; test tests/test_boilerplate_output.py, tests/test_mcp_input_defects.py |
+| REQ-015 | tests nuevos; install real en esta PC y comparación de ~/.claude.json antes y después; tests de instalación… | pass | T6,T87,T88; commit 9ea32f90; test tests/test_install_state.py, tests/test_installer_defects.py |
+| REQ-016 | tests nuevos y tests/test_web_auth.py intacto; el panel abre en local y por la tailnet (https://*.ts.net) en… | pass | T10,T87,T88; commit ce763fad; test tests/test_mod_static.py, tests/test_panel_hooks_mod_defects.py |
+| REQ-017 | tests nuevos y tests/test_web_auth.py intacto; el panel abre en local y por la tailnet (https://*.ts.net) en… | pass | T10,T87; commit 0d08242e, ce763fad; test tests/test_mod_static.py, tests/test_panel_hooks_mod_defects.py |
+| REQ-018 | tests/test_ci_gate.py y los cinco de precios; bash ~/.claude/scripts/pesado.sh uv build --sdist (y la rueda)… | pass | T2,T88; commit d16cd9ee; test tests/test_ci_gate.py, tests/test_dashboard_cost.py |
+| REQ-019 | tests nuevos y tests/test_agents.py; install --agents real en un HOME simulado sin tocar agentes no elegidos | pass | T24,T46; commit 9f106732; test tests/test_agents.py, tests/test_doctor_retired_names.py |
+| REQ-020 | tests nuevos; install real en esta PC y comparación de ~/.claude.json antes y después; tests de instalación… | pass | T6,T88; commit 9ea32f90; test tests/test_install_state.py, tests/test_installer_defects.py |
+| REQ-021 | tests/test_cli_tool_commands.py; codex exec con !local-delegate summarize en T29 | pass | T14,T44,T87; commit 4b6e1593; test tests/test_cli_tool_commands.py, tests/test_completion_posix.py |
+| REQ-022 | tests nuevos; prueba en Claude Code en T29 (el aviso llega al hilo principal); si el registro necesita… | pass | T22,T46,T92; commit e000c8a2, 154b4d0e; test tests/test_subagent_stop_notice.py, tests/test_hook_entry.py |
+| REQ-023 | tests nuevos; prueba en Claude Code en T29 (el aviso llega al hilo principal); si el registro necesita… | pass | T22,T92; commit 93739bd0, 6c5e94b7, 6e4fa10b; test tests/test_shell_hook_dump_hint.py |
+| REQ-024 | tests nuevos; prueba en Claude Code en T29 (el aviso llega al hilo principal); si el registro necesita… | pass | T22; commit 154b4d0e; test tests/test_hook_entry.py, tests/test_plugin_package.py |
+| REQ-025 | tests nuevos y tests/test_agents.py; install --agents real en un HOME simulado sin tocar agentes no elegidos | pass | T24,T92; commit 56ee3193, 9f106732; test tests/test_agents.py, tests/test_install_english.py |
+| REQ-026 | tests nuevos y tests/test_agents.py; install --agents real en un HOME simulado sin tocar agentes no elegidos | pass | T24; commit 9f106732; test tests/test_agents.py, tests/test_doctor_retired_names.py |
+| REQ-027 | tests/test_switch.py; off y on reales en esta PC con Claude Code, Codex y opencode, comparando la config… | pass | T25,T92; commit 09798b55, 36411b1f, 59a72198; test tests/test_f1_conformance.py, tests/test_switch.py |
+| REQ-028 | tests/test_turn_fairness.py (ninguna llamada pasa el tope de 2 adelantos seguidos y 30 s extra; adelanto con… | pass | T26,T46,T92; commit f66c9a31, 75cd9031; test tests/test_turn_fairness.py |
+| REQ-029 | tests/test_paid_backend.py con servidor simulado (429, 402, usage.cost, backend que no es llama-swap: ni… | pass | T15,T45,T91; commit 08c66301, 62fb194c, 21e1ea0e; test tests/test_backend_key_host.py, tests/test_install_provider.py |
+| REQ-030 | tests/test_credential_store.py (almacén simulado en los tres SO); en esta PC, escritura y lectura real en el… | pass | T16,T84; commit 1c8b96a8, 47636dd0; test tests/test_completion_posix.py, tests/test_completion_powershell.py |
+| REQ-031 | tests nuevos (servidor simulado a 250 ms); install --provider custom --dry-run real | pass | T19,T91; commit 08c66301, b3be553f, b3c120a9; test tests/test_backend_key_host.py, tests/test_setup_local.py |
+| REQ-032 | tests/test_backend_kind_panel.py; capturas del panel en claro y oscuro con backend local y simulado | pass | T17; commit bf7237e8; test tests/test_backend_kind_panel.py, tests/test_metrics.py |
+| REQ-033 | tests nuevos (servidor simulado a 250 ms); install --provider custom --dry-run real | pass | T19; commit 818a8778; test tests/test_hook_probe_timeout.py, tests/test_install_provider.py |
+| REQ-034 | tests/test_service.py con runner simulado para macOS y Linux; en esta PC service install, status y uninstall… | pass | T18; commit 0fbdf2d5; test tests/test_service.py |
+| REQ-035 | tests/test_setup_local.py (detección simulada, hash erróneo que se rechaza, reanudación); setup --detect real… | pass | T21,T89,T90,T91; commit b3be553f, b3c120a9, c5fc7347; test tests/test_backend_key_host.py, tests/test_setup_local.py |
+| REQ-036 | tests/test_setup_serve.py (generación de script, cloud-init y unidad; emparejamiento con servidor simulado;… | pass | T23,T45,T91; commit b3be553f, ee95e443, b3c120a9; test tests/test_backend_key_host.py, tests/test_setup_local.py |
+| REQ-037 | revisión; scripts/sync_wiki.py --check si existe; los comandos citados existen en local-delegate --help | pass | T28; commit 20ce6952; sin test automático: comprobación documental o por comando de la verificación de la tarea |
+| REQ-038 | tests/test_desktop_config.py con HOME simulado de macOS | pass | T27,T45; commit 25b94d5a, 0b9fc800; test tests/test_install_desktop.py, tests/test_desktop_config.py |
+| REQ-039 | tests/test_check_bilingual_docs.py; el check falla si cambia una sola versión de una página; el job nuevo de… | skip | parcial: hecho T30,T33 (99da7b2f, d99edb6d, 465aec9e); pendiente: T34, README en los dos idiomas con selector |
+| REQ-040 | revisión; el GIF se graba en local (Playwright sobre el panel, sin servicios de pago); docs/assets/demo.gif… | skip | pendiente: T32, README y sitio: frase de la propuesta, GIF de 30 s grabado en local y cifras con su método |
+| REQ-041 | tests/test_plugin_manifest.py; ningún correo ni dato personal en docs/launch/; docs/launch/ y docs/assets/… | skip | pendiente: T31,T82, Metadatos del plugin para los marketplaces y borradores de Cline, Sponsors, Polar,… |
+| REQ-042 | tests/test_plugin_manifest.py; ningún correo ni dato personal en docs/launch/; docs/launch/ y docs/assets/… | skip | pendiente: T31,T82, Metadatos del plugin para los marketplaces y borradores de Cline, Sponsors, Polar,… |
+| REQ-043 | tests/test_plugin_manifest.py; ningún correo ni dato personal en docs/launch/; docs/launch/ y docs/assets/… | skip | pendiente: T31, Metadatos del plugin para los marketplaces y borradores de Cline, Sponsors, Polar,… |
+| REQ-044 | tests/test_plugin_manifest.py; ningún correo ni dato personal en docs/launch/; docs/launch/ y docs/assets/… | skip | pendiente: T31,T82, Metadatos del plugin para los marketplaces y borradores de Cline, Sponsors, Polar,… |
+| REQ-045 | tests/test_foreign_instructions_flag.py (solo booleano, sin texto ni rutas); tests/test_usage_row_version.py… | pass | T20; commit e25dd94c; test tests/test_control_measurement.py, tests/test_foreign_instructions_flag.py |
+| REQ-046 | tests/test_foreign_instructions_flag.py (solo booleano, sin texto ni rutas); tests/test_usage_row_version.py… | pass | T20; commit e25dd94c; test tests/test_control_measurement.py, tests/test_foreign_instructions_flag.py |
+| REQ-047 | tests/test_measure_cooldown_version.py (una fila del log de uso y una de cooldown-events.jsonl escritas por… | pass | T48; commit a05c1139, a648c209; test tests/test_measure_cooldown_version.py |
+| REQ-048 | gh issue list --state open sin #733–#739; en el Project 3 no queda en «Por hacer» ninguna tarjeta resuelta;… | skip | pendiente: T40, Project 3 e issues: tarjetas resueltas a «Hecho» (también las de deuda ya arregladas y la… |
+| REQ-049 | personal-harness sdd list sin carpetas sueltas; las 11 citas siguen llevando a un fichero que existe | pass | T35; commit 8418b3b9; sin test automático: comprobación documental o por comando de la verificación de la tarea |
+| REQ-050 | grep 0.56 sin restos donde debía cambiar; scripts/check_local.py en verde; huellas y capturas regeneradas; va… | skip | pendiente: T36,T37,T38,T39, CHANGELOG, subida a 0.57.0 con bump_version.py y versión en README y docs/wiki/ |
+| REQ-051 | grep 0.56 sin restos donde debía cambiar; scripts/check_local.py en verde; huellas y capturas regeneradas; va… | skip | pendiente: T36,T39, CHANGELOG, subida a 0.57.0 con bump_version.py y versión en README y docs/wiki/ |
+| REQ-052 | revisión; cada punto dice qué hacer, dónde y qué desbloquea; la lista lleva SOLO: alta de GitHub Sponsors y… | skip | pendiente: T41, Lista «Para Yohan» con pasos concretos |
+| REQ-053 | tras sus arreglos, el workflow typecheck sobre ellos y su recuento comparado con la línea base de T70; nivel… | skip | pendiente: T37, Revisión final adversarial y de seguridad del diff completo, antes del CHANGELOG |
+| REQ-054 | tests/test_state_and_cost_defects.py (contrato nuevo de json_state que no rompe a quien lo llama hoy: una… | pass | T4,T20,T48; commit ced852a8, a05c1139, a648c209; test tests/test_backend_params_log.py, tests/test_request_body_compat.py |
+| REQ-055 | cada test falla antes con el defecto reproducido o se documenta «no reproducido»; pesado.sh uv run pytest… | pass | T49; commit b2e8afe8; test tests/test_fake_llamaswap.py |
+| REQ-056 | cada test falla antes con el defecto reproducido o se documenta «no reproducido»; pesado.sh uv run pytest… | pass | T49; commit fca45429, b2e8afe8; test tests/test_desktop_bridge.py, tests/test_fake_llamaswap.py |
+| REQ-057 | cada test falla antes con el defecto reproducido o se documenta «no reproducido»; pesado.sh uv run pytest… | pass | T49; commit fca45429; test tests/test_desktop_bridge.py |
+| REQ-058 | tests con un pwsh simulado; scripts/ci_gate.py y tests/test_ci_gate.py intactos; el cambio de ci.yml pasa… | pass | T50; commit fd058dad; test tests/test_completion_powershell.py |
+| REQ-059 | gh issue list --state open sin #733–#739; en el Project 3 no queda en «Por hacer» ninguna tarjeta resuelta;… | skip | pendiente: T40, Project 3 e issues: tarjetas resueltas a «Hecho» (también las de deuda ya arregladas y la… |
+| REQ-060 | tests/test_no_bare_executables.py (recorre el código); tests de update, install, sysinfo y benchmark… | pass | T51; commit c5a5b19c; test tests/test_install_opencode.py, tests/test_no_bare_executables.py |
+| REQ-061 | tests/test_path_rules_cache.py; los tests de reglas de rutas existentes intactos; micro-medida antes y… | pass | T52; commit 8a136ce5, 85534578, bd532541; test tests/test_path_rules_cache.py |
+| REQ-062 | tests/test_config_warnings.py; tests/test_env_empty*.py (variables vacías) intactos; doctor real en esta PC… | pass | T53; commit 9189906e, 4b4fb4c7; test tests/test_doctor.py, tests/test_doctor_english.py |
+| REQ-063 | tests/test_config_warnings.py; tests/test_env_empty*.py (variables vacías) intactos; doctor real en esta PC… | pass | T53; commit 4b4fb4c7; test tests/test_checks.py, tests/test_config_warnings.py |
+| REQ-064 | tests nuevos (incluido tests/test_focus_heading_children.py de REQ-064: un encabezado con solo subtítulos… | pass | T7,T43; commit 23c5c0b8; test tests/test_fidelity_suite.py, tests/test_focus_heading_children.py |
+| REQ-065 | los dos tests nuevos; python scripts/build_mod.py y tests/test_mod_static.py en verde; corpus de… | pass | T55; commit f9d5c7c1; test tests/test_mod_record_lost.py, tests/test_mod_static.py |
+| REQ-066 | los dos tests nuevos; python scripts/build_mod.py y tests/test_mod_static.py en verde; corpus de… | pass | T55; commit f9d5c7c1; test tests/test_mod_record_lost.py, tests/test_mod_static.py |
+| REQ-067 | tests/test_caller_kind_mod.py (log sintético mixto: mismas columnas y mismos precios que con el prefijo);… | pass | T56; commit c8a875ff; test tests/test_caller_kind_mod.py |
+| REQ-068 | tests/test_hook_telemetry_rotation.py (un mes fuera del intervalo no se abre); tests de telemetría y del… | pass | T57; commit 20d01dd1, 5129ba0d; test tests/test_hook_step_aside.py, tests/test_switch.py |
+| REQ-069 | tests/test_hook_telemetry_rotation.py (un mes fuera del intervalo no se abre); tests de telemetría y del… | pass | T57; commit 5129ba0d; test tests/hook_telemetry_view.py, tests/test_backend_breaker.py |
+| REQ-070 | tests/test_doctor_mac_audit.py con Llavero y runner simulados y con la forma real del fichero clients.jsonl… | pass | T58; commit 927436a9; test tests/test_checks.py, tests/test_doctor.py |
+| REQ-071 | tests/test_doctor_mac_audit.py con Llavero y runner simulados y con la forma real del fichero clients.jsonl… | pass | T58; commit 927436a9; test tests/test_checks.py, tests/test_doctor.py |
+| REQ-072 | tests/test_doctor_mac_audit.py con Llavero y runner simulados y con la forma real del fichero clients.jsonl… | pass | T58; commit d71357fc, 927436a9; test tests/test_doctor_mac_audit.py, tests/test_checks.py |
+| REQ-073 | tests/test_doctor_mac_audit.py con Llavero y runner simulados y con la forma real del fichero clients.jsonl… | pass | T58; commit 927436a9; test tests/test_checks.py, tests/test_doctor.py |
+| REQ-074 | tests/test_auto_test_window.py; tests/test_test_windows*.py y los de atribución intactos; log temporal… | pass | T59; commit 1d959678; test tests/test_auto_test_window.py |
+| REQ-075 | tests/test_auto_test_window.py; tests/test_test_windows*.py y los de atribución intactos; log temporal… | pass | T59; commit 1d959678; test tests/test_auto_test_window.py |
+| REQ-076 | el catálogo incluye también los textos de la tabla de ofrecidas, aceptadas y rechazadas de T69;… | pass | T60; commit f6183926, d4943f6e; test tests/test_measure_adoption_i18n.py |
+| REQ-077 | review: cada paso es un comando o una acción concreta, sin secretos ni rutas privadas, y cita la tarjeta por… | skip | parcial: hecho T61 (1aed8d0f); pendiente: T41, Lista «Para Yohan» con pasos concretos |
+| REQ-078 | revisor standard de solo lectura: cada REQ-055 a REQ-079 con su evidencia (REQ-059 y REQ-079 los cierra T40);… | skip | pendiente: T62, Revisión de resultado del bloque «deuda del Backlog» (T49 a T61) |
+| REQ-079 | gh issue list --state open sin #733–#739; en el Project 3 no queda en «Por hacer» ninguna tarjeta resuelta;… | skip | pendiente: T40, Project 3 e issues: tarjetas resueltas a «Hecho» (también las de deuda ya arregladas y la… |
+| REQ-080 | tests del mod; capturas en claro y oscuro de Desktop en T78 | skip | parcial: hecho T63 (04802427); pendiente: T79, Revisión de resultado del bloque «funciones del Backlog» |
+| REQ-081 | tests del mod; capturas en claro y oscuro de Desktop en T78 | skip | parcial: hecho T63 (04802427); pendiente: T78, Prueba en vivo de las funciones del Backlog con el daemon y test-window |
+| REQ-082 | tests/test_verifier_lab.py sin backend; corrida real en T78 | skip | parcial: hecho T64 (5e0251d5); pendiente: T78, Prueba en vivo de las funciones del Backlog con el daemon y test-window |
+| REQ-083 | tests/test_citations.py; batería de fidelidad sin peores cifras; tests de grounding intactos | skip | parcial: hecho T65 (c2ab103c, be4ffd94); pendiente: T80, Páginas de la wiki de las funciones nuevas, en los dos idiomas |
+| REQ-084 | tests/test_citations.py; batería de fidelidad sin peores cifras; tests de grounding intactos | pass | T65; commit be4ffd94; test tests/test_citations.py |
+| REQ-085 | --dry-run con el coste estimado; la corrida va a T81 | pass | T66,T81; commit 31c127de; test tests/test_adoption_experiment.py |
+| REQ-086 | tests/test_jobs.py (espera corta, caducidad, cancelar, una fila por trabajo); un test que cuente por programa… | skip | parcial: hecho T67 (91ed6321); pendiente: T80, Páginas de la wiki de las funciones nuevas, en los dos idiomas |
+| REQ-087 | tests/test_jobs.py (espera corta, caducidad, cancelar, una fila por trabajo); un test que cuente por programa… | pass | T67; commit 91ed6321; test tests/test_agents.py, tests/test_jobs.py |
+| REQ-088 | tests/test_transcript_digest.py con transcripts sintéticos de Claude Code y Codex; laboratorio en T78 | skip | parcial: hecho T68 (f63937eb); pendiente: T80, Páginas de la wiki de las funciones nuevas, en los dos idiomas |
+| REQ-089 | tests/test_transcript_digest.py con transcripts sintéticos de Claude Code y Codex; laboratorio en T78 | skip | parcial: hecho T68 (f63937eb); pendiente: T78, Prueba en vivo de las funciones del Backlog con el daemon y test-window |
+| REQ-090 | gh issue list --state open sin #733–#739; en el Project 3 no queda en «Por hacer» ninguna tarjeta resuelta;… | skip | pendiente: T40, Project 3 e issues: tarjetas resueltas a «Hecho» (también las de deuda ya arregladas y la… |
+| REQ-091 | tests/test_measure_adoption.py con eventos sintéticos de cada vía | pass | T69; commit bce109b5; test tests/test_measure_adoption.py |
+| REQ-092 | bash ~/.claude/scripts/pesado.sh uvx basedpyright@1.40.2 src/ con recuento y versión en la evidencia y sin… | skip | parcial: hecho T70 (46b0e7d7, c8f6a6b7, 8f0d3b77); pendiente: T79, Revisión de resultado del bloque «funciones del Backlog» |
+| REQ-093 | criterio escrito antes; hoja ciega; corridas reales en T78; veredicto | skip | parcial: hecho T71 (beb0b82c); pendiente: T78, Prueba en vivo de las funciones del Backlog con el daemon y test-window |
+| REQ-094 | tests/test_remote_gpu_poc.py contra un servidor simulado; pasos en T81 | pass | T72,T81; commit d9d853b0; test tests/test_remote_gpu_poc.py |
+| REQ-095 | tests/test_structured_prefilter.py; prueba en vivo con el caso de #473 en T78 | skip | parcial: hecho T73 (d8807cca); pendiente: T78,T80, Prueba en vivo de las funciones del Backlog con el daemon y test-window |
+| REQ-096 | tests/test_structured_prefilter.py; prueba en vivo con el caso de #473 en T78 | pass | T73; commit d8807cca; test tests/test_structured_prefilter.py |
+| REQ-097 | tests/test_measure_coalescible.py; cifra real anotada en verification.md | pass | T74; commit bd236923; test tests/test_measure_mergeable.py |
+| REQ-098 | tests/test_coalesce.py (cancelación con otro esperando, fallo a todos, sin doble ahorro); si la decisión lo… | pass | T75; commit f3654be7; test tests/test_coalesce.py, tests/test_metrics.py |
+| REQ-099 | tests/test_subagent_nudge.py; comprobar updatedInput en la versión instalada; sesión real en T78 | skip | parcial: hecho T76 (d7272ef3); pendiente: T78,T80, Prueba en vivo de las funciones del Backlog con el daemon y test-window |
+| REQ-100 | tests/test_subagent_nudge.py; comprobar updatedInput en la versión instalada; sesión real en T78 | pass | T76; commit d7272ef3; test tests/test_hook_entry.py, tests/test_install.py |
+| REQ-101 | veredicto con datos; las descargas y corridas las hace la sesión principal en T78 | skip | parcial: hecho T77 (6855f2da); pendiente: T78,T79, Prueba en vivo de las funciones del Backlog con el daemon y test-window |
+| REQ-102 | test con una config de llama-swap donde un modelo sirve a vision (y otro caso con un modelo en dos roles): la… | skip | pendiente: T93, Panel: un modelo que sirve a un rol (p. ej. vision) se muestra con ese rol, nunca «sin… |
+| REQ-103 | con nombres de modelo largos, varias tools en curso y llamadas troceadas, la fila de la cola (tool, modelo,… | skip | pendiente: T94, Panel: ajuste visual de la cola de delegaciones y casos borde de ancho |
 
 ## Commands
 
@@ -20,18 +122,24 @@ Without a declaration, list what was run. Never invent a command. -->
 
 | Command | Run | Result | Evidence |
 | --- | --- | --- | --- |
-| TBD | TBD | TBD | TBD |
+| `bash ~/.claude/scripts/pesado.sh .venv/Scripts/python.exe -m pytest -q -p no:cacheprovider -n 2` | 2026-11-30, hora de Uruguay, con `-x` y tope `timeout 300` | incompleto | la corrida de cierre se cortó a los 300 s sin terminar; antes del corte apareció una `F` que no se identificó (con `-x` para al primer fallo). La suite completa NO se dio por verde en esta pasada; la evidencia de pass de cada REQ es el commit de la rama y sus tests citados, y el CI del PR |
+| `.venv/Scripts/python.exe -m ruff check .` | 2026-11-30, hora de Uruguay | pass | `All checks passed!` |
+| `gh pr checks 742` | 2026-11-30, hora de Uruguay | parcial | pass: GitGuardian, Socket (2), audit, cli-python-matrix 3.11 a 3.14, install-smoke, perf, plugin macOS y Ubuntu, secrets, typecheck; pending al leerlo: Analyze (python), ci-gate, lint, matriz 3.15, plugin Windows, test en tres sistemas, test-lang-es |
+| `personal-harness sdd check puesta-al-dia-board-2026-11` | 2026-11-30, hora de Uruguay | ok con avisos | sin errores; avisos `tasks-open` de las tareas abiertas (ver filas skip) |
 
 ## Quality checks
 
-- [ ] Project-native tests pass.
-- [ ] Lint, formatting, type checking, and build checks pass where applicable.
-- [ ] Secret scanning passes.
+- [ ] Project-native tests pass: suite completa sin cerrar en esta pasada (ver Commands); depende del CI del PR.
+- [x] Lint y typecheck: ruff pass y workflow typecheck pass en el PR; formato y build sin ejecutar aquí.
+- [x] Secret scanning passes: GitGuardian y job secrets en pass en el PR.
 - [ ] No unrelated changes are present.
 
 ## Deviations and residual risk
 
-- Record skipped checks, known limitations, and why the evidence is still sufficient or not.
+- Quedan 34 filas en skip: REQ de tareas abiertas (T29, T31, T32, T34, T36 a T41, T47, T62, T78 a T82, T93, T94), por prueba en vivo, docs, versión y release que se hacen al final; las filas «parcial» tienen ya su parte hecha con commit.
+- Las filas pass citan el commit de la rama y los tests de ese commit (comprobados con git ls-files); los REQ de documentación no tienen test automático y lo dicen.
+- La suite completa y la corrida de CI del último HEAD no estaban cerradas al escribir esto: no declarar la rama verde sin ellas.
+- Los hashes de los cierres de revisión de los bloques nube y producto apuntan a ramas wt/* borradas; en cada fila se añadió su equivalente en esta rama (por cherry-pick).
 
 ## T2: historial de los dos tests intermitentes (REQ-018)
 
