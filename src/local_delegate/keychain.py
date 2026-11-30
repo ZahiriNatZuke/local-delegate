@@ -130,18 +130,21 @@ def credential(environment: str | None, service: str) -> tuple[str, str | None]:
 #
 # Antes había UNA entrada (`local-delegate-remote`) para cualquier backend: tras `setup --join` a un
 # servidor propio, `install --provider openrouter` reutilizaba esa clave y `auth_headers` la mandaba
-# a OpenRouter. Ahora cada clave vive en un servicio que lleva el origen normalizado del backend
-# (`local-delegate-remote@https://host:443`): el nombre del servicio ES el vínculo, así que no hay
-# dos escrituras que puedan quedar a medias, y la clave de un host no se lee nunca para otro.
+# a OpenRouter. Ahora `install --provider` y `setup --join` guardan cada clave en un servicio que
+# lleva el origen normalizado del backend (`local-delegate-remote@https://host:443`): el nombre del
+# servicio ES el vínculo, y la clave de un host no se lee nunca para otro.
 #
-# Migración de la entrada vieja sin host (decidida en T91): la primera vez que el MCP necesita la
-# clave para su `BASE_URL` y solo existe la vieja, se ADOPTA para ese host (se copia a su servicio y
-# se borra la vieja), porque es la configuración con la que el usuario la usaba. `install --provider`
-# y `setup --join` hacia un host nuevo, en cambio, NO la reutilizan (no se sabe de qué host era):
-# piden la clave del host nuevo y RETIRAN la vieja a `local-delegate-remote-unbound`, que nada lee,
-# para que ningún cambio posterior de `BASE_URL` la adopte para un host que no es el suyo.
+# Migración de la entrada vieja sin host (decidida en T91): la primera vez que el MCP la necesita
+# para su `BASE_URL`, se ATA a ese host escribiendo su origen en `local-delegate-remote-host` (no es
+# secreto). La entrada vieja no se mueve ni se copia: la wiki de la Mac la lee y la rota con
+# `security … -s local-delegate-remote`, y eso tiene que seguir valiendo. Desde entonces solo se
+# manda a ese origen; con otro `BASE_URL` no se envía y se avisa. `install --provider` y
+# `setup --join` no la reutilizan nunca; si sigue sin host (nadie la ató), la apartan a
+# `local-delegate-remote-unbound`, que nada lee, porque no se sabe de qué host era.
 
-#: Donde queda la entrada vieja sin host tras un `install --provider`/`setup --join` a otro host.
+#: Origen al que quedó atada la entrada vieja `API_KEY_SERVICE` (no es un secreto).
+API_KEY_HOST_SERVICE = "local-delegate-remote-host"
+#: Donde queda la entrada vieja sin host tras un `install --provider`/`setup --join`.
 UNBOUND_API_KEY_SERVICE = "local-delegate-remote-unbound"
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -189,72 +192,102 @@ def _store():
     return importlib.import_module(f"{__package__}.credential_store")
 
 
-def _adopt_unbound(service: str, value: str, bound: str) -> None:
-    """Copia la entrada vieja sin host al servicio de `bound` y borra la vieja. Sin excepciones."""
+def _bind_legacy(bound: str) -> None:
+    """Ata la entrada vieja a `bound` escribiendo su origen. Sin excepciones."""
     store = _store()
     try:
-        store.write(service, value)
-        forget(service)
-        if store.read(service) == value:
-            store.delete(API_KEY_SERVICE)
-            forget(API_KEY_SERVICE)
+        store.write(API_KEY_HOST_SERVICE, bound)
     except (store.CredentialStoreError, OSError):
         return
+    forget(API_KEY_HOST_SERVICE)
     _warn_once("mcp.keychain.key_adopted", url=bound)
+
+
+def _legacy_for(bound: str, *, bind: bool) -> str | None:
+    """La entrada vieja si vale para `bound` (atada a él, o sin atar y `bind` la ata)."""
+    legacy = read(API_KEY_SERVICE)
+    if not legacy:
+        return None
+    host = read(API_KEY_HOST_SERVICE)
+    if host == bound:
+        return legacy
+    if host is None:
+        if bind:
+            _bind_legacy(bound)
+        return legacy
+    return None
 
 
 def backend_credential(environment: str | None, base_url: str | None) -> tuple[str, str | None]:
     """`(clave, fuente)` del backend en `base_url`: el entorno y, si falta, la clave de ESE host.
 
     La variable del entorno la pone la entrada del cliente para su propio backend, así que manda.
-    Del almacén solo sale la clave atada al origen de `base_url`; la vieja sin host se adopta para
-    él (ver arriba). Una URL que no es http(s) no recibe ninguna clave del almacén.
+    Del almacén solo sale la clave atada al origen de `base_url`: la suya o la vieja si está atada
+    a él (o sin atar: se ata ahora). Una URL que no es http(s) no recibe ninguna clave del almacén.
     """
     value = usable(environment)
     if value:
         return value, SOURCE_ENVIRONMENT
-    service = api_key_service(base_url)
-    if service is None:
+    bound = origin(base_url)
+    if bound is None:
         return "", None
-    stored = read(service)
+    stored = read(f"{API_KEY_SERVICE}@{bound}")
     if stored:
         return stored, SOURCE_KEYCHAIN
-    legacy = read(API_KEY_SERVICE)
+    legacy = _legacy_for(bound, bind=True)
     if legacy:
-        _adopt_unbound(service, legacy, origin(base_url) or "")
         return legacy, SOURCE_KEYCHAIN
-    if read(UNBOUND_API_KEY_SERVICE):
-        _warn_once("mcp.keychain.key_other_host", url=origin(base_url))
+    if read(API_KEY_SERVICE) or read(UNBOUND_API_KEY_SERVICE):
+        _warn_once("mcp.keychain.key_other_host", url=bound)
     return "", None
+
+
+def bound_key(base_url: str | None) -> str | None:
+    """La clave guardada que YA está atada al host de `base_url` (nunca una sin atar), o `None`.
+
+    Es la que `install --provider` puede reutilizar sin preguntar.
+    """
+    bound = origin(base_url)
+    if bound is None:
+        return None
+    stored = read(f"{API_KEY_SERVICE}@{bound}")
+    if stored:
+        return stored
+    if read(API_KEY_HOST_SERVICE) == bound:
+        return read(API_KEY_SERVICE)
+    return None
 
 
 def stored_backend_service(base_url: str | None) -> str | None:
     """Sin escribir nada: el servicio que daría la clave de `base_url` (el suyo o el viejo)."""
-    service = api_key_service(base_url)
-    if service is None:
+    bound = origin(base_url)
+    if bound is None:
         return None
+    service = f"{API_KEY_SERVICE}@{bound}"
     if read(service):
         return service
-    if read(API_KEY_SERVICE):
+    if _legacy_for(bound, bind=False):
         return API_KEY_SERVICE
     return None
 
 
 def retire_unbound_key(store=None) -> bool:
-    """Aparta la entrada vieja sin host a `UNBOUND_API_KEY_SERVICE`. True si había una.
+    """Aparta la entrada vieja SIN host a `UNBOUND_API_KEY_SERVICE`. True si había una.
 
-    La llaman `install --provider` y `setup --join` tras guardar la clave de un host nuevo: la
-    vieja no se sabe de qué host es, así que no puede quedar donde el MCP la adoptaría. Solo se
-    borra si la copia apartada se lee igual; si el almacén falla, se borra igualmente (el riesgo
-    de mandarla a otro host pesa más que perderla: `setup --join` la vuelve a pedir).
+    La llaman `install --provider` y `setup --join` tras guardar la clave de un host: la vieja sin
+    atar no se sabe de qué host es, así que no puede quedar donde el MCP la ataría al `BASE_URL`
+    nuevo. Una vieja ya atada a otro host se deja (solo se manda a ese host). Si el almacén falla
+    al copiarla, se borra igualmente: el riesgo de mandarla a otro host pesa más que perderla, y
+    `setup --join` la vuelve a pedir.
     """
     errors = (_store().CredentialStoreError, OSError)
     store = store or _store()
     try:
         legacy = store.read(API_KEY_SERVICE)
+        bound = store.read(API_KEY_HOST_SERVICE)
     except errors:
         return False
-    if not legacy:
+    if not legacy or bound:
         return False
     try:
         store.write(UNBOUND_API_KEY_SERVICE, legacy)

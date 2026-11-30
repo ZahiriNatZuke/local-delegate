@@ -136,7 +136,7 @@ def _provider_key(profile, dry_run: bool) -> tuple[str | None, int]:
     """
     from . import keychain
 
-    if keychain.read(keychain.api_key_service(profile.base_url)):
+    if keychain.bound_key(profile.base_url):
         print(t("install.provider.key_in_store"))
         return None, 0
     if keychain.read(keychain.API_KEY_SERVICE):
@@ -191,7 +191,7 @@ def _apply_provider(args: argparse.Namespace, opts, dry_run: bool):
     else:
         from . import keychain
 
-        known = key or keychain.read(keychain.api_key_service(profile.base_url)) or ""
+        known = key or keychain.bound_key(profile.base_url) or ""
         ids = providers.catalog_ids(profile.base_url, known)
         if ids is None:
             print(t("install.provider.catalog_unreadable", provider=profile.name))

@@ -88,13 +88,44 @@ def test_old_key_without_host_is_adopted_for_the_configured_host_once(
 
     _use(monkeypatch, JOIN_URL)
     assert config.auth_headers() == {"Authorization": f"Bearer {JOIN_KEY}"}
-    # Adoptada: ahora vive en el servicio de su host y la vieja ya no existe.
-    assert credential_store_memory.values == {keychain.api_key_service(JOIN_URL): JOIN_KEY}
+    # Atada: la entrada vieja se queda donde la wiki de la Mac la lee, con su origen al lado.
+    assert credential_store_memory.values == {
+        keychain.API_KEY_SERVICE: JOIN_KEY,
+        keychain.API_KEY_HOST_SERVICE: "https://gpu.example.net:443",
+    }
     assert "gpu.example.net" in capsys.readouterr().err
 
     # Otro host ya no la adopta: no hay nada para él.
     _use(monkeypatch, OPENROUTER_URL)
     assert config.auth_headers() == {}
+
+
+def test_rotating_the_old_entry_by_hand_keeps_working_for_its_host(
+    monkeypatch, credential_store_memory
+):
+    """The Mac wiki rotates the key with `security add-generic-password -U -s local-delegate-remote`."""
+    credential_store_memory.values[keychain.API_KEY_SERVICE] = JOIN_KEY
+    _use(monkeypatch, JOIN_URL)
+    assert config.auth_headers() == {"Authorization": f"Bearer {JOIN_KEY}"}
+
+    credential_store_memory.values[keychain.API_KEY_SERVICE] = "rotated-key-not-real"
+    _use(monkeypatch, JOIN_URL)
+
+    assert config.auth_headers() == {"Authorization": "Bearer rotated-key-not-real"}
+
+
+def test_install_provider_keeps_an_old_entry_bound_to_another_host(
+    home, monkeypatch, credential_store_memory
+):
+    credential_store_memory.values[keychain.API_KEY_SERVICE] = JOIN_KEY
+    credential_store_memory.values[keychain.API_KEY_HOST_SERVICE] = keychain.origin(JOIN_URL)
+    sent: list = []
+
+    assert _provider_install(home, monkeypatch, PROVIDER_KEY, sent) == 0
+
+    assert credential_store_memory.values[keychain.API_KEY_SERVICE] == JOIN_KEY
+    assert keychain.UNBOUND_API_KEY_SERVICE not in credential_store_memory.values
+    assert sent == [(OPENROUTER_URL, PROVIDER_KEY)]
 
 
 def test_retired_key_is_not_sent_and_a_warning_says_why(
