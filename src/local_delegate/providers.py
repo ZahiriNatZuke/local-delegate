@@ -56,6 +56,9 @@ class Profile:
 # lists `qwen3.6-35b-a3b` as "Text, Code, Vision": so `vision` is Qwen3.6 as decided. Scaleway has
 # no Gemma 3 4B (its only Gemma 3 is the 27B, end of life on 2026-08-01), so its `mechanical` is the
 # smallest Gemma it serves, Gemma 4 26B A4B, the same model as `long`.
+# Decision 7 puts `code` on Inkling 2 Mini where the provider has it (as the local `code` role since
+# 0.56.0): OpenRouter's `GET /models` lists `thinkingmachines/inkling-2-mini` (checked on
+# 2026-11-30, T92); Scaleway's page does not, so its `code` stays on Qwen3.6.
 PROFILES: dict[str, Profile] = {
     "openrouter": Profile(
         name="openrouter",
@@ -63,7 +66,7 @@ PROFILES: dict[str, Profile] = {
         models={
             "mechanical": "google/gemma-3-4b-it",
             "long": "google/gemma-4-26b-a4b-it",
-            "code": "qwen/qwen3.6-35b-a3b",
+            "code": "thinkingmachines/inkling-2-mini",
             "vision": "qwen/qwen3.6-35b-a3b",
         },
         privacy=PRIVACY_ZERO_RETENTION,

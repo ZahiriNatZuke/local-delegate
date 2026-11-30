@@ -57,7 +57,8 @@ def test_openrouter_profile_writes_url_and_one_model_per_role(home, monkeypatch,
     assert env["LOCAL_DELEGATE_BACKEND_KIND"] == "other"
     assert env["LOCAL_DELEGATE_MODEL_MECHANICAL"] == "google/gemma-3-4b-it"
     assert env["LOCAL_DELEGATE_MODEL_LONG"] == "google/gemma-4-26b-a4b-it"
-    assert env["LOCAL_DELEGATE_MODEL_CODE"] == "qwen/qwen3.6-35b-a3b"
+    # Decision 7: `code` on Inkling 2 Mini where the provider has it (T92).
+    assert env["LOCAL_DELEGATE_MODEL_CODE"] == "thinkingmachines/inkling-2-mini"
     # T91, H7: decision 7 says Qwen3.6 with vision; OpenRouter lists it with image input.
     assert env["LOCAL_DELEGATE_MODEL_VISION"] == "qwen/qwen3.6-35b-a3b"
     assert "LOCAL_DELEGATE_API_KEY" not in env
@@ -338,3 +339,10 @@ def test_vision_is_qwen36_in_every_provider_profile():
     """H7 (decision 7): `vision` is Qwen3.6 with vision in both catalogs (checked 2026-11-30)."""
     assert providers.PROFILES["openrouter"].models["vision"] == "qwen/qwen3.6-35b-a3b"
     assert providers.PROFILES["scaleway"].models["vision"] == "qwen3.6-35b-a3b"
+
+
+def test_code_is_inkling_2_mini_where_the_provider_has_it():
+    """Decision 7 (T92): `code` on Inkling 2 Mini in OpenRouter, which lists it (checked on
+    2026-11-30); Scaleway does not, so its `code` stays on Qwen3.6."""
+    assert providers.PROFILES["openrouter"].models["code"] == "thinkingmachines/inkling-2-mini"
+    assert providers.PROFILES["scaleway"].models["code"] == "qwen3.6-35b-a3b"
