@@ -275,7 +275,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — opciones acotadas una vez decididas
   - Estimación: 5 h
   - Depends on: T22, T25
-- [ ] T25 — Interruptor coherente y `local-delegate on|off` (REQ-027)
+- [x] T25 — Interruptor coherente y `local-delegate on|off` (REQ-027)
   - Files or modules: src/local_delegate/switch.py, src/local_delegate/read_switch.py, src/local_delegate/server.py, src/local_delegate/cli.py, src/local_delegate/resources/i18n/es/cli.json, src/local_delegate/resources/i18n/en/cli.json, src/local_delegate/install.py, src/local_delegate/resources/hooks/hook_common.py, src/local_delegate/resources/claude-plugin/local-delegate/mod/common.js, src/local_delegate/resources/claude-plugin/local-delegate/register.js, tests/test_switch.py
   - Verification: tests/test_switch.py; `off` y `on` reales en esta PC con Claude Code, Codex y opencode, comparando la config antes y después
   - Decidido 2026-11-29 (opción 1): «Forma del interruptor coherente»
