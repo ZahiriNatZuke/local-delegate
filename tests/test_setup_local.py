@@ -369,3 +369,42 @@ def test_setup_cli_detect_prints_and_changes_nothing(tmp_path, monkeypatch, caps
     out = json.loads(capsys.readouterr().out)
     assert out["recommendation"]["tier"] == 16
     assert Path(tmp_path).exists()
+
+
+def _load_release_script():
+    import importlib.util
+
+    path = Path(__file__).parents[1] / "scripts" / "release.py"
+    if not path.is_file():
+        pytest.skip("scripts/ is not in the tree (sdist)")
+    spec = importlib.util.spec_from_file_location("release_script_gate", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_release_script_runs_the_profiles_gate_with_the_env_switch(monkeypatch):
+    import subprocess
+
+    release = _load_release_script()
+    seen: dict = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"], seen["env"] = cmd, kw["env"]
+        return subprocess.CompletedProcess(cmd, 1, stdout="1 failed", stderr="")
+
+    monkeypatch.setattr(release, "_run", fake_run)
+    failure = release._release_gate_failures()
+    assert failure == "1 failed"
+    assert seen["env"]["LOCAL_DELEGATE_RELEASE_GATE"] == "1"
+    assert any("test_release_gate_no_pending_hashes_in_profiles" in a for a in seen["cmd"])
+
+
+def test_release_script_gate_passes_when_pytest_passes(monkeypatch):
+    import subprocess
+
+    release = _load_release_script()
+    monkeypatch.setattr(
+        release, "_run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+    )
+    assert release._release_gate_failures() is None

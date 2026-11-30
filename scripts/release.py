@@ -21,6 +21,7 @@ nada remoto.
 import argparse
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -175,6 +176,27 @@ def _bilingual_docs_failures(root: Path = ROOT) -> list[str]:
     return module.check(root)
 
 
+def _release_gate_failures(root: Path = ROOT) -> str | None:
+    """Corre la puerta de `profiles.json` (hashes reales y URLs verificadas); texto del fallo o None."""
+    env = {**os.environ, "LOCAL_DELEGATE_RELEASE_GATE": "1"}
+    result = _run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/test_setup_local.py::test_release_gate_no_pending_hashes_in_profiles",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=root,
+        env=env,
+    )
+    if result.returncode == 0:
+        return None
+    return (result.stdout + result.stderr).strip()[-1500:] or "la puerta no dio salida"
+
+
 def _checks(version: str) -> None:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         _failure(f"la versión '{version}' no tiene forma X.Y.Z")
@@ -203,6 +225,13 @@ def _checks(version: str) -> None:
             "la documentación no está completa en español e inglés:\n       "
             + "\n       ".join(doc_failures)
             + "\n       Compruébalo con:  uv run python scripts/check_bilingual_docs.py"
+        )
+
+    gate = _release_gate_failures()
+    if gate is not None:
+        _failure(
+            "la puerta de `resources/setup/profiles.json` falla (hashes PENDING o URLs sin "
+            f"verificar):\n{gate}"
         )
 
     branch = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
