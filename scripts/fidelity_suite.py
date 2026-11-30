@@ -212,12 +212,18 @@ CHECKERS = {
 }
 
 
+#: The checks that judge what the model wrote: the program's receipt line is not part of it.
+MODEL_ONLY = frozenset({"focus_terms", "grounding", "focus_coverage"})
+
+
 def score_case(case: dict, output: str) -> dict:
     source = (case["dir"] / case["input"]).read_text(encoding="utf-8")
     violations = []
     failed_classes = []
     for check in case["checks"]:
-        found = CHECKERS[check["type"]](output, check, source)
+        # T42, REQ-005, #733: the lines the program adds (receipt, warnings) are not the model's.
+        judged = model_text(output) if check["type"] in MODEL_ONLY else output
+        found = CHECKERS[check["type"]](judged, check, source)
         if found:
             failed_classes.append(check["class"])
             violations.extend(f"[{check['class']}] {v}" for v in found)

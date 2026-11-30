@@ -90,3 +90,12 @@ def test_offline_report_counts_per_tool_and_class(tmp_path) -> None:
 def test_offline_with_good_recordings_reports_zero_failures() -> None:
     results = fb.run_offline(CASES, recorded="recorded_good.txt")
     assert fb.summarize(results)["failed"] == 0
+
+
+def test_receipt_line_is_not_judged_as_the_model_text() -> None:
+    """T42, REQ-005, #733: the program's receipt names «Claude»; it is not an invented name."""
+    case = next(c for c in CASES if c["id"] == "n733_focus_terms")
+    good = (case["dir"] / "recorded_good.txt").read_text(encoding="utf-8").strip()
+    receipt = "(leído server-side: 280 chars ≈ 140 tokens de Claude que no entraron a tu contexto)"
+    result = fb.score_case(case, f"{good}\n\n{receipt}\n[local-delegate warning: Claude x]")
+    assert not result["failed"], result["violations"]

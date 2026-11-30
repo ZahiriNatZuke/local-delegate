@@ -107,6 +107,18 @@ class Findings:
         )
 
 
+#: The lines the program adds around the model's text: the warnings (`[local-delegate …]`) and the
+#: receipts (`(leído server-side: …)`, `(resumido de …)`). They are not the model's claims (T42,
+#: REQ-003, #733): a «Claude» in a receipt is not an invented name.
+_PROGRAM_LINE = re.compile(
+    r"^\[local-delegate |^\((?:le\u00eddos? |read |resumido |summarized )[^\n]*\)$", re.IGNORECASE
+)
+
+
+def _model_text(text: str) -> str:
+    return "\n".join(ln for ln in text.splitlines() if not _PROGRAM_LINE.search(ln.strip()))
+
+
 def check(
     summary: str,
     source: str,
@@ -124,7 +136,7 @@ def check(
     """
     # #672: both sides in the same Unicode form, so an `é` written as `e` + combining accent in
     # one and as one character in the other is the same letter.
-    text = _CODE_SPAN.sub(" ", unicodedata.normalize("NFC", summary))
+    text = _CODE_SPAN.sub(" ", unicodedata.normalize("NFC", _model_text(summary)))
     source = unicodedata.normalize("NFC", source)
     source_words = [w.lower() for w in _WORD.findall(source)]
     return Findings(
