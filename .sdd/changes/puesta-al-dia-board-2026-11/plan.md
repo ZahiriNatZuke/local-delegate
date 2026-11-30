@@ -268,7 +268,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — plantillas y emparejamiento con criterio claro
   - Estimación: 9 h
   - Depends on: T16, T21
-- [ ] T24 — `install --agents`, `pinned_tools` por defecto, nombres retirados en `doctor` y registro del hook de subagente (REQ-019, REQ-025, REQ-026)
+- [x] T24 — `install --agents`, `pinned_tools` por defecto, nombres retirados en `doctor` y registro del hook de subagente (REQ-019, REQ-025, REQ-026)
   - Files or modules: src/local_delegate/agents.py, src/local_delegate/install.py, src/local_delegate/checks.py, src/local_delegate/resources/claude-plugin/local-delegate/mod/pinned-tools.js, src/local_delegate/resources/claude-plugin/local-delegate/register.js, tests/test_agents.py, tests/test_mod_static.py, tests/test_doctor_retired_names.py
   - Verification: tests nuevos y tests/test_agents.py; `install --agents` real en un HOME simulado sin tocar agentes no elegidos
   - Decidido 2026-11-29 (opción 1): «`install --agents`», «`pinned_tools` por defecto» y «Nombres retirados en `doctor`»
