@@ -61,9 +61,12 @@ def test_each_thread_writes_its_own_temporary(tmp_path, monkeypatch):
     target = tmp_path / "state.json"
     names: list[str] = []
     real_write = type(target).write_text
+    # Both threads alive at once: a thread id can be reused once its thread ended (Linux does).
+    both = threading.Barrier(2, timeout=10)
 
     def spy(self, *args, **kwargs):
         names.append(self.name)
+        both.wait()
         return real_write(self, *args, **kwargs)
 
     monkeypatch.setattr(type(target), "write_text", spy)
@@ -73,6 +76,7 @@ def test_each_thread_writes_its_own_temporary(tmp_path, monkeypatch):
     ]
     for t in threads:
         t.start()
+    for t in threads:
         t.join()
     assert len(set(names)) == 2, names
     assert all(str(os.getpid()) in n for n in names)
