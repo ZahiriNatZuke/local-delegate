@@ -453,7 +453,13 @@ _cache = _RunningCache()
 
 
 def _query_running(base: str) -> dict[str, str] | None:
-    """`{model: state}` of `GET {base}/running`, or `None` if it does not answer in time."""
+    """`{model: state}` of `GET {base}/running`, or `None` if it does not answer in time.
+
+    `None` without a request when the backend is not llama-swap (a paid API has no `/running`,
+    and the probe would carry its key and this machine's name to a third party).
+    """
+    if not config.backend_is_llamaswap():
+        return None
     try:
         with httpx2.Client(timeout=RUNNING_QUERY_CAP_S, trust_env=False) as c:
             r = c.get(f"{base}/running", headers=config.backend_headers())

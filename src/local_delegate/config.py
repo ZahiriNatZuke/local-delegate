@@ -99,6 +99,11 @@ PROBE_READ_TIMEOUT = 2.0
 # modelo es de lectura y sigue en HTTP_TIMEOUT. Sin él, el kernel decidía (~21 s en Windows, ~75 s
 # en macOS) y cada fallo de la Mac con la VPN caída bloqueaba la tool más de un minuto.
 DELEGATION_CONNECT_TIMEOUT = 10.0
+# Contra una API de pago el plazo de conexión incluye DNS y TLS de un arranque en frío: algo más.
+PAID_CONNECT_TIMEOUT = 15.0
+# 429 de una API de pago: cuántas veces se reintenta y el tope de la espera de `Retry-After` (s).
+RATE_LIMIT_RETRIES = 2
+RATE_LIMIT_MAX_WAIT_S = 20.0
 # Backpressure del proceso MCP. En el daemon singleton este límite se comparte entre
 # todos los clientes HTTP; llama-swap sigue siendo la autoridad del routing/VRAM.
 MAX_CONCURRENT_REQUESTS = max(1, _env_int("LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS", 2))
@@ -150,6 +155,10 @@ def backend_headers() -> dict[str, str]:
     `auth_headers()` stays as it was (credential only): the panel and the CLI use it for the
     daemon too, and the origin header is for the backend.
     """
+    if not backend_is_llamaswap():
+        # A paid API (OpenRouter, Scaleway...) gets the credential it was configured with and
+        # nothing about this machine: the origin header is only for llama-swap's `inflight`.
+        return auth_headers()
     return {**auth_headers(), HOST_HEADER: machine_name()}
 
 
@@ -199,6 +208,54 @@ def backend_origin(url: str | None = None) -> str:
     return "local" if _is_loopback_host(host) else "remote"
 
 
+# --- Tipo de backend: llama-swap o una API de pago -----------------------------
+# `/running`, `/upstream` y el header de origen solo existen en llama-swap. Contra una API de
+# pago (OpenRouter, Scaleway…) sondearlos es una petición inútil que, además, lleva la clave y el
+# nombre de esta máquina a un tercero. Se decide por el host, sin hacer ninguna petición:
+# loopback, red privada, nombre sin punto y `.local`/`.lan`/`.ts.net`/`.internal` son llama-swap
+# (el caso de siempre: la PC, la tailnet); un nombre o IP públicos son una API de pago. Quien
+# tenga un llama-swap en un host público lo declara con LOCAL_DELEGATE_BACKEND_KIND=llama-swap.
+BACKEND_KIND_OVERRIDE = _env("LOCAL_DELEGATE_BACKEND_KIND", "auto").strip().lower()
+_CGNAT = ipaddress.ip_network("100.64.0.0/10")  # Tailscale
+_LOCAL_SUFFIXES = (".local", ".lan", ".ts.net", ".internal", ".home.arpa", ".localdomain")
+
+
+def backend_is_llamaswap(url: str | None = None) -> bool:
+    """True si el backend es (o se asume) un llama-swap; False para una API de pago.
+
+    `LOCAL_DELEGATE_BACKEND_KIND=llama-swap|other` fuerza el valor; un valor inválido es `auto`.
+    """
+    if BACKEND_KIND_OVERRIDE in {"llama-swap", "llamaswap"}:
+        return True
+    if BACKEND_KIND_OVERRIDE in {"other", "paid", "api"}:
+        return False
+    host, _port = _split_host_port(url if url is not None else BASE_URL)
+    host = host.lower().rstrip(".")
+    if not host or _is_loopback_host(host):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return "." not in host or host.endswith(_LOCAL_SUFFIXES)
+    return ip.is_private or ip.is_link_local or ip in _CGNAT
+
+
+# Retención cero por defecto en OpenRouter: solo proveedores con ZDR, sin guardar el contenido para
+# entrenar y sin ignorar parámetros que el modelo no soporte. LOCAL_DELEGATE_PROVIDER_PREFS=off lo quita.
+PROVIDER_PREFS_MODE = _env("LOCAL_DELEGATE_PROVIDER_PREFS", "default").strip().lower()
+
+
+def provider_preferences(url: str | None = None) -> dict[str, object] | None:
+    """El bloque `provider` del cuerpo para OpenRouter, o None si el backend es otro."""
+    if PROVIDER_PREFS_MODE == "off":
+        return None
+    host, _port = _split_host_port(url if url is not None else BASE_URL)
+    host = host.lower().rstrip(".")
+    if host != "openrouter.ai" and not host.endswith(".openrouter.ai"):
+        return None
+    return {"zdr": True, "data_collection": "deny", "require_parameters": True}
+
+
 def backend_host(url: str | None = None) -> str:
     """host[:puerto] del endpoint, sin esquema, ruta ni credenciales (apto para el log)."""
     host, port = _split_host_port(url if url is not None else BASE_URL)
@@ -234,6 +291,9 @@ def remote_panel_url(url: str | None = None) -> str:
     """
     target = url if url is not None else BASE_URL
     if backend_origin(target) != "remote":
+        return ""
+    if not backend_is_llamaswap(target):
+        # Una API de pago no corre este paquete: inventar `https://openrouter.ai:9393/` no lleva a nada.
         return ""
     parts = urlsplit(target)
     host = parts.hostname or ""

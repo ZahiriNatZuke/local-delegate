@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import base64
 import contextvars
+import email.utils
 import functools
 import itertools
 import json
@@ -227,10 +228,17 @@ def _new_client() -> httpx2.Client:
     return httpx2.Client(
         timeout=httpx2.Timeout(
             config.HTTP_TIMEOUT,
-            connect=min(config.DELEGATION_CONNECT_TIMEOUT, config.HTTP_TIMEOUT),
+            connect=min(_connect_timeout_s(), config.HTTP_TIMEOUT),
         ),
         trust_env=False,
     )
+
+
+def _connect_timeout_s() -> float:
+    """Connection deadline: a bit longer for a paid API (DNS and a cold TLS handshake)."""
+    if config.backend_is_llamaswap():
+        return config.DELEGATION_CONNECT_TIMEOUT
+    return max(config.DELEGATION_CONNECT_TIMEOUT, config.PAID_CONNECT_TIMEOUT)
 
 
 def _get_client() -> httpx2.Client:
@@ -1727,6 +1735,9 @@ def _log_event(
         reasoning_chars = sum(a.reasoning_chars or 0 for a in attempts)
         if reasoning_chars > 0:
             rec["reasoning_chars"] = reasoning_chars
+        costs = [a.cost for a in attempts if a.cost is not None]
+        if costs:
+            rec["backend_cost"] = round(sum(costs), 8)
         if backend_params_rejected:
             rec["backend_params_rejected"] = True
         if reasoning_skipped is not None:
@@ -2122,6 +2133,10 @@ class ChatResult:
     finish_reason: str | None = None  # choices[0].finish_reason
     tokens_in: int | None = None  # usage.prompt_tokens si el backend lo da
     tokens_out: int | None = None  # usage.completion_tokens
+    #: `usage.cost` de la respuesta (créditos de una API de pago como OpenRouter), o `None`.
+    cost: float | None = None
+    #: `Retry-After` de un 429, en segundos (ya convertido, sin tope aplicado), o `None`.
+    retry_after_s: float | None = None
     #: La clase del fallo (`failures.FailureClass`) cuando `ok=False`, y `None` cuando salió bien. Es
     #: aditivo: quien solo mire `error` sigue viendo exactamente lo de antes.
     error_class: str | None = None
@@ -2168,6 +2183,8 @@ class Attempt:
     #: REQ-006: the short, sanitized cause of the failure (error body excerpt, timeout or connection
     #: cause), or `None`. It travels to the fallback notice and the event (`fallback_detail`).
     detail: str | None = field(default=None, compare=False)
+    #: `usage.cost` of this call (paid API), or `None`. It goes to the event as `backend_cost`.
+    cost: float | None = field(default=None, compare=False)
 
 
 #: Las clases que permiten saltar (tabla de F3). Capacidad solo al residente (REQ-018).
@@ -2359,7 +2376,9 @@ def _llamaswap_state(model: str) -> str | None:
 
 def _running_photo() -> dict[str, str | None] | None:
     """`/running` of llama-swap as `{model: state}` (`None` state when it is not text), or `None`
-    when it does not answer in `_PROBE_QUERY_CAP_S` or is not llama-swap."""
+    when it does not answer in `_PROBE_QUERY_CAP_S` or is not llama-swap (then no request is made)."""
+    if not config.backend_is_llamaswap():
+        return None
     base = config.BASE_URL.removesuffix("/v1")
     try:
         with httpx2.Client(timeout=_PROBE_QUERY_CAP_S, trust_env=False) as c:
@@ -2697,8 +2716,62 @@ mcp.middleware.append(
 )
 
 
+def _retry_after_seconds(value: str | None) -> float | None:
+    """`Retry-After` as seconds: delta-seconds or an HTTP date. `None` when absent or unreadable."""
+    if not value or not value.strip():
+        return None
+    text = value.strip()
+    try:
+        seconds = float(text)
+    except ValueError:
+        try:
+            when = email.utils.parsedate_to_datetime(text)
+        except (TypeError, ValueError, IndexError):
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        seconds = (when - datetime.now(UTC)).total_seconds()
+    if math.isnan(seconds) or math.isinf(seconds):
+        return None
+    return max(0.0, seconds)
+
+
+def _wait_cancellable(seconds: float) -> bool:
+    """Sleep `seconds` in short slices; False when the call was cancelled meanwhile."""
+    deadline = time.monotonic() + seconds
+    while True:
+        token = cancellation.current()
+        if token is not None and token.cancelled:
+            return False
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return True
+        time.sleep(min(0.25, left))
+
+
 def _post_chat(model: str, payload: dict) -> ChatResult:
-    """POST al endpoint /chat/completions con reintento opcional si el backend está caído."""
+    """POST to /chat/completions; a 429 is retried with a cap (`Retry-After` when it comes).
+
+    The provider preferences (zero retention) go into the body of an OpenRouter call unless the
+    caller already set `provider`. A wait longer than `RATE_LIMIT_MAX_WAIT_S` is not taken: the
+    429 comes back as the error, with how long the backend asked for. A 402 is never retried.
+    """
+    prefs = config.provider_preferences()
+    if prefs is not None and "provider" not in payload:
+        payload = {**payload, "provider": prefs}
+    result = _post_chat_once(model, payload)
+    for n in range(config.RATE_LIMIT_RETRIES):
+        if result.error != "http_429":
+            break
+        wait = result.retry_after_s if result.retry_after_s is not None else 1.0 * (n + 1)
+        if wait > config.RATE_LIMIT_MAX_WAIT_S or not _wait_cancellable(wait):
+            break
+        result = _post_chat_once(model, payload)
+    return result
+
+
+def _post_chat_once(model: str, payload: dict) -> ChatResult:
+    """One POST al endpoint /chat/completions con reintento opcional si el backend está caído."""
     headers = config.backend_headers()
     client = _SEND_CLIENT.get() or _get_client()
     for attempt in (1, 2):
@@ -2730,6 +2803,7 @@ def _post_chat(model: str, payload: dict) -> ChatResult:
                 finish_reason=choice.get("finish_reason"),
                 tokens_in=usage.get("prompt_tokens"),
                 tokens_out=usage.get("completion_tokens"),
+                cost=_usage_cost(usage),
                 timings=_timings_of(data),
                 reasoning_chars=reasoning_chars,
             )
@@ -2786,18 +2860,43 @@ def _post_chat(model: str, payload: dict) -> ChatResult:
                     connection_failure=cause.value,
                 )
             if isinstance(e, httpx2.HTTPStatusError):
-                return ChatResult(
-                    text=ERROR_PREFIX
-                    + i18n.t(
+                status = e.response.status_code
+                retry_after = (
+                    _retry_after_seconds(e.response.headers.get("retry-after"))
+                    if status == 429
+                    else None
+                )
+                if status == 402:
+                    text = i18n.t(
+                        "mcp.error.payment_required",
+                        host=config.backend_host(),
+                        body=e.response.text[:300],
+                    )
+                elif status == 429:
+                    text = i18n.t(
+                        "mcp.error.rate_limited",
+                        model=model,
+                        wait=(
+                            i18n.t("mcp.error.rate_limited_wait", seconds=math.ceil(retry_after))
+                            if retry_after is not None
+                            else ""
+                        ),
+                        body=e.response.text[:300],
+                    )
+                else:
+                    text = i18n.t(
                         "mcp.error.http_status",
                         model=model,
-                        status=e.response.status_code,
+                        status=status,
                         body=e.response.text[:300],
-                    ),
+                    )
+                return ChatResult(
+                    text=ERROR_PREFIX + text,
                     ok=False,
-                    error=f"http_{e.response.status_code}",
+                    error=f"http_{status}",
                     error_class=error_class,
                     error_body=e.response.text[:2000],
+                    retry_after_s=retry_after,
                 )
             if isinstance(e, httpx2.ReadTimeout):
                 # El backend SÍ aceptó la conexión. Arrancar otro backend no arregla nada aquí.
@@ -2859,6 +2958,16 @@ def _think_chars(content: str) -> int:
     whitespace it strips is not reasoning, so it does not count)."""
     kept = _THINK_UNCLOSED_RE.sub("", _THINK_RE.sub("", content))
     return len(content) - len(kept)
+
+
+def _usage_cost(usage: Any) -> float | None:
+    """`usage.cost` (OpenRouter's credits for the call) as a float, or `None` when absent or odd."""
+    cost = usage.get("cost") if isinstance(usage, dict) else None
+    if isinstance(cost, bool) or not isinstance(cost, (int, float)):
+        return None
+    if math.isnan(cost) or math.isinf(cost) or cost < 0:
+        return None
+    return float(cost)
 
 
 def _reasoning_chars_of(data: Any) -> int | None:
@@ -4001,6 +4110,9 @@ def _call_model(
     counted = [r.reasoning_chars for r in responses if r.reasoning_chars is not None]
     if counted and sum(counted) != result.reasoning_chars:
         result = replace(result, reasoning_chars=sum(counted))
+    costs = [r.cost for r in responses if r.cost is not None]
+    if costs and sum(costs) != result.cost:
+        result = replace(result, cost=sum(costs))
     return result, json_schema_status, int((time.monotonic() - t0) * 1000)
 
 
@@ -4042,6 +4154,7 @@ def _attempt(
         result.timings,
         result.reasoning_chars,
         _failure_detail(result),
+        result.cost,
     )
     attempts.append(attempt)
     token = cancellation.current()
@@ -11424,6 +11537,8 @@ def _models_with_status() -> tuple[bool, list[dict]]:
 
 def _llamaswap_running() -> str | None:
     """Modelos montados vía GET {base sin /v1}/running de llama-swap (best-effort)."""
+    if not config.backend_is_llamaswap():
+        return None
     base = config.BASE_URL.removesuffix("/v1")
     try:
         with httpx2.Client(timeout=_probe_timeout(), trust_env=False) as c:

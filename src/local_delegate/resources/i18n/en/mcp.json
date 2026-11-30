@@ -311,5 +311,8 @@
   "mcp.input.file_too_large": "File too large: {size} MB (maximum {max} MB; change it with LOCAL_DELEGATE_MAX_INPUT_MB)",
   "mcp.warning.extract_empty_source_keys": "the field points at a key of the input that is empty, so it is null (detail in `empty_source_keys`): {fields}",
   "mcp.lint.clean_by_program": "No failures, errors or warnings to summarize: the lines above were read from the log by the program, with no model call.",
-  "mcp.fallback.reason.with_detail": "{reason}: {detail}"
+  "mcp.fallback.reason.with_detail": "{reason}: {detail}",
+  "mcp.error.payment_required": "No credit left at {host}: the paid API refused the call (402). Top up the account; the call is not retried and no other model is tried. {body}",
+  "mcp.error.rate_limited": "{model} is rate limited by the API (429){wait}: {body}",
+  "mcp.error.rate_limited_wait": " and asks to wait {seconds} s"
 }

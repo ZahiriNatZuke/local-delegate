@@ -1075,7 +1075,11 @@ def _running() -> tuple[list, bool]:
     Nunca lanza, como `server.probe_backend`: desde el issue #628 también se pide tras un sondeo de
     `/v1/models` fallido, y una sorpresa aquí no puede convertir en un 500 la respuesta que dice
     por qué falló.
+
+    Con una API de pago (no llama-swap) no hay petición: no tiene `/running`.
     """
+    if not config.backend_is_llamaswap():
+        return [], False
     base = config.BASE_URL.removesuffix("/v1")
     try:
         with httpx2.Client(timeout=server._probe_timeout(), trust_env=False) as c:
