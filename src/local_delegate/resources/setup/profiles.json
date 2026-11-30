@@ -1,0 +1,221 @@
+{
+  "_comment": "sha256 PENDING = not filled in yet: the downloader refuses it. url_verified=false = URL built from the release naming scheme, not yet checked against the real asset. Both must be settled before the release (tests/test_setup_local.py, release gate).",
+  "schema": 1,
+  "llama_cpp": {
+    "version": "b12845",
+    "assets": {
+      "windows": {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12845/llama-b12845-bin-win-cuda-13.1-x64.zip",
+        "filename": "llama-b12845-bin-win-cuda-13.1-x64.zip",
+        "kind": "archive",
+        "sha256": "PENDING",
+        "url_verified": false
+      },
+      "linux": {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12845/llama-b12845-bin-ubuntu-x64.zip",
+        "filename": "llama-b12845-bin-ubuntu-x64.zip",
+        "kind": "archive",
+        "sha256": "PENDING",
+        "url_verified": false
+      },
+      "macos": {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12845/llama-b12845-bin-macos-arm64.zip",
+        "filename": "llama-b12845-bin-macos-arm64.zip",
+        "kind": "archive",
+        "sha256": "PENDING",
+        "url_verified": false
+      }
+    }
+  },
+  "llama_swap": {
+    "version": "v255",
+    "assets": {
+      "windows": {
+        "url": "https://github.com/mostlygeek/llama-swap/releases/download/v255/llama-swap_255_windows_amd64.zip",
+        "filename": "llama-swap_255_windows_amd64.zip",
+        "kind": "archive",
+        "sha256": "PENDING",
+        "url_verified": false
+      },
+      "linux": {
+        "url": "https://github.com/mostlygeek/llama-swap/releases/download/v255/llama-swap_255_linux_amd64.tar.gz",
+        "filename": "llama-swap_255_linux_amd64.tar.gz",
+        "kind": "archive",
+        "sha256": "PENDING",
+        "url_verified": false
+      },
+      "macos": {
+        "url": "https://github.com/mostlygeek/llama-swap/releases/download/v255/llama-swap_255_darwin_arm64.tar.gz",
+        "filename": "llama-swap_255_darwin_arm64.tar.gz",
+        "kind": "archive",
+        "sha256": "PENDING",
+        "url_verified": false
+      }
+    }
+  },
+  "models": {
+    "gemma3-4b": {
+      "url": "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf",
+      "filename": "gemma-3-4b-it-Q4_K_M.gguf",
+      "kind": "model",
+      "sha256": "PENDING",
+      "url_verified": false
+    },
+    "gemma4-12b": {
+      "url": "https://huggingface.co/ggml-org/gemma-4-12b-it-GGUF/resolve/main/gemma-4-12b-it-Q4_K_M.gguf",
+      "filename": "gemma-4-12b-it-Q4_K_M.gguf",
+      "kind": "model",
+      "sha256": "PENDING",
+      "url_verified": false
+    },
+    "gemma4-26b-a4b": {
+      "url": "https://huggingface.co/ggml-org/gemma-4-26b-a4b-it-GGUF/resolve/main/gemma-4-26b-a4b-it-Q4_K_M.gguf",
+      "filename": "gemma-4-26b-a4b-it-Q4_K_M.gguf",
+      "kind": "model",
+      "sha256": "PENDING",
+      "url_verified": false
+    },
+    "inkling2-mini": {
+      "url": "https://huggingface.co/ggml-org/inkling-2-mini-GGUF/resolve/main/inkling-2-mini-Q4_K_M.gguf",
+      "filename": "inkling-2-mini-Q4_K_M.gguf",
+      "kind": "model",
+      "sha256": "PENDING",
+      "url_verified": false
+    },
+    "qwen36-35b-a3b-vision": {
+      "url": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-Q4_K_M.gguf",
+      "filename": "Qwen3.6-35B-A3B-Q4_K_M.gguf",
+      "kind": "model",
+      "sha256": "PENDING",
+      "url_verified": false
+    },
+    "qwen36-35b-a3b-vision-mmproj": {
+      "url": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/mmproj-F16.gguf",
+      "filename": "mmproj-F16.gguf",
+      "kind": "model",
+      "sha256": "PENDING",
+      "url_verified": false
+    }
+  },
+  "tiers": {
+    "8": {
+      "min_vram_gb": 8,
+      "min_ram_gb": 16,
+      "roles": {
+        "mechanical": {
+          "model": "gemma3-4b",
+          "ctx_size": 8192
+        },
+        "long": {
+          "model": "gemma3-4b",
+          "ctx_size": 16384
+        }
+      }
+    },
+    "12": {
+      "min_vram_gb": 12,
+      "min_ram_gb": 16,
+      "roles": {
+        "mechanical": {
+          "model": "gemma3-4b",
+          "ctx_size": 8192
+        },
+        "long": {
+          "model": "gemma4-12b",
+          "ctx_size": 16384
+        },
+        "code": {
+          "model": "gemma4-12b",
+          "ctx_size": 8192
+        }
+      }
+    },
+    "16": {
+      "min_vram_gb": 16,
+      "min_ram_gb": 32,
+      "roles": {
+        "mechanical": {
+          "model": "gemma3-4b",
+          "ctx_size": 8192
+        },
+        "long": {
+          "model": "gemma4-26b-a4b",
+          "ctx_size": 16384,
+          "n_cpu_moe": 12
+        },
+        "code": {
+          "model": "inkling2-mini",
+          "ctx_size": 8192,
+          "n_cpu_moe": 12
+        },
+        "vision": {
+          "model": "qwen36-35b-a3b-vision",
+          "ctx_size": 8192,
+          "n_cpu_moe": 20,
+          "files": [
+            "qwen36-35b-a3b-vision",
+            "qwen36-35b-a3b-vision-mmproj"
+          ]
+        }
+      }
+    },
+    "24": {
+      "min_vram_gb": 24,
+      "min_ram_gb": 32,
+      "roles": {
+        "mechanical": {
+          "model": "gemma3-4b",
+          "ctx_size": 8192
+        },
+        "long": {
+          "model": "gemma4-26b-a4b",
+          "ctx_size": 32768,
+          "n_cpu_moe": 4
+        },
+        "code": {
+          "model": "inkling2-mini",
+          "ctx_size": 8192,
+          "n_cpu_moe": 4
+        },
+        "vision": {
+          "model": "qwen36-35b-a3b-vision",
+          "ctx_size": 8192,
+          "n_cpu_moe": 8,
+          "files": [
+            "qwen36-35b-a3b-vision",
+            "qwen36-35b-a3b-vision-mmproj"
+          ]
+        }
+      }
+    },
+    "48": {
+      "min_vram_gb": 48,
+      "min_ram_gb": 32,
+      "roles": {
+        "mechanical": {
+          "model": "gemma3-4b",
+          "ctx_size": 8192
+        },
+        "long": {
+          "model": "gemma4-26b-a4b",
+          "ctx_size": 65536,
+          "n_cpu_moe": 0
+        },
+        "code": {
+          "model": "inkling2-mini",
+          "ctx_size": 8192,
+          "n_cpu_moe": 0
+        },
+        "vision": {
+          "model": "qwen36-35b-a3b-vision",
+          "ctx_size": 8192,
+          "n_cpu_moe": 0,
+          "files": [
+            "qwen36-35b-a3b-vision",
+            "qwen36-35b-a3b-vision-mmproj"
+          ]
+        }
+      }
+    }
+  }
+}

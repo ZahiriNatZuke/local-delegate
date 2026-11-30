@@ -768,5 +768,12 @@
   "cli.token.header_required": "error: falta `--header` (es la única forma de entregar el token, y solo la usa el helper de cabeceras del cliente).",
   "cli.test_window.error.at_in_future": "el instante de cierre ({at}) es posterior a ahora ({now}); una fecha futura apartaría el uso real posterior",
   "cli.help.install.provider": "configura el backend de una API (openrouter, scaleway o custom): URL, un modelo por rol y la clave en el almacén del sistema; avisa de la privacidad antes de escribir",
-  "cli.help.install.model": "con --provider: id del modelo del rol {role} (por defecto, el del perfil)"
+  "cli.help.install.model": "con --provider: id del modelo del rol {role} (por defecto, el del perfil)",
+  "cli.help.setup": "asistente de instalación: detecta el equipo y propone el perfil; con --local descarga y configura todo en local",
+  "cli.help.setup.detect": "solo lectura: muestra GPU, VRAM, RAM, sistema, backends y puertos, y propone un perfil; no cambia nada",
+  "cli.help.setup.json": "con --detect: salida en JSON",
+  "cli.help.setup.local": "camino todo local: descarga fijada y verificada de llama.cpp, llama-swap y los modelos, y deja el servicio listo",
+  "cli.help.setup.dir": "con --local: carpeta de trabajo (por defecto, la carpeta de datos del programa)",
+  "cli.help.setup.tier": "con --local: perfil por VRAM en GB (8, 12, 16, 24 o 48); por defecto, el que propone --detect",
+  "cli.help.setup.dry_run": "con --local: muestra los pasos sin ejecutarlos"
 }

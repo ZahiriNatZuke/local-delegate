@@ -768,5 +768,12 @@
   "cli.token.header_required": "error: `--header` is missing (it is the only way to hand out the token, and only the client's header helper uses it).",
   "cli.test_window.error.at_in_future": "the closing instant ({at}) is later than now ({now}); a future date would set aside the real usage that follows",
   "cli.help.install.provider": "set up an API backend (openrouter, scaleway or custom): URL, one model per role and the key in the system store; shows the privacy notice before writing",
-  "cli.help.install.model": "with --provider: model id for the {role} role (default: the profile's)"
+  "cli.help.install.model": "with --provider: model id for the {role} role (default: the profile's)",
+  "cli.help.setup": "setup wizard: detects the machine and proposes the profile; with --local it downloads and configures everything locally",
+  "cli.help.setup.detect": "read-only: shows GPU, VRAM, RAM, system, backends and ports, and proposes a profile; changes nothing",
+  "cli.help.setup.json": "with --detect: JSON output",
+  "cli.help.setup.local": "all-local path: pinned, verified download of llama.cpp, llama-swap and the models, and leaves the service ready",
+  "cli.help.setup.dir": "with --local: working folder (default: the data folder of the program)",
+  "cli.help.setup.tier": "with --local: VRAM profile in GB (8, 12, 16, 24 or 48); default: the one --detect proposes",
+  "cli.help.setup.dry_run": "with --local: shows the steps without running them"
 }

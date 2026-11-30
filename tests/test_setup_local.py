@@ -1,0 +1,371 @@
+"""`setup --detect` and the all-local path (REQ-035): simulated detection, wrong hash refused,
+resumed download against a local simulated server. Nothing real is ever downloaded."""
+
+from __future__ import annotations
+
+import hashlib
+import http.server
+import io
+import json
+import os
+import threading
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from local_delegate import hardware, setup
+
+PROFILES = setup.load_profiles()
+
+
+def _hw(vram: float | None, ram: float | None = 32.0, os_name: str = "linux") -> hardware.Hardware:
+    gpus = (hardware.Gpu("Test GPU", vram),) if vram is not None else ()
+    return hardware.Hardware(os=os_name, ram_gb=ram, gpus=gpus)
+
+
+# ---------------------------------------------------------------- detection
+
+
+@pytest.mark.parametrize(
+    ("vram", "ram", "kind", "tier"),
+    [
+        (None, 32, "api", None),
+        (4, 32, "api", None),
+        (8, 16, "local", 8),
+        (11.0, 16, "local", 8),
+        (12, 16, "local", 12),
+        (15.9, 32, "local", 16),  # a 16 GB card reports 15.9
+        (24, 32, "local", 24),
+        (80, 64, "local", 48),
+        (16, 8, "api", None),  # the VRAM fits but the RAM does not
+    ],
+)
+def test_recommendation_by_hardware(vram, ram, kind, tier):
+    rec = setup.recommend(_hw(vram, ram), PROFILES)
+    assert (rec.kind, rec.tier) == (kind, tier)
+    assert rec.rented_gpu is (kind == "api")
+
+
+def test_parse_nvidia_smi_and_simulated_detect():
+    gpus = hardware.parse_nvidia_smi("NVIDIA GeForce RTX 5060 Ti, 16311\nbasura\n")
+    assert gpus == (hardware.Gpu("NVIDIA GeForce RTX 5060 Ti", 15.9),)
+    hw = hardware.detect(platform="linux", ram_gb=64.0, gpus=gpus)
+    assert (hw.os, hw.ram_gb, hw.best_vram_gb) == ("linux", 64.0, 15.9)
+    assert hardware.normalize_os("win32") == "windows"
+    assert hardware.normalize_os("darwin") == "macos"
+
+
+def test_detect_without_nvidia_smi_gives_no_gpus():
+    hw = hardware.detect(platform="linux", ram_gb=8.0, runner=lambda argv: None)
+    assert hw.gpus == ()
+
+
+def test_detect_is_read_only(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    d = setup.detect(
+        hw=_hw(15.9),
+        which=lambda name: None,
+        port_check=lambda port: port == 9393,
+        ports=(9393, 9292),
+    )
+    assert list(tmp_path.iterdir()) == []
+    assert d.ports == {9393: True, 9292: False}
+    assert d.backends == {"llama-server": None, "llama-swap": None}
+    data = setup.detection_json(d)
+    assert data["recommendation"] == {"kind": "local", "tier": 16, "rented_gpu": False}
+    assert json.dumps(data)
+    assert "16" in setup.detection_text(d)
+
+
+def test_every_tier_references_known_models():
+    for tier in PROFILES["tiers"].values():
+        assert "mechanical" in tier["roles"]
+        for role in tier["roles"].values():
+            assert role["model"] in PROFILES["models"]
+            for key in role.get("files") or []:
+                assert key in PROFILES["models"]
+
+
+# ---------------------------------------------------------------- download
+
+
+class _Server:
+    """A local HTTP server with Range support; `cut_after` bytes simulate a dropped connection."""
+
+    def __init__(self, payload: bytes, cut_after: int | None = None):
+        self.payload = payload
+        self.cut_after = cut_after
+        self.ranges: list[str | None] = []
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                rng = self.headers.get("Range")
+                outer.ranges.append(rng)
+                start = int(rng.split("=")[1].rstrip("-")) if rng else 0
+                body = outer.payload[start:]
+                if start >= len(outer.payload):
+                    self.send_response(416)
+                    self.end_headers()
+                    return
+                self.send_response(206 if rng else 200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if outer.cut_after is not None and not rng:
+                    self.wfile.write(body[: outer.cut_after])
+                    self.wfile.flush()
+                    self.connection.close()
+                    return
+                self.wfile.write(body)
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.httpd.server_address[1]}/file.bin"
+
+
+PAYLOAD = os.urandom(200_000)
+GOOD = hashlib.sha256(PAYLOAD).hexdigest()
+
+
+def test_download_verifies_and_keeps_the_file(tmp_path):
+    with _Server(PAYLOAD) as srv:
+        dest = setup.download_verified(srv.url, tmp_path / "a.bin", GOOD)
+    assert dest.read_bytes() == PAYLOAD
+    assert not (tmp_path / "a.bin.part").exists()
+
+
+def test_wrong_hash_is_refused_and_everything_deleted(tmp_path):
+    with _Server(PAYLOAD) as srv, pytest.raises(setup.HashMismatch):
+        setup.download_verified(srv.url, tmp_path / "a.bin", "0" * 64)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_wrong_hash_replaces_nothing_good_that_was_there(tmp_path):
+    (tmp_path / "a.bin").write_bytes(b"stale")
+    with _Server(PAYLOAD) as srv, pytest.raises(setup.HashMismatch):
+        setup.download_verified(srv.url, tmp_path / "a.bin", "1" * 64)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("bad", ["PENDING", "", "abc", "g" * 64])
+def test_pending_or_malformed_hash_downloads_nothing(tmp_path, bad):
+    with _Server(PAYLOAD) as srv, pytest.raises(setup.PendingHash):
+        setup.download_verified(srv.url, tmp_path / "a.bin", bad)
+    assert srv.ranges == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_download_resumes_from_the_partial(tmp_path):
+    with _Server(PAYLOAD, cut_after=50_000) as srv:
+        with pytest.raises(setup.SetupError):
+            setup.download_verified(srv.url, tmp_path / "a.bin", GOOD)
+        part = tmp_path / "a.bin.part"
+        assert part.exists() and 0 < part.stat().st_size < len(PAYLOAD)
+        have = part.stat().st_size
+        dest = setup.download_verified(srv.url, tmp_path / "a.bin", GOOD)
+    assert srv.ranges[-1] == f"bytes={have}-"
+    assert dest.read_bytes() == PAYLOAD
+
+
+def test_http_is_refused_unless_loopback(tmp_path):
+    with pytest.raises(setup.SetupError):
+        setup.download_verified("http://example.com/a.bin", tmp_path / "a.bin", GOOD)
+
+
+def test_archive_member_escaping_the_target_is_refused(tmp_path):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("../evil.txt", "x")
+    archive = tmp_path / "a.zip"
+    archive.write_bytes(buf.getvalue())
+    with pytest.raises(setup.SetupError):
+        setup.extract_archive(archive, tmp_path / "out")
+    assert not (tmp_path / "evil.txt").exists()
+
+
+# ---------------------------------------------------------------- the chain
+
+
+def _fake_profiles(base_url: str, blobs: dict[str, bytes]) -> dict:
+    """The real tier table with every artifact pointing at the local server and a real hash."""
+    prof = json.loads(json.dumps(PROFILES))
+
+    def fix(asset: dict, name: str, payload: bytes) -> None:
+        asset["url"] = base_url
+        asset["sha256"] = hashlib.sha256(payload).hexdigest()
+        blobs[name] = payload
+
+    server_zip = io.BytesIO()
+    with zipfile.ZipFile(server_zip, "w") as z:
+        z.writestr("llama-server", "bin")
+    for section in ("llama_cpp", "llama_swap"):
+        for asset in prof[section]["assets"].values():
+            asset["filename"] = f"{section}.zip"
+            fix(asset, section, server_zip.getvalue())
+    for name, asset in prof["models"].items():
+        fix(asset, name, b"gguf-" + name.encode())
+    return prof
+
+
+def test_chain_dry_run_lists_steps_and_runs_nothing(tmp_path):
+    lines: list[str] = []
+    ran: list[list[str]] = []
+    code = setup.run_local(
+        setup.LocalOptions(
+            directory=tmp_path,
+            tier=16,
+            os_name="linux",
+            dry_run=True,
+            runner=lambda argv: ran.append(argv) or 0,
+            say=lines.append,
+            hw=_hw(15.9),
+        )
+    )
+    assert code == 0 and ran == [] and list(tmp_path.iterdir()) == []
+    assert any("download:llama_cpp" in line for line in lines)
+
+
+def test_chain_with_pending_hashes_stops_at_the_first_download(tmp_path):
+    lines: list[str] = []
+    code = setup.run_local(
+        setup.LocalOptions(directory=tmp_path, tier=8, os_name="linux", say=lines.append, hw=_hw(8))
+    )
+    assert code == 1
+    assert not any(p.suffix == ".part" for p in tmp_path.rglob("*"))
+
+
+def test_chain_resumes_and_skips_finished_steps(tmp_path, monkeypatch):
+    class _Opener:
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self, request):
+            self.calls += 1
+            payload = b"x"
+            return _Resp(payload)
+
+    class _Resp:
+        status = 200
+
+        def __init__(self, payload):
+            self._buf = io.BytesIO(payload)
+
+        def read(self, n=-1):
+            return self._buf.read(n)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    # Per-URL payloads: each artifact gets its own URL so the opener can tell them apart.
+    blobs: dict[str, bytes] = {}
+    prof = _fake_profiles("https://example.invalid/placeholder", blobs)
+    by_url: dict[str, bytes] = {}
+    for section in ("llama_cpp", "llama_swap"):
+        for os_name, asset in prof[section]["assets"].items():
+            asset["url"] = f"https://example.invalid/{section}/{os_name}"
+            by_url[asset["url"]] = blobs[section]
+    for name, asset in prof["models"].items():
+        asset["url"] = f"https://example.invalid/models/{name}"
+        by_url[asset["url"]] = blobs[name]
+
+    opened: list[str] = []
+
+    def opener(request):
+        opened.append(request.full_url)
+        return _Resp(by_url[request.full_url])
+
+    ran: list[list[str]] = []
+    fail_on = {"doctor"}
+
+    def runner(argv):
+        ran.append(argv)
+        return 1 if argv[3:4] == ["doctor"] and fail_on else 0
+
+    monkeypatch.setattr(setup, "write_swap_config", lambda *a, **k: tmp_path / "cfg.yaml")
+    lines: list[str] = []
+
+    def opts():
+        return setup.LocalOptions(
+            directory=tmp_path,
+            tier=8,
+            os_name="linux",
+            profiles=prof,
+            opener=opener,
+            runner=runner,
+            call=lambda: True,
+            say=lines.append,
+            hw=_hw(8),
+        )
+
+    assert setup.run_local(opts()) == 1  # doctor fails
+    first_downloads = len(opened)
+    assert first_downloads == 3  # llama.cpp, llama-swap and the one model of tier 8
+    fail_on.clear()
+    assert setup.run_local(opts()) == 0  # resumes: nothing is downloaded again
+    assert len(opened) == first_downloads
+    assert [a[3] for a in ran if a[3:4] == ["init-llamaswap"]] == ["init-llamaswap"]
+    assert any(line.startswith(("Ya hecho", "Already done")) for line in lines)
+
+
+def test_profiles_have_hash_slots_for_every_artifact():
+    for section in ("llama_cpp", "llama_swap"):
+        for asset in PROFILES[section]["assets"].values():
+            assert {"url", "sha256", "filename", "kind"} <= asset.keys()
+    for asset in PROFILES["models"].values():
+        assert {"url", "sha256", "filename", "kind"} <= asset.keys()
+
+
+@pytest.mark.skipif(
+    os.environ.get("LOCAL_DELEGATE_RELEASE_GATE") != "1",
+    reason="release gate: set LOCAL_DELEGATE_RELEASE_GATE=1 to require real hashes",
+)
+def test_release_gate_no_pending_hashes_in_profiles():
+    """Before a release every SHA-256 in profiles.json must be real (and its URL verified)."""
+    assert setup.pending_artifacts(PROFILES) == []
+    unverified = [
+        a["url"]
+        for a in [*PROFILES["models"].values()]
+        + [x for s in ("llama_cpp", "llama_swap") for x in PROFILES[s]["assets"].values()]
+        if not a.get("url_verified")
+    ]
+    assert unverified == []
+
+
+def test_pending_artifacts_lists_only_unfilled_hashes():
+    empty = {"llama_cpp": {"assets": {}}, "llama_swap": {"assets": {}}, "models": {}}
+    assert setup.pending_artifacts(empty) == []
+    one = {**empty, "models": {"m": {"sha256": "PENDING"}, "ok": {"sha256": "a" * 64}}}
+    assert setup.pending_artifacts(one) == ["models.m"]
+
+
+def test_setup_cli_detect_prints_and_changes_nothing(tmp_path, monkeypatch, capsys):
+    from local_delegate import cli
+
+    monkeypatch.setattr(
+        setup,
+        "detect",
+        lambda **k: setup.Detection(_hw(15.9), {}, {}, setup.recommend(_hw(15.9), PROFILES)),
+    )
+    assert cli.run(["setup", "--detect", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["recommendation"]["tier"] == 16
+    assert Path(tmp_path).exists()

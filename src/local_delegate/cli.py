@@ -501,6 +501,29 @@ def cmd_service(args: argparse.Namespace) -> int:
     return getattr(service, args.service_command)()
 
 
+def cmd_setup(args: argparse.Namespace) -> int:
+    """`setup --detect` (read-only) and `setup --local` (REQ-035)."""
+    import json
+
+    from . import config
+    from . import setup as setup_mod
+
+    if args.local:
+        opts = setup_mod.LocalOptions(
+            directory=Path(args.dir) if args.dir else Path(config.LOG_DIR) / "setup",
+            tier=args.tier,
+            dry_run=args.dry_run,
+            call=setup_mod.backend_call,
+        )
+        return setup_mod.run_local(opts)
+    detection = setup_mod.detect()
+    if args.json:
+        print(json.dumps(setup_mod.detection_json(detection), indent=2))
+    else:
+        print(setup_mod.detection_text(detection))
+    return 0
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     return _run_install(args, uninstall=False)
 
@@ -1931,6 +1954,17 @@ def _add_install_parsers(sub) -> None:
     service_sub.add_parser("uninstall", help=t("cli.help.service.uninstall"))
     service_sub.add_parser("status", help=t("cli.help.service.status"))
     service_parser.set_defaults(func=cmd_service)
+
+    setup_parser = sub.add_parser("setup", help=t("cli.help.setup"))
+    setup_parser.add_argument("--detect", action="store_true", help=t("cli.help.setup.detect"))
+    setup_parser.add_argument("--json", action="store_true", help=t("cli.help.setup.json"))
+    setup_parser.add_argument("--local", action="store_true", help=t("cli.help.setup.local"))
+    setup_parser.add_argument("--dir", default=None, help=t("cli.help.setup.dir"))
+    setup_parser.add_argument(
+        "--tier", type=int, choices=(8, 12, 16, 24, 48), default=None, help=t("cli.help.setup.tier")
+    )
+    setup_parser.add_argument("--dry-run", action="store_true", help=t("cli.help.setup.dry_run"))
+    setup_parser.set_defaults(func=cmd_setup)
 
     uninstall = sub.add_parser(
         "uninstall",
