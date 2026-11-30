@@ -74,5 +74,20 @@
   "status.reads_auto_title": "Reads: auto-summary",
   "status.queued": "queued",
   "status.retrying": "splitting",
-  "status.waiting_backend": "waiting for backend"
+  "status.waiting_backend": "waiting for backend",
+  "desktop.off": "Delegation off",
+  "desktop.turn_on": "Turn on",
+  "desktop.turn_off": "Turn off",
+  "desktop.state_ready": "Ready",
+  "desktop.state_shared": "Ready",
+  "desktop.state_busy": "Delegating",
+  "desktop.state_loading": "Loading model",
+  "desktop.state_down": "Local model down",
+  "desktop.state_no_data": "No data",
+  "desktop.task": "delegation",
+  "desktop.calls": "Delegations",
+  "desktop.failed": "Failed",
+  "desktop.saved": "Tokens saved",
+  "desktop.cost": "Equivalent cost",
+  "desktop.panel": "Panel"
 }

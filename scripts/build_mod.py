@@ -56,6 +56,7 @@ PIECES: tuple[tuple[str, str], ...] = (
     ("pinned-tools", "pinned_tools"),
     ("commands", "commands_enabled"),
     ("status", "status_enabled"),
+    ("desktop-panel", "status_enabled"),
     ("read", "read_mod_enabled"),
 )
 
