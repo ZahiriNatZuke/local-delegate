@@ -294,7 +294,7 @@ def test_the_turn_routes_are_exactly_three_and_all_carry_the_dependency():
 def test_every_other_route_still_asks_for_the_port_token(port_client, monkeypatch):
     checked = 0
     for method, path in _app_routes():
-        if (method, path) in auth.TURN_ROUTES or method == "HEAD":
+        if (method, path) in (*auth.TURN_ROUTES, auth.IDENTITY_ROUTE) or method == "HEAD":
             continue
         concrete = path.replace("{wid}", "x").replace("{", "").replace("}", "")
         response = port_client.request(method, concrete, headers=_bearer())  # the backend key

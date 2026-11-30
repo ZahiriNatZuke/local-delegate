@@ -16,6 +16,7 @@
 // no color, and draws every pinned notice as `⚠ <plugin>: <text>` in the theme's `warning` color.
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
+import { daemonIdentityProof } from './common.js'
 
 const LD_BIN = 'C:/tools/local-delegate/python.exe'
 const TOKEN = 'tok-5e1d-never-in-output'
@@ -89,6 +90,11 @@ function engine(on: On, variables: Record<string, string>, daemon: () => Daemon)
   on('session.measure', (_$, e) => ({ changed: e.changed }))
   on('session.id', () => ({ value: SESSION }))
   on('http.fetch', async (_$, e) => {
+    if (new URL(e.url).pathname === '/api/identity') {
+      // REQ-017: the daemon proves it holds the token before the band sends it.
+      const nonce = new URL(e.url).searchParams.get('nonce') as string
+      return { value: json({ proof: daemonIdentityProof(variables.LOCAL_DELEGATE_WEB_TOKEN, nonce) }) }
+    }
     seen.fetches.push({ url: e.url, auth: e.init?.headers?.Authorization })
     const path = new URL(e.url).pathname
     const answer = daemon()[path.replace('/api/', '') as keyof Daemon]

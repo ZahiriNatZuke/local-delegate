@@ -89,6 +89,12 @@ const READ_FAILURE_LOG_MAX_BYTES = 256 * 1024
 const READ_FAILURE_ERROR = 'ModRecordLost'
 // Lost lines kept for one more try at the next tool call; beyond this many the oldest go.
 const READ_PENDING_MAX = 20
+// The most a tool call waits for the lines lost earlier (`readFlushPending`): each try can take the
+// daemon's and the process's time limits, and twenty of them in a row must not hold the next read.
+const READ_FLUSH_BUDGET_MS = 6000
+// The heartbeat is written again at a classified read when it is older than this, so the read hooks
+// step aside only for a mod that was seen working lately (`hook_common.read_mod_active`).
+const READ_BEAT_REFRESH_MS = 60 * 60 * 1000
 const READ_SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/
 // The tools that write a file by a path argument of their own.
 const READ_WRITE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' }
@@ -121,6 +127,7 @@ const READ_STATE = {
   guard: new Set(),
   guardSession: null,
   beat: false,
+  beatAt: 0,
   // The classifier's variables, read once per load (`undefined` until then, `null` if unreadable),
   // and until when the daemon is not asked after a failure.
   vars: undefined,
@@ -150,20 +157,71 @@ function readText(value) {
   return typeof value === 'string' && value.trim() !== ''
 }
 
-/** A path compared as the same file: absolute, forward slashes, a Windows drive in lower case. */
+/**
+ * The root and the segments of `text` (slashes already forward): `root` is `''` for a relative path,
+ * `'/'` for a POSIX one, `'d:/'` for a Windows drive (any case) and `'//'` for a Windows share.
+ * `windows` says the text is a Windows one (it names a drive, a share or the `\\?\` prefix), which
+ * decides whether `/d/x` (Git Bash) means the drive.
+ */
+function readSplit(text, windows) {
+  let p = text
+  let isWindows = windows
+  const verbatim = /^\/\/[?.]\/(UNC\/)?/i.exec(p)
+  if (verbatim) {
+    // `\\?\C:\x` is `C:\x`, and `\\?\UNC\srv\share` is `\\srv\share`.
+    p = verbatim[1] ? `//${p.slice(verbatim[0].length)}` : p.slice(verbatim[0].length)
+    isWindows = true
+  }
+  const bash = isWindows ? /^\/([A-Za-z])(?=\/|$)/.exec(p) : null
+  if (bash) {
+    p = `${bash[1]}:${p.slice(2)}`
+  }
+  let root = ''
+  const drive = /^([A-Za-z]):(?=\/|$)/.exec(p)
+  if (drive) {
+    root = `${drive[1].toLowerCase()}:/`
+    p = p.slice(2)
+    isWindows = true
+  } else if (isWindows && /^\/\/[^/]/.test(p)) {
+    root = '//'
+  } else if (p.startsWith('/')) {
+    root = '/'
+  }
+  return { root, segments: p.split('/').filter(part => part !== ''), windows: isWindows }
+}
+
+/**
+ * A path compared as the same file: absolute, forward slashes, `.`, `..` and repeated slashes
+ * resolved, the `\\?\` prefix dropped, Git Bash's `/d/x` read as `d:/x` on Windows, and a Windows
+ * path in lower case (the file system ignores the case there). A relative path joins `cwd`; without
+ * a `cwd` it stays relative.
+ */
 export function readNormalize(path, cwd) {
   if (!readText(path)) {
     return null
   }
-  let p = path.trim().replace(/\\/g, '/')
-  const absolute = p.startsWith('/') || /^[A-Za-z]:\//.test(p)
-  if (!absolute && readText(cwd)) {
-    p = `${cwd.replace(/\\/g, '/').replace(/\/+$/, '')}/${p.replace(/^\.\//, '')}`
+  const base = readText(cwd) ? readSplit(cwd.trim().replace(/\\/g, '/'), false) : null
+  let parts = readSplit(path.trim().replace(/\\/g, '/'), base ? base.windows : false)
+  if (parts.root === '' && base && base.root !== '') {
+    parts = { root: base.root, segments: [...base.segments, ...parts.segments], windows: base.windows }
   }
-  if (/^[A-Za-z]:\//.test(p)) {
-    p = p.toLowerCase()
+  const out = []
+  for (const part of parts.segments) {
+    if (part === '.') {
+      continue
+    }
+    if (part === '..') {
+      if (out.length > 0 && out[out.length - 1] !== '..') {
+        out.pop()
+      } else if (parts.root === '') {
+        out.push(part)
+      }
+      continue
+    }
+    out.push(part)
   }
-  return p
+  const text = `${parts.root}${out.join('/')}`
+  return parts.windows ? text.toLowerCase() : text
 }
 
 /** The `{ start, end }` of a classifier's `range` (1-based lines, `end` null to the end), or null. */
@@ -275,7 +333,7 @@ async function readNamesLargeFile($, words, cwd) {
     const path = absolute || !readText(cwd) ? word : `${cwd.replace(/[\\/]+$/, '')}/${word}`
     try {
       const stat = await $.fs.stat(path)
-      if (stat && stat.kind === 'file' && typeof stat.size === 'number' && stat.size >= READ_STATE.config.minBytes) {
+      if (stat && stat.kind === 'file' && typeof stat.size === 'number' && stat.size > READ_STATE.config.minBytes) {
         return true
       }
     } catch (error) {
@@ -483,6 +541,7 @@ async function readRecordVars($) {
   try {
     put('LD_HOOK_TELEMETRY_LOG', await $.env.get('LD_HOOK_TELEMETRY_LOG'))
     put('LD_HOOK_ENABLED', await $.env.get('LD_HOOK_ENABLED'))
+    put('LD_HOOK_READ_STRONG_KB', await $.env.get('LD_HOOK_READ_STRONG_KB'))
     READ_STATE.recordVars = vars
   } catch {
     READ_STATE.recordVars = null
@@ -674,7 +733,16 @@ function readKeepPending(item) {
 async function readFlushPending($, common) {
   const items = READ_STATE.pending
   READ_STATE.pending = []
-  for (const item of items) {
+  const started = await readNow($)
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    if (i > 0 && (await readNow($)) - started > READ_FLUSH_BUDGET_MS) {
+      // Out of time for this tool call: the rest wait for the next one, none is dropped.
+      for (const waiting of items.slice(i)) {
+        readKeepPending(waiting)
+      }
+      return
+    }
     const done = await readRecordOnce($, common, item)
     if (done === 'late') {
       readKeepPending(item)
@@ -779,12 +847,21 @@ async function readSaveGuard($, common, sessionId) {
   }
 }
 
-/** Says once per load, in this session's heartbeat, that the read mod is active (for `doctor`). */
+/**
+ * Says in this session's heartbeat that the read mod is active (for `doctor` and for the read hooks,
+ * which step aside only for a mod seen working): at the first classified read of a load and again
+ * when the last one is older than `READ_BEAT_REFRESH_MS`.
+ */
 async function readBeat($, common, sessionId) {
-  if (READ_STATE.beat || !sessionId) {
+  if (!sessionId) {
+    return
+  }
+  const now = await readNow($)
+  if (READ_STATE.beat && now - READ_STATE.beatAt < READ_BEAT_REFRESH_MS) {
     return
   }
   READ_STATE.beat = true
+  READ_STATE.beatAt = now
   let pieces
   try {
     const path = await common.dataPath(`heartbeats/${sessionId}.json`)
@@ -1120,7 +1197,9 @@ async function readOnToolCall($, common, e, next) {
   }
   await readBeat($, common, sessionId)
   const minBytes = READ_STATE.config ? READ_STATE.config.minBytes : READ_MIN_BYTES
-  const big = typeof classified.bytes === 'number' && classified.bytes >= minBytes
+  // Strictly above, as the read hook and `read_classifier.summarizable` decide: a file of exactly the
+  // threshold is not large.
+  const big = typeof classified.bytes === 'number' && classified.bytes > minBytes
   // The band comes from `hook classify` (the read hook's own constants): only large prose can be
   // summarized. A classifier that does not say so is not trusted to summarize.
   const prose = classified.summarizable === true
@@ -1209,6 +1288,7 @@ export async function onSessionStart($, e, common) {
   await readLoadGuard($, c, await readSessionId($))
   await readLoadConfig($, c)
   READ_STATE.beat = true
+  READ_STATE.beatAt = await readNow($)
   return { read_mod_active: true }
 }
 
@@ -1222,6 +1302,7 @@ export function register(on, options, common) {
   READ_STATE.guard = new Set()
   READ_STATE.guardSession = null
   READ_STATE.beat = false
+  READ_STATE.beatAt = 0
   READ_STATE.vars = undefined
   READ_STATE.daemonDownUntil = 0
   READ_STATE.recordVars = undefined

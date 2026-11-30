@@ -29,6 +29,15 @@ export const TOKEN_VARIABLE = 'LOCAL_DELEGATE_WEB_TOKEN'
 export const DAEMON_HOST = '127.0.0.1'
 export const DAEMON_PORT = 9393
 
+// Time limits of the daemon's requests (ms): one that never answers must not hold a hook or the
+// band. The proof of identity (REQ-017) is asked again after `DAEMON_PROOF_TTL_MS`: long enough that
+// a burst of requests asks once, short enough that a listener that took the port over is not
+// trusted for long.
+export const DAEMON_TIMEOUT_MS = 8000
+export const DAEMON_IDENTITY_TIMEOUT_MS = 3000
+export const DAEMON_PROOF_TTL_MS = 30000
+export const DAEMON_IDENTITY_PATH = '/api/identity'
+
 // `<plugin>-<marketplace>`: the folder Claude Code gives the plugin's hooks as `CLAUDE_PLUGIN_DATA`.
 export const DATA_FOLDER = 'local-delegate-local-delegate'
 
@@ -45,7 +54,7 @@ export const KEYCHAIN_TIMEOUT_MS = 3000
 // What `setup` stores: the plugin's options, the embedded texts, the plugin's version, the
 // `isInteractive` of the session's start, and what the Keychain answered (`undefined` until asked;
 // `null`, «nothing», is remembered too, so it is asked once per load).
-const STATE = { options: {}, catalogs: {}, version: null, interactive: null, keychain: undefined }
+const STATE = { options: {}, catalogs: {}, version: null, interactive: null, keychain: undefined, proof: null }
 
 function isText(value) {
   return typeof value === 'string' && value.trim() !== ''
@@ -73,6 +82,7 @@ export function setup(options, extras = {}) {
   STATE.version = extras.version || null
   STATE.interactive = null
   STATE.keychain = undefined
+  STATE.proof = null
 }
 
 /**
@@ -131,14 +141,211 @@ export async function token($) {
 }
 
 /**
- * `$.http.fetch` to the daemon on loopback, with the token as `Bearer`.
- *
- * `path` is a path of the daemon (`/api/stats`), never a URL: anything that would leave
- * `127.0.0.1:<port>` is refused before any request. Resolves `{ status, ok, text, json }` (`json`
- * is `null` when the body is not JSON) for any HTTP status, and `null` when the request is refused
- * or does not complete.
+ * Resolves `promise`, or `null` once `ms` have gone by (`$.clock.sleep`: the module has no timers).
+ * The wait is called off as soon as `promise` settles. Without a clock the promise runs unbounded,
+ * as it did before this limit existed.
  */
-export async function daemonFetch($, path, init = {}) {
+async function daemonWithin($, promise, ms) {
+  let stop = null
+  let late
+  try {
+    stop = typeof AbortController === 'function' ? new AbortController() : null
+    late = $.clock.sleep(ms, stop ? { signal: stop.signal } : undefined).then(
+      () => null,
+      () => new Promise(() => {}),
+    )
+  } catch {
+    return promise
+  }
+  try {
+    return await Promise.race([promise, late])
+  } finally {
+    if (stop) {
+      stop.abort()
+    }
+  }
+}
+
+async function daemonNow($) {
+  try {
+    return await $.clock.now()
+  } catch {
+    return Date.now()
+  }
+}
+
+// --- The daemon's identity proof (REQ-017) -------------------------------------------------------
+//
+// The token must reach only a daemon that holds it: whoever listens on 127.0.0.1:9393 first would
+// otherwise read it from the `Authorization` header. So before the first authenticated request (and
+// again every `DAEMON_PROOF_TTL_MS`) the mod sends a fresh random nonce to `GET /api/identity`,
+// WITHOUT the token, and the daemon answers HMAC-SHA256(token, "ld-identity|v1|" + nonce) in hex;
+// the mod computes the same and compares. A listener without the token cannot answer it. The
+// HMAC is written here in plain ES because the engine's `crypto.subtle` is not promised to exist.
+
+const DAEMON_SHA_K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]
+
+function daemonRotr(x, n) {
+  return (x >>> n) | (x << (32 - n))
+}
+
+/** UTF-8 bytes of `text`, as an array (a lone surrogate becomes U+FFFD). */
+function daemonUtf8(text) {
+  const out = []
+  for (const ch of String(text)) {
+    let c = ch.codePointAt(0)
+    if (c >= 0xd800 && c <= 0xdfff) {
+      c = 0xfffd
+    }
+    if (c < 0x80) {
+      out.push(c)
+    } else if (c < 0x800) {
+      out.push(0xc0 | (c >> 6), 0x80 | (c & 63))
+    } else if (c < 0x10000) {
+      out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63))
+    } else {
+      out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63))
+    }
+  }
+  return out
+}
+
+/** SHA-256 of an array of bytes, as an array of 32 bytes. */
+function daemonSha256(bytes) {
+  const h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+  const data = bytes.slice()
+  const bits = bytes.length * 8
+  data.push(0x80)
+  while (data.length % 64 !== 56) {
+    data.push(0)
+  }
+  const high = Math.floor(bits / 0x100000000)
+  for (const word of [high, bits >>> 0]) {
+    data.push((word >>> 24) & 255, (word >>> 16) & 255, (word >>> 8) & 255, word & 255)
+  }
+  const w = new Array(64)
+  for (let offset = 0; offset < data.length; offset += 64) {
+    for (let i = 0; i < 16; i++) {
+      const j = offset + i * 4
+      w[i] = ((data[j] << 24) | (data[j + 1] << 16) | (data[j + 2] << 8) | data[j + 3]) | 0
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = daemonRotr(w[i - 15], 7) ^ daemonRotr(w[i - 15], 18) ^ (w[i - 15] >>> 3)
+      const s1 = daemonRotr(w[i - 2], 17) ^ daemonRotr(w[i - 2], 19) ^ (w[i - 2] >>> 10)
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0
+    }
+    let [a, b, c, d, e, f, g, k] = h
+    for (let i = 0; i < 64; i++) {
+      const t1 = (k + (daemonRotr(e, 6) ^ daemonRotr(e, 11) ^ daemonRotr(e, 25)) + ((e & f) ^ (~e & g)) + DAEMON_SHA_K[i] + w[i]) | 0
+      const t2 = ((daemonRotr(a, 2) ^ daemonRotr(a, 13) ^ daemonRotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0
+      k = g
+      g = f
+      f = e
+      e = (d + t1) | 0
+      d = c
+      c = b
+      b = a
+      a = (t1 + t2) | 0
+    }
+    const next = [a, b, c, d, e, f, g, k]
+    for (let i = 0; i < 8; i++) {
+      h[i] = (h[i] + next[i]) | 0
+    }
+  }
+  const out = []
+  for (const word of h) {
+    out.push((word >>> 24) & 255, (word >>> 16) & 255, (word >>> 8) & 255, word & 255)
+  }
+  return out
+}
+
+function daemonHex(bytes) {
+  return bytes.map(byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/** HMAC-SHA256 of `message` keyed with `key` (both texts, taken as UTF-8), in lower-case hex. */
+export function daemonHmacHex(key, message) {
+  let block = daemonUtf8(key)
+  if (block.length > 64) {
+    block = daemonSha256(block)
+  }
+  while (block.length < 64) {
+    block.push(0)
+  }
+  const inner = daemonSha256([...block.map(byte => byte ^ 0x36), ...daemonUtf8(message)])
+  return daemonHex(daemonSha256([...block.map(byte => byte ^ 0x5c), ...inner]))
+}
+
+/** What the daemon must answer to `nonce` if it holds `key` (`web/auth.py: identity_proof`). */
+export function daemonIdentityProof(key, nonce) {
+  return daemonHmacHex(key, `ld-identity|v1|${nonce}`)
+}
+
+/** 16 random bytes in hex (`crypto.getRandomValues`; `Math.random` only where there is none). */
+function daemonNonce() {
+  const bytes = new Uint8Array(16)
+  try {
+    globalThis.crypto.getRandomValues(bytes)
+  } catch {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256)
+    }
+  }
+  return daemonHex(Array.from(bytes))
+}
+
+/** Equal texts, compared without stopping at the first difference. */
+function daemonSame(left, right) {
+  if (typeof left !== 'string' || typeof right !== 'string' || left.length !== right.length) {
+    return false
+  }
+  let diff = 0
+  for (let i = 0; i < left.length; i++) {
+    diff |= left.charCodeAt(i) ^ right.charCodeAt(i)
+  }
+  return diff === 0
+}
+
+/**
+ * Whether the daemon on the loopback port holds `key` (the token): it answers a fresh nonce with the
+ * HMAC only the token's holder can compute. A proof that holds is remembered for
+ * `DAEMON_PROOF_TTL_MS` (tied to the key, so a rotated token asks again); one that fails is not.
+ * The request carries no `Authorization`. `false` for anything but a matching proof.
+ */
+async function daemonProven($, key) {
+  const now = await daemonNow($)
+  const tag = daemonHmacHex(key, 'ld-proof-cache|v1')
+  if (STATE.proof && STATE.proof.tag === tag && now < STATE.proof.until) {
+    return true
+  }
+  STATE.proof = null
+  const nonce = daemonNonce()
+  const answer = await daemonRequest($, `${DAEMON_IDENTITY_PATH}?nonce=${nonce}`, { method: 'GET' }, DAEMON_IDENTITY_TIMEOUT_MS)
+  const proof = answer && answer.ok && answer.json ? answer.json.proof : null
+  if (!daemonSame(proof, daemonIdentityProof(key, nonce))) {
+    return false
+  }
+  STATE.proof = { tag, until: now + DAEMON_PROOF_TTL_MS }
+  return true
+}
+
+/**
+ * `$.http.fetch` to the daemon on loopback, exactly as given (no credentials added here), within
+ * `timeoutMs`. `path` is a path of the daemon, never a URL: anything that would leave
+ * `127.0.0.1:<port>` is refused before any request. Resolves `{ status, ok, text, json }` (`json`
+ * is `null` when the body is not JSON) for any HTTP status, and `null` when the request is refused,
+ * does not complete or overruns.
+ */
+async function daemonRequest($, path, init, timeoutMs) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) {
     return null
   }
@@ -152,12 +359,10 @@ export async function daemonFetch($, path, init = {}) {
     return null
   }
   try {
-    const secret = await token($)
-    const headers = { ...(init.headers || {}) }
-    if (secret) {
-      headers.Authorization = `Bearer ${secret}`
+    const response = await daemonWithin($, $.http.fetch(url.href, init), timeoutMs)
+    if (!response) {
+      return null
     }
-    const response = await $.http.fetch(url.href, { ...init, headers })
     let json = null
     try {
       json = JSON.parse(response.text)
@@ -165,6 +370,30 @@ export async function daemonFetch($, path, init = {}) {
       json = null
     }
     return { status: response.status, ok: response.ok, text: response.text, json }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The daemon on loopback, with the token as `Bearer` **only once the daemon proved it holds the
+ * token** (`daemonProven`, REQ-017): otherwise the request goes without `Authorization` and the
+ * token is never sent. `init.timeoutMs` (default `DAEMON_TIMEOUT_MS`) bounds the wait; the engine
+ * is not given it. Same answer as `daemonRequest`.
+ */
+export async function daemonFetch($, path, init = {}) {
+  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) {
+    return null
+  }
+  const { timeoutMs, ...request } = init || {}
+  const limit = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : DAEMON_TIMEOUT_MS
+  try {
+    const secret = await token($)
+    const headers = { ...(request.headers || {}) }
+    if (secret && (await daemonProven($, secret))) {
+      headers.Authorization = `Bearer ${secret}`
+    }
+    return await daemonRequest($, path, { ...request, headers }, limit)
   } catch {
     return null
   }

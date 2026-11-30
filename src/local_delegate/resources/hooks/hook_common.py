@@ -530,6 +530,10 @@ def read_mod_active(session_id: object, *, now: datetime | None = None) -> bool:
         return False
     if beat.get("read_mod_active") is not True or beat.get("process_run") not in (True, "ok"):
         return False
+    # The mod writes whether it is switched on. A beat from a mod that was switched off since (the
+    # option changed, the session kept its file) does not say the mod will act on this read.
+    if beat.get("read_mod_enabled") is False:
+        return False
     written = _parse_instant(beat.get("at"))
     if written is None:
         return False

@@ -16,6 +16,7 @@
   "commands.lint.run_failed": "Could not run \"{command}\" (30 s limit): {detail}",
   "commands.error.mcp_down": "The `local-delegate` MCP is not responding: check that the daemon is running with `local-delegate doctor`. Details: {detail}",
   "commands.error.tool_failed": "`local-delegate` returned an error: {detail}",
+  "commands.error.no_data_folder": "The plugin's data folder was not found, so there is nowhere to put the temporary file: nothing was written.",
   "commands.error.empty": "`local-delegate` returned no text.",
   "read.ask.question": "`{path}` is {kb} KB. Summarize it with the local model, or read it whole?",
   "read.ask.summarize": "Summarize with the local model",

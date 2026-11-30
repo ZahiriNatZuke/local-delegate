@@ -94,9 +94,15 @@ CLASSIFY_ENV = (
 )
 
 #: Las de `record-read`: las de `classify` (el estado del bloqueo y `~`) más el destino de la
-#: telemetría y el interruptor del experimento (`hook_common.record`/`enabled`). El mod las manda en
+#: telemetría, el interruptor del experimento (`hook_common.record`/`enabled`) y el umbral de la banda
+#: fuerte (`LD_HOOK_READ_STRONG_KB`, que decide `band` de la línea). El mod las manda en
 #: `POST /api/hook/record-read`; `test_mod_static.py` ata la lista del mod a esta.
-RECORD_ENV = (*CLASSIFY_ENV, "LD_HOOK_TELEMETRY_LOG", "LD_HOOK_ENABLED")
+RECORD_ENV = (
+    *CLASSIFY_ENV,
+    "LD_HOOK_TELEMETRY_LOG",
+    "LD_HOOK_ENABLED",
+    "LD_HOOK_READ_STRONG_KB",
+)
 
 #: Log de fallos de los hooks, en `LOG_DIR`. Una línea por fallo: hora, hook y tipo de excepción.
 FAILURE_LOG = "hook-failures.jsonl"

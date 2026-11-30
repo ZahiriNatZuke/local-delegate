@@ -6,7 +6,7 @@
 // here with only the nouns each case needs: a noun that is missing throws when called, as
 // `$.process.run` does where it is not available. The heartbeat goes through the real plugin.
 import { expect, mock, test } from 'claude-code/testing'
-import { daemonFetch, dataPath, engineCommon, hasDialog, runLd, setup, t, token } from './common.js'
+import { daemonFetch, daemonHmacHex, daemonIdentityProof, dataPath, engineCommon, hasDialog, runLd, setup, t, token } from './common.js'
 import * as commonModule from './common.js'
 
 const LD_BIN = 'C:/tools/local-delegate/python.exe'
@@ -130,6 +130,12 @@ test('daemonFetch_rejects_non_loopback', OPTIONS, async () => {
     {
       http: {
         fetch: async (url: string, init: { headers?: Record<string, string> }) => {
+          if (url.includes('/api/identity')) {
+            // REQ-017: an honest daemon proves it holds the token; the proof asks for no credential.
+            expect(init.headers?.Authorization).toBe(undefined)
+            const nonce = new URL(url).searchParams.get('nonce') as string
+            return { status: 200, ok: true, headers: {}, text: JSON.stringify({ proof: daemonIdentityProof(TOKEN, nonce) }) }
+          }
           calls.push({ url, auth: init.headers?.Authorization })
           return { status: 200, ok: true, headers: {}, text: '{"n":1}' }
         },
@@ -144,6 +150,34 @@ test('daemonFetch_rejects_non_loopback', OPTIONS, async () => {
   // Guard: the same helper does reach the daemon when the path is its own.
   expect(await daemonFetch(engine, '/api/stats')).toEqual({ status: 200, ok: true, text: '{"n":1}', json: { n: 1 } })
   expect(calls).toEqual([{ url: 'http://127.0.0.1:9393/api/stats', auth: `Bearer ${TOKEN}` }])
+})
+
+// REQ-017: the token only goes to a daemon that proved it holds it.
+test('daemonFetch never sends the token to a daemon that cannot prove it', OPTIONS, async () => {
+  const seen: { url: string; auth: unknown }[] = []
+  const impostor = fakeEngine(
+    { LOCAL_DELEGATE_WEB_TOKEN: TOKEN },
+    {
+      http: {
+        fetch: async (url: string, init: { headers?: Record<string, string> }) => {
+          seen.push({ url, auth: init.headers?.Authorization })
+          // Whoever listens first: it answers the proof with a guess, never with the right MAC.
+          return { status: 200, ok: true, headers: {}, text: JSON.stringify({ proof: 'f'.repeat(64) }) }
+        },
+      },
+    },
+  )
+  expect(await daemonFetch(impostor, '/api/stats')).toEqual({ status: 200, ok: true, text: '{"proof":"' + 'f'.repeat(64) + '"}', json: { proof: 'f'.repeat(64) } })
+  expect(seen.length).toBe(2)
+  expect(seen.every(call => call.auth === undefined)).toBe(true)
+})
+
+test('the identity proof is the HMAC-SHA256 the daemon computes', OPTIONS, async () => {
+  // RFC 4231, test case 2.
+  expect(daemonHmacHex('Jefe', 'what do ya want for nothing?')).toBe(
+    '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843',
+  )
+  expect(daemonIdentityProof('k', 'ab')).toBe(daemonHmacHex('k', 'ld-identity|v1|ab'))
 })
 
 test('daemonFetch answers null when the daemon does not answer', OPTIONS, async () => {

@@ -132,7 +132,8 @@ def test_mod_never_logs_token():
     uses = [line.strip() for line in common.splitlines() if re.search(r"\bsecret\b", line)]
     assert uses == [
         "const secret = await token($)",
-        "if (secret) {",
+        # REQ-017: the header is added only once the daemon proved it holds the token.
+        "if (secret && (await daemonProven($, secret))) {",
         "headers.Authorization = `Bearer ${secret}`",
     ], uses
     calls = [

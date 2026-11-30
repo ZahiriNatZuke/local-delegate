@@ -1245,6 +1245,34 @@ def _require_web_token(request: Request) -> None:
 _WITH_WEB_TOKEN = [Depends(_require_web_token)]
 
 
+def _require_panel_origin(request: Request) -> None:
+    """A browser page must come from the panel itself: `http://localhost|127.0.0.1|[::1]:<port>` or
+    `https://<name>.ts.net`. The session cookie is not isolated by port (`auth._set_cookie`), so a
+    page on another local port, or a DNS-rebinding page, would otherwise act with it. A request with
+    no `Origin` (the CLI, a script) is not a browser page and passes: it still needs the token."""
+    origin = request.headers.get("origin")
+    if origin is not None and not auth.is_panel_origin(origin):
+        raise HTTPException(status_code=403)
+
+
+_WITH_WEB_TOKEN_AND_ORIGIN = [Depends(_require_web_token), Depends(_require_panel_origin)]
+
+
+@app.get("/api/identity")
+def daemon_identity(nonce: str = ""):
+    """The identity proof of this daemon (REQ-017): HMAC-SHA256 of the caller's nonce keyed with the
+    port token, never the token. `PortToken` lets it through without the token (`auth.IDENTITY_ROUTE`)
+    because the answer is what only a holder of the token can compute. 404 with no token configured
+    (nothing to prove), 400 with a nonce that is not 16 to 64 lower-case hex characters. Never cached."""
+    token = token_source.daemon_token().strip()
+    if not token:
+        return JSONResponse({"error": "no_token"}, status_code=404)
+    proof = auth.identity_proof(token, nonce)
+    if proof is None:
+        return JSONResponse({"error": "bad_nonce"}, status_code=400)
+    return JSONResponse({"proof": proof}, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/llamaswap/status", dependencies=_WITH_WEB_TOKEN)
 def llamaswap_status():
     """Estado de llama-swap para la comprobación previa: modelos con su estado y TTL, peticiones
@@ -1266,7 +1294,7 @@ def llamaswap_status():
     return JSONResponse(status.to_json())
 
 
-@app.post("/api/llamaswap/watch", dependencies=_WITH_WEB_TOKEN)
+@app.post("/api/llamaswap/watch", dependencies=_WITH_WEB_TOKEN_AND_ORIGIN)
 def llamaswap_watch_open():
     """Abre una vigía de recarga con la key del daemon. Responde con su id cuando ya se tragó la
     carga inicial de `/api/events`: lo que se escriba después, la vigía lo ve."""
@@ -3597,15 +3625,23 @@ function claudeTokens(amount,kind,e){
 // (`ok` exactamente false) no ahorra, no devuelve, no se estima y no genera; el neto es bruto menos
 // devuelto y puede ser negativo; lo ahorrado y lo devuelto pasan SOLO por `claudeTokens`.
 function acct(e){
+  // Un campo numérico que llega como texto («abc», «12 KB») no se suma como texto: cuenta 0, igual que
+  // la `_accounting` tolerante de Python; un número escrito como texto («12») vale 12.
+  const num = v => {
+    if(typeof v==='number') return isFinite(v) ? v : 0;
+    if(typeof v==='string' && /^\s*-?\d+\s*$/.test(v)) return Number(v);
+    return 0;
+  };
   const failed = e.ok===false;
-  const ci = e.chars_in||0, co = e.chars_out||0;
+  const ci = num(e.chars_in), co = num(e.chars_out);
   // `chunks` son LLAMADAS al backend; se omite cuando es 1. Un fallo de conexión no llegó al
   // backend (issue #436): solo cuentan las que `chunks` diga que se hicieron antes, si las hubo.
   const connectionFailed = failed && !!e.connection_failure;
   // #687: a row the program answered alone (`program_only`) made no backend call.
-  const calls = e.program_only ? 0 : (connectionFailed ? (e.chunks || 0) : (e.chunks || 1));
-  const tIn = e.tokens_in, tOut = e.tokens_out;
-  const tInRep = tIn!==undefined&&tIn!==null, tOutRep = tOut!==undefined&&tOut!==null;
+  const chunks = num(e.chunks);
+  const calls = e.program_only ? 0 : (connectionFailed ? chunks : (chunks || 1));
+  const tIn = num(e.tokens_in), tOut = num(e.tokens_out);
+  const tInRep = e.tokens_in!==undefined&&e.tokens_in!==null, tOutRep = e.tokens_out!==undefined&&e.tokens_out!==null;
   // chars_in no siempre son caracteres: en local_describe_image son BYTES de la imagen
   const unit = e.input_unit || (e.tool==='local_describe_image' ? 'bytes' : 'chars');
   const estimable = unit==='chars';
