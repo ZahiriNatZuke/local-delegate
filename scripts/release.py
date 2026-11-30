@@ -146,6 +146,25 @@ def _forbidden_in_sdist(sdist: Path) -> list[str]:
     return sorted(found)
 
 
+def _ignored_in_package(root: Path = ROOT) -> list[str]:
+    """Ficheros ignorados por git dentro de `src/` que irían al paquete (S-1, T88).
+
+    Los `.pyc` y `register.js` (que genera el hook de la rueda) son ignorados esperados.
+    """
+    result = _run(
+        ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--", "src/"],
+        cwd=root,
+    )
+    if result.returncode != 0:
+        _failure(f"`git ls-files` falló:\n{result.stderr}")
+    expected = ("__pycache__/", ".pyc", "/register.js")
+    return sorted(
+        line
+        for line in result.stdout.splitlines()
+        if line.strip() and not any(e in line or line.endswith(e) for e in expected)
+    )
+
+
 def _bilingual_docs_failures(root: Path = ROOT) -> list[str]:
     """Run the strict bilingual-docs check (README and wiki in Spanish and English, REQ-039)."""
     spec = importlib.util.spec_from_file_location(
@@ -229,6 +248,13 @@ def main() -> int:
         print(f"  2. gh release create v{version} --target main (crea el tag)")
         print("  3. el tag dispara publish.yml -> PyPI -> registro MCP")
         return 0
+
+    ignored = _ignored_in_package()
+    if ignored:
+        _failure(
+            "hay ficheros ignorados por git dentro de src/ que acabarían en el paquete; "
+            f"quítalos antes de construir: {', '.join(ignored[:10])}"
+        )
 
     print("\nConstruyendo wheel y sdist...")
     build = _run(["uv", "build"], cwd=ROOT)
