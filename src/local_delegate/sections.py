@@ -838,6 +838,8 @@ class Section:
     synthetic: bool = False  # la «Introducción»: no es un título del documento
     # Characters of the section WITHOUT its own heading line (B2d-2); None: not measured, `size`.
     body_size: int | None = None
+    # REQ-002: how many sections of the document this one stands for (`merge_sections`).
+    merged: int = 1
 
     @property
     def size(self) -> int:
@@ -927,6 +929,81 @@ def allocate_by_size(sizes: list[int], total: int, *, minimum: int) -> list[int]
     base = minimum if minimum * sized <= total else 0
     remainder = total - base * sized
     return [max(1, base + (remainder * t) // size_sum) if t > 0 else 0 for t in sizes]
+
+
+#: REQ-002: what joins the first and the last heading of a group of neighbouring sections.
+GROUP_JOINER = " … "
+
+
+def merge_sections(sections_: list[Section], groups) -> list[Section]:
+    """One section per group of neighbouring sections (`budget.group_units`), in order.
+
+    A group of one is its section as it was. A bigger one spans from its first section to its
+    last, is titled «first … last», adds up their bodies and drops the subheadings (with ~20
+    sections per group, listing them would be the summary the budget cannot pay for).
+    """
+    merged: list[Section] = []
+    for group in groups:
+        members = [sections_[i] for i in group]
+        if len(members) == 1:
+            merged.append(members[0])
+            continue
+        first, last = members[0], members[-1]
+        merged.append(
+            Section(
+                f"{first.heading}{GROUP_JOINER}{last.heading}",
+                first.start,
+                last.end,
+                body_size=sum(s.content_size for s in members),
+                merged=len(members),
+            )
+        )
+    return merged
+
+
+def _overlap(start: int, end: int, section: Section) -> int:
+    return max(0, min(end, section.end) - max(start, section.start))
+
+
+def section_words_in(
+    chunk_start: int, chunk_end: int, sections_: list[Section], words: list[int], *, minimum: int
+) -> dict[int, int]:
+    """REQ-002: the words of each section that starts in `[chunk_start, chunk_end)`, by its start.
+
+    A section that goes on into the next chunks gets the share of its words its characters in this
+    chunk carry, never under `min(minimum, its words)`: the plan already met the minimum per
+    section, and a split must not bring back «unas 1 palabras».
+    """
+    out: dict[int, int] = {}
+    for section, count in zip(sections_, words, strict=True):
+        if not chunk_start <= section.start < chunk_end:
+            continue
+        share = count * _overlap(chunk_start, chunk_end, section) / max(1, section.size)
+        out[section.start] = max(min(minimum, count), round(share))
+    return out
+
+
+def words_by_sections(
+    chunks: list[Chunk], sections_: list[Section], words: list[int], *, minimum: int
+) -> list[Chunk]:
+    """REQ-002: each chunk's words, from the words the plan gave its sections (not by chunk size).
+
+    The sections that start in the chunk bring theirs (`section_words_in`); a chunk that continues
+    a section brings the share of that section its characters carry, at least 1. Before, the
+    chunks shared `max_words` by size with a minimum of 40 each, and with 14 chunks for 40 words
+    every chunk and every section of it got 1-3 words (#739).
+    """
+    out: list[Chunk] = []
+    for chunk in chunks:
+        end = chunk.start + len(chunk.text)
+        own = sum(section_words_in(chunk.start, end, sections_, words, minimum=minimum).values())
+        lead = 0.0
+        for section, count in zip(sections_, words, strict=True):
+            if section.start < chunk.start < section.end:
+                lead = count * _overlap(chunk.start, end, section) / max(1, section.size)
+        total = max(1, own + (max(1, round(lead)) if chunk.continues_from else 0))
+        out.append(Chunk(chunk.text, chunk.start, chunk.sections, chunk.continues_from, total))
+    return out
 
 
 # --- Troceado por secciones ----------------------------------------------------------------------

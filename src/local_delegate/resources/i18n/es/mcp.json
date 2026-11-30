@@ -296,5 +296,9 @@
   "mcp.input.protected_kind.autostart": "arranque automático",
   "mcp.input.protected_kind.executable_config": "configuración que ejecuta código",
   "mcp.input.protected_kind.user": "lista del usuario",
-  "mcp.input.protected_kind.network": "ruta de red o de dispositivo (UNC); solo se admite dentro de LOCAL_DELEGATE_ALLOWED_DIRS"
+  "mcp.input.protected_kind.network": "ruta de red o de dispositivo (UNC); solo se admite dentro de LOCAL_DELEGATE_ALLOWED_DIRS",
+  "mcp.explain.pieces_selected": "(local-delegate: se mandaron al modelo {sent} de {total} trozos del fichero: los que tienen los identificadores de la pregunta ({names}) y sus vecinos; los otros {skipped} no se leyeron)",
+  "mcp.warning.question_cut": "la pregunta tenía {chars} caracteres y a los prompts llegaron los primeros {limit}; si lo que importa va al final, pregunta más corto",
+  "mcp.warning.sections_grouped": "max_words={max_words} no alcanza para {sections} secciones a {minimum} palabras cada una: se agruparon {grouped} secciones vecinas en {groups} bloques, cada uno con un título «primera … última»",
+  "mcp.warning.words_over": "el modelo escribió {written} palabras para max_words={max_words} (más de 1,5 veces; sin contar títulos ni las líneas del programa)"
 }

@@ -78,6 +78,7 @@ from . import (
     topology,
     turn,
 )
+from . import budget as call_budget  # REQ-002; `budget` is a local name in several functions
 from .version import get_version
 
 # --- Versión del paquete ------------------------------------------------------
@@ -7933,23 +7934,53 @@ def _with_focus_warning(text: str, missing: list[str]) -> str:
     return f"{text.rstrip()}\n\n{WARNING_MARKER}{notice}]"
 
 
+def _with_notice(text: str, notice: str) -> str:
+    """`text` with `notice` as a closing warning paragraph; `text` as it is without one."""
+    if not notice:
+        return text
+    return f"{text.rstrip()}\n\n{WARNING_MARKER}{notice}]"
+
+
+def _words_over_notice(answer: str, max_words: int) -> str:
+    """REQ-002: the warning when the model wrote more than 1.5 × `max_words`, else "".
+
+    Counted on what the model wrote (`answer`), without its headings and before the program adds
+    anything: the figure lines, warnings and receipts of the program are outside its budget.
+    """
+    written = call_budget.words_over(answer, max_words)
+    if written is None:
+        return ""
+    return i18n.t("mcp.warning.words_over", written=written, max_words=max_words)
+
+
 def _structured_system(max_words: int, extra: str) -> str:
     return _guard(_STRUCTURED_FORMAT, max_words) + _STRUCTURED_NOTE + extra
 
 
-def _section_list(sections_, max_words: int) -> str:
-    """Una línea por sección con sus palabras, y sus subsecciones anidadas debajo."""
-    allocation = sections.allocate_by_size(
-        [s.content_size for s in sections_], max_words, minimum=_MIN_WORDS_PER_SECTION
+def _section_list(sections_, max_words: int, words: list[int] | None = None) -> str:
+    """Una línea por sección con sus palabras, y sus subsecciones anidadas debajo.
+
+    REQ-002: `words` are the words the plan (`budget.plan_call`) gave each section; without them,
+    `max_words` is shared here by size, as always.
+    """
+    allocation = (
+        words
+        if words is not None
+        else sections.allocate_by_size(
+            [s.content_size for s in sections_], max_words, minimum=_MIN_WORDS_PER_SECTION
+        )
     )
     lines = []
-    for section, words in zip(sections_, allocation, strict=True):
+    for section, words_ in zip(sections_, allocation, strict=True):
         note = " (el texto antes de la primera sección)" if section.synthetic else ""
+        if section.merged > 1:
+            # REQ-002: a group of neighbouring sections the budget could not pay one by one.
+            note = f" ({section.merged} secciones seguidas, resumidas juntas)"
         if section.empty:
             # B2d-2: no words for a section with nothing under it, so nothing is invented.
             lines.append(f"- {section.heading} (vacía en el documento: solo el título)")
         else:
-            lines.append(f"- {section.heading}{note} (unas {words} palabras)")
+            lines.append(f"- {section.heading}{note} (unas {words_} palabras)")
         lines.extend(f"  - {sub}" for sub in section.subheadings)
     return "\n".join(lines)
 
@@ -7960,6 +7991,7 @@ def _structured_user(
     content: str,
     continues_from: str | None = None,
     focus_note: str = "",
+    words: list[int] | None = None,
 ) -> str:
     parts = []
     if continues_from:
@@ -7967,7 +7999,7 @@ def _structured_user(
             f"El fragmento empieza a mitad de la sección «{continues_from}»: resume primero ese "
             "principio en 1 o 2 frases, sin línea de título; después, las secciones de la lista."
         )
-    parts.append(f"Secciones, en orden:\n{_section_list(sections_, max_words)}")
+    parts.append(f"Secciones, en orden:\n{_section_list(sections_, max_words, words)}")
     if focus_note:
         parts.append(focus_note.rstrip())
     parts.append(f"Resume el siguiente contenido:\n\n{content}")
@@ -8007,6 +8039,31 @@ def _structured_summary(
     focus_literal: set[str] | None = None,
 ) -> str:
     plan = sections.sections_for_summary(content, structure)
+    max_chars = config.max_chars_for_role(role)
+    # REQ-002: the words per section come from the common plan. When `max_words` cannot give each
+    # section the minimum (#739: 40 words over ~100 sections asked «unas 1 palabras» of each),
+    # neighbouring sections are grouped until every group reaches it (decision 9, option 1), and
+    # the answer says how many. The focus is not taken out of the chunk: `sanitize_focus` caps it
+    # at `FOCUS_MAX` characters, well inside the 20 % `_map_budget` leaves for the prompt.
+    call_plan = call_budget.plan_call(
+        budget=_map_budget(max_chars),
+        chunk_min=config.CHUNK_MIN_CHARS,
+        max_words=max_words,
+        sizes=[s.content_size for s in plan],
+        minimum=_MIN_WORDS_PER_SECTION,
+    )
+    grouped_notice = ""
+    if call_plan.grouped:
+        grouped_notice = i18n.t(
+            "mcp.warning.sections_grouped",
+            max_words=max_words,
+            sections=len(plan),
+            minimum=_MIN_WORDS_PER_SECTION,
+            grouped=call_plan.grouped,
+            groups=sum(1 for g in call_plan.groups if len(g) > 1),
+        )
+        plan = sections.merge_sections(plan, call_plan.groups)
+    allocation = list(call_plan.words)
     headings = [s.heading for s in plan]
     empty_in_document = frozenset(i for i, s in enumerate(plan) if s.empty)
     terms = focus_terms or []
@@ -8016,6 +8073,8 @@ def _structured_summary(
         # #558: judged on what the model wrote, before `complete` puts back a missing heading
         # (with the focus term in it) as «(sin resumir)».
         missing = _focus_missing(text, content, terms, literal)
+        # REQ-002: and the words, on what the model wrote, before the program adds anything.
+        over = _words_over_notice(text, max_words)
         text = sections.complete(
             text,
             headings,
@@ -8024,12 +8083,14 @@ def _structured_summary(
             name_missing=name_missing,
         ).text
         text = after(text, truncated) if after is not None else text
+        text = _with_notice(_with_notice(text, grouped_notice), over)
         return _with_focus_warning(text, missing)
 
-    max_chars = config.max_chars_for_role(role)
     if len(content) <= max_chars:
         system = _structured_system(max_words, extra)
-        user = _structured_user(plan, max_words, content, focus_note=_focus_note(content, terms))
+        user = _structured_user(
+            plan, max_words, content, focus_note=_focus_note(content, terms), words=allocation
+        )
         return _chat(
             model,
             system,
@@ -8053,10 +8114,24 @@ def _structured_summary(
     # Documento largo: se trocea SOLO al principio de las secciones (nunca en un `#` de una valla
     # de código), cada trozo se resume con sus secciones y su parte de `max_words`, y los
     # parciales se concatenan en orden: ya están en el formato final.
-    chunks = sections.allocate_words(
-        sections.chunks_by_sections(content, plan, _map_budget(max_chars), _chunk_text),
-        max_words,
+    # REQ-002: each chunk gets the words of its sections, not a share by size with 40 at least.
+    chunks = sections.words_by_sections(
+        sections.chunks_by_sections(content, plan, call_plan.piece_chars, _chunk_text),
+        plan,
+        allocation,
+        minimum=_MIN_WORDS_PER_SECTION,
     )
+
+    def _chunk_words(chunk) -> list[int]:
+        """The words of the sections that start in `chunk`, in its order (REQ-002)."""
+        by_start = sections.section_words_in(
+            chunk.start,
+            chunk.start + len(chunk.text),
+            plan,
+            allocation,
+            minimum=_MIN_WORDS_PER_SECTION,
+        )
+        return [by_start[s.start] for s in chunk.sections]
 
     def _chunk_system(chunk) -> str:
         if chunk.sections:
@@ -8068,7 +8143,12 @@ def _structured_summary(
         note = _focus_note(text, terms)
         if chunk.sections:
             return _structured_user(
-                chunk.sections, chunk.words, text, chunk.continues_from, focus_note=note
+                chunk.sections,
+                chunk.words,
+                text,
+                chunk.continues_from,
+                focus_note=note,
+                words=_chunk_words(chunk),
             )
         if chunk.continues_from:
             return note + (
@@ -8076,10 +8156,6 @@ def _structured_summary(
                 f"fragmento en 1 a 3 frases, sin línea de título:\n\n{text}"
             )
         return note + f"Resume el siguiente contenido:\n\n{text}"
-
-    allocation = sections.allocate_by_size(
-        [s.content_size for s in plan], max_words, minimum=_MIN_WORDS_PER_SECTION
-    )
 
     def _retry_missing(joined: str, truncated: bool):
         """#691: one more call for the sections the chunks left out or empty, or `None`.
@@ -8089,7 +8165,7 @@ def _structured_summary(
         """
         base = sections.without_cut_heading(joined, headings) if truncated else joined
         targets = sections.retry_targets(base, headings, empty_in_document=empty_in_document)
-        room = _map_budget(max_chars)
+        room = call_plan.piece_chars
         chosen: list[int] = []
         used = 0
         for k in targets:
@@ -8102,7 +8178,13 @@ def _structured_summary(
         asked = [plan[k] for k in chosen]
         text = "\n\n".join(content[s.start : s.end].strip() for s in asked)
         words = sum(allocation[k] for k in chosen)
-        user = _structured_user(asked, words, text, focus_note=_focus_note(text, terms))
+        user = _structured_user(
+            asked,
+            words,
+            text,
+            focus_note=_focus_note(text, terms),
+            words=[allocation[k] for k in chosen],
+        )
         return (
             _structured_system(words, extra),
             user,
@@ -8127,7 +8209,12 @@ def _structured_summary(
         user_for=_chunk_user,
         words_for=lambda chunk: chunk.words,
         tokens_for=lambda chunk, words: _structured_max_tokens(words, chunk.sections),
-        split_for=lambda chunk: sections.split_chunk(chunk, content, plan, _chunk_text),
+        split_for=lambda chunk: sections.words_by_sections(
+            sections.split_chunk(chunk, content, plan, _chunk_text),
+            plan,
+            allocation,
+            minimum=_MIN_WORDS_PER_SECTION,
+        ),
         reduce="concat",
         postprocess=lambda text, truncated: _complete(text, truncated, name_missing=True),
         num_sections=len(plan),
@@ -8582,7 +8669,9 @@ def local_summarize(
     Args:
         text: Text to summarize (use this or 'path').
         path: Path to a file whose content is summarized (read server-side).
-        max_words: Maximum length of the summary in words.
+        max_words: Maximum length of the summary in words (headings do not count). With too
+            few words for every section, neighbouring sections are summarized together and
+            the answer says how many; above 1.5 times, it warns.
         focus: Optional. What you care about in the document (e.g. "configuration figures",
             "risks"): the summary prioritizes it and keeps its concrete data verbatim.
     """
@@ -8654,7 +8743,9 @@ def local_summarize(
 
     def _notices(text: str, truncated: bool) -> str:
         missing = _focus_missing(text, content, terms, literal)
-        noticed = _with_focus_warning(literal_notice(text, truncated), missing)
+        # REQ-002: the words the model wrote against `max_words`, before the program adds anything.
+        over = _words_over_notice(text, max_words)
+        noticed = _with_focus_warning(_with_notice(literal_notice(text, truncated), over), missing)
         return _with_table_role_notice(noticed, table_format)
 
     if len(content) > config.max_chars_for_role(role):
@@ -9896,7 +9987,8 @@ def local_lint_summary(
     Args:
         path: Path to the lint/test output file (read server-side). Use this or 'text'.
         text: Lint/test output as text.
-        max_words: Maximum length of the summary in words.
+        max_words: Maximum length of the summary in words. The figure lines the program reads
+            from the log and puts first are outside it; above 1.5 times, it warns.
     """
     probe = path and Path(path).is_file()
     probe_len = Path(path).stat().st_size if probe else len(text or "")
@@ -9960,7 +10052,11 @@ def local_lint_summary(
             # #714: and the totals and versions of the test output, by program.
             # #717: and the counts per file and per code of the log, by program.
             # #738: in front of the answer, with the wrong figures of the model marked in line.
-            return _lint_facts_first(log, answer, checked, read)
+            # REQ-002: the model's words against `max_words`; the program's lines are outside.
+            return _with_notice(
+                _lint_facts_first(log, answer, checked, read),
+                _words_over_notice(answer, max_words),
+            )
 
         lint_mapped = _chat_map_reduce(
             model,
@@ -10005,31 +10101,26 @@ def local_lint_summary(
         # #714: and the totals and versions of the test output, by program.
         # #717: and the counts per file and per code of the log, by program.
         # #738: in front of the answer, with the wrong figures of the model marked in line.
-        postprocess=(
-            lambda answer, _t: _lint_facts_first(
+        # REQ-002: and the model's words against `max_words`, outside the program's lines.
+        postprocess=lambda answer, _t: _with_notice(
+            _lint_facts_first(
                 log,
                 answer,
                 _lint_check_clean(
                     _lint_check_failures(
-                        _lint_not_mentioned(_lint_invented(answer, log), log, failures),
+                        (
+                            _lint_not_mentioned(_lint_invented(answer, log), log, failures)
+                            if role == "long"
+                            else _lint_invented(answer, log)
+                        ),
                         failures,
                     ),
                     log,
                     failures,
                 ),
                 read,
-            )
-        )
-        if role == "long"
-        else (
-            lambda answer, _t: _lint_facts_first(
-                log,
-                answer,
-                _lint_check_clean(
-                    _lint_check_failures(_lint_invented(answer, log), failures), log, failures
-                ),
-                read,
-            )
+            ),
+            _words_over_notice(answer, max_words),
         ),
     )
     return _with_input_encoding_notice(_truncation_prefix(content, truncated_in, raw_len) + result)
@@ -10304,6 +10395,18 @@ def local_explain_code(
     # Entera (B2c): antes se truncaba al tope del rol y la explicación daba por completo lo leído.
     content, _truncated_in, raw_len = _read_input(code, path, _NO_TRUNCATE)
     max_chars = config.max_chars_for_role("code")
+    # REQ-002: the question goes in every prompt (system and user of each map step, regroup and
+    # reduce), so one over `QUESTION_MAX_CHARS` is cut here, for every step, and the answer says so.
+    question, question_chars = call_budget.cap_question(question)
+    question_notice = (
+        i18n.t(
+            "mcp.warning.question_cut",
+            chars=question_chars,
+            limit=call_budget.QUESTION_MAX_CHARS,
+        )
+        if question is not None and len(question) < question_chars
+        else ""
+    )
     extra = f" Enfócate en: {question}." if question else ""
     language = _response_language_clause()
     # #460: con `path`, el modelo ve cada línea con su número absoluto del fichero, para que
@@ -10354,6 +10457,15 @@ def local_explain_code(
         # No cabe: notas por definición en cada trozo y la explicación sobre las notas MÁS el
         # inventario de nombres de primer nivel, con la pregunta y la orden de idioma (REQ-028).
         budget = _map_budget(max_chars)
+        # REQ-002: the chunk is what is left of the map budget once the question is in its two
+        # prompts (system and user); without a question, the budget as always.
+        call_plan = call_budget.plan_call(
+            budget=budget,
+            chunk_min=config.CHUNK_MIN_CHARS,
+            question=question,
+            question_copies=2,
+        )
+        piece_chars = call_plan.piece_chars
         # B2e: lo registrado va primero dentro del mismo tope; sin registros, el inventario de
         # siempre, byte a byte.
         inventory_cap = int(budget * 0.25)
@@ -10515,6 +10627,12 @@ def local_explain_code(
                     if numbered
                     else ""
                 )
+                # REQ-002: with a selection, the notes cover only part of the file, and it says so.
+                if selected_notice:
+                    head += (
+                        "Solo se tomaron notas de los fragmentos que contienen los identificadores "
+                        "de la pregunta y de sus vecinos.\n\n"
+                    )
                 return (
                     f"{head}{exact_lines}Estas son notas EN ORDEN sobre los fragmentos de un "
                     "mismo fichero de código, tomadas para responder a una pregunta. La lista de arriba es el "
@@ -10559,16 +10677,38 @@ def local_explain_code(
 
         if diff_ranges:
             # #582: the diff hint travels with each chunk, so it comes out of the chunk's budget.
-            piece_budget = max(config.CHUNK_MIN_CHARS, budget - _diff_hint_reserve(diff_ranges))
+            piece_budget = max(
+                config.CHUNK_MIN_CHARS, piece_chars - _diff_hint_reserve(diff_ranges)
+            )
             pieces = _numbered_code_pieces(content, piece_budget)
         else:
             pieces = (
-                _numbered_code_pieces(content, budget)
+                _numbered_code_pieces(content, piece_chars)
                 if numbered
-                else _code_pieces(content, budget)
+                else _code_pieces(content, piece_chars)
             )
         if pieces is None:  # what `_chat_map_reduce` does without `pieces`, so the count is known
-            pieces = _chunk_text(model_content, budget)
+            pieces = _chunk_text(model_content, piece_chars)
+        # REQ-002: on a big file, only the chunks that hold the question's identifiers (exact
+        # search, by program) and their neighbours go to the map; the answer says how many were
+        # left out. Fewer chunks, or no hit, and every chunk goes, as before.
+        total_pieces = len(pieces)
+        selected_notice = ""
+        if numbered and question and not diff_ranges:
+            hit_names = [
+                [name for name, _lines in line_check.piece_hits(p, question)] for p in pieces
+            ]
+            keep = call_budget.select_pieces([bool(h) for h in hit_names])
+            if len(keep) < total_pieces:
+                pieces = [pieces[i] for i in keep]
+                named = sorted({n for h in hit_names for n in h})
+                selected_notice = i18n.t(
+                    "mcp.explain.pieces_selected",
+                    sent=len(pieces),
+                    total=total_pieces,
+                    names=", ".join(f"`{n}`" for n in named),
+                    skipped=total_pieces - len(pieces),
+                )
         # #504: an answer to a question is not an inventory; appending the registered names it
         # does not mention would turn it back into one. #460: with `path`, its line numbers are
         # checked at the end, on the whole answer and against the whole file.
@@ -10583,6 +10723,10 @@ def local_explain_code(
             # on, the receipt already says the parts and passes, so the notice is left out.
             if (question or diff_ranges) and not config.FEEDBACK_ENABLED:
                 answer = f"{answer.rstrip()}\n\n{chunked_notice}"
+            # REQ-002: the chunks left out by the selection, feedback on or off (the receipt
+            # counts the calls made, not the chunks never sent).
+            if selected_notice:
+                answer = f"{answer.rstrip()}\n\n{selected_notice}"
             if finish is not None:
                 answer = finish(answer, truncated)
             if diff_ranges:
@@ -10596,7 +10740,7 @@ def local_explain_code(
                 )
                 header = i18n.t("mcp.explain.diff_index", count=len(diff_ranges))
                 answer = f"{answer.rstrip()}\n\n{header}\n{listing}"
-            return answer
+            return _with_notice(answer, question_notice)
 
         explained = _chat_map_reduce(
             config.MODEL_CODE,
@@ -10633,7 +10777,14 @@ def local_explain_code(
         source=source,
         raw_len=raw_len,
         path=path,
-        postprocess=check_lines,
+        postprocess=(
+            check_lines
+            if not question_notice
+            else lambda answer, truncated: _with_notice(
+                check_lines(answer, truncated) if check_lines is not None else answer,
+                question_notice,
+            )
+        ),
     )
     return _with_input_encoding_notice(explained)
 

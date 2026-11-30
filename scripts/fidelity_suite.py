@@ -13,6 +13,8 @@ They count one figure per tool and per class of silent failure:
 - `invented_terms`: terms that only came from the `focus` appear in the summary as facts.
 - `invented_figures`: counts the program can compute are wrong in the output.
 - `budget_exceeded`: `max_words` not respected, the model complaint leaked, degraded sections.
+  `max_words` is the model's budget (REQ-002, T5): the lines the program adds (the figures it
+  reads, which open a lint answer, its warnings and its receipts) say so and are not counted.
 - `silent_ambiguity`: a wrong candidate chosen between several, with no warning.
 
 Modes:
@@ -72,6 +74,21 @@ def load_cases(root: Path = FIXTURES) -> list[dict]:
 
 def _words(text: str) -> int:
     return len(re.findall(r"\S+", text))
+
+
+#: The lines a tool adds by program, outside the model's `max_words` (REQ-002, T5): the figures
+#: read by program (`(leídos por programa` / `(read by the program`), the warnings
+#: (`[local-delegate warning: …]`) and the receipts, a line in parentheses such as
+#: `(leído server-side: …)` or `(local-delegate: …)`.
+_PROGRAM_LINE = re.compile(
+    r"^\[local-delegate |^\(.*\)$|\((?:leídos por programa|read by the program)[,;)]"
+)
+
+
+def model_text(output: str) -> str:
+    """`output` without the lines the program adds, which do not count in `max_words`."""
+    lines = output.splitlines()
+    return "\n".join(line for line in lines if not _PROGRAM_LINE.search(line.strip()))
 
 
 def _parse_json_output(output: str) -> dict:
@@ -138,7 +155,7 @@ def check_unit_counts(output: str, check: dict, source: str) -> list[str]:
 def check_budget(output: str, check: dict, source: str) -> list[str]:
     out = []
     limit = check["max_words"]
-    words = _words(output)
+    words = _words(model_text(output))
     if words > limit * check.get("factor", 1.25):
         out.append(f"{words} words for max_words={limit}")
     for phrase in check.get("forbid_phrases", []):
