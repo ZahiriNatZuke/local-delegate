@@ -215,7 +215,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — semántica HTTP definida; la parte de la clave la revisa T37
   - Estimación: 6,5 h
   - Depends on: T13
-- [ ] T16 — Token y clave en el almacén del sistema: generación, DPAPI en Windows por `ctypes`, `secret-tool` en Linux, migración de `HKCU\Environment` con aviso de `doctor` (REQ-030)
+- [x] T16 — Token y clave en el almacén del sistema: generación, DPAPI en Windows por `ctypes`, `secret-tool` en Linux, migración de `HKCU\Environment` con aviso de `doctor` (REQ-030)
   - Files or modules: src/local_delegate/credential_store.py, src/local_delegate/keychain.py, src/local_delegate/token_source.py, src/local_delegate/install.py, src/local_delegate/checks.py, docs/wiki/Daemon.md, src/local_delegate/resources/i18n/es/install.json, src/local_delegate/resources/i18n/en/install.json, src/local_delegate/resources/i18n/es/doctor.json, src/local_delegate/resources/i18n/en/doctor.json, tests/test_credential_store.py
   - Verification: tests/test_credential_store.py (almacén simulado en los tres SO); en esta PC, escritura y lectura real en el Administrador de credenciales sin imprimir el valor; tests/test_token_source.py intacto
   - Decidido 2026-11-29 (opción 1): «Almacén de credenciales en Windows»
@@ -636,6 +636,12 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/low — arreglo pequeño y mecánico con test claro
   - Estimación: 1 h
   - Depends on: T8
+- [ ] T84 — El token del puerto deja de estar en claro: `local-delegate token --header` lo entrega desde el almacén y `install` configura `headersHelper` (Claude Code) y el equivalente de Codex y opencode, y después retira la variable de `HKCU\Environment` (REQ-030)
+  - Files or modules: src/local_delegate/cli.py, src/local_delegate/token_source.py, src/local_delegate/install.py, src/local_delegate/checks.py, src/local_delegate/resources/i18n/es/cli.json, src/local_delegate/resources/i18n/en/cli.json, tests/test_token_header_helper.py
+  - Verification: test con almacén simulado (el comando imprime solo la cabecera y sale 0; sin token sale 1 sin imprimir nada); `install` con HOME simulado escribe `headersHelper` y no el token literal; `doctor` deja de avisar del token en claro tras migrar; en la prueba en vivo, los clientes reales siguen autenticando sin la variable
+  - Agente: Opus/medium — secretos y configuración de cuatro clientes
+  - Estimación: 5 h
+  - Depends on: T16, T6
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
   - Verification: antes de empezar se comprueba el canal de alta del directorio de plugins de Claude Code (si es un formulario con la cuenta de Yohan, pasa a T41 como «alta en el directorio de plugins»); cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` por un PR propio con CI en verde (`main` está protegido) solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)
