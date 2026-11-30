@@ -296,10 +296,10 @@ def measure(
 P4_CUTOFF_DATE = "2026-12-14"
 
 
-def _is_partial(until: str | None) -> bool:
-    """True mientras la ventana no ha llegado al corte de 90 dias."""
-    end = until or f"{datetime.now(UTC):%Y-%m-%d}"
-    return end < P4_CUTOFF_DATE
+def _is_partial(until: str | None, today: str | None = None) -> bool:
+    """True mientras los datos no llegan al corte de 90 dias (hoy o `until`, lo que sea menor)."""
+    today = today or f"{datetime.now(UTC):%Y-%m-%d}"
+    return min(until or today, today) < P4_CUTOFF_DATE
 
 
 def _span(text: str) -> tuple[str, str]:

@@ -130,6 +130,12 @@ def test_only_old_rows_without_version_raise_no_warning(log_dir, monkeypatch):
     )
 
 
-def test_the_measurement_is_partial_before_the_90_day_cut(log_dir):
-    assert measure_cooldown.measure(None, until="2026-12-01")["partial"] is True
-    assert measure_cooldown.measure(None, until="2026-12-15")["partial"] is False
+def test_the_measurement_is_partial_until_the_90_day_cut_has_data():
+    partial = measure_cooldown._is_partial
+    assert (
+        partial("2026-12-14", today="2026-11-30") is True
+    )  # the window reaches the cut, data does not
+    assert partial(None, today="2026-12-13") is True
+    assert partial(None, today="2026-12-14") is False
+    assert partial("2026-12-01", today="2026-12-20") is True
+    assert partial("2026-12-14", today="2026-12-20") is False
