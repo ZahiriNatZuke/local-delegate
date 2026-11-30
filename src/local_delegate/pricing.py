@@ -141,3 +141,15 @@ def priced_verdict(results: list[str | None]) -> str:
     if "unpriced" in results and "inside" not in results:
         return "fail"
     return "pass"
+
+
+def check_verdict(results: list[str | None]) -> str:
+    """El veredicto del cotejo real: `no_data` si ninguna fila se juzgó, si no `priced_verdict`.
+
+    `priced_verdict` da `pass` sin filas juzgadas (todas por debajo de `MIN_JUDGED_COST`) y eso
+    decía «la tabla está avalada» sin haber mirado nada. `no_data` no es `pass` ni `fail`: el
+    resumen lo dice y `doctor` no lo da por bueno.
+    """
+    if not any(r in ("inside", "outside", "unpriced") for r in results):
+        return "no_data"
+    return priced_verdict(results)

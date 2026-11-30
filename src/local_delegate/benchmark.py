@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -182,29 +183,53 @@ def _json_object(text: str) -> dict[str, Any] | None:
 
 EXEC_TIMEOUT_S = 10.0
 # Una comprobacion es {"expr", "expected"} o {"expr", "raises"}. `expected` exige tambien el TIPO:
-# la especificacion pide un int, y 45.0 no lo es. Lo escribe el arnes y no el codigo del modelo, asi
-# que un `print` del codigo generado no puede fingir un resultado: se lee solo la ULTIMA linea.
+# la especificacion pide un int, y 45.0 no lo es. El proceso que corre el codigo generado NO juzga:
+# no recibe los valores esperados (el padre se los guarda), borra `checks.json` antes de ejecutar,
+# y solo devuelve, por cada expresion, el nombre del tipo y el valor que salio (o el nombre de la
+# excepcion). Lo hace por una linea que lleva un testigo aleatorio que el padre pasa por el entorno
+# y el hijo retira antes de ejecutar: un `print`, un `sys.exit` o un `os._exit` del codigo generado
+# no pueden fingir un resultado. El padre compara. No es un sandbox: codigo hostil que husmee en los
+# marcos de pila del hijo podria leer el testigo (decision del usuario, tarea 19).
 _HARNESS = r"""
-import json
-comprobaciones = json.load(open("checks.json", encoding="utf-8"))
-espacio = {"__name__": "generado"}
+import json, os
+_token = os.environ.pop("LD_HARNESS_TOKEN")
+_dumps, _write = json.dumps, os.write
+_exprs = json.load(open("checks.json", encoding="utf-8"))
+os.remove("checks.json")
+_ns = {"__name__": "generado"}
 try:
-    exec(compile(open("generated.py", encoding="utf-8").read(), "generated.py", "exec"), espacio)
-    cargado = True
+    exec(compile(open("generated.py", encoding="utf-8").read(), "generated.py", "exec"), _ns)
+    _loaded = True
 except BaseException:
-    cargado = False
-resultados = []
-for c in comprobaciones:
-    ok = False
-    if cargado:
+    _loaded = False
+_out = []
+for _e in _exprs:
+    if not _loaded:
+        _out.append({"loaded": False})
+        continue
+    try:
+        _v = eval(_e, _ns)
         try:
-            valor = eval(c["expr"], espacio)
-            ok = "raises" not in c and type(valor) is type(c["expected"]) and valor == c["expected"]
-        except BaseException as exc:
-            ok = type(exc).__name__ == c.get("raises")
-    resultados.append(ok)
-print("\n" + json.dumps(resultados))
+            _dumps(_v)
+            _out.append({"type": type(_v).__name__, "value": _v})
+        except BaseException:
+            _out.append({"type": type(_v).__name__, "not_json": True})
+    except BaseException as _exc:
+        _out.append({"raises": type(_exc).__name__})
+_write(1, ("\n" + _token + _dumps(_out) + "\n").encode("utf-8"))
 """
+
+
+def _judge_check(check: Mapping[str, Any], got: Any) -> bool:
+    """Una comprobacion contra lo que devolvio el proceso aparte; todo lo raro cuenta como fallo."""
+    if not isinstance(got, dict):
+        return False
+    if "raises" in check:
+        return got.get("raises") == check["raises"]
+    if "raises" in got or got.get("not_json") or "type" not in got or "value" not in got:
+        return False
+    expected = check.get("expected")
+    return got["type"] == type(expected).__name__ and got["value"] == expected
 
 
 def run_execution_checks(code: str, checks: Sequence[dict[str, Any]]) -> list[bool]:
@@ -212,16 +237,23 @@ def run_execution_checks(code: str, checks: Sequence[dict[str, Any]]) -> list[bo
 
     Es codigo escrito por un modelo, asi que corre aparte y acotado: otro proceso con `-I` (sin
     variables PYTHON* ni site de usuario), una carpeta temporal como directorio, entorno vacio (ni
-    una credencial del operador), sin stdin y con tiempo maximo. No es un sandbox del sistema: el
-    operador lo acepta al correr el caso (decision del usuario, tarea 19).
+    una credencial del operador), sin stdin y con tiempo maximo. Ese proceso solo evalua; quien
+    compara es este. No es un sandbox del sistema: el operador lo acepta al correr el caso
+    (decision del usuario, tarea 19).
     """
     from .server import _strip_fences  # lo mismo que `local_boilerplate` deja en el fichero
 
     failed = [False] * len(checks)
-    env = {"SYSTEMROOT": os.environ["SYSTEMROOT"]} if "SYSTEMROOT" in os.environ else {}
+    token = secrets.token_hex(16)
+    env = {"LD_HARNESS_TOKEN": token}
+    if "SYSTEMROOT" in os.environ:
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
     with tempfile.TemporaryDirectory(prefix="ld-exec-") as workdir:
         Path(workdir, "generated.py").write_text(_strip_fences(code), encoding="utf-8")
-        Path(workdir, "checks.json").write_text(json.dumps(list(checks)), encoding="utf-8")
+        # Solo las expresiones: lo esperado no sale de este proceso.
+        Path(workdir, "checks.json").write_text(
+            json.dumps([c["expr"] for c in checks]), encoding="utf-8"
+        )
         try:
             proc = subprocess.run(
                 [sys.executable, "-I", "-c", _HARNESS],
@@ -236,14 +268,14 @@ def run_execution_checks(code: str, checks: Sequence[dict[str, Any]]) -> list[bo
             )
         except subprocess.TimeoutExpired:
             return failed
-    lines = proc.stdout.strip().splitlines()
+    reply = [ln[len(token) :] for ln in proc.stdout.splitlines() if ln.startswith(token)]
     try:
-        results = json.loads(lines[-1]) if lines else None
+        results = json.loads(reply[-1]) if reply else None
     except json.JSONDecodeError:
         return failed
     if not isinstance(results, list) or len(results) != len(checks):
         return failed
-    return [r is True for r in results]
+    return [_judge_check(c, r) for c, r in zip(checks, results, strict=True)]
 
 
 # --- Conteos contra la fuente (protocolo-f2.md §4.7 punto 7) --------------------------------------

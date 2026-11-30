@@ -356,7 +356,7 @@ def test_the_episodes_file_only_stores_names_counters_and_dates(path, clock):
     _fail(state, "m", 1)
     clock.advance(241)
     state.record_success("m")
-    allowed = {"ts", "model", "event", "class", "reentries", "wait_s", "after_expiry"}
+    allowed = {"ts", "version", "model", "event", "class", "reentries", "wait_s", "after_expiry"}
     events = _events(path)
     assert len(events) == 3
     for event in events:

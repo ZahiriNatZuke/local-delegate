@@ -465,7 +465,7 @@ def cmd_test_window(args: argparse.Namespace) -> int:
             print(w.id)
             return 0
         if action == "stop":
-            w = tw.stop(log_dir, args.id)
+            w = tw.stop(log_dir, args.id, at=args.at)
             print(
                 t(
                     "cli.test_window.stopped",
@@ -474,6 +474,10 @@ def cmd_test_window(args: argparse.Namespace) -> int:
                     end=tw.format_instant(w.end),
                 )
             )
+            return 0
+        if action == "remove":
+            w = tw.remove(log_dir, args.id)
+            print(t("cli.test_window.removed", id=w.id))
             return 0
         if action == "add":
             w, created = tw.add(log_dir, args.start, args.end, args.label or "")
@@ -530,6 +534,11 @@ def _add_test_window_parser(sub) -> None:
     start.add_argument("--label", default="", help=t("cli.help.test_window.label"))
     stop = twsub.add_parser("stop", help=t("cli.help.test_window.stop"))
     stop.add_argument("id", nargs="?", default=None, help=t("cli.help.test_window.stop.id"))
+    stop.add_argument(
+        "--at", default=None, metavar="INSTANT", help=t("cli.help.test_window.stop.at")
+    )
+    remove = twsub.add_parser("remove", help=t("cli.help.test_window.remove"))
+    remove.add_argument("id", help=t("cli.help.test_window.remove.id"))
     add = twsub.add_parser("add", help=t("cli.help.test_window.add"))
     add.add_argument("start", help=t("cli.help.test_window.add.start"))
     add.add_argument("end", help=t("cli.help.test_window.add.end"))

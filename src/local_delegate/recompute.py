@@ -32,7 +32,7 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
-from . import attribution, cost, i18n, json_state, legacy_names, pricing, quota, transcripts
+from . import attribution, config, cost, i18n, json_state, legacy_names, pricing, quota, transcripts
 
 OLD_FILE_NAME, FILE_NAME = legacy_names.COST_AGGREGATES_FILE_NAMES
 VERSION = 1
@@ -126,13 +126,24 @@ def write_aggregates(log_dir: Path, aggregates: dict) -> None:
 # --- El log de uso --------------------------------------------------------------------------
 
 
-def _log_files(log_dir: Path) -> list[tuple[Path, str]]:
-    out = []
+def _log_files(log_dir: Path) -> list[tuple[Path, str | None]]:
+    """Los `usage-AAAAMM.jsonl` de `log_dir` y, como el panel, el log legado sin rotación
+    (`LOCAL_DELEGATE_LOG` fijo), con mes `None`. El legado solo se añade si `log_dir` es el del
+    producto: con otro directorio (un test, un `--log-dir` ajeno) no se mezcla el log real."""
+    out: list[tuple[Path, str | None]] = []
     if Path(log_dir).is_dir():
         for p in sorted(Path(log_dir).glob("usage-*.jsonl")):
             m = _MONTH_FILE.match(p.name)
             if m:
                 out.append((p, m.group(1)))
+    legacy = config.USAGE_LOG
+    try:
+        same_dir = Path(log_dir).resolve() == config.LOG_DIR.resolve()
+        known = {p.resolve() for p, _ in out}
+        if same_dir and legacy.is_file() and legacy.resolve() not in known:
+            out.append((legacy, None))
+    except OSError:
+        pass
     return out
 
 
@@ -229,7 +240,7 @@ def _check(index: transcripts.Index, *, now: datetime) -> dict | None:
         "outside_by_model": dict(sorted(outside_by_model.items())),
         "unpriced": unpriced,
         "unpriced_rows": sum(1 for r in results if r == "unpriced"),
-        "verdict": pricing.priced_verdict(results),
+        "verdict": pricing.check_verdict(results),
     }
 
 
@@ -425,6 +436,7 @@ _STATUS_LABEL = {
 _VERDICT_LABEL = {
     "pass": "cli.recompute_cost.verdict.pass",
     "fail": "cli.recompute_cost.verdict.fail",
+    "no_data": "cli.recompute_cost.verdict.no_data",
 }
 #: Cruces de las líneas del log rellenadas (los rótulos de la 0.34.0).
 _MATCH_LABEL = {

@@ -1037,6 +1037,38 @@ def _now() -> datetime:
     return datetime.now().astimezone()
 
 
+#: Cuántas copias fechadas de un mismo config se conservan; las más viejas se borran al hacer otra.
+KEEP_DATED_COPIES = 5
+
+
+def prune_dated_copies(
+    path: Path, *, keep: int = KEEP_DATED_COPIES, protect: Path | None = None
+) -> list[Path]:
+    """Borra las copias `<config>.<AAAAMMDD-HHMMSS>[-n].bak` de `path` salvo las `keep` más nuevas.
+
+    El orden es el del nombre (la fecha va en él, y es la hora local de cada copia), no el `mtime`:
+    `shutil.copystat` deja en la copia el `mtime` del original. Solo toca nombres con ese patrón
+    exacto y jamás `protect` (la que se acaba de escribir). Un fallo al borrar se ignora.
+    """
+    pattern = re.compile(rf"^{re.escape(path.name)}\.\d{{8}}-\d{{6}}(-\d+)?\.bak$")
+    found = sorted((p for p in path.parent.iterdir() if pattern.match(p.name)), key=_copy_order)
+    removed: list[Path] = []
+    for old in found[: max(len(found) - keep, 0)]:
+        if protect is not None and old == protect:
+            continue
+        try:
+            old.unlink()
+            removed.append(old)
+        except OSError:
+            continue
+    return removed
+
+
+def _copy_order(p: Path) -> tuple[str, int]:
+    stamp = re.search(r"\.(\d{8}-\d{6})(?:-(\d+))?\.bak$", p.name)
+    return (stamp.group(1), int(stamp.group(2) or 0)) if stamp else ("", 0)
+
+
 def dated_copy(path: Path, content: bytes | None = None) -> Path:
     """`<config>.<AAAAMMDD-HHMMSS>.bak` sin pisar ninguna (REQ-033). Con `content`, guarda esos
     bytes (los que se acaban de comprobar) en vez de volver a leer el fichero."""
@@ -1053,6 +1085,7 @@ def dated_copy(path: Path, content: bytes | None = None) -> Path:
             n += 1
             continue
         shutil.copystat(path, target)
+        prune_dated_copies(path, keep=KEEP_DATED_COPIES, protect=target)
         return target
 
 
