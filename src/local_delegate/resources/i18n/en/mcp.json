@@ -340,5 +340,6 @@
   "mcp.job.error.arguments": "invalid arguments for `{tool}` at: {detail}",
   "mcp.job.error.job_id": "`job_id` is missing: it is the one action=\"start\" returned",
   "mcp.job.error.not_found": "there is no job `{job_id}`: it does not exist or it expired (kept {minutes} minutes after it ends)",
-  "mcp.job.error.too_many": "{count} jobs are running already: wait for one to end or cancel one"
+  "mcp.job.error.too_many": "{count} jobs are running already: wait for one to end or cancel one",
+  "mcp.warning.summarize_transcript": "{kind} transcript condensed by program ({raw} → {digest_len} characters): turns, tools by name, files touched and errors; no tool results or large blocks"
 }

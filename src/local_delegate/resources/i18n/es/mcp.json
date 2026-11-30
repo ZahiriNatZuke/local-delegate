@@ -340,5 +340,6 @@
   "mcp.job.error.arguments": "argumentos no válidos para `{tool}` en: {detail}",
   "mcp.job.error.job_id": "falta `job_id`: es el que devolvió action=\"start\"",
   "mcp.job.error.not_found": "no hay ningún trabajo `{job_id}`: no existe o caducó (se guarda {minutes} minutos tras terminar)",
-  "mcp.job.error.too_many": "ya hay {count} trabajos en curso: espera a que acabe uno o cancela alguno"
+  "mcp.job.error.too_many": "ya hay {count} trabajos en curso: espera a que acabe uno o cancela alguno",
+  "mcp.warning.summarize_transcript": "transcript de {kind} condensado por programa ({raw} → {digest_len} caracteres): turnos, tools por nombre, ficheros tocados y errores; sin resultados de tools ni bloques grandes"
 }

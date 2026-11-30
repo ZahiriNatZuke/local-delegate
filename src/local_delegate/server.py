@@ -83,6 +83,7 @@ from . import (
     test_windows,
     token_source,
     topology,
+    transcript_digest,
     turn,
 )
 from . import budget as call_budget  # REQ-002; `budget` is a local name in several functions
@@ -1251,6 +1252,15 @@ def _with_citations(summary: str, content: str, path: str | None) -> str:
     block = citations.summary_block(summary, content)
     # Before the savings receipt, which stays the last paragraph of every tool's answer.
     return _before_receipt_lines(summary.rstrip(), block) if block else summary
+
+
+def _transcript_notice(before: Callable[[str, bool], str], note: str) -> Callable[[str, bool], str]:
+    """T68, REQ-088: `before`, then the closing warning that the transcript was condensed."""
+
+    def _notice(text: str, truncated: bool) -> str:
+        return _with_notice(before(text, truncated), note)
+
+    return _notice
 
 
 def _with_input_encoding_notice(result: str) -> str:
@@ -9107,6 +9117,22 @@ def local_summarize(
     """
     probe_len = _probe_len(text, path)
     content, truncated_in, raw_len = _read_input(text, path, _NO_TRUNCATE)
+    # T68, REQ-088: a Claude Code or Codex transcript (JSONL, recognised by its shape) is condensed
+    # by program before the model: turns, tools by name, files and errors, no tool results. Its
+    # lines are not the file's, so it carries no citations; the notice says what was done.
+    transcript = transcript_digest.digest(content)
+    transcript_note = ""
+    cite_path = path
+    if transcript is not None:
+        transcript_note = i18n.t(
+            "mcp.warning.summarize_transcript",
+            kind=transcript.kind,
+            raw=len(content),
+            digest_len=len(transcript.text),
+        )
+        content = transcript.text
+        probe_len = raw_len = len(content)
+        cite_path = None
     # #650: the role is decided after reading, because the table rule needs the content.
     role, model, table_format = _table_role(probe_len, content, config.SUMMARIZE_TABLE_LONG)
     if table_format is not None:
@@ -9130,6 +9156,9 @@ def local_summarize(
     )
     # #684: and against the totals of a test runner, when the input carries them.
     literal_notice = _test_totals_notice(content, literal_notice)
+    if transcript_note:
+        literal_notice = _transcript_notice(literal_notice, transcript_note)
+
     # #650: by size only; a small input the table rule raised keeps the single call.
     structured = (
         config.STRUCTURED_SUMMARY and role == "long" and table_format is None and kind != "code"
@@ -9157,7 +9186,7 @@ def local_summarize(
                 _truncation_prefix(content, truncated_in, raw_len) + structured_result
             ),
             content,
-            path,
+            cite_path,
         )
 
     # Sin estructura (o con el interruptor apagado): el camino de siempre. Desde la 0.36.0 lleva
@@ -9207,7 +9236,7 @@ def local_summarize(
             # #580: the same margin as the single call, in the map, the regroup and the reduce.
             max_tokens_for=_summary_max_tokens,
         )
-        return _with_citations(_with_input_encoding_notice(mapped), content, path)
+        return _with_citations(_with_input_encoding_notice(mapped), content, cite_path)
 
     user = _build_with_note(content)
     result = _chat(
@@ -9233,7 +9262,7 @@ def local_summarize(
     return _with_citations(
         _with_input_encoding_notice(_truncation_prefix(content, truncated_in, raw_len) + result),
         content,
-        path,
+        cite_path,
     )
 
 
