@@ -371,6 +371,18 @@ _PER_FILE_FORMATS = (
 )
 
 
+#: #738: the name of each format of `_PER_FILE_FORMATS`, in the same order (`facts.read`).
+PER_FILE_FORMAT_NAMES = ("ruff/flake8", "ruff", "tsc")
+
+
+def per_file_format(log: str) -> str | None:
+    """The name of the first format of `_PER_FILE_FORMATS` that `log` carries, or `None`."""
+    for name, pattern in zip(PER_FILE_FORMAT_NAMES, _PER_FILE_FORMATS, strict=True):
+        if pattern.search(log):
+            return name
+    return None
+
+
 def per_file_code_counts(log: str) -> dict[str, Counter[str]] | None:
     """How many diagnostics of each rule code each file has, or `None` if the format does not say.
 

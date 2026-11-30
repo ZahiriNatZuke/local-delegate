@@ -1311,6 +1311,48 @@
       "text": "Catálogo de elementos del fichero (tipo y nombre, calculado por programa):\n{}\n\n",
       "kind": "verbatim",
       "reason": "prompt del modelo local (#568, los números de línea de `local_extract` con `path` y un campo que pide líneas): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "Esto es un trozo de un log mayor. Responde en formato escueto: una línea por código, «código: qué problema es, en pocas palabras», sin ficheros y sin cifras (los ficheros, los códigos de cada uno y las cifras los pone el programa). Códigos del trozo: {}.",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (#738, REQ-001: con cifras leídas por el programa no se le piden al modelo; el mapa troceado de lint solo pide descripciones y el programa fusiona ficheros y códigos): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "- (y {} ficheros más)",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (#738, REQ-001: con cifras leídas por el programa no se le piden al modelo; el mapa troceado de lint solo pide descripciones y el programa fusiona ficheros y códigos): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "Ficheros y códigos del trozo (leídos por el programa):",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (#738, REQ-001: con cifras leídas por el programa no se le piden al modelo; el mapa troceado de lint solo pide descripciones y el programa fusiona ficheros y códigos): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "\nQué es cada código:\n{}",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (#738, REQ-001: con cifras leídas por el programa no se le piden al modelo; el mapa troceado de lint solo pide descripciones y el programa fusiona ficheros y códigos): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": " No des cifras ni recuentos: el programa los pone delante de tu resumen. Nombra cada regla por su código.",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (#738, REQ-001: con cifras leídas por el programa no se le piden al modelo; el mapa troceado de lint solo pide descripciones y el programa fusiona ficheros y códigos): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/facts.py",
+      "text": "Facts",
+      "kind": "machine_name",
+      "reason": "nombre exportado en `__all__` (#738)"
+    },
+    {
+      "file": "src/local_delegate/facts.py",
+      "text": "Mismatch",
+      "kind": "machine_name",
+      "reason": "nombre exportado en `__all__` (#738)"
     }
   ]
 }

@@ -102,7 +102,8 @@ def test_the_single_long_lint_call_gets_the_inventory_in_front_of_the_log(
     # and the prompt says to copy it. Mutant "inventory without counts" (`with_counts=False` in
     # `_lint_single_user`): these asserts fail, not the ones above.
     assert "CPY001: 4, D401: 4, S603: 4" in head
-    assert server._LINT_COUNTS_CLAUSE.strip() in head
+    # #738: with figures read by the program, the prompt asks for none.
+    assert server._LINT_NO_FIGURES_CLAUSE.strip() in head
     figures = re.sub(r"\b[A-Z]{1,5}\d{2,5}: \d+", " ", head)
     names = lint_patterns.RULE.sub(" ", lint_patterns.FILE.sub(" ", figures))
     assert not re.search(r"\d", names), head  # no other figure than the counts of the codes

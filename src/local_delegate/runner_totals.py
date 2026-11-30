@@ -10,7 +10,9 @@ So the totals line of the common runners is read from the input:
 - pytest: `=== 3 failed, 750 passed, 2 skipped, 1 error in 81.33s ===` (with or without the `=`);
 - jest: `Tests:       1 failed, 2 skipped, 10 passed, 13 total`;
 - cargo test: `test result: FAILED. 5 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out`;
-- go test -v: one `--- FAIL:` or `--- SKIP:` line per test.
+- go test -v: one `--- FAIL:` or `--- SKIP:` line per test;
+- unittest (#738): `Ran 15 tests in 0.321s` and, a few lines below, `OK`, `OK (skipped=2)` or
+  `FAILED (failures=1, errors=2, skipped=1)`.
 
 and three categories are kept, failures (failed and errors), errors alone (#714) and skips
 (skipped, ignored). Then each
@@ -86,6 +88,19 @@ _DURATION = re.compile(r"\s+in\s+[\d.]{1,20}m?s\b.*$|;\s*finished in .*$")
 _CARGO_PREFIX = re.compile(r"test result: (?:ok|FAILED)\.\s")
 _JEST_PREFIX = re.compile(r"Tests:\s+")
 _GO_LINE = re.compile(r"\s{0,40}--- (FAIL|SKIP):")
+#: #738: the two lines that close a unittest run. Bounded runs, fixed words: no backtracking.
+_UNITTEST_RAN = re.compile(r"Ran (\d{1,9}) tests? in [\d.]{1,20}s")
+_UNITTEST_STATUS = re.compile(r"(OK|FAILED)(?: \(([a-z =,\d]{1,200})\))?")
+#: How many non-blank lines after `Ran N tests` the status line may come.
+_UNITTEST_REACH = 3
+#: The keys of the unittest status, and the category each one falls in.
+_UNITTEST_KEYS: dict[str, str | None] = {
+    "failures": FAILURES,
+    "errors": ERRORS,
+    "skipped": SKIPS,
+    "expected_failures": None,
+    "unexpected_successes": FAILURES,
+}
 
 
 @dataclass
@@ -99,6 +114,9 @@ class Totals:
     parts: list[str] = field(default_factory=list)
     #: #714 (F3 of #684): the first line that counts each category above zero, to cite it.
     line_for: dict[str, str] = field(default_factory=dict)
+    #: #738: the runners whose totals were read (`pytest`, `jest`, `cargo`, `go`, `unittest`),
+    #: in order of first appearance.
+    formats: list[str] = field(default_factory=list)
 
     def __bool__(self) -> bool:
         return bool(self.lines)
@@ -131,23 +149,61 @@ def _parts(body: str, separator: str) -> tuple[dict[str, int], str] | None:
     return found, f"{separator} ".join(written)
 
 
-def _totals_line(line: str) -> tuple[dict[str, int], str] | None:
-    """The kept counts and the parts of `line` if it is a totals line of pytest, jest or cargo."""
+def _totals_line(line: str) -> tuple[dict[str, int], str, str] | None:
+    """The kept counts, the parts and the runner of `line` if it is a totals line of pytest,
+    jest or cargo."""
     stripped = line.strip()
     if len(stripped) > _MAX_LINE or not stripped:
         return None
     cargo = _CARGO_PREFIX.match(stripped)
     if cargo is not None:
-        return _parts(_DURATION.sub("", stripped[cargo.end() :]), ";")
+        parsed = _parts(_DURATION.sub("", stripped[cargo.end() :]), ";")
+        return None if parsed is None else (*parsed, "cargo")
     jest = _JEST_PREFIX.match(stripped)
     if jest is not None:
-        return _parts(stripped[jest.end() :], ",")
+        parsed = _parts(stripped[jest.end() :], ",")
+        return None if parsed is None else (*parsed, "jest")
     # pytest: the line may come framed in `=` and ends in ` in 81.33s` (also `-q`).
     body = stripped.strip("=").strip()
     without_duration = _DURATION.sub("", body)
     if without_duration == body:
         return None  # a pytest totals line always says how long it took
-    return _parts(without_duration, ",")
+    parsed = _parts(without_duration, ",")
+    return None if parsed is None else (*parsed, "pytest")
+
+
+def _unittest_status(line: str) -> dict[str, int] | None:
+    """The kept counts of a unittest status line (`OK`, `FAILED (failures=1, errors=2)`), or
+    None if `line` is not one."""
+    match = _UNITTEST_STATUS.fullmatch(line.strip())
+    if match is None:
+        return None
+    found: dict[str, int] = {}
+    for item in (match.group(2) or "").split(","):
+        key, _sep, value = item.strip().partition("=")
+        key = key.replace(" ", "_")  # `expected failures` -> `expected_failures`
+        if not key:
+            continue
+        if key not in _UNITTEST_KEYS or not value.isdigit():
+            return None
+        category = _UNITTEST_KEYS[key]
+        if category == ERRORS:
+            found[FAILURES] = found.get(FAILURES, 0) + int(value)
+        if category is not None:
+            found[category] = found.get(category, 0) + int(value)
+    return found
+
+
+def _add(found: Totals, counts: dict[str, int], line: str, written: str, runner: str) -> None:
+    """Add one totals line of `runner` to `found`."""
+    found.lines.append(line)
+    found.parts.append(written)
+    if runner not in found.formats:
+        found.formats.append(runner)
+    for category, count in counts.items():
+        found.counts[category] = found.counts.get(category, 0) + count
+        if count > 0:
+            found.line_for.setdefault(category, line)
 
 
 def totals(source: str) -> Totals:
@@ -157,16 +213,26 @@ def totals(source: str) -> Totals:
         return found
     go = {FAILURES: 0, SKIPS: 0}
     go_lines: list[str] = []
+    # #738: a `Ran N tests in Xs` waiting for its status line (`OK`, `FAILED (...)`).
+    ran: tuple[str, int] | None = None
     for line in source.splitlines():
+        stripped = line.strip()
+        if ran is not None and stripped and len(stripped) <= _MAX_LINE:
+            status = _unittest_status(stripped)
+            if status is not None:
+                written = f"{ran[0]}: {stripped}"
+                ran = None
+                _add(found, status, written, written, "unittest")
+                continue
+            waited = ran[1] + 1
+            ran = None if waited >= _UNITTEST_REACH else (ran[0], waited)
+        if len(stripped) <= _MAX_LINE and _UNITTEST_RAN.fullmatch(stripped):
+            ran = (stripped, 0)
+            continue
         parsed = _totals_line(line)
         if parsed is not None:
-            counts, written = parsed
-            found.lines.append(line.strip())
-            found.parts.append(written)
-            for category, count in counts.items():
-                found.counts[category] = found.counts.get(category, 0) + count
-                if count > 0:
-                    found.line_for.setdefault(category, line.strip())
+            counts, written, runner = parsed
+            _add(found, counts, stripped, written, runner)
             continue
         if len(line) <= _MAX_LINE:
             go_match = _GO_LINE.match(line)
@@ -179,6 +245,7 @@ def totals(source: str) -> Totals:
         for category, count in go.items():
             found.counts[category] = found.counts.get(category, 0) + count
         found.lines.extend(go_lines[:3])
+        found.formats.append("go")
     return found
 
 

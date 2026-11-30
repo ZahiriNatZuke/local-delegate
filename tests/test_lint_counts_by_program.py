@@ -138,7 +138,9 @@ def test_tsc_and_ruff_full_are_checked_too():
 def test_the_smoke_case_gets_the_line_of_the_program_and_the_warning(captured):
     captured.answer = WRONG
     out = server.local_lint_summary(text=SMOKE)
-    assert out.startswith(WRONG.rstrip())
+    # #738: the line of the program goes first, and the wrong figures are marked in line.
+    assert out.startswith("Recuentos del log (leídos por programa")
+    assert "- `pkg/util.py`: 2 [el programa: 1] errores" in out
     assert (
         "Recuentos del log (leídos por programa, mandan sobre el texto): "
         "pkg/core.py 3 (E501 2, E741 1) | pkg/util.py 1 (F401 1) · por código: "
@@ -302,7 +304,8 @@ def test_the_lines_of_the_program_go_together_before_the_warnings(captured):
     tests_line = out.index("Totales de la salida de tests")
     lint_line = out.index("Recuentos del log")
     first_warning = out.index(server.WARNING_MARKER)
-    assert out.index("pkg/core.py") < tests_line < lint_line < first_warning
+    # #738: in front of the summary, so a cut by `max_tokens` cannot eat them.
+    assert tests_line < lint_line < out.index("- `pkg/core.py`") < first_warning
 
 
 def test_bullets_after_a_paragraph_of_a_heading_entry_are_not_given_to_that_file():

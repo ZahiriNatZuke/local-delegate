@@ -240,7 +240,8 @@ def test_lint_summary_adds_the_program_line(monkeypatch, tmp_path, role):
     result = _result(
         _call(monkeypatch, tmp_path, server.local_lint_summary, answer, text=PYTEST_FAILING_LOG)
     )
-    assert result.startswith(answer)
+    assert result.startswith("Totales de la salida de tests")  # #738: the program first
+    assert result.partition("\n\n")[2].startswith(answer)
     assert "1 failed, 215 passed, 3 skipped" in result
     assert "Python 3.12.7" in result
     assert "3.11.5" in result[result.index(server.WARNING_MARKER) :]

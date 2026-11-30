@@ -169,7 +169,8 @@ def test_the_chunked_lint_bounds_the_entries_and_counts_the_rest(captured, chunk
     per = lint_patterns.per_file_code_counts(log)
     top = lint_patterns.files_by_frequency(log)[0]
     assert f"{top} {sum(per[top].values())}" in final["user"]
-    assert "nunca dentro de la entrada de un fichero" in final["user"]
+    # #738: the counts are the program's, in front of the answer: none asked of the model.
+    assert server._LINT_NO_FIGURES_CLAUSE.strip() in final["user"]
     assert "Ninguna entrada más tras el último." in final["user"]
     assert "Y otros 20 ficheros que nombra el log no tienen entrada en el resumen." in out
 

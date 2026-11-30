@@ -53,6 +53,7 @@ from . import (
     cost,
     cross_fill,
     extract_schema,
+    facts,
     failures,
     git_history,
     grounding,
@@ -7511,6 +7512,7 @@ def _lint_single_user(
     log: str,
     role: str,
     failures: list[lint_patterns.PytestFailure] | None = None,
+    read: facts.Facts | None = None,
 ) -> str:
     """The user prompt of the single `local_lint_summary` call.
 
@@ -7531,16 +7533,23 @@ def _lint_single_user(
 
     Issue #641: on a pytest log with `failures`, those go first as facts and the line of files
     goes away (`_lint_failure_facts`). Any other log gets the prompt of before.
+
+    #738 (REQ-001): when the program reads figures from the log (`facts.read`: runner totals,
+    counts per file and code, tests per module), the prompt asks for none
+    (`_LINT_NO_FIGURES_CLAUSE`): the program puts them in front of the answer. The inventory keeps
+    the counts of each code, read by the program.
     """
+    found = facts.read(log) if read is None else read
     base = f"Resume la siguiente salida de linter/tests:\n\n{content}"
     budget = int(_map_budget(config.max_chars_for_role(role)) * 0.25)
     inventory = _lint_inventory(log, budget, with_counts=True, with_files=not failures)
     if failures:
-        facts = _lint_failure_facts(failures)
-        inventory = f"{facts}\n{inventory}" if inventory else facts
+        failure_facts = _lint_failure_facts(failures)
+        inventory = f"{failure_facts}\n{inventory}" if inventory else failure_facts
     if not inventory:
-        return base
-    return f"{inventory}\n\nLa lista de arriba sale del log de abajo.{_LINT_COUNTS_CLAUSE} {base}"
+        return f"{_LINT_NO_FIGURES_CLAUSE.strip()} {base}" if found else base
+    clause = _LINT_NO_FIGURES_CLAUSE if found else _LINT_COUNTS_CLAUSE
+    return f"{inventory}\n\nLa lista de arriba sale del log de abajo.{clause} {base}"
 
 
 #: Wave lint-large-logs: how many files get an entry in the chunked lint (map and final step).
@@ -7563,6 +7572,18 @@ def _lint_map_user(piece: str) -> str:
     iteration 1 the map wrote one sentence per rule and an entry for every file of the chunk, and
     38 of the 66 map steps ended in `length` (`evidence/lint-large-logs/plan.md`).
     """
+    per_file = lint_patterns.per_file_code_counts(piece)
+    if per_file:
+        # #738 (REQ-001): the files and codes of the chunk are the program's (`_lint_map_partial`
+        # puts them in the partial); the model only describes each code.
+        codes = list(_lint_chunk_codes(per_file))[:LINT_MAP_CODES]
+        head = (
+            "Esto es un trozo de un log mayor. Responde en formato escueto: una línea por código, "
+            "«código: qué problema es, en pocas palabras», sin ficheros y sin cifras (los "
+            "ficheros, los códigos de cada uno y las cifras los pone el programa). Códigos del "
+            f"trozo: {', '.join(codes)}."
+        )
+        return f"{head}\n\nResume la siguiente salida de linter/tests:\n\n{piece}"
     files = lint_patterns.reported_files(piece)
     head = (
         "Esto es un trozo de un log mayor. Responde en formato escueto: una línea por fichero, "
@@ -7577,8 +7598,40 @@ def _lint_map_user(piece: str) -> str:
     return f"{head}\n\nResume la siguiente salida de linter/tests:\n\n{piece}"
 
 
+#: #738: how many codes of a chunk the map asks to describe (the most frequent first).
+LINT_MAP_CODES = 15
+
+
+def _lint_chunk_codes(per_file: Mapping[str, Mapping[str, int]]) -> dict[str, int]:
+    """The codes of `per_file` with their count, the most frequent first (stable)."""
+    totals: dict[str, int] = {}
+    for counts in per_file.values():
+        for code, n in counts.items():
+            totals[code] = totals.get(code, 0) + n
+    return dict(sorted(totals.items(), key=lambda item: -item[1]))
+
+
+def _lint_map_partial(piece: str, out: str) -> str:
+    """#738 (REQ-001): the partial of a map step, with the files and codes of the chunk merged by
+    the program in front of the descriptions of the model. A chunk whose format does not say the
+    file of each code keeps the model's partial as it is."""
+    per_file = lint_patterns.per_file_code_counts(piece) if isinstance(piece, str) else None
+    if not per_file:
+        return out
+    entries = [
+        f"- {file}: {', '.join(counts)}" for file, counts in list(per_file.items())[:LINT_TOP_FILES]
+    ]
+    if len(per_file) > LINT_TOP_FILES:
+        entries.append(f"- (y {len(per_file) - LINT_TOP_FILES} ficheros más)")
+    head = "Ficheros y códigos del trozo (leídos por el programa):"
+    return f"{head}\n" + "\n".join(entries) + f"\nQué es cada código:\n{out.strip()}"
+
+
 def _lint_final_inventory(
-    log: str, max_chars: int, failures: list[lint_patterns.PytestFailure] | None = None
+    log: str,
+    max_chars: int,
+    failures: list[lint_patterns.PytestFailure] | None = None,
+    no_figures: bool = False,
 ) -> tuple[str, int]:
     """The inventory of the final step of the chunked lint, and how many files are left out.
 
@@ -7594,13 +7647,13 @@ def _lint_final_inventory(
         "por el programa; los más frecuentes primero):"
     )
     if failures:
-        facts = _lint_failure_facts(failures)
+        failure_facts = _lint_failure_facts(failures)
         codes = _lint_inventory_line(
             code_header,
             [f"{code}: {count}" for code, count in lint_patterns.code_counts(log)],
-            max_chars - len(facts) - 1,
+            max_chars - len(failure_facts) - 1,
         )
-        return "\n".join(line for line in (facts, codes) if line), 0
+        return "\n".join(line for line in (failure_facts, codes) if line), 0
     files = lint_patterns.reported_files(log)
     top = files[:LINT_TOP_FILES]
     per_file = lint_patterns.per_file_code_counts(log)
@@ -7625,7 +7678,10 @@ def _lint_final_inventory(
                 else "."
             )
         )
-        if per_file is not None:
+        if no_figures:
+            # #738 (REQ-001): the program puts the counts in front of the answer.
+            rule += _LINT_NO_FIGURES_CLAUSE
+        elif per_file is not None:
             rule += (
                 " El total de cada fichero es el de la lista. Las cifras por código son del log "
                 "entero: van en un apartado final de totales, nunca dentro de la entrada de un "
@@ -7664,6 +7720,14 @@ _LINT_COUNTS_CLAUSE = (
     " Las cifras de los códigos están contadas por el programa en todo el log: nombra cada regla "
     "por su código, tal cual aparece en la lista, y cuando des su cantidad en total copia esa "
     "cifra en vez de contar tú."
+)
+
+#: #738 (REQ-001): what every call of `local_lint_summary` is told when the program read the
+#: figures of the log (`facts.read`). The model wrote per-module counts of a `unittest -v` log
+#: that the log does not carry, and a cut by `max_tokens` ate the total it wrote last.
+_LINT_NO_FIGURES_CLAUSE = (
+    " No des cifras ni recuentos: el programa los pone delante de tu resumen. Nombra cada regla "
+    "por su código."
 )
 
 
@@ -8190,12 +8254,20 @@ def _test_figures(content: str, answer: str, text: str) -> str:
     quotes every totals part verbatim and names no other Python version. The figures of the prose
     are not compared (a «3 fallos en test_a.py» of one file is fair): the line sits next to them.
     """
+    line, notice = _test_figures_parts(content, answer)
+    # Review of #717 (R6): right after the summary, before the warnings, as the lint counts.
+    out = _before_warnings(text, line) if line else text
+    return f"{out}\n\n{WARNING_MARKER}{notice}]" if notice else out
+
+
+def _test_figures_parts(content: str, answer: str) -> tuple[str, str]:
+    """The program line of `_test_figures` and its warning (each `""` when there is none)."""
     counted = runner_totals.totals(content)
     if not counted.parts:
-        return text
+        return "", ""
     other = runner_totals.python_versions(answer, content)
     if not other and runner_totals.quotes_parts(answer, counted.parts):
-        return text  # the answer already carries the runner's own totals, verbatim
+        return "", ""  # the answer already carries the runner's own totals, verbatim
     totals = " | ".join(counted.parts[:_TEST_FACTS_LINES])
     rest = len(counted.parts) - _TEST_FACTS_LINES
     if rest > 0:
@@ -8204,16 +8276,15 @@ def _test_figures(content: str, answer: str, text: str) -> str:
     versions = (
         i18n.t("mcp.test_facts.versions", python=header[0], pytest=header[1]) if header else ""
     )
-    # Review of #717 (R6): right after the summary, before the warnings, as the lint counts.
-    out = _before_warnings(text, i18n.t("mcp.test_facts.line", totals=totals, versions=versions))
+    line = i18n.t("mcp.test_facts.line", totals=totals, versions=versions)
+    notice = ""
     if other and header is not None:
         notice = i18n.t(
             "mcp.warning.summary_other_python",
             written=", ".join(f"«Python {version}»" for version in other),
             python=header[0],
         )
-        out = f"{out}\n\n{WARNING_MARKER}{notice}]"
-    return out
+    return line, notice
 
 
 def _before_warnings(text: str, line: str) -> str:
@@ -8230,38 +8301,38 @@ def _before_warnings(text: str, line: str) -> str:
 _LINT_COUNTS_ITEMS = 10
 
 
-def _lint_counts(log: str, answer: str, text: str) -> str:
-    """#717: `text`, then the counts per file and per code of the log, read by the program, and a
-    warning when `answer` (what the model wrote) gives another figure for a file or a code.
-
-    In the smoke test of 0.54.0 the model gave `core.py` the F401 of `util.py` and per-file counts
-    that added up to 5 over 4 warnings, with no warning. Only for the formats that say the file of
-    each code (`lint_patterns.per_file_code_counts`: ruff/flake8 concise, ruff full, tsc); any
-    other log goes as before. The line comes after the totals of `_test_figures`, as the #715 one.
-    """
-    per_file = lint_patterns.per_file_code_counts(log)
+def _lint_counts_parts(
+    per_file: dict[str, Any] | None, answer: str
+) -> tuple[str, str, list[facts.Mismatch]]:
+    """#717: the counts line of the log (per file and per code), its warning (each `""` when
+    there is none) and the figures of `answer` that are not the program's, to mark them in line
+    (#738)."""
     if not per_file:
-        return text
-    totals: dict[str, int] = {}
-    for counts in per_file.values():
-        for code, n in counts.items():
-            totals[code] = totals.get(code, 0) + n
+        return "", "", []
+    totals = _lint_chunk_codes(per_file)
     files = " | ".join(
         f"{file} {sum(counts.values())} ({', '.join(f'{c} {n}' for c, n in counts.items())})"
         for file, counts in list(per_file.items())[:_LINT_COUNTS_ITEMS]
     )
     if len(per_file) > _LINT_COUNTS_ITEMS:
         files += i18n.t("mcp.lint_counts.more_files", count=len(per_file) - _LINT_COUNTS_ITEMS)
-    ranked = sorted(totals.items(), key=lambda item: -item[1])  # stable: first seen first
+    ranked = list(totals.items())
     codes = ", ".join(f"{code} {n}" for code, n in ranked[:_LINT_COUNTS_ITEMS])
     if len(ranked) > _LINT_COUNTS_ITEMS:
         codes += i18n.t("mcp.lint_counts.more_codes", count=len(ranked) - _LINT_COUNTS_ITEMS)
-    # After the summary and the totals of `_test_figures`, before the warnings.
-    out = _before_warnings(text, i18n.t("mcp.lint_counts.line", files=files, codes=codes))
+    line = i18n.t("mcp.lint_counts.line", files=files, codes=codes)
     found = lint_patterns.count_mismatches(answer, per_file)
     if not found:
-        return out
+        return line, "", []
     details = []
+    wrong: list[facts.Mismatch] = []
+    for item in found:
+        if item.written is None:
+            continue
+        if item.code is None:
+            wrong.append(facts.Mismatch(item.file or "", item.written, item.real))
+        else:
+            wrong.append(facts.Mismatch(item.code, item.written, item.real, item.file or ""))
     for item in found[: grounding.MAX_ITEMS]:
         if item.file is None:
             key = "code"
@@ -8284,8 +8355,69 @@ def _lint_counts(log: str, answer: str, text: str) -> str:
     joined = "; ".join(details)
     if rest > 0:
         joined += i18n.t("mcp.warning.ungrounded_more", count=rest)
-    notice = i18n.t("mcp.warning.summary_lint_counts", details=joined)
-    return f"{out}\n\n{WARNING_MARKER}{notice}]"
+    return line, i18n.t("mcp.warning.summary_lint_counts", details=joined), wrong
+
+
+def _module_counts_parts(
+    per_module: dict[str, dict[str, int]], answer: str
+) -> tuple[str, str, list[facts.Mismatch]]:
+    """#738: the line of the tests per module of a `unittest -v` log, read by the program, its
+    warning when `answer` gives a module another figure, and those figures, to mark them."""
+    if not per_module:
+        return "", "", []
+    items = []
+    for module, counts in list(per_module.items())[:_LINT_COUNTS_ITEMS]:
+        failing = counts.get("failed", 0) + counts.get("errors", 0)
+        extra = [i18n.t("mcp.facts.module_failed", count=failing)] if failing else []
+        if counts.get("skipped"):
+            extra.append(i18n.t("mcp.facts.module_skipped", count=counts["skipped"]))
+        items.append(f"{module} {counts['tests']}" + (f" ({', '.join(extra)})" if extra else ""))
+    modules = " | ".join(items)
+    if len(per_module) > _LINT_COUNTS_ITEMS:
+        modules += i18n.t("mcp.facts.more_modules", count=len(per_module) - _LINT_COUNTS_ITEMS)
+    line = i18n.t("mcp.facts.modules_line", modules=modules)
+    wrong = facts.module_mismatches(answer, per_module)
+    if not wrong:
+        return line, "", []
+    details = "; ".join(
+        i18n.t("mcp.facts.module_total", module=item.anchor, written=item.written, real=item.real)
+        for item in wrong[: grounding.MAX_ITEMS]
+    )
+    if len(wrong) > grounding.MAX_ITEMS:
+        details += i18n.t("mcp.warning.ungrounded_more", count=len(wrong) - grounding.MAX_ITEMS)
+    return line, i18n.t("mcp.warning.summary_lint_counts", details=details), wrong
+
+
+def _lint_facts_first(log: str, answer: str, text: str, read: facts.Facts | None = None) -> str:
+    """#738 (REQ-001): `text` with the figures of the log, read by the program, IN FRONT of it.
+
+    The lines of `_test_figures` (totals and versions), `_lint_counts` (per file and per code) and
+    the tests per module of unittest go first, so a cut by `max_tokens` cannot eat them (in #738
+    the model wrote its own per-module counts first and the cut took the total). The figures of
+    `answer` (what the model wrote) that contradict them are marked in line
+    (`mcp.facts.inline`), and the warnings that name them keep closing the answer.
+    """
+    found = facts.read(log) if read is None else read
+    tests_line, tests_notice = _test_figures_parts(log, answer)
+    lint_line, lint_notice, lint_wrong = _lint_counts_parts(found.per_file, answer)
+    module_line, module_notice, module_wrong = _module_counts_parts(found.per_module, answer)
+    lines = [line for line in (tests_line, lint_line, module_line) if line]
+    if not lines:
+        return text
+    body = text
+    wrong = lint_wrong + module_wrong
+    if wrong and text.startswith(answer):
+        marked = facts.mark_inline(
+            answer,
+            wrong,
+            lambda written, real: i18n.t("mcp.facts.inline", written=written, real=real),
+        )
+        body = marked + text[len(answer) :]
+    out = "\n".join(lines) + "\n\n" + body.lstrip()
+    for notice in (tests_notice, lint_notice, module_notice):
+        if notice:
+            out = f"{out.rstrip()}\n\n{WARNING_MARKER}{notice}]"
+    return out
 
 
 def _listed(items: list[str]) -> str:
@@ -9782,6 +9914,9 @@ def local_lint_summary(
     # Issue #641: the failing tests of a pytest log, read by the program: facts for the model and
     # the check of its answer. `[]` for any other log, which then goes as before.
     failures = lint_patterns.pytest_failures(log)
+    # #738 (REQ-001): the figures of the log, read once by the program (`facts`): with them the
+    # prompts ask for none and the answer opens with them (`_lint_facts_first`).
+    read = facts.read(log)
 
     if len(content) > config.max_chars_for_role(role):
         # Un log de CI es justo el caso donde truncar duele: los errores interesantes suelen
@@ -9793,11 +9928,19 @@ def local_lint_summary(
         # Wave lint-large-logs: the final step gets an entry only for the most named files, with
         # the counts of the program, and the program adds how many files are left out.
         inventory, left_out = _lint_final_inventory(
-            log, int(_map_budget(config.max_chars_for_role(role)) * 0.25), failures
+            log,
+            int(_map_budget(config.max_chars_for_role(role)) * 0.25),
+            failures,
+            no_figures=bool(read),
+        )
+        # #738: the reduce of a log with figures asks for none, also without a list of files.
+        no_figures = (
+            _LINT_NO_FIGURES_CLAUSE if read and _LINT_NO_FIGURES_CLAUSE not in inventory else ""
         )
 
         def _build_reduce(joined: str) -> str:
-            head = f"{inventory}\n\n" if inventory else ""
+            head = f"{inventory}{no_figures}".strip()
+            head = f"{head}\n\n" if head else ""
             return (
                 f"{head}Estos son resúmenes parciales y EN ORDEN de un mismo log de linter/tests. "
                 "La lista de arriba sale del log entero; los parciales pueden no cubrirla. Un "
@@ -9816,7 +9959,8 @@ def local_lint_summary(
             checked = _lint_check_clean(_lint_check_failures(checked, failures), log, failures)
             # #714: and the totals and versions of the test output, by program.
             # #717: and the counts per file and per code of the log, by program.
-            return _lint_counts(log, answer, _test_figures(log, answer, checked))
+            # #738: in front of the answer, with the wrong figures of the model marked in line.
+            return _lint_facts_first(log, answer, checked, read)
 
         lint_mapped = _chat_map_reduce(
             model,
@@ -9835,12 +9979,14 @@ def local_lint_summary(
             max_tokens_for=_lint_map_max_tokens,
             final_max_tokens_for=_lint_final_max_tokens,
             postprocess=_add_not_mentioned,
+            # #738: the files and codes of each chunk, merged by the program.
+            map_partial_for=_lint_map_partial,
         )
         return _with_input_encoding_notice(lint_mapped)
 
     # B2f: con el rol largo, el inventario delante del log y la línea «sin mencionar» detrás, como
     # en el troceado; el rol mecánico, como antes.
-    user = _lint_single_user(content, log, role, failures)
+    user = _lint_single_user(content, log, role, failures, read)
     result = _chat(
         model,
         system,
@@ -9858,36 +10004,31 @@ def local_lint_summary(
         # Issue #688: and an entry for a file pytest names only in clean progress lines.
         # #714: and the totals and versions of the test output, by program.
         # #717: and the counts per file and per code of the log, by program.
+        # #738: in front of the answer, with the wrong figures of the model marked in line.
         postprocess=(
-            lambda answer, _t: _lint_counts(
+            lambda answer, _t: _lint_facts_first(
                 log,
                 answer,
-                _test_figures(
-                    log,
-                    answer,
-                    _lint_check_clean(
-                        _lint_check_failures(
-                            _lint_not_mentioned(_lint_invented(answer, log), log, failures),
-                            failures,
-                        ),
-                        log,
+                _lint_check_clean(
+                    _lint_check_failures(
+                        _lint_not_mentioned(_lint_invented(answer, log), log, failures),
                         failures,
                     ),
+                    log,
+                    failures,
                 ),
+                read,
             )
         )
         if role == "long"
         else (
-            lambda answer, _t: _lint_counts(
+            lambda answer, _t: _lint_facts_first(
                 log,
                 answer,
-                _test_figures(
-                    log,
-                    answer,
-                    _lint_check_clean(
-                        _lint_check_failures(_lint_invented(answer, log), failures), log, failures
-                    ),
+                _lint_check_clean(
+                    _lint_check_failures(_lint_invented(answer, log), failures), log, failures
                 ),
+                read,
             )
         ),
     )

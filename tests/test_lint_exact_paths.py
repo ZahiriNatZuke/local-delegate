@@ -126,7 +126,9 @@ def test_the_long_call_does_not_list_clean_files_as_not_mentioned(captured, monk
     captured.answer = f"**{RELATIVE}**: 1 DeprecationWarning (línea 53)."
     out = server.local_lint_summary(text=PYTEST_ONE_WARNING)
     assert len(captured) == 1
-    assert out.startswith(captured.answer)
+    assert out.partition("\n\n")[2].startswith(
+        captured.answer
+    )  # #738: the lines of the program go first
     assert "test_mod_" not in out
     assert "capture-warnings" not in out.split(captured.answer, 1)[1]
     assert "local-delegate warning" not in out
@@ -266,7 +268,9 @@ def test_the_tool_warns_of_entries_for_clean_files(captured):
     captured.answer = CLEAN_ENTRIES_ANSWER
     out = server.local_lint_summary(text=PYTEST_ONE_WARNING)
     assert len(captured) == 1  # guard: the model ran
-    assert out.startswith(CLEAN_ENTRIES_ANSWER.rstrip())
+    assert out.partition("\n\n")[2].startswith(
+        CLEAN_ENTRIES_ANSWER.rstrip()
+    )  # #738: the lines of the program go first
     tail = out.split(CLEAN_ENTRIES_ANSWER.rstrip(), 1)[1]
     assert "local-delegate warning" in tail
     assert "tests/test_mod_00.py" in tail and "tests/test_mod_01.py" in tail
