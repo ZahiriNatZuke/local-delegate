@@ -30,6 +30,10 @@ BASE = ["--no-client-cli", "--clients", "claude", "--no-hooks", "--no-skill", "-
 def _clean(monkeypatch):
     monkeypatch.setattr(config, "API_KEY", "")
     monkeypatch.delenv("LOCAL_DELEGATE_API_KEY", raising=False)
+    # The in-memory store of the conftest on every system: on macOS the Keychain path would ask
+    # the real `security`, which the conftest makes unreachable.
+    monkeypatch.setattr(keychain, "is_macos", lambda: False)
+    monkeypatch.setattr(token_source, "is_macos", lambda: False)
     keychain._CACHE.clear()
     keychain._WARNED.clear()
     yield
