@@ -526,7 +526,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — reutiliza `grounding` y `locate`
   - Estimación: 6 h
   - Depends on: T3, T7, T9
-- [ ] T66 — Variante «con citas» del piloto de adopción, preparada sin gastar (REQ-085)
+- [x] T66 — Variante «con citas» del piloto de adopción, preparada sin gastar (REQ-085)
   - Files or modules: scripts/adoption_experiment.py, tests/test_adoption_experiment.py
   - Verification: `--dry-run` con el coste estimado; la corrida va a T81
   - Agente: Sonnet/low — cambio acotado en un script
