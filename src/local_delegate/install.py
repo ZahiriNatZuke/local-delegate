@@ -55,6 +55,8 @@ TOML_BEGIN = "# local-delegate:begin"
 TOML_END = "# local-delegate:end"
 
 SERVER_NAME = "local-delegate"
+# Where Claude Desktop exists, and so where `install --desktop` writes its entry (REQ-012, REQ-038).
+DESKTOP_PLATFORMS = ("win32", "darwin")
 HOOKS_SUBDIR = "local-delegate"  # ~/.claude/hooks/local-delegate/
 SKILL_NAME = "local-delegation"
 
@@ -3182,11 +3184,18 @@ def desktop_unstable_reason(opts: Options) -> str | None:
 
 
 def desktop_config_path(opts: Options) -> Path:
-    """`claude_desktop_config.json`: `%APPDATA%`, or the simulated HOME's own `AppData/Roaming`."""
+    """`claude_desktop_config.json` of this system (REQ-038).
+
+    Windows: `%APPDATA%`, or the simulated HOME's own `AppData/Roaming`. macOS:
+    `~/Library/Application Support`, under the given HOME (simulated or real).
+    """
     from . import desktop_config
 
     if opts.desktop_dir is not None:
         return desktop_config.config_path(opts.desktop_dir)
+    platform = opts.platform or sys.platform
+    if platform == "darwin":
+        return desktop_config.config_path(platform="darwin", home=opts.home)
     if is_simulated_home(opts.home):
         return desktop_config.config_path(opts.home / "AppData" / "Roaming")
     return desktop_config.config_path()
@@ -3429,8 +3438,9 @@ def plan_install(opts: Options) -> list[Action]:
     # HOME must never write a real secret or delete a real variable.
     if "mcp" in opts.components and opts.web_token_env is True and _touches_credentials(opts.home):
         actions.append(_credential_action(opts))
-    # REQ-012: only when asked, and only on Windows (the CLI refuses the flag elsewhere).
-    if opts.desktop and (opts.platform or sys.platform) == "win32":
+    # REQ-012/REQ-038: only when asked, and only where Claude Desktop exists (the CLI refuses the
+    # flag elsewhere).
+    if opts.desktop and (opts.platform or sys.platform) in DESKTOP_PLATFORMS:
         actions.append(_desktop_action(opts))
     return actions
 

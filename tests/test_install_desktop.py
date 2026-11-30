@@ -1,7 +1,7 @@
 """`install --desktop`: the entry of the Claude Desktop chat, pointing at the bridge.
 
 REQ-012 (SDD claude-plugin-and-mods, F1-install). The entry runs `local-delegate desktop-bridge`
-by its absolute path; it never carries the token. Windows only.
+by its absolute path; it never carries the token. Windows and macOS (REQ-038).
 """
 
 from __future__ import annotations
@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import sys
 
-import pytest
 from conftest import FakeClaude, make_home
 
 from local_delegate import claude_plugin, cli, desktop_config, install, install_state
@@ -100,24 +99,54 @@ def test_replaces_foreign_entry_only_with_flag_and_warns(tmp_path):
     assert piece["replaced_foreign"] is True
 
 
-def test_desktop_flag_on_macos_refuses_cleanly(tmp_path, monkeypatch, capsys):
+def test_desktop_flag_on_linux_refuses_cleanly(tmp_path, monkeypatch, capsys):
     home = _home(tmp_path)
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "platform", "linux")
 
     code = cli.run(["install", "--home", str(home), "--clients", "claude", "--desktop"])
 
     assert code == 2
     err = capsys.readouterr().err
-    assert "--desktop" in err
+    assert "--desktop" in err and "macOS" in err
     # It refused before writing anything: no settings, no state.
     assert not (home / ".claude" / "settings.json").exists()
     assert install_state.load(home) is None
 
 
-@pytest.mark.parametrize("platform", ["linux", "darwin"])
-def test_desktop_action_is_not_planned_off_windows(tmp_path, platform):
+def test_desktop_action_is_not_planned_on_linux(tmp_path):
     home = _home(tmp_path)
     opts = _opts(home, tmp_path, desktop=True)
-    opts.platform = platform
+    opts.platform = "linux"
 
     assert "desktop" not in [action.kind for action in install.plan_install(opts)]
+
+
+def test_desktop_flag_on_macos_writes_under_the_simulated_home(tmp_path):
+    """REQ-038 (T27): macOS too, in `~/Library/Application Support` of the HOME given."""
+    home = _home(tmp_path)
+    opts = _opts(home, tmp_path, desktop=True)
+    opts.platform = "darwin"
+    opts.desktop_dir = None
+    opts.desktop_executable = tmp_path / "bin" / "local-delegate"
+
+    assert "desktop" in [action.kind for action in install.plan_install(opts)]
+    assert _run(install.plan_install(opts)) == 0
+
+    path = home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
+    assert install.desktop_config_path(opts) == path
+    entry = json.loads(path.read_text(encoding="utf-8"))["mcpServers"]["local-delegate"]
+    assert entry == {
+        "command": str(tmp_path / "bin" / "local-delegate"),
+        "args": ["desktop-bridge"],
+    }
+    assert not (tmp_path / "appdata").exists()
+
+
+def test_desktop_flag_on_macos_passes_the_cli_gate(tmp_path, monkeypatch, capsys):
+    home = _home(tmp_path)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    argv = ["install", "--home", str(home), "--clients", "claude", "--desktop", "--dry-run"]
+
+    cli.run(argv)
+
+    assert "macOS" not in capsys.readouterr().err

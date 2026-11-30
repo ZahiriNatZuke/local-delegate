@@ -223,8 +223,9 @@ def _run_install(args: argparse.Namespace, uninstall: bool) -> int:
     from . import install as inst
 
     home = Path(args.home).expanduser() if args.home else Path.home()
-    # REQ-012: the Desktop bridge is Windows only. Refused before anything is written.
-    if getattr(args, "desktop", False) and sys.platform != "win32":
+    # REQ-012/REQ-038: the Desktop bridge exists on Windows and macOS (Desktop has no Linux
+    # build). Refused before anything is written.
+    if getattr(args, "desktop", False) and sys.platform not in inst.DESKTOP_PLATFORMS:
         print(t("cli.install.desktop_not_windows", platform=sys.platform), file=sys.stderr)
         return 2
     # REQ-030, fixed order: 1) clients (an error exits with 2 without writing anything);
