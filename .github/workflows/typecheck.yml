@@ -1,0 +1,53 @@
+name: Typecheck
+
+# Informa, no bloquea (T70, REQ-092). Corre basedpyright por `uvx` (sin añadirlo como dependencia
+# del proyecto), escribe el recuento en el resumen del paso y lo compara con la línea base del SDD.
+# Siempre sale con 0. Workflow propio y NO un job de `ci.yml`: no entra en `EXPECTED_JOBS` ni en los
+# checks requeridos del ruleset, así que un hallazgo nuevo nunca impide mezclar.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+
+      # Las dependencias van instaladas para que los imports se resuelvan: sin ellas aparecerían
+      # como errores falsos. El comprobador en sí viaja por `uvx`.
+      - name: Sync dependencies
+        run: uv sync --frozen --group dev --all-extras
+
+      - name: basedpyright
+        run: |
+          uvx basedpyright@1.40.2 --pythonpath .venv/bin/python src/ > typecheck.txt 2>&1 || true
+          tail -n 40 typecheck.txt
+          errors=$(grep -Eo '[0-9]+ errors?' typecheck.txt | tail -n 1 | grep -Eo '[0-9]+' || true)
+          baseline=$(grep -hEo '^baseline-errors: [0-9]+' .sdd/changes/*/evidence/typecheck-once.md 2>/dev/null | head -n 1 | grep -Eo '[0-9]+' || true)
+          baseline=${baseline:-15}
+          {
+            echo "### basedpyright 1.40.2 (informativo, no bloquea)"
+            if [ -z "$errors" ]; then
+              echo "No se pudo leer el recuento; revisa el log del paso."
+            else
+              echo "Errores: **$errors** (línea base: $baseline)"
+              if [ "$errors" -gt "$baseline" ]; then
+                echo "Hay $((errors - baseline)) más que la línea base."
+              elif [ "$errors" -lt "$baseline" ]; then
+                echo "Hay $((baseline - errors)) menos que la línea base: conviene bajarla."
+              else
+                echo "Igual que la línea base."
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
