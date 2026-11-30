@@ -519,7 +519,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — laboratorio con criterio fijado antes
   - Estimación: 6 h
   - Depends on: T1
-- [ ] T65 — Citas con su línea en summarize y extract, por programa (REQ-083, REQ-084)
+- [x] T65 — Citas con su línea en summarize y extract, por programa (REQ-083, REQ-084)
   - Files or modules: src/local_delegate/citations.py, src/local_delegate/server.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json, tests/test_citations.py
   - Verification: tests/test_citations.py; batería de fidelidad sin peores cifras; tests de `grounding` intactos
   - Decidido 2026-11-29 (opción 1): «Citas por defecto»
