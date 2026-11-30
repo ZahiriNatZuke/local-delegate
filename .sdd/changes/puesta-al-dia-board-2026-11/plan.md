@@ -197,7 +197,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — cambio acotado
   - Estimación: 3 h
   - Depends on: T4
-- [ ] T13 — Aviso de respaldo con la causa (#737), seguimientos F-1 a F-5 del rol `code` y ramas de arreglo de #737 y del rol long (REQ-006, REQ-008, REQ-009)
+- [x] T13 — Aviso de respaldo con la causa (#737), seguimientos F-1 a F-5 del rol `code` y ramas de arreglo de #737 y del rol long (REQ-006, REQ-008, REQ-009)
   - Files or modules: src/local_delegate/server.py, src/local_delegate/backend_params.py, src/local_delegate/config.py, tests/test_code_role_inkling.py, tests/conftest.py, tests/test_fallback_detail.py, src/local_delegate/resources/i18n/es/mcp.json, src/local_delegate/resources/i18n/en/mcp.json
   - Verification: tests/test_fallback_detail.py y tests/test_code_role_inkling.py; suite entera con el conftest nuevo. Ramas según el resultado de T42: (a) si #737 se repite con Inkling, se arregla la causa del 500 aquí (p. ej. tamaño del trozo o `ctx_size` del rol `code`) con un test que la ata, y la sesión principal repite la misma llamada real: criterio observable, sin 500 y sin evento de respaldo; (b) si no se repite, #737 se cierra con la evidencia de T42 y aquí solo queda el aviso; (c) si el rol long rechazó ~48 000 caracteres, baja el tope de `config.py` al que cabe en `ctx_size` con un test que lo ata y la llamada real se repite y pasa; si pasó, la tarjeta se cierra con la evidencia
   - Agente: Sonnet/medium — arreglos puntuales con test
@@ -390,7 +390,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: sesión principal (Opus/medium) — recurso único (daemon y backend)
   - Estimación: 3 h
   - Depends on: T1, T3, T5, T7, T9, T11, T12
-- [ ] T43 — Revisión de resultado del bloque «tools de texto» (T1, T3, T5, T7, T9, T11 y T42) (REQ-001 a REQ-005, REQ-010, REQ-064)
+- [x] T43 — Revisión de resultado del bloque «tools de texto» (T1, T3, T5, T7, T9, T11 y T42) (REQ-001 a REQ-005, REQ-010, REQ-064)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/review-bloque-texto.md
   - Verification: un juez `standard` de solo lectura contra los requisitos y la evidencia de T42; sin hallazgos bloqueantes abiertos; cada hallazgo confirmado vuelve a su tarea como commit de arreglo antes de seguir
   - Agente: Opus/medium — revisor de solo lectura (`personal-sdd-result-reviewer`)
@@ -642,6 +642,18 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — secretos y configuración de cuatro clientes
   - Estimación: 5 h
   - Depends on: T16, T6
+- [ ] T85 — F-5 del rol `code`: el `conftest.py` fija `code` en Inkling 2 Mini y los 18 ficheros de tests que nombran `qwen36-35b-a3b` como modelo del rol pasan a leerlo de la config (REQ-009)
+  - Files or modules: tests/conftest.py, tests/test_fallback.py, tests/test_backend_params_file.py, tests/test_chains.py, tests/test_affinity.py y el resto de los 18 que falla con el cambio
+  - Verification: suite entera verde con el conftest nuevo; ningún test nombra el id del modelo del rol a mano
+  - Agente: Sonnet/medium — adaptación mecánica de tests con criterio claro
+  - Estimación: 2 h
+  - Depends on: T13
+- [ ] T86 — Arreglos de la revisión del bloque de texto (T43 y su parte de T11): H1, H2, H3, H4, H8, I-1, I-2, M-1, M-3, M-5 (REQ-002, REQ-004, REQ-005, REQ-011, REQ-012)
+  - Files or modules: scripts/fidelity_suite.py, src/local_delegate/server.py, src/local_delegate/facts.py, src/local_delegate/lint_patterns.py, src/local_delegate/cross_fill.py, src/local_delegate/grounding.py, src/local_delegate/json_state.py, src/local_delegate/extract_schema.py, tests/
+  - Verification: un test por hallazgo que falla sin su arreglo; batería offline; la batería en vivo se repite en T29
+  - Agente: Sonnet/medium — hallazgos localizados con arreglo decidido en `evidence/review-bloque-texto.md`
+  - Estimación: 4 h
+  - Depends on: T43, T13
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
   - Verification: antes de empezar se comprueba el canal de alta del directorio de plugins de Claude Code (si es un formulario con la cuenta de Yohan, pasa a T41 como «alta en el directorio de plugins»); cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` por un PR propio con CI en verde (`main` está protegido) solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)
