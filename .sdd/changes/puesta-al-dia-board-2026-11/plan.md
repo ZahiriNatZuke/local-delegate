@@ -513,7 +513,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — implementación de UI con un inventario previo
   - Estimación: 8 h
   - Depends on: T25
-- [ ] T64 — Laboratorio del verificador con modelo de decisión abierto (REQ-082)
+- [x] T64 — Laboratorio del verificador con modelo de decisión abierto (REQ-082)
   - Files or modules: scripts/verifier_lab.py, benchmarks/verificador-2026-11/, tests/test_verifier_lab.py
   - Verification: tests/test_verifier_lab.py sin backend; corrida real en T78
   - Agente: Sonnet/medium — laboratorio con criterio fijado antes
