@@ -22,12 +22,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import i18n
 
 FILE_NAME = "claude_desktop_config.json"
+#: Carpeta de datos de las apps en macOS, bajo el HOME (nombre de sistema, no texto para personas).
+MACOS_APP_SUPPORT = ("Library", "Application Support")
 ENTRY_KEY = "local-delegate"
 BRIDGE_SUBCOMMAND = "desktop-bridge"
 EXECUTABLE_NAME = "local-delegate"
@@ -69,10 +72,25 @@ class EntryReport:
     literal_token: bool
 
 
-def config_path(base_dir: Path | str | None = None) -> Path:
-    """`%APPDATA%\\Claude\\claude_desktop_config.json`, o bajo la carpeta `base_dir` que se pase."""
-    base = Path(base_dir) if base_dir is not None else Path(os.environ.get("APPDATA", ""))
-    return base / "Claude" / FILE_NAME
+def config_path(
+    base_dir: Path | str | None = None,
+    *,
+    platform: str | None = None,
+    home: Path | str | None = None,
+) -> Path:
+    """La ruta de `claude_desktop_config.json` según el sistema.
+
+    Windows: `%APPDATA%/Claude/…`. macOS: `~/Library/Application Support/Claude/…` (REQ-038).
+    `base_dir` es la carpeta que contiene `Claude/` (`%APPDATA%` o `Application Support`) y manda
+    sobre todo lo demás; `home` sustituye a `~` en macOS; `platform` es `sys.platform` por defecto.
+    En Linux Desktop no existe: se usa la misma forma que en Windows para no inventar otra ruta.
+    """
+    if base_dir is not None:
+        return Path(base_dir) / "Claude" / FILE_NAME
+    if (platform or sys.platform) == "darwin":
+        root = Path(home) if home is not None else Path.home()
+        return root.joinpath(*MACOS_APP_SUPPORT, "Claude", FILE_NAME)
+    return Path(os.environ.get("APPDATA", "")) / "Claude" / FILE_NAME
 
 
 def bridge_entry(executable: Path | str) -> dict:

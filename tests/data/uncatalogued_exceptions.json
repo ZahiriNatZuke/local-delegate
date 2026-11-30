@@ -1425,6 +1425,18 @@
       "text": "[Unit]\nDescription=local-delegate\n\n[Service]\nExecStart={}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n",
       "kind": "machine_name",
       "reason": "fichero de unidad de systemd: formato fijo del sistema, no salida para personas"
+    },
+    {
+      "file": "src/local_delegate/desktop_config.py",
+      "text": "Library",
+      "kind": "machine_name",
+      "reason": "carpeta de sistema de macOS donde Claude Desktop guarda su configuración (REQ-038); no es texto para personas"
+    },
+    {
+      "file": "src/local_delegate/desktop_config.py",
+      "text": "Application Support",
+      "kind": "verbatim",
+      "reason": "carpeta de sistema de macOS donde Claude Desktop guarda su configuración (REQ-038); no es texto para personas"
     }
   ]
 }
