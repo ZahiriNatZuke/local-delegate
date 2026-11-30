@@ -313,7 +313,8 @@ def _load(name: str) -> dict:
 
 
 def _read(path: Path) -> str:
-    return path.read_bytes().decode("utf-8")
+    # A Windows clone with core.autocrlf=true has CRLF on disk; the test splits on blank lines.
+    return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 
 def _gate_answers():
