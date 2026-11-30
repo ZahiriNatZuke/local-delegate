@@ -31,11 +31,20 @@ _TOP = 3
 
 
 def transcript_of(payload: dict) -> Path | None:
-    """El transcript del subagente: `agent_transcript_path` si viene; si no, el derivado de la sesion."""
+    """El transcript del SUBAGENTE, o `None`: `agent_transcript_path` si viene; si no, el suyo
+    derivado de la sesion (`<sesion>/subagents/agent-<agent_id>.jsonl`) solo si existe.
+
+    T92, H2: nunca el del hilo principal. `_session_transcript` vuelve al principal cuando no
+    encuentra el del subagente, y contar ahi diria las `local_*` de otro hilo como si fueran del
+    subagente; sin el suyo, el hook calla."""
     raw = payload.get("agent_transcript_path")
     if isinstance(raw, str) and raw.strip():
         return Path(raw.strip())
-    return _session_transcript(payload)
+    derived = _session_transcript(payload)
+    main = payload.get("transcript_path")
+    if derived is None or not isinstance(main, str) or derived == Path(main.strip()):
+        return None
+    return derived
 
 
 def count_local_calls(path: Path) -> Counter:

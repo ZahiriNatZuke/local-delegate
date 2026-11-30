@@ -91,6 +91,21 @@ def test_builds_the_subagent_transcript_from_the_session_one(tmp_path, monkeypat
     assert "1 llamada `local_*`" in json.loads(_run(monkeypatch, capsys, payload))["systemMessage"]
 
 
+@pytest.mark.parametrize("agent_id", ["ag404", None])
+def test_never_counts_the_main_thread(tmp_path, monkeypatch, capsys, agent_id):
+    """T92, H2: without `agent_transcript_path` and without the subagent's own file, the hook stays
+    quiet instead of counting the main thread's `local_*` calls."""
+    main = tmp_path / "sess.jsonl"
+    main.write_text(_tool_use("mcp__local-delegate__local_summarize") + "\n", encoding="utf-8")
+    payload = {"transcript_path": str(main)}
+    if agent_id is not None:
+        payload["agent_id"] = agent_id
+    assert _run(monkeypatch, capsys, payload) == ""
+    # Control: the same main file named as the subagent's own IS counted, so silence is the rule.
+    out = _run(monkeypatch, capsys, {"agent_transcript_path": str(main)})
+    assert "1 llamada `local_*`" in json.loads(out)["systemMessage"]
+
+
 @pytest.mark.parametrize(
     "payload",
     [{}, {"agent_transcript_path": "no/existe.jsonl"}, {"agent_transcript_path": 5}, []],
