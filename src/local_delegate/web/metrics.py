@@ -1171,6 +1171,22 @@ def _tool_summary(name: str, description: str | None, language: str) -> str:
     return lines[0][:160] if lines else ""
 
 
+def _served_names(model: str) -> list[str]:
+    """Every id the backend may list for the entry a role's `model` names.
+
+    The role says `model` (an id or an alias of llama-swap); `/models` may list the real id and
+    each alias (`includeAliasesInList`), so the panel pairs a row with its role by any of them.
+    Without topology (remote backend, no config) the role's own name is all there is.
+    """
+    names = [model]
+    snapshot = topology.snapshot()
+    if model and isinstance(snapshot, topology.Snapshot):
+        real = snapshot.resolve(model)
+        if real:
+            names += [real, *(a for a, target in snapshot.alias.items() if target == real)]
+    return list(dict.fromkeys(names))
+
+
 @app.get("/api/status")
 def status(lang: str | None = Query(None)):
     """Identidad y disponibilidad: versión del MCP, modelos reales del backend, catálogo, tools.
@@ -1187,6 +1203,7 @@ def status(lang: str | None = Query(None)):
             "role": role,
             "label": i18n.t_lang(language, f"panel.role.{role}"),
             "model": getattr(config, variable),
+            "names": _served_names(getattr(config, variable)),
         }
         for role, variable in _ROLES
     ]
@@ -3176,10 +3193,18 @@ async function fetchStatus(){
   renderBackendStats(state.backendStats);
 }
 
-// Ollama lista `gemma3-4b:latest` para el id `gemma3-4b`: cuenta como el mismo (como `_is_served`).
+// Todos los ids con que el backend puede listar la entrada de un rol: el del rol, el id real y sus
+// alias (`names`, que arma el daemon con la topología). Sin `names`, solo el id del rol.
+function catalogNames(c){
+  return (c && Array.isArray(c.names) && c.names.length) ? c.names : (c && c.model ? [c.model] : []);
+}
+// ¿La fila `model` es la entrada del rol `c`? Ollama lista `gemma3-4b:latest` para el id `gemma3-4b`:
+// cuenta como el mismo (como `_is_served`).
+function servesModel(c, model){
+  return catalogNames(c).some(n=>n===model || (!n.includes(':') && model===n+':latest'));
+}
 function roleLabels(model){
-  return ((state.status||{}).catalog||[]).filter(c=>c.model===model
-    || (c.model && !c.model.includes(':') && model===c.model+':latest')).map(c=>c.label);
+  return ((state.status||{}).catalog||[]).filter(c=>servesModel(c, model)).map(c=>c.label);
 }
 
 // Las etiquetas de rol de una fila de «Backend». Un modelo que no sirve a ningún rol lleva una
@@ -3234,8 +3259,11 @@ function statusChip(status){
 function sortModels(ids, catalog){
   const cat = catalog || [], merged = [];
   (ids||[]).forEach(id=>{ if(id && !merged.includes(id)) merged.push(id); });
-  cat.forEach(c=>{ if(c && c.model && !merged.includes(c.model)) merged.push(c.model); });
-  const pos = id => { const k = cat.findIndex(c=>c && c.model===id); return k<0 ? cat.length : k; };
+  // Un rol cuyo id es un alias de una fila ya listada no añade fila propia.
+  cat.forEach(c=>{
+    if(c && c.model && !merged.some(id=>servesModel(c, id))) merged.push(c.model);
+  });
+  const pos = id => { const k = cat.findIndex(c=>c && servesModel(c, id)); return k<0 ? cat.length : k; };
   return merged.sort((a,b)=> (pos(a)-pos(b)) || (a<b ? -1 : a>b ? 1 : 0));
 }
 

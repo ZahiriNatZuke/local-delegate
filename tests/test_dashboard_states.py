@@ -394,7 +394,7 @@ def test_model_order_with_and_without_connection(tmp_path):
     """Control (b). Mutante: orden alfabético puro → `gemma4-12b` primero."""
     r = _js(
         tmp_path,
-        [_f("sortModels")],
+        [_f("catalogNames"), _f("servesModel"), _f("sortModels")],
         f"""
         const cat = {json.dumps(CATALOG)};
         const withList = sortModels(['gemma4-12b','gemma4-26b-a4b','qwen35-2b','qwen36-35b-a3b'], cat);
@@ -1204,7 +1204,18 @@ def _role_labels_html(tmp_path, lang: str) -> dict:
     emit(Object.fromEntries(ids.map(id => [id, roleLabelsHtml(id)])));
     """
     prelude = _globals()
-    return _run(tmp_path, ["function roleLabels(", "function roleLabelsHtml("], body, prelude, lang)
+    return _run(
+        tmp_path,
+        [
+            "function catalogNames(",
+            "function servesModel(",
+            "function roleLabels(",
+            "function roleLabelsHtml(",
+        ],
+        body,
+        prelude,
+        lang,
+    )
 
 
 def test_a_model_without_a_role_gets_the_none_label(tmp_path):
@@ -1243,7 +1254,16 @@ def test_a_latest_tag_keeps_its_role(tmp_path):
     emit([roleLabelsHtml('gemma3-4b:latest'), roleLabelsHtml('gemma3-4b:7b')]);
     """
     tagged, other = _run(
-        tmp_path, ["function roleLabels(", "function roleLabelsHtml("], body, _globals(), "es"
+        tmp_path,
+        [
+            "function catalogNames(",
+            "function servesModel(",
+            "function roleLabels(",
+            "function roleLabelsHtml(",
+        ],
+        body,
+        _globals(),
+        "es",
     )
     assert 'class="mrole"' in tagged and "none" not in tagged, tagged
     assert 'class="mrole none"' in other, other
@@ -1256,6 +1276,15 @@ def test_without_the_catalog_no_row_says_none(tmp_path):
     emit([roleLabelsHtml('qwen35-2b'), (state.status = {catalog: []}, roleLabelsHtml('qwen35-2b'))]);
     """
     unknown, empty = _run(
-        tmp_path, ["function roleLabels(", "function roleLabelsHtml("], body, _globals(), "es"
+        tmp_path,
+        [
+            "function catalogNames(",
+            "function servesModel(",
+            "function roleLabels(",
+            "function roleLabelsHtml(",
+        ],
+        body,
+        _globals(),
+        "es",
     )
     assert unknown == "" and empty == "", (unknown, empty)
