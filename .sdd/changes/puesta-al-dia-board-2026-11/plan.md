@@ -464,7 +464,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — mod con plan claro y paridad Python/JS que ya tiene corpus
   - Estimación: 7 h
   - Depends on: T10, T24, T25
-- [ ] T56 — `caller_kind: "mod"` en la fila del log de uso con una sola función para el hilo (REQ-067)
+- [x] T56 — `caller_kind: "mod"` en la fila del log de uso con una sola función para el hilo (REQ-067)
   - Files or modules: src/local_delegate/attribution.py, src/local_delegate/hook_entry.py, src/local_delegate/cost.py, src/local_delegate/valuation.py, src/local_delegate/recompute.py, src/local_delegate/web/metrics.py, scripts/measure_plugin_adoption.py, tests/test_caller_kind_mod.py
   - Verification: tests/test_caller_kind_mod.py (log sintético mixto: mismas columnas y mismos precios que con el prefijo); tests de `test_codex_attribution.py`, valoración y coste intactos; la fila nueva se ve en T47
   - Agente: Opus/medium — un valor nuevo en un campo que leen seis sitios y que puede cambiar precios sin avisar
@@ -666,12 +666,18 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — hallazgos localizados con arreglo decidido en `evidence/review-bloque-defectos.md`
   - Estimación: 3 h
   - Depends on: T44
-- [ ] T89 — URLs y SHA-256 reales de `resources/setup/profiles.json` sacados de las fuentes oficiales, perfiles por nivel revisados y puerta de release encendida (REQ-035)
+- [x] T89 — URLs y SHA-256 reales de `resources/setup/profiles.json` sacados de las fuentes oficiales, perfiles por nivel revisados y puerta de release encendida (REQ-035)
   - Files or modules: src/local_delegate/resources/setup/profiles.json, scripts/release.py, tests/test_setup_local.py, .sdd/changes/puesta-al-dia-board-2026-11/evidence/setup-hashes.md
   - Verification: cada `sha256` sale del `digest` de la API de releases de GitHub o del `lfs.oid` de la API de Hugging Face, con la consulta anotada; cada URL responde 200/302 a un HEAD; ningún `PENDING`; `release.py` corre la puerta con `LOCAL_DELEGATE_RELEASE_GATE=1`; sin descargar los binarios ni los modelos
   - Agente: Sonnet/medium — consulta de APIs públicas con criterio claro
   - Estimación: 2 h
   - Depends on: T21
+- [ ] T90 — El camino todo local arranca de verdad: DLLs de CUDA en Windows como segundo asset y comando de llama-swap con los flags de la config real (REQ-035)
+  - Files or modules: src/local_delegate/setup.py, src/local_delegate/resources/setup/profiles.json, tests/test_setup_local.py
+  - Verification: `plan_artifacts` admite varios assets por sistema y en Windows con CUDA incluye `cudart-llama-bin-win-cuda-13.5-x64.zip` con su hash (de `evidence/setup-hashes.md`); `write_swap_config` emite `--jinja`, `--batch-size`/`--ubatch-size 2048`, `--fit off`, `--reasoning off` y los flags de razonamiento de Inkling como la config de esta PC; test que compara con un `config.yaml` de referencia sin datos privados
+  - Agente: Sonnet/medium — dos huecos concretos que vio T89
+  - Estimación: 1,5 h
+  - Depends on: T89
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
   - Verification: antes de empezar se comprueba el canal de alta del directorio de plugins de Claude Code (si es un formulario con la cuenta de Yohan, pasa a T41 como «alta en el directorio de plugins»); cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` por un PR propio con CI en verde (`main` está protegido) solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)
