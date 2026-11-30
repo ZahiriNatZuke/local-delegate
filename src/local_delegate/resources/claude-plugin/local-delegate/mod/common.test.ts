@@ -154,6 +154,8 @@ test('daemonFetch_rejects_non_loopback', OPTIONS, async () => {
 
 // REQ-017: the token only goes to a daemon that proved it holds it.
 test('daemonFetch never sends the token to a daemon that cannot prove it', OPTIONS, async () => {
+  // A proof remembered by the previous case (same token, within its 30 s) must not answer for this one.
+  setup({ ld_bin: LD_BIN }, {})
   const seen: { url: string; auth: unknown }[] = []
   const impostor = fakeEngine(
     { LOCAL_DELEGATE_WEB_TOKEN: TOKEN },
