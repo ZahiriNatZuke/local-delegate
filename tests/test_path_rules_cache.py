@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import time
 from pathlib import Path
 
 import pytest
@@ -128,12 +127,11 @@ def test_cache_is_bounded(home, tmp_path):
     assert len(path_rules._RULES_CACHE) <= 16
 
 
-@pytest.mark.perf
-def test_cached_check_is_fast(home):
+def test_cached_check_resolves_the_bases_once(home, monkeypatch):
     env = _env(home)
-    path_rules.check(str(home / "a.txt"), path_rules.READ, environ=env)
-    start = time.perf_counter()
+    calls = []
+    real = path_rules._absolute_rules
+    monkeypatch.setattr(path_rules, "_absolute_rules", lambda ctx: calls.append(1) or real(ctx))
     for _ in range(50):
         path_rules.check(str(home / "a.txt"), path_rules.READ, environ=env)
-    per_call_ms = (time.perf_counter() - start) / 50 * 1000
-    assert per_call_ms < 20  # loose: the card target is < 1 ms; this guards against a regression
+    assert len(calls) == 1
