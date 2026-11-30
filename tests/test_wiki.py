@@ -139,7 +139,11 @@ def test_no_page_is_orphaned_from_the_index():
     home = (WIKI / "Home.md").read_text(encoding="utf-8")
     linked = {Path(e.split("#")[0]).name for e in _links(home)}
 
-    orphans = [p.name for p in _pages() if p.name != "Home.md" and p.name not in linked]
+    # Una página `X.en.md` se alcanza por el selector de idioma de su gemela `X.md` (REQ-039).
+    def twin(name: str) -> str:
+        return name[: -len(".en.md")] + ".md" if name.endswith(".en.md") else name
+
+    orphans = [p.name for p in _pages() if twin(p.name) != "Home.md" and twin(p.name) not in linked]
     assert not orphans, f"páginas que no se alcanzan desde Home.md: {orphans}"
 
 
