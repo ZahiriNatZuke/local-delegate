@@ -117,7 +117,7 @@ def local_backend() -> Backend:
 
 
 def _client(read: float = READ_S, connect: float = CONNECT_S) -> httpx2.Client:
-    return httpx2.Client(timeout=httpx2.Timeout(read, connect=connect))
+    return httpx2.Client(timeout=httpx2.Timeout(read, connect=connect), trust_env=False)
 
 
 def _caps(cap_s: float | None) -> tuple[float, float]:
@@ -424,6 +424,7 @@ def daemon_status(host: str, port: int, headers: Mapping[str, str]) -> tuple[Sta
             f"http://{host}:{port}/api/llamaswap/status",
             headers=dict(headers),
             timeout=CLI_TO_DAEMON,
+            trust_env=False,
         )
     except httpx2.TimeoutException:
         return None, i18n.t("cli.llamaswap_api.daemon_timeout")

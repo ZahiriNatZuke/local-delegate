@@ -1081,6 +1081,7 @@ def _daemon_status():
             f"{_daemon_url()}/api/llamaswap/status",
             headers=headers,
             timeout=llamaswap_api.CLI_TO_DAEMON,
+            trust_env=False,
         )
     except httpx2.TimeoutException:
         return None, t("cli.daemon.timeout")
@@ -1128,6 +1129,7 @@ def _daemon_watch(watch_id: str):
                 f"{_daemon_url()}/api/llamaswap/watch/{watch_id}",
                 headers=headers,
                 timeout=llamaswap_api.CLI_TO_DAEMON,
+                trust_env=False,
             )
             data = response.json() if response.status_code == 200 else {}
         except (httpx2.HTTPError, ValueError):
@@ -1156,6 +1158,7 @@ def _open_watch(origin: str, why: str):
                 f"{_daemon_url()}/api/llamaswap/watch",
                 headers=headers,
                 timeout=llamaswap_api.CLI_TO_DAEMON_WATCH,
+                trust_env=False,
             )
             data = response.json()
         except (httpx2.HTTPError, ValueError) as e:

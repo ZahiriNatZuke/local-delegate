@@ -15,7 +15,9 @@ ni este módulo ni ``checks``: así ``checks`` las usa sin importar ``doctor`` y
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import backend_params, checks, config, i18n, probes
 
@@ -101,6 +103,29 @@ def backend_params_lines() -> list[str]:
     return lines
 
 
+_PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
+
+
+def network_notice_lines(env: dict[str, str] | None = None) -> list[str]:
+    """Notices about how the backend is reached: cleartext remote backend and environment proxy.
+
+    Informational only (they do not change the exit code). Only variable NAMES are printed:
+    a proxy URL can carry credentials.
+    """
+    source = os.environ if env is None else env
+    lines: list[str] = []
+    if urlsplit(config.BASE_URL).scheme == "http" and config.backend_origin() == "remote":
+        lines.append(i18n.t("doctor.env.remote_http", url=config.display_url()))
+    names = [
+        name
+        for name in _PROXY_VARIABLES
+        if (source.get(name) or source.get(name.lower()) or "").strip()
+    ]
+    if names:
+        lines.append(i18n.t("doctor.env.proxy_ignored", names=", ".join(names)))
+    return lines
+
+
 def _versions_heading(online: bool) -> str:
     return i18n.t("doctor.header.versions_online" if online else "doctor.header.versions_offline")
 
@@ -151,11 +176,13 @@ def run_doctor(args: argparse.Namespace) -> int:
     )
     print(f"LLAMASWAP_EXE:    {exe or i18n.t('doctor.env.llamaswap_exe_unset')}")
     print(f"LLAMASWAP_CONFIG: {config_path or i18n.t('doctor.env.unset')}")
-    print(i18n.t("doctor.env.backend", url=config.BASE_URL, state=backend_word))
+    print(i18n.t("doctor.env.backend", url=config.display_url(), state=backend_word))
     print(f"HOME:             {home}")
     for line in language_lines():
         print(line)
     for line in backend_params_lines():
+        print(line)
+    for line in network_notice_lines():
         print(line)
     print()
     print(status_legend())

@@ -455,7 +455,7 @@ _cache = _RunningCache()
 def _query_running(base: str) -> dict[str, str] | None:
     """`{model: state}` of `GET {base}/running`, or `None` if it does not answer in time."""
     try:
-        with httpx2.Client(timeout=RUNNING_QUERY_CAP_S) as c:
+        with httpx2.Client(timeout=RUNNING_QUERY_CAP_S, trust_env=False) as c:
             r = c.get(f"{base}/running", headers=config.backend_headers())
         if not r.is_success:
             return None

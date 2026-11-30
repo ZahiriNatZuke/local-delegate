@@ -196,6 +196,26 @@ def backend_host(url: str | None = None) -> str:
     return f"{host}{port}" if host else ""
 
 
+def display_url(url: str | None = None) -> str:
+    """The endpoint as safe text: no credentials (user:pass@), no query and no fragment.
+
+    A URL typed by the user can carry a secret in any of those parts, and texts reach logs,
+    the panel and bug reports. Use this wherever the URL is shown, never the raw value.
+    """
+    target = url if url is not None else BASE_URL
+    try:
+        parts = urlsplit(target)
+        host = parts.hostname or ""
+        port = f":{parts.port}" if parts.port else ""
+    except ValueError:
+        return ""
+    if not host:
+        return ""
+    if ":" in host:  # IPv6: urlsplit strips the brackets
+        host = f"[{host}]"
+    return f"{parts.scheme + '://' if parts.scheme else ''}{host}{port}{parts.path}"
+
+
 def remote_panel_url(url: str | None = None) -> str:
     """Panel del daemon de la máquina del backend, o "" si el backend es local.
 

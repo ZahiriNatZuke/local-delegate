@@ -29,7 +29,7 @@ from . import config, i18n
 def _backend_up() -> bool:
     """True si el endpoint OpenAI-compatible responde a /models."""
     try:
-        with httpx2.Client(timeout=2.0) as c:
+        with httpx2.Client(timeout=2.0, trust_env=False) as c:
             return c.get(f"{config.BASE_URL}/models", headers=config.backend_headers()).is_success
     except httpx2.HTTPError:
         return False

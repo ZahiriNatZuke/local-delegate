@@ -420,7 +420,9 @@ class MetricsSampler:
         def sample() -> None:
             while not self._stop.is_set():
                 try:
-                    response = httpx2.get(self.url, timeout=1.0, headers=self.headers)
+                    response = httpx2.get(
+                        self.url, timeout=1.0, headers=self.headers, trust_env=False
+                    )
                     if response.is_success:
                         self.samples.append(parse_prometheus_metrics(response.text))
                 except httpx2.HTTPError:
@@ -1369,7 +1371,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
     role_params_active = active_role_params()
     try:
         with (
-            httpx2.Client(timeout=args.timeout, headers=headers) as client,
+            httpx2.Client(timeout=args.timeout, headers=headers, trust_env=False) as client,
             output.open("a", encoding="utf-8") as sink,
         ):
             for case in cases:

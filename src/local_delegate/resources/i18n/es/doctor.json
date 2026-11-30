@@ -57,6 +57,8 @@
   "doctor.common.client_path_missing": "{client}: no existe {path}",
   "doctor.common.does_not_exist": "no existe {path}",
   "doctor.common.not_json_object": "{path} no contiene un objeto JSON",
+  "doctor.env.proxy_ignored": "Aviso: hay proxy en el entorno ({names}); local-delegate lo ignora y llega al backend directo",
+  "doctor.env.remote_http": "Aviso: el backend remoto {url} va por http en claro; la clave y los textos viajan sin cifrar (usa https o un túnel)",
   "doctor.env.backend": "Backend BASE_URL: {url} — {state}",
   "doctor.env.llamaswap_exe_unset": "(no seteado; se busca llama-swap en el PATH)",
   "doctor.env.unset": "(no seteado)",

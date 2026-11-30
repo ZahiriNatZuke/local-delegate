@@ -57,6 +57,8 @@
   "doctor.common.client_path_missing": "{client}: {path} does not exist",
   "doctor.common.does_not_exist": "{path} does not exist",
   "doctor.common.not_json_object": "{path} does not hold a JSON object",
+  "doctor.env.proxy_ignored": "Warning: a proxy is set in the environment ({names}); local-delegate ignores it and reaches the backend directly",
+  "doctor.env.remote_http": "Warning: the remote backend {url} uses plain http; the key and the texts travel unencrypted (use https or a tunnel)",
   "doctor.env.backend": "Backend BASE_URL: {url} — {state}",
   "doctor.env.llamaswap_exe_unset": "(not set; llama-swap is looked up on the PATH)",
   "doctor.env.unset": "(not set)",

@@ -615,7 +615,9 @@ def read_json(path: Path) -> tuple[dict | None, str | None]:
     try:
         data = json.loads(text.removeprefix("\ufeff"))
     except ValueError as exc:
-        return None, i18n.t("doctor.common.bad_json", path=path, error=exc.msg)
+        return None, i18n.t(
+            "doctor.common.bad_json", path=path, error=getattr(exc, "msg", None) or str(exc)
+        )
     if isinstance(data, dict):
         return data, None
     return None, i18n.t("doctor.common.not_json_object", path=path)
@@ -2128,7 +2130,7 @@ def _probe_role_models(ctx: Context) -> Result:
     if required:
         variables = ", ".join(variable for _role, _model, variable in required)
         fixes.append(
-            i18n.t("doctor.probe.role_models.fix", variables=variables, url=config.BASE_URL)
+            i18n.t("doctor.probe.role_models.fix", variables=variables, url=config.display_url())
         )
     # code-role-inkling (REQ-006): the `code` default moved to `inkling2-mini`. A backend that
     # still serves the previous default is a catalog from before the update: name the way back.
@@ -2149,7 +2151,7 @@ def _probe_role_models(ctx: Context) -> Result:
 def _probe_backend_models(ctx: Context) -> Result:
     view = ctx.backend_view()
     if view.healthy:
-        return Result(OK, i18n.t("doctor.probe.backend.answers", url=config.BASE_URL))
+        return Result(OK, i18n.t("doctor.probe.backend.answers", url=config.display_url()))
     # REQ-016: la severidad sale de la causa y de quién la vio, no de un prefijo del texto.
     hint = failures.hint(
         view.cause,
@@ -2157,7 +2159,9 @@ def _probe_backend_models(ctx: Context) -> Result:
         source=view.source,
         host=config.backend_host(),
     )
-    detail = f"{config.BASE_URL}/models: {view.detail or i18n.t('doctor.probe.backend.no_answer')}"
+    detail = (
+        f"{config.display_url()}/models: {view.detail or i18n.t('doctor.probe.backend.no_answer')}"
+    )
     if view.cause == failures.ConnectionCause.CREDENTIAL.value and view.source == "direct":
         # El backend está vivo; lo que falta es la credencial en **esta** consola. Decir «caído»
         # mandaría a arrancar un servicio que ya corre. Si el 401 lo vio el daemon, que sí tiene

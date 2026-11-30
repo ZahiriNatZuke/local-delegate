@@ -1063,7 +1063,7 @@ def _probe_detail(probe: server.BackendState, language: str) -> str | None:
         probe.cause,
         host=config.backend_host(),
         status=probe.status_http if by_status else None,
-        endpoint=None if by_status else f"{config.BASE_URL}/models",
+        endpoint=None if by_status else f"{config.display_url()}/models",
         exception=exception,
         language=language,
     )
@@ -1078,7 +1078,7 @@ def _running() -> tuple[list, bool]:
     """
     base = config.BASE_URL.removesuffix("/v1")
     try:
-        with httpx2.Client(timeout=server._probe_timeout()) as c:
+        with httpx2.Client(timeout=server._probe_timeout(), trust_env=False) as c:
             r = c.get(f"{base}/running", headers=config.backend_headers())
         if not r.is_success:
             return [], False
@@ -1110,7 +1110,7 @@ def backend_stats(lang: str | None = Query(None)):
     endpoint = f"{base}/api/metrics/stats"
     loopback = server._backend_on_loopback()
     try:
-        with httpx2.Client(timeout=server._probe_timeout()) as c:
+        with httpx2.Client(timeout=server._probe_timeout(), trust_env=False) as c:
             r = c.get(endpoint, headers=config.backend_headers())
         if not r.is_success:
             cause = failures.connection_cause(r.status_code, loopback=loopback)
@@ -1182,7 +1182,7 @@ def status(lang: str | None = Query(None)):
     return JSONResponse(
         {
             "version": server._get_version(),
-            "base_url": config.BASE_URL,
+            "base_url": config.display_url(),
             "backend": {
                 "available": probe.available,
                 "models": probe.models,
