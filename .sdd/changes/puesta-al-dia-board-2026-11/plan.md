@@ -228,7 +228,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — función con criterio definido
   - Estimación: 6 h
   - Depends on: T15
-- [ ] T18 — `local-delegate service install|uninstall|status` en los tres SO (REQ-034)
+- [x] T18 — `local-delegate service install|uninstall|status` en los tres SO (REQ-034)
   - Files or modules: src/local_delegate/service.py, src/local_delegate/cli.py, docs/wiki/Daemon.md, src/local_delegate/resources/i18n/es/cli.json, src/local_delegate/resources/i18n/en/cli.json, tests/test_service.py
   - Verification: tests/test_service.py con `runner` simulado para macOS y Linux; en esta PC `service install`, `status` y `uninstall` reales contra la tarea programada, comprobando que `update` la encuentra
   - Agente: Sonnet/medium — función con nombres y mecanismos ya existentes
