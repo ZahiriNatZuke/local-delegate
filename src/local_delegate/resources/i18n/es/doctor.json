@@ -387,5 +387,7 @@
   "doctor.probe.config_warnings.number_hidden": "{name} no es un número ({expected}); se usa {used}",
   "doctor.hint.config_warnings.number": "escribe el número sin unidades ni texto (por ejemplo 30, no 30s)",
   "doctor.probe.deprecated_names.in_settings_local_env": "en el env de settings.local.json",
-  "doctor.probe.deprecated_names.in_claude_json_mcp_env": "en el env del MCP de ~/.claude.json"
+  "doctor.probe.deprecated_names.in_claude_json_mcp_env": "en el env del MCP de ~/.claude.json",
+  "doctor.probe.delegation_switch.legacy": "delegación encendida, pero queda una copia vieja del interruptor en {path} que ya no cuenta (el interruptor vive en {canonical})",
+  "doctor.hint.delegation_switch_legacy": "local-delegate on borra la copia vieja"
 }

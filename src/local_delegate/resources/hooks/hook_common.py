@@ -857,12 +857,14 @@ def block_state(environ: Mapping[str, str] | None = None) -> str:
 
 # --- El interruptor general de la delegacion (REQ-027, T25) --------------------------------------
 #
-# `local-delegate on|off` borra o escribe `LOG_DIR/delegation-off.json`; con el fichero puesto no
-# delega nadie: ni los hooks (aqui), ni el mod (`common.js`), ni el servidor (`switch.py`). Este
-# modulo es stdlib suelto y no puede importar `read_switch`: lleva su espejo del nombre y de
-# `LOG_DIR` segun el entorno, y `tests/test_switch.py` ata los tres.
+# `local-delegate on|off` borra o escribe `delegation-off.json` en la carpeta de datos POR DEFECTO;
+# con el fichero puesto no delega nadie: ni los hooks (aqui), ni el mod (`common.js`), ni el
+# servidor (`switch.py`). La ruta no mira `LOCAL_DELEGATE_LOG_DIR` (T92, H1): esa variable puede
+# valer distinto en cada proceso, y el interruptor tiene que ser el mismo para todos
+# (`read_switch.delegation_off_path` lo explica). Este modulo es stdlib suelto y no puede importar
+# `read_switch`: lleva su espejo del nombre y de la carpeta, y `tests/test_switch.py` ata los tres.
 
-#: El fichero del interruptor general, en `LOG_DIR` (`read_switch.DELEGATION_OFF_FILE`).
+#: El fichero del interruptor general (`read_switch.DELEGATION_OFF_FILE`).
 DELEGATION_OFF_FILE = "delegation-off.json"
 
 #: El nombre del servidor en `~/.claude.json` (`install.SERVER_NAME`).
@@ -872,12 +874,9 @@ MCP_SERVER_NAME = "local-delegate"
 CLAUDE_DISABLED_KEYS = ("disabledMcpServers", "disabledMcpjsonServers")
 
 
-def _log_dir_of(environ: Mapping[str, str]) -> Path:
-    """`LOG_DIR` segun `environ`, como `read_switch.log_dir` (el daemon decide con el entorno que
-    manda el mod, no con el suyo)."""
-    target = str(environ.get("LOCAL_DELEGATE_LOG_DIR") or "").strip()
-    if target:
-        return Path(target)
+def _data_dir_of(environ: Mapping[str, str]) -> Path:
+    """La carpeta de datos por defecto segun `environ`, como `read_switch.data_dir`: sin mirar
+    `LOCAL_DELEGATE_LOG_DIR` (el daemon decide con el entorno que manda el mod, no con el suyo)."""
     if sys.platform == "win32":
         base = Path(environ.get("LOCALAPPDATA") or _home(environ) / "AppData" / "Local")
     elif sys.platform == "darwin":
@@ -891,7 +890,7 @@ def _log_dir_of(environ: Mapping[str, str]) -> Path:
 def delegation_off_path(environ: Mapping[str, str] | None = None) -> Path:
     """Donde vive el interruptor general."""
     env = current_environ() if environ is None else environ
-    return _log_dir_of(env) / DELEGATION_OFF_FILE
+    return _data_dir_of(env) / DELEGATION_OFF_FILE
 
 
 def delegation_off(environ: Mapping[str, str] | None = None) -> bool:

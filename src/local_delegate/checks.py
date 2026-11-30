@@ -3565,11 +3565,20 @@ def _probe_read_overlap(ctx):
 
 
 def _probe_delegation_switch(ctx: Context) -> Result:
-    """REQ-027 (T25): the general delegation switch, `LOG_DIR/delegation-off.json`. With it in
-    place no client delegates: hooks, mod and server read it. Only reads the file."""
-    log_dir = ctx.log_dir if ctx.log_dir is not None else config.LOG_DIR
-    target = log_dir / switch.FILE_NAME
+    """REQ-027 (T25): the general delegation switch, `delegation-off.json` in the default data
+    folder (`switch.path`, never `LOCAL_DELEGATE_LOG_DIR`: T92, H1). With it in place no client
+    delegates: hooks, mod and server read it. Also warns about a copy left in a `LOG_DIR` that is
+    not the default folder: it no longer counts, and it would only mislead. Only reads files."""
+    target = switch.path()
     if not target.exists():
+        log_dir = ctx.log_dir if ctx.log_dir is not None else config.LOG_DIR
+        old = log_dir / switch.FILE_NAME
+        if old != target and old.exists():
+            return Result(
+                WARN,
+                i18n.t("doctor.probe.delegation_switch.legacy", path=old, canonical=target),
+                i18n.t("doctor.hint.delegation_switch_legacy"),
+            )
         return Result(OK, i18n.t("doctor.probe.delegation_switch.on"))
     since = switch.read_since(target) or "?"
     return Result(
@@ -3638,7 +3647,7 @@ CHECKS: tuple[Check, ...] = (
     ),
     # En `environment`: lee ficheros locales del log y de `~/.claude`, no sale a la red.
     Check("config.cost", "environment", "doctor.check.config.cost", _probe_cost),
-    # REQ-027: only reads `LOG_DIR/delegation-off.json`.
+    # REQ-027: only reads the switch file (`switch.path`) and its old copy in `LOG_DIR`.
     Check(
         "config.delegation_switch",
         "environment",

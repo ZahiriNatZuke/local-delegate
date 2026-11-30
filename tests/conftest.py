@@ -60,6 +60,12 @@ def isolate_runtime_logs(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LOG_DIR", tmp_path)
     monkeypatch.setattr(config, "USAGE_LOG", tmp_path / "usage.jsonl")
     monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(tmp_path))
+    # T92, H1: the general delegation switch lives in the DEFAULT data folder, which ignores
+    # `LOCAL_DELEGATE_LOG_DIR`; without these, a hook would read the real user's switch (and a
+    # suite run with delegation off would fail). macOS takes it from HOME, which the switch tests
+    # simulate themselves.
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "default-data"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "default-data"))
     # Concurrency PC+Mac, lot 4: the suite's backend (`http://test-backend/v1`) is remote, and no
     # daemon serves its turn. Off by default, so a test's event is what it was before the remote
     # turn client; the tests of the client set `TURN_URL` themselves.

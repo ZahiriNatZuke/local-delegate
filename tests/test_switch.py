@@ -1,6 +1,7 @@
 """The general delegation switch and `local-delegate on|off` (REQ-027, T25).
 
-One file, `LOG_DIR/delegation-off.json`: `off` writes it, `on` deletes it, and every reader honours
+One file, `delegation-off.json` in the default data folder (never `LOCAL_DELEGATE_LOG_DIR`, T92,
+H1): `off` writes it, `on` deletes it, and every reader honours
 it — the hooks (`hook_common.enabled`), the read hook's cheap layer and the classifier the mod asks
 (`read_switch.enabled`), the mod itself (`common.js`, run with `node`), the server (every backend
 gate and `local_status`) and `doctor`. Besides the file, the hooks and the mod follow `/mcp` →
@@ -59,13 +60,17 @@ common = _load_hook_common()
 
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch) -> Path:
-    """The data folder (`LOG_DIR`) and a simulated HOME, with no Claude Code session around."""
-    target = tmp_path / "data"
-    monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(target))
-    monkeypatch.setattr(config, "LOG_DIR", target)
+    """The default data folder, which is also `LOG_DIR` here, and a simulated HOME, with no Claude
+    Code session around. The switch lives in the default folder (T92, H1)."""
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(home))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "lad"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("LOCAL_DELEGATE_LOG_DIR", raising=False)
+    target = read_switch.data_dir()
+    monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(target))
+    monkeypatch.setattr(config, "LOG_DIR", target)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".claude"))
     for name in ("CLAUDE_PROJECT_DIR", "LD_HOOK_ENABLED", "LD_HOOK_READ_ENABLED"):
         monkeypatch.delenv(name, raising=False)
@@ -199,12 +204,62 @@ def test_a_hook_process_stays_silent_with_the_switch_off(data_dir):
 
 
 def test_the_daemon_side_follows_the_environ_it_is_given(tmp_path):
-    """`run_with_environ` (the daemon writing for the mod): the client's data folder decides."""
-    client = {"LOCAL_DELEGATE_LOG_DIR": str(tmp_path / "client-data")}
+    """`run_with_environ` (the daemon writing for the mod): the client's default folder decides."""
+    key = "USERPROFILE" if os.name == "nt" else "HOME"
+    client = {
+        key: str(tmp_path / "client-home"),
+        "LOCALAPPDATA": str(tmp_path / "client-data"),
+        "XDG_DATA_HOME": str(tmp_path / "client-data"),
+    }
     assert common.run_with_environ(client, common.enabled)
-    (tmp_path / "client-data").mkdir()
-    (tmp_path / "client-data" / "delegation-off.json").write_text("{}", encoding="utf-8")
+    target = read_switch.delegation_off_path(client)
+    target.parent.mkdir(parents=True)
+    target.write_text("{}", encoding="utf-8")
     assert not common.run_with_environ(client, common.enabled)
+
+
+# --- T92, H1: one path for every process, whatever its `LOCAL_DELEGATE_LOG_DIR` ------------------
+
+
+@pytest.mark.parametrize("reader_log_dir", [None, "daemon-logs", "other-logs"])
+def test_off_from_one_environment_is_seen_from_another(data_dir, tmp_path, reader_log_dir):
+    """The terminal runs `off` with its `LOG_DIR`; the daemon, the hooks and `doctor` may have
+    another one, and still see it. With the path in `LOG_DIR` (before T92) the readers with a
+    different `LOCAL_DELEGATE_LOG_DIR` stayed on: that is the control."""
+    reader = dict(os.environ)
+    if reader_log_dir is None:
+        reader.pop("LOCAL_DELEGATE_LOG_DIR", None)
+    else:
+        reader["LOCAL_DELEGATE_LOG_DIR"] = str(tmp_path / reader_log_dir)
+    _run_cli("off")
+    assert switch.is_off(reader)
+    assert read_switch.delegation_off(reader)
+    assert common.delegation_off(reader)
+    assert switch.path(reader) == switch.path()
+    _run_cli("on")
+    assert not switch.is_off(reader) and not common.delegation_off(reader)
+
+
+def test_on_deletes_an_old_copy_in_log_dir_and_doctor_warns_about_it(
+    data_dir, tmp_path, monkeypatch
+):
+    """A copy left in a `LOG_DIR` that is not the default folder no longer counts: `doctor` says
+    so, and `on` deletes it."""
+    logs = tmp_path / "logs"
+    monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(logs))
+    monkeypatch.setattr(config, "LOG_DIR", logs)
+    old = switch.legacy_path()
+    assert old == logs / "delegation-off.json"
+    logs.mkdir()
+    old.write_text("{}", encoding="utf-8")
+    assert not switch.is_off(), "the old copy does not switch anything off"
+    ctx = checks.Context(home=tmp_path / "home", log_dir=logs)
+    result = checks._probe_delegation_switch(ctx)
+    assert result.status == checks.WARN and str(old) in result.detail
+    assert "local-delegate on" in result.fix_hint
+    _run_cli("on")
+    assert not old.exists()
+    assert checks._probe_delegation_switch(ctx).status == checks.OK
 
 
 def _claude_json(home: Path, projects: dict) -> None:
@@ -362,7 +417,6 @@ const $ = {
   },
 }
 const vars = {
-  logDir: input.env.LOCAL_DELEGATE_LOG_DIR || null,
   localAppData: input.env.LOCALAPPDATA || null,
   profile: input.env.USERPROFILE || null,
   home: input.env.HOME || null,
@@ -405,10 +459,12 @@ def test_mod_and_python_agree(tmp_path, variant):
     key = "USERPROFILE" if os.name == "nt" else "HOME"
     env = {key: str(home)}
     if variant == "explicit":
+        # T92, H1: a `LOCAL_DELEGATE_LOG_DIR` never moves the switch, in the mod either.
         env["LOCAL_DELEGATE_LOG_DIR"] = str(tmp_path / "data")
     if os.name == "nt" and variant == "default":
         env["LOCALAPPDATA"] = str(tmp_path / "lad")
     python_path = read_switch.delegation_off_path(env)
+    assert python_path.parent != tmp_path / "data"
     claude = {
         "projects": {
             str(project).replace("\\", "/"): {"disabledMcpServers": ["local-delegate"]},

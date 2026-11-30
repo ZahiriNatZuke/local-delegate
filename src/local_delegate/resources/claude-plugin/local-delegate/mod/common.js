@@ -609,10 +609,11 @@ export async function heartbeat($, fields = {}) {
 }
 
 // REQ-027 (T25): the general delegation switch. `local-delegate off` writes this file in the
-// data folder (`LOG_DIR`) and `on` deletes it; the hooks (`hook_common.delegation_off`), the server
-// (`switch.py`) and this mod read the same file. The folder is resolved as `read_switch.log_dir`
-// does, from the variables the read piece already sends to the classifier; `tests/test_switch.py`
-// runs this with `node` and ties it to the Python.
+// DEFAULT data folder and `on` deletes it; the hooks (`hook_common.delegation_off`), the server
+// (`switch.py`) and this mod read the same file. The folder is resolved as `read_switch.data_dir`
+// does, never from `LOCAL_DELEGATE_LOG_DIR` (T92, H1: that variable may differ between processes,
+// and the switch must be one for all); `tests/test_switch.py` runs this with `node` and ties it to
+// the Python.
 export const DELEGATION_OFF_FILE = 'delegation-off.json'
 export const MCP_SERVER_NAME = 'local-delegate'
 const CLAUDE_DISABLED_KEYS = ['disabledMcpServers', 'disabledMcpjsonServers']
@@ -623,8 +624,7 @@ const DELEGATION_STATE = { claudeJson: null, claudeJsonKey: null }
 // The variables these helpers read, each a literal `$.env.get` (`test_mod_static.py`); a blank or
 // unreadable one is `null`.
 async function delegationVars($) {
-  const vars = { logDir: null, localAppData: null, profile: null, home: null, xdg: null }
-  try { vars.logDir = await $.env.get('LOCAL_DELEGATE_LOG_DIR') } catch { vars.logDir = null }
+  const vars = { localAppData: null, profile: null, home: null, xdg: null }
   try { vars.localAppData = await $.env.get('LOCALAPPDATA') } catch { vars.localAppData = null }
   try { vars.profile = await $.env.get('USERPROFILE') } catch { vars.profile = null }
   try { vars.home = await $.env.get('HOME') } catch { vars.home = null }
@@ -640,11 +640,11 @@ function delegationTrim(path) {
 }
 
 /**
- * `LOG_DIR` as `read_switch.log_dir` resolves it, or `null`. The mod has no platform noun: Windows
- * is told by `USERPROFILE`, macOS by a `HOME` under `/Users/`, anything else is Linux.
+ * The default data folder as `read_switch.data_dir` resolves it, or `null`; never
+ * `LOCAL_DELEGATE_LOG_DIR`. The mod has no platform noun: Windows is told by `USERPROFILE`, macOS
+ * by a `HOME` under `/Users/`, anything else is Linux.
  */
-export function delegationLogDir(vars) {
-  if (vars.logDir) return vars.logDir
+export function delegationDataDir(vars) {
   if (vars.profile) {
     return `${delegationTrim(vars.localAppData || `${delegationTrim(vars.profile)}/AppData/Local`)}/local-delegate`
   }
@@ -657,7 +657,7 @@ export function delegationLogDir(vars) {
 
 /** Where the switch file lives, or `null`; `vars` as `delegationVars` reads them. */
 export function delegationOffPath(vars) {
-  const dir = delegationLogDir(vars)
+  const dir = delegationDataDir(vars)
   if (!dir) return null
   return `${delegationTrim(dir)}/${DELEGATION_OFF_FILE}`
 }

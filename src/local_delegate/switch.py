@@ -1,9 +1,18 @@
 """The general delegation switch (REQ-027): one file that every reader looks at.
 
-`local-delegate off` writes `LOG_DIR/delegation-off.json` and `local-delegate on` deletes it. Its
-presence is the state: what it holds (`{"off": true, "since": ...}`) is only for `doctor` and
-`local_status`. One file in the data folder works the same for Claude Code, Codex, opencode and
-Desktop, and never moves an MCP entry (decision «Forma del interruptor coherente», option 1).
+`local-delegate off` writes `delegation-off.json` in the DEFAULT data folder and `local-delegate on`
+deletes it. Its presence is the state: what it holds (`{"off": true, "since": ...}`) is only for
+`doctor` and `local_status`. One file in the data folder works the same for Claude Code, Codex,
+opencode and Desktop, and never moves an MCP entry (decision «Forma del interruptor coherente»,
+option 1).
+
+The path never follows `LOCAL_DELEGATE_LOG_DIR` (T92, H1). That variable may differ between
+processes (set in the daemon's MCP entry, not in the terminal), so `off` would write where the
+server does not look. The default data folder comes only from the user's own system variables, the
+same in the CLI, the daemon, the hooks and the mod. Writing to every known path instead was
+rejected: an `on` from another environment would leave behind a copy nobody sees. A copy left in a
+`LOG_DIR` that differs (from a build before this) no longer counts: `on` deletes it and `doctor`
+warns about it (`legacy_path`).
 
 Who reads it, each without importing this module where that would cost too much:
 
@@ -44,8 +53,15 @@ REASON_PLUGIN = "plugin"
 
 
 def path(environ=None) -> Path:
-    """Where the switch file lives."""
+    """Where the switch file lives: the canonical path, the same for every process."""
     return read_switch.delegation_off_path(environ)
+
+
+def legacy_path(environ=None) -> Path | None:
+    """The copy a build before T92 wrote in `LOG_DIR`, when `LOG_DIR` is not the default folder;
+    `None` when they are the same. It does not count: `on` deletes it and `doctor` warns."""
+    old = read_switch.log_dir(environ) / FILE_NAME
+    return None if old == path(environ) else old
 
 
 def is_off(environ=None) -> bool:
@@ -83,8 +99,15 @@ def turn_off() -> tuple[Path, bool]:
 
 
 def turn_on() -> tuple[Path, bool]:
-    """Deletes the file. `(path, changed)`: `changed` is false if it was already on."""
+    """Deletes the file, and the old copy in `LOG_DIR` if there is one. `(path, changed)`:
+    `changed` is false if it was already on."""
     target = path()
+    old = legacy_path()
+    if old is not None:
+        try:
+            old.unlink()
+        except FileNotFoundError:
+            pass
     try:
         target.unlink()
     except FileNotFoundError:

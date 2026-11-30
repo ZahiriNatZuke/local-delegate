@@ -27,11 +27,12 @@ from pathlib import Path
 #: Nombre del fichero de estado dentro de `LOG_DIR`.
 FILE_NAME = "read-hook.json"
 
-#: REQ-027: el interruptor GENERAL de la delegación, en `LOG_DIR`. Si existe, la delegación está
-#: apagada en todos los clientes: hooks, mod y servidor lo leen (`switch.py` lo escribe con
-#: `local-delegate on|off`). Lo que diga dentro es informativo; manda que exista. Va aquí porque
-#: este módulo es el lector barato del paquete; `hook_common` y el mod llevan su espejo, atado
-#: por `tests/test_switch.py`.
+#: REQ-027: el interruptor GENERAL de la delegación. Si existe, la delegación está apagada en todos
+#: los clientes: hooks, mod y servidor lo leen (`switch.py` lo escribe con `local-delegate on|off`).
+#: Lo que diga dentro es informativo; manda que exista. Vive en la carpeta de datos POR DEFECTO
+#: (`data_dir`), nunca en la de `LOCAL_DELEGATE_LOG_DIR` (T92, H1): ver `delegation_off_path`. Va
+#: aquí porque este módulo es el lector barato del paquete; `hook_common` y el mod llevan su
+#: espejo, atado por `tests/test_switch.py`.
 DELEGATION_OFF_FILE = "delegation-off.json"
 
 #: El argumento con el que la entrega por settings enciende el script.
@@ -56,6 +57,12 @@ def log_dir(environ=None) -> Path:
     target = str(env.get("LOCAL_DELEGATE_LOG_DIR") or "").strip()
     if target:
         return Path(target)
+    return data_dir(env)
+
+
+def data_dir(environ=None) -> Path:
+    """La carpeta de datos por defecto (la de `platformdirs`), SIN mirar `LOCAL_DELEGATE_LOG_DIR`."""
+    env = os.environ if environ is None else environ
     # Segmentos de ruta de `platformdirs`, no texto: van en variables y no en el `return`.
     if sys.platform == "win32":
         base = Path(env.get("LOCALAPPDATA") or home(env) / "AppData" / "Local")
@@ -73,8 +80,16 @@ def path(environ=None) -> Path:
 
 
 def delegation_off_path(environ=None) -> Path:
-    """Dónde vive el interruptor general de la delegación (REQ-027)."""
-    return log_dir(environ) / DELEGATION_OFF_FILE
+    """Dónde vive el interruptor general de la delegación (REQ-027): la ruta CANÓNICA.
+
+    T92, H1: va en la carpeta de datos por defecto y no en `LOG_DIR`, porque `LOG_DIR` sigue a
+    `LOCAL_DELEGATE_LOG_DIR` y esa variable puede valer distinto en cada proceso (la puesta en la
+    entrada MCP del daemon y no en la terminal): `off` escribiría donde el servidor no mira y
+    `doctor` diría «apagado» mientras el servidor delega. La carpeta por defecto sale solo de las
+    variables del sistema del usuario (`LOCALAPPDATA`, la carpeta personal, `XDG_DATA_HOME`), que
+    valen igual en la CLI, el daemon, los hooks y el mod del mismo usuario. Se descartó escribir en
+    todas las rutas conocidas: un `on` desde otro entorno dejaría una copia vieja que nadie ve."""
+    return data_dir(environ) / DELEGATION_OFF_FILE
 
 
 def delegation_off(environ=None) -> bool:

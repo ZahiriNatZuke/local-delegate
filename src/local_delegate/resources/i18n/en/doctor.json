@@ -387,5 +387,7 @@
   "doctor.probe.config_warnings.number_hidden": "{name} is not a number ({expected}); {used} is used",
   "doctor.hint.config_warnings.number": "write the number without units or text (for example 30, not 30s)",
   "doctor.probe.deprecated_names.in_settings_local_env": "in the env of settings.local.json",
-  "doctor.probe.deprecated_names.in_claude_json_mcp_env": "in the MCP env of ~/.claude.json"
+  "doctor.probe.deprecated_names.in_claude_json_mcp_env": "in the MCP env of ~/.claude.json",
+  "doctor.probe.delegation_switch.legacy": "delegation on, but an old copy of the switch is left at {path} and no longer counts (the switch lives at {canonical})",
+  "doctor.hint.delegation_switch_legacy": "local-delegate on deletes the old copy"
 }
