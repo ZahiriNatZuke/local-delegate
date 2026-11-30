@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import time
 from collections.abc import Callable, Iterable
@@ -210,6 +211,63 @@ def _supports_effort(model: str) -> bool:
     return True if entry is None else bool(entry.get("supports_effort", True))
 
 
+# --- Instrucciones de delegación ajenas (REQ-045) -----------------------------------------------
+
+#: The managed block of `install` in a CLAUDE.md / AGENTS.md: what is inside is ours, not foreign.
+_MANAGED_MD = re.compile(r"<!-- local-delegate:begin -->.*?<!-- local-delegate:end -->", re.DOTALL)
+#: A mention of the delegation tools (the server name or one of the `local_*` tool names).
+_LOCAL_MENTION = re.compile(
+    r"local-delegate|mcp__local"
+    r"|\blocal_(?:summarize|classify|extract|boilerplate|delegate|lint_summary|commit_msg"
+    r"|translate|explain_code|status|describe_image)\b"
+)
+_INSTRUCTION_FILES = ("CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md")
+_INSTRUCTIONS_MAX_BYTES = 256 * 1024
+#: The two booleans of a row (REQ-045); neither the text nor a path is ever written.
+FOREIGN_FIELDS = ("foreign_instructions", "personal_agent_with_tools")
+
+
+def _mentions_outside_block(path: Path) -> bool:
+    try:
+        if not path.is_file() or path.stat().st_size > _INSTRUCTIONS_MAX_BYTES:
+            return False
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return _LOCAL_MENTION.search(_MANAGED_MD.sub("", text)) is not None
+
+
+def foreign_instruction_flags(note: dict, *, home: Path | None = None) -> dict:
+    """`foreign_instructions` and `personal_agent_with_tools` of a call (REQ-045), or `{}`.
+
+    The first is true when a CLAUDE.md or AGENTS.md of the project (its real path, from the head
+    of the transcript) or of the user's Claude folder mentions the `local_*` tools OUTSIDE the
+    block `install` manages. The second is true when the calling subagent has a personal
+    definition (`.claude/agents/<type>.md`) whose `tools:` list names the server. Only booleans:
+    no text and no path leaves this function. Observation: it never raises.
+    """
+    try:
+        config = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
+        base = Path(config) if config else (home or Path.home()) / ".claude"
+        transcript = note.get("transcript_path")
+        # Only a string: `open(5)` would open (and then close) the file descriptor 5.
+        cwd = hook_common.transcript_cwd(transcript) if isinstance(transcript, str) else None
+        roots = [Path(cwd)] if cwd else []
+        foreign = any(
+            _mentions_outside_block(root / name) for root in roots for name in _INSTRUCTION_FILES
+        ) or _mentions_outside_block(base / "CLAUDE.md")
+        flags = {"foreign_instructions": foreign}
+        agent_type = note.get("agent_type")
+        if note.get("agent_id") and isinstance(agent_type, str) and agent_type:
+            payload = {"agent_type": agent_type, "cwd": cwd}
+            tools = hook_common._agent_definition_tools(payload) or []
+            flags["personal_agent_with_tools"] = any("local-delegate" in t for t in tools)
+        return flags
+    except Exception:
+        # Observation: a failure here loses the two booleans, never the row or the call.
+        return {}
+
+
 def resolve_call(
     tool_use_id: str | None,
     *,
@@ -254,6 +312,8 @@ def resolve_call(
     except Exception:
         # Silence on purpose: the project is observation, and observing never breaks a tool.
         pass
+
+    r.update(foreign_instruction_flags(note))
 
     path = _transcript_de(note, projects or _projects_root())
     model = _find_model(path, tool_use_id, clock=clock, opener=opener) if path is not None else None

@@ -1626,6 +1626,9 @@ def _log_event(
             # La versión del paquete (desde F1). REQ-041 decide con ella la frontera de medición
             # (`scripts/measurement_boundaries.py`): era el `package_version` propuesto por la spec.
             "v": _get_version(),
+            # The same version under the name the P-4 cut reads (REQ-054): `scripts/measure_cooldown.py`
+            # keeps the rows of a version lower than 0.57.0; a row without it is older and counts.
+            "version": _get_version(),
         }
         # Concurrency PC+Mac, step 0: the machine of origin on every entry, and the operation's
         # phases and backend observations (`concurrency.Trace`) when it went through the backend.
