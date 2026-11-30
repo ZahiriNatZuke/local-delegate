@@ -514,9 +514,11 @@ def _text_blocks(lines: list[str], headings: bool) -> list[Block]:
 #: look-behind lets a match start only at the start of a run of capitals, so it stays linear.
 _STRICT_ID = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,})[-_](\d{2,})(?![A-Za-z0-9])")
 #: What comes before an id that DEFINES it: a list marker, a heading or the first table cell,
-#: with up to three emphasis or link marks (`- **REQ-012** — …`).
+#: with up to three emphasis or link marks (`- **REQ-012** — …`); a task-list box after the marker
+#: (`- [ ] T12 — …`) is part of the marker.
 _DEFINITION_PREFIX = re.compile(
-    r"(?:[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+| {0,3}#{1,6}[ \t]+|[ \t]*\|[ \t]*)[*_`\[]{0,3}"
+    r"(?:[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?| {0,3}#{1,6}[ \t]+|[ \t]*\|[ \t]*)"
+    r"[*_`\[]{0,3}"
 )
 _DEFINITION_PREFIX_MAX = 40
 #: The most candidates an ambiguous item lists.

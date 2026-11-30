@@ -304,5 +304,6 @@
   "mcp.warning.ungrounded_names": "proper names or technical terms the input does not hold ({items})",
   "mcp.warning.ungrounded_focus_terms": "terms that only come from the focus and the input does not treat ({items}): the summary states them as facts",
   "mcp.warning.no_text_replies": "the model answered that it got no text in {count} chunk(s); that answer was removed from the result and that part may be missing",
-  "mcp.warning.degraded_sections": "sections reduced to loose fragments ({items}): the summary of that part degraded; read it in the source"
+  "mcp.warning.degraded_sections": "sections reduced to loose fragments ({items}): the summary of that part degraded; read it in the source",
+  "mcp.warning.extract_ambiguous_keys": "the source does not settle the value of these fields: it comes from a label repeated in several records, or another value of the same shape exists; check them (candidates in `ambiguous_keys`): {fields}"
 }

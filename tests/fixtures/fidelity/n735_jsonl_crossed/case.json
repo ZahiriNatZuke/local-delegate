@@ -13,6 +13,7 @@
     {
       "type": "fields",
       "class": "crossed_fields",
+      "warn_ok": true,
       "fields": {
         "prefill_avg_ts": {
           "equals": 1234.5

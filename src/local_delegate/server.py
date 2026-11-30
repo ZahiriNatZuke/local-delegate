@@ -9320,6 +9320,10 @@ def local_extract(
     A value found only in the row of another requested key (a table row, a JSON key or a `label:
     value` line) is kept but reported in `cross_filled_keys` (`{key: {"row", "other_key"}}`), with
     a warning: the model may have handed out the rows by position.
+    A value that the source does not settle is kept but reported in `ambiguous_keys` (`{key:
+    {"value", "candidates"}}`), with a warning: it comes from a label that two or more records of
+    a JSONL file or a JSON array share (`record 2.avg_ts`), or the source holds another value of
+    the same shape (`org/name`, `file.gguf`) and the field does not say which one it wants.
     A clause of a value that carries a negation its source clause lacks, or lost one the source
     has, is kept but reported in `polarity_flipped_keys` (`{key: {"value", "source", "flip"}}`).
     A small input that carries a table (HTML `<table`/`<tr`, ARIA `role="table"`, `"grid"`,
@@ -9736,6 +9740,9 @@ def local_extract(
     ]
     # #650: a value that sits only in the row of another requested key; a warning, never a null.
     cross_filled = cross_fill.cross_filled(content, fields, data, skip=location_fields)
+    # #735, #736: a value the source does not settle (a label shared by several records, or
+    # another value of the same shape); a warning, never a change.
+    ambiguous = cross_fill.ambiguous(content, fields, data, skip=location_fields)
     # #667: a clause whose negation the source does not carry (or lost); a warning, never a change.
     flipped = polarity.flipped(content, fields, data, skip=location_fields)
     meta: dict = dict(truncation)
@@ -9823,6 +9830,11 @@ def local_extract(
             f"{name} <- {info['row']} ({info['other_key']})" for name, info in cross_filled.items()
         )
         late_notices.append(i18n.t("mcp.warning.extract_cross_filled_keys", pairs=pairs))
+    if ambiguous:
+        meta["ambiguous_keys"] = ambiguous
+        late_notices.append(
+            i18n.t("mcp.warning.extract_ambiguous_keys", fields=", ".join(ambiguous))
+        )
     if flipped:
         meta["polarity_flipped_keys"] = flipped
         late_notices.append(
