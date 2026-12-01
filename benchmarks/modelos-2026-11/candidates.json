@@ -214,7 +214,7 @@
    "name": "qwen38-27b-long",
    "role": "long",
    "incumbent": false,
-   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf --fit off -ngl 99 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\qwen38-27b\\Qwen3.8-27B-UD-IQ3_XXS.gguf --fit off -ngl 99 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
    "ttl": 60,
    "source": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF",
    "files": [
@@ -222,7 +222,7 @@
      "repo": "unsloth/Qwen3.8-27B-GGUF",
      "file": "Qwen3.8-27B-UD-IQ3_XXS.gguf",
      "gib": 10.18,
-     "dest": "D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf"
+     "dest": "D:\\Projects\\llms\\models\\qwen38-27b\\Qwen3.8-27B-UD-IQ3_XXS.gguf"
     }
    ],
    "disk_gib": 10.18,
@@ -277,7 +277,7 @@
    "name": "qwen38-27b-code",
    "role": "code",
    "incumbent": false,
-   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf --fit off -ngl 99 --ctx-size 16384 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning-format deepseek --reasoning-effort low",
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\qwen38-27b\\Qwen3.8-27B-UD-IQ3_XXS.gguf --fit off -ngl 99 --ctx-size 16384 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning-format deepseek --reasoning-effort low",
    "ttl": 60,
    "source": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF",
    "files": [
@@ -285,7 +285,7 @@
      "repo": "unsloth/Qwen3.8-27B-GGUF",
      "file": "Qwen3.8-27B-UD-IQ3_XXS.gguf",
      "gib": 10.18,
-     "dest": "D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf"
+     "dest": "D:\\Projects\\llms\\models\\qwen38-27b\\Qwen3.8-27B-UD-IQ3_XXS.gguf"
     }
    ],
    "disk_gib": 10.18,
@@ -463,7 +463,7 @@
    "name": "qwen38-27b-vision",
    "role": "vision",
    "incumbent": false,
-   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf --mmproj D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\mmproj-F16.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
+   "cmd": "D:\\Projects\\llms\\llamacpp-b12845\\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\\Projects\\llms\\models\\qwen38-27b\\Qwen3.8-27B-UD-IQ3_XXS.gguf --mmproj D:\\Projects\\llms\\models\\qwen38-27b\\mmproj-F16.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off",
    "ttl": 60,
    "source": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF",
    "files": [
@@ -471,13 +471,13 @@
      "repo": "unsloth/Qwen3.8-27B-GGUF",
      "file": "Qwen3.8-27B-UD-IQ3_XXS.gguf",
      "gib": 10.18,
-     "dest": "D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\Qwen3.8-27B-UD-IQ3_XXS.gguf"
+     "dest": "D:\\Projects\\llms\\models\\qwen38-27b\\Qwen3.8-27B-UD-IQ3_XXS.gguf"
     },
     {
      "repo": "unsloth/Qwen3.8-27B-GGUF",
      "file": "mmproj-F16.gguf",
      "gib": 0.86,
-     "dest": "D:\\Projects\\llms\\models\\lab\\Qwen3.8-27B-GGUF\\mmproj-F16.gguf"
+     "dest": "D:\\Projects\\llms\\models\\qwen38-27b\\mmproj-F16.gguf"
     }
    ],
    "disk_gib": 11.04,
