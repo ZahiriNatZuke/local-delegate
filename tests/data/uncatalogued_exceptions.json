@@ -1398,9 +1398,21 @@
     },
     {
       "file": "src/local_delegate/grounding.py",
-      "text": "\\b(?:no (?:se )?(?:menciona|mencionan|aparece|aparecen|habla|hablan|trata|tratan|figura|figuran|incluye|incluyen|contiene|contienen|dice|cita|cubre|cubren)|(?:does|do) not (?:mention|cover|include|contain|discuss|treat)|not mentioned|(?:sin|ninguna) (?:menci[oó]n|referencia)|no (?:hay|existe|existen) (?:menci[oó]n|datos|informaci[oó]n))\\b",
+      "text": "\\b(?:no (?:se )?(?:menciona|mencionan|aparece|aparecen|habla|hablan|trata|tratan|figura|figuran|incluye|incluyen|contiene|contienen|dice|cita|cubre|cubren)|no (?:se )?(?:report[oó]|reportaron|registr[oó]|registraron|hubo|detect[oó]|detectaron|encontr[oó]|encontraron|observ[oó]|observaron)|no \\w+ (?:\\w+ )?ni \\w+|sin \\w+|(?:ning[uú]n|ninguna|ninguno)|(?:does|do) not (?:mention|cover|include|contain|discuss|treat)|not mentioned|(?:sin|ninguna) (?:menci[oó]n|referencia)|no (?:hay|existe|existen) (?:menci[oó]n|datos|informaci[oó]n))\\b",
       "kind": "verbatim",
       "reason": "patrón: frases en español e inglés que dicen que el texto no trata un término del foco (REQ-003, #733); es dato de una expresión regular, nunca salida"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "de la el los las que en y con por para una un se del es no su al lo",
+      "kind": "verbatim",
+      "reason": "palabras funcionales que distinguen el idioma de un texto (español o inglés), no texto para personas (#733)"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "the of and to in is that for with was are on as be by at an it this",
+      "kind": "verbatim",
+      "reason": "palabras funcionales que distinguen el idioma de un texto (español o inglés), no texto para personas (#733)"
     },
     {
       "file": "src/local_delegate/sections.py",

@@ -304,6 +304,9 @@ _PLAIN_CAPITALIZED = frozenset(_PLAIN_CAPITALIZED_TEXT.split())
 _NEGATION = re.compile(
     r"\b(?:no (?:se )?(?:menciona|mencionan|aparece|aparecen|habla|hablan|trata|tratan|figura|"
     r"figuran|incluye|incluyen|contiene|contienen|dice|cita|cubre|cubren)"
+    r"|no (?:se )?(?:report[oó]|reportaron|registr[oó]|registraron|hubo|detect[oó]|detectaron"
+    r"|encontr[oó]|encontraron|observ[oó]|observaron)|no \w+ (?:\w+ )?ni \w+|sin \w+"
+    r"|(?:ning[uú]n|ninguna|ninguno)"
     r"|(?:does|do) not (?:mention|cover|include|contain|discuss|treat)|not mentioned"
     r"|(?:sin|ninguna) (?:menci[oó]n|referencia)|no (?:hay|existe|existen) (?:menci[oó]n|datos|"
     r"informaci[oó]n))\b",
@@ -397,6 +400,25 @@ _SUBJECT_WORD_MIN = 6
 _STEM = 5
 
 
+#: Function words that tell the language of a text apart: a few of them held by one language and
+#: not by the other. A text with fewer than `_LANGUAGE_MIN` of a language's words is not in it.
+_SPANISH_MARKERS_TEXT = "de la el los las que en y con por para una un se del es no su al lo"
+_ENGLISH_MARKERS_TEXT = "the of and to in is that for with was are on as be by at an it this"
+_LANGUAGE_MARKERS = {
+    "es": frozenset(_SPANISH_MARKERS_TEXT.split()),
+    "en": frozenset(_ENGLISH_MARKERS_TEXT.split()),
+}
+_LANGUAGE_MIN = 3
+
+
+def _language_of(words: list[str]) -> str | None:
+    """`es` or `en` when the words hold enough of that language's function words, else `None`."""
+    seen = {w.casefold() for w in words}
+    scores = {lang: len(seen & marks) for lang, marks in _LANGUAGE_MARKERS.items()}
+    best = max(scores, key=lambda lang: scores[lang])
+    return best if scores[best] >= _LANGUAGE_MIN and scores[best] > min(scores.values()) else None
+
+
 def _absent_subject_terms(text: str, source_words: list[str], focus: str) -> list[str]:
     """#752 (#733): the topic words of a focus with no name in it that the input never treats and
     the summary states without denying them («Se evitaron problemas de seguridad»).
@@ -407,6 +429,11 @@ def _absent_subject_terms(text: str, source_words: list[str], focus: str) -> lis
     terms = [w for w in dict.fromkeys(_WORD.findall(focus)) if len(w) >= _SUBJECT_WORD_MIN]
     source_stems = {_fold(w)[:_STEM] for w in source_words}
     if not terms or any(_fold(t)[:_STEM] in source_stems for t in terms):
+        return []
+    # An input in another language than the summary (an English pytest log under a Spanish
+    # summary) treats the topic in words the focus does not share: nothing to judge.
+    source_language = _language_of(source_words)
+    if source_language is not None and source_language != _language_of(_WORD.findall(text)):
         return []
     found: list[str] = []
     for sentence in _SENTENCE_END.split(text):

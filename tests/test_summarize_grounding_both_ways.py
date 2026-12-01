@@ -379,3 +379,34 @@ def test_the_denial_of_that_subject_is_the_right_answer():
 def test_a_subject_the_input_does_treat_is_not_judged():
     source = QUEUES + " La seguridad de los mensajes no cambió."
     assert not _check("Habla de seguridad en la migración.", source, "seguridad y cifrado")
+
+
+# --- #733: the subject words of a focus the input does not treat ------------------------------------
+
+_SPANISH_SOURCE = "El video muestra la instalación en Windows y explica los pasos de la guía."
+
+
+def test_a_subject_word_the_summary_states_as_fact_is_still_a_finding():
+    found = _check(
+        "Se evitaron problemas de seguridad en el proceso.", _SPANISH_SOURCE, "seguridad"
+    )
+    assert found.focus_only == ["seguridad"]
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "No se reportaron fallos ni saltos.",
+        "Sin fallos en el proceso de la instalación.",
+        "Ningún fallo en el proceso de la instalación.",
+        "No hubo fallos en el proceso de la instalación.",
+    ],
+)
+def test_a_denied_subject_word_is_no_finding(summary):
+    assert not _check(summary, _SPANISH_SOURCE, "fallos").focus_only
+
+
+def test_an_input_in_another_language_than_the_summary_is_not_judged_on_subject_words():
+    source = "tests/test_a.py ... the run is on and 750 passed, 2 skipped in 81.33s for the suite"
+    found = _check("Se reportó el resultado de la suite.", source, "resultado final, fallos")
+    assert found.focus_only == []
