@@ -214,6 +214,9 @@ def _merge_n_by_month(fresh: dict, previous: dict, *, now: datetime) -> dict:
     return out
 
 
+#: How many rows outside the band `recompute-cost` shows with their numbers.
+OUTSIDE_SAMPLES = 5
+
 # --- Cotejo (REQ-014) -----------------------------------------------------------------------
 
 
@@ -231,6 +234,20 @@ def _check(index: transcripts.Index, *, now: datetime) -> dict | None:
         if r == "outside":
             mid = pricing.normalize_id(f["model"])
             outside_by_model[mid] = outside_by_model.get(mid, 0) + 1
+    # The first rows outside the band with their numbers, to tell a stale price from a surcharge
+    # (fast mode, a long prompt) when nobody can look at the transcripts (issue #761).
+    samples = []
+    for f, r in zip(rows, results):
+        limits = pricing.band(f, table) if r == "outside" else None
+        if limits is not None and len(samples) < OUTSIDE_SAMPLES:
+            samples.append(
+                {
+                    "model": pricing.normalize_id(f["model"]),
+                    "cost": round(f.get("costUSD") or 0.0, 4),
+                    "low": round(limits[0], 4),
+                    "high": round(limits[1], 4),
+                }
+            )
     # Un modelo sin precio no tumba el cotejo: sus filas salen del juicio y se cuentan aparte
     # (#563). `judged` cuenta solo las filas juzgadas contra un precio.
     return {
@@ -239,6 +256,7 @@ def _check(index: transcripts.Index, *, now: datetime) -> dict | None:
         "judged": sum(1 for r in results if r in ("inside", "outside")),
         "outside": sum(outside_by_model.values()),
         "outside_by_model": dict(sorted(outside_by_model.items())),
+        "outside_samples": samples,
         "unpriced": unpriced,
         "unpriced_rows": sum(1 for r in results if r == "unpriced"),
         "verdict": pricing.check_verdict(results),
@@ -512,6 +530,16 @@ def summary_text(r: dict) -> str:
                 i18n.t(
                     "cli.recompute_cost.summary.outside_by_model",
                     models=", ".join(f"{m} ({n(k)})" for m, k in by_model.items()),
+                )
+            )
+        for sample in c.get("outside_samples") or []:
+            lines.append(
+                i18n.t(
+                    "cli.recompute_cost.summary.outside_sample",
+                    model=sample["model"],
+                    cost=sample["cost"],
+                    low=sample["low"],
+                    high=sample["high"],
                 )
             )
         if c.get("unpriced_rows"):

@@ -315,6 +315,7 @@
   "cli.recompute_cost.summary.none": "ninguno",
   "cli.recompute_cost.summary.set_aside": "Ficheros dañados guardados aparte con una copia antes de reescribirlos: {n}.",
   "cli.recompute_cost.summary.outside_by_model": "Filas fuera de la banda por modelo: {models}.",
+  "cli.recompute_cost.summary.outside_sample": "Fuera de la banda: {model}, coste {cost} USD, banda de {low} a {high} USD.",
   "cli.recompute_cost.summary.quota": "Cuota {kind}: {status}; puntos: {statusline} del statusline, {rejection} de rechazo; descartes: {discards}.",
   "cli.recompute_cost.summary.transcripts": "Transcripts leídos: {n} (líneas ilegibles: {corrupt}).",
   "cli.recompute_cost.summary.unpriced_rows": "Sin precio: {models}, {n} fila(s) fuera del cotejo.",

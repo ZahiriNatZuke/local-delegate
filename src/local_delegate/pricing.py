@@ -114,13 +114,12 @@ def _row_cost(row: dict, p: dict, table: dict, write_price: str) -> float:
     return cost + (row.get("webSearchRequests") or 0) * table["web_search_per_1000"] / 1000
 
 
-def _judge(row: dict, table: dict) -> str | None:
+def band(row: dict, table: dict) -> tuple[float, float] | None:
+    """The cost band `(low, high)` of a row, tolerance included; `None` if the model has no price."""
     cost = row.get("costUSD") or 0.0
-    if cost < MIN_JUDGED_COST:
-        return None
     p = entry(row["model"], table)
     if p is None:
-        return "unpriced"
+        return None
     # Claude Code no dice qué parte de la escritura fue a 5 min y cuál a 1 h: la banda va de
     # toda a 5 min a toda a 1 h.
     low = _row_cost(row, p, table, "w5m")
@@ -128,7 +127,17 @@ def _judge(row: dict, table: dict) -> str | None:
     # cada uno: el techo es todo al precio del tramo largo.
     high = _row_cost(row, long_prompt(row["model"], table) or p, table, "w1h")
     tolerance = max(0.005, 0.005 * cost)
-    return "inside" if low - tolerance <= cost <= high + tolerance else "outside"
+    return low - tolerance, high + tolerance
+
+
+def _judge(row: dict, table: dict) -> str | None:
+    cost = row.get("costUSD") or 0.0
+    if cost < MIN_JUDGED_COST:
+        return None
+    limits = band(row, table)
+    if limits is None:
+        return "unpriced"
+    return "inside" if limits[0] <= cost <= limits[1] else "outside"
 
 
 def check_rows(rows: list[dict], table: dict) -> list[str | None]:
