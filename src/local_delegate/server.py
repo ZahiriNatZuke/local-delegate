@@ -59,6 +59,7 @@ from . import (
     facts,
     failures,
     git_history,
+    gpu_contention,
     grounding,
     i18n,
     jobs,
@@ -2639,6 +2640,26 @@ def _read_timeout_explained(model: str, text: str, cause: str | None) -> tuple[s
     return text, load_ms
 
 
+def _with_gpu_contention(text: str) -> str:
+    """Issue #750: the text plus the other compute processes on the backend's GPU, when any.
+
+    Best-effort and capped (`gpu_contention.probe`): it never raises and adds nothing for a
+    remote backend, without `nvidia-smi` or when every compute process is the backend's own.
+    """
+    with suppress(Exception):
+        found = gpu_contention.probe()
+        if found is not None and found.foreign:
+            items = "; ".join(
+                f"{f.name} (PID {f.pid}" + (f", {f.mib} MiB" if f.mib is not None else "") + ")"
+                for f in found.foreign
+            )
+            key = "gpu_full" if found.full else "gpu_foreign"
+            return f"{text} " + i18n.t(
+                f"mcp.error.read_timeout_{key}", pct=found.used_pct, items=items
+            )
+    return text
+
+
 def _with_load_text(text: str, key: str, cause: str | None, values: dict[str, Any]) -> str:
     """The `busy` text replaced by the load one, or the load note after any other text."""
     said = i18n.t(f"mcp.error.read_timeout_{key}", **values)
@@ -2963,6 +2984,7 @@ def _post_chat_once(model: str, payload: dict) -> ChatResult:
                 text, cause = _read_timeout_text(model, probe)
                 # Issue #572: and where the deadline went (load, earlier wait), when known.
                 text, load_ms = _read_timeout_explained(model, text, cause)
+                text = _with_gpu_contention(text)
                 return ChatResult(
                     text=ERROR_PREFIX + text,
                     ok=False,

@@ -25,6 +25,8 @@
   "mcp.error.read_timeout": "{model} did not answer within {seconds} s. The backend may still be loading it.",
   "mcp.error.read_timeout_busy": "{model} was loaded but did not answer within {seconds} s (busy backend or a very long answer).",
   "mcp.error.read_timeout_from": ", from {host}",
+  "mcp.error.read_timeout_gpu_full": "Also, the GPU was at {pct} % of its memory and other compute processes that are not the backend's were on it: {items}. If they compete for the same GPU, the model does not fit or runs slow.",
+  "mcp.error.read_timeout_gpu_foreign": "Also, there are compute processes on the GPU that are not the backend's: {items}.",
   "mcp.error.read_timeout_loaded_late": "{model} was not ready yet when the send started (loading, or waiting for llama-swap to switch models): it was ready after ~{load} s and did not finish answering in the ~{left} s left of the {seconds} s deadline (busy backend or a very long answer). It is loaded now; if it stays so, a retry does not pay for the load.",
   "mcp.error.read_timeout_loaded_at_end": "{model} was not ready yet when the send started (loading, or waiting for llama-swap to switch models) and was seen ready only at the end of the {seconds} s deadline: almost all of it went by before it could answer. It is loaded now; if it stays so, a retry does not pay for the load.",
   "mcp.error.read_timeout_loaded_note": "During the send {model} was seen not ready yet; it was ready after ~{load} s, with ~{left} s of the deadline ahead.",
