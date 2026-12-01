@@ -125,3 +125,29 @@ Los textos están en `docs/launch/` del repo; nada se ha enviado ni publicado.
 - **Precios de servicios y del plan de Polar:** resuelto el 2026-11-30: 1.500–5.000 USD por paquete según alcance; Polar en dos niveles, 5 y 10 USD al mes.
 - **Canal de contacto:** resuelto el 2026-11-30: GitHub Discussions (ya activado en el repo). Categoría «Services» creada por Yohan el 2026-11-30 (slug `services`, comprobada).
 - **Idioma de la página de servicios:** resuelto el 2026-11-30: inglés y español (`servicios.en.md` y `servicios.md`).
+
+## Tras publicar la 0.57.0 (2026-12-01)
+
+Lo que queda y solo puedes hacer tú, en orden de utilidad:
+
+1. **Panel en Claude Desktop (REQ-081).** Desde aquí no puedo manejar la ventana de Desktop. Abre una sesión
+   de Claude Code dentro de Claude Desktop con el plugin `local-delegate` 0.57.0 (`/plugin` → actualizar si
+   pide), haz una delegación cualquiera y mira que aparece el panel con la cola y las llamadas, en tema claro y
+   oscuro. Si no aparece o se ve mal, dímelo con una captura y lo arreglo. Desbloquea: cerrar REQ-081.
+2. **Show HN y Reddit.** Textos listos en `docs/launch/show-hn.md` y `docs/launch/reddit-localllama.md`.
+   Mejor de martes a jueves, entre las 10:00 y las 12:00 de Uruguay (mañana en EE. UU.); uno por día, no los dos
+   el mismo día.
+3. **Formularios web de listas** (piden tu cuenta o un formulario; el texto de la entrada está en
+   `docs/launch/awesome-prs.md`):
+   - https://mcpservers.org/submit
+   - el formulario de issues de `hesreallyhim/awesome-claude-code` («Recommend a resource»);
+   - https://claude.ai/directory/manage (directorio de plugins de Claude Code).
+4. **Marketplace de Cline.** Su formulario exige haber probado que Cline instala el servidor desde el README.
+   Prueba en VS Code con Cline: «instala local-delegate desde https://github.com/ZahiriNatZuke/local-delegate».
+   Si lo instala, abre el issue con el texto de `docs/launch/cline-marketplace.md` (el logo está en
+   `docs/launch/icon/`).
+5. **Mac.** Actualizar a la 0.57.0 (`local-delegate install --dry-run` primero) y los arreglos de
+   `evidence/para-yohan-mac.md`.
+6. **Más adelante (sin prisa):** alta en GitHub Sponsors y Polar cuando tengas las cuentas (textos en
+   `docs/launch/github-sponsors-supporter.md`, `polar-plan.md` y `FUNDING.yml`); el piloto de citas y la prueba con
+   GPU alquilada de las secciones 1 y 2.
