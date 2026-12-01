@@ -301,7 +301,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Haiku/medium — documentación con material ya investigado
   - Estimación: 4 h
   - Depends on: T19, T21, T23
-- [ ] T29 — Prueba en vivo completa contra el backend real con la rama instalada en el daemon (REQ-005, REQ-006, REQ-009, REQ-010)
+- [x] T29 — Prueba en vivo completa contra el backend real con la rama instalada en el daemon (REQ-005, REQ-006, REQ-009, REQ-010)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/verification.md, .sdd/changes/puesta-al-dia-board-2026-11/evidence/
   - Verification: `bash ~/.claude/scripts/pesado.sh uv tool install --force .` desde la rama, un solo reinicio del daemon, `test-window start --label puesta-al-dia`; casos de cada issue, `--repeat 3` en es y en, 12 logs grandes, CHANGELOG real con `max_words` 40/150/600, rol long de 48 000 caracteres, #737 con Inkling (repite lo de T42), batería en vivo (tabla antes/después), `codex exec` de T14, `service` de T18, aviso de T22, turno común (T26), panel por la tailnet; `test-window stop`; lo que falle vuelve a su tarea y se repite hasta pasar
   - Agente: sesión principal (Opus/medium) — recurso único y verificación final de la causa común
@@ -321,7 +321,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Haiku/medium — textos y metadatos
   - Estimación: 3 h
   - Depends on: T29
-- [ ] T32 — README y sitio: frase de la propuesta, GIF de 30 s grabado en local y cifras con su método (REQ-040)
+- [x] T32 — README y sitio: frase de la propuesta, GIF de 30 s grabado en local y cifras con su método (REQ-040)
   - Files or modules: README.md, site/index.html, docs/assets/demo.gif, scripts/record_demo.py
   - Verification: revisión; el GIF se graba en local (Playwright sobre el panel, sin servicios de pago); `docs/assets/demo.gif` fuera del sdist y de la rueda
   - Decidido 2026-11-29 (opción 1): «Frase de la propuesta»
@@ -348,13 +348,13 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Haiku/low — mecánico
   - Estimación: 1 h
   - Depends on: none
-- [ ] T36 — CHANGELOG, subida a 0.57.0 con `bump_version.py` y versión en README y `docs/wiki/` (REQ-050, REQ-051)
+- [x] T36 — CHANGELOG, subida a 0.57.0 con `bump_version.py` y versión en README y `docs/wiki/` (REQ-050, REQ-051)
   - Files or modules: CHANGELOG.md, pyproject.toml, server.json, README.md, docs/wiki/
   - Verification: `grep 0.56` sin restos donde debía cambiar; `scripts/check_local.py` en verde; huellas y capturas regeneradas; va después de la revisión final y de la repetición en vivo, así que la subida de versión es lo último que cambia
   - Agente: Haiku/medium — mecánico, con la lista de commits del PR
   - Estimación: 2 h
   - Depends on: T30-T35, T37, T47, T48
-- [ ] T37 — Revisión final adversarial y de seguridad del diff completo, antes del CHANGELOG (REQ-050, REQ-053)
+- [x] T37 — Revisión final adversarial y de seguridad del diff completo, antes del CHANGELOG (REQ-050, REQ-053)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/review.md
   - Verification: tras sus arreglos, el workflow `typecheck` sobre ellos y su recuento comparado con la línea base de T70; nivel `deep`: dos jueces de resultado (de solo lectura, como mucho dos agentes a la vez) para la vista global y lo que cruza bloques, y un revisor de seguridad (credenciales, `Origin`, token del panel, clave hacia backends que no son llama-swap y `apiKeys` de `setup --serve`, tope de `path`, la caché de rutas protegidas de T52, el prefiltro del mod de T55, los trabajos y las citas con `path` de T65 y T67 y el hook que añade pasos al `prompt` del subagente de T76); los bloques ya se revisaron en T43-T46; cada hallazgo confirmado vuelve a su tarea como commit de arreglo y T47 repite lo que tocó
   - Agente: Opus/medium — revisión adversarial y seguridad
@@ -414,7 +414,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — revisor de solo lectura (`personal-sdd-result-reviewer`)
   - Estimación: 3 h
   - Depends on: T24, T25, T26
-- [ ] T47 — Repetición de la prueba en vivo tras los arreglos de la revisión final (REQ-010)
+- [x] T47 — Repetición de la prueba en vivo tras los arreglos de la revisión final (REQ-010)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/verification.md, .sdd/changes/puesta-al-dia-board-2026-11/evidence/
   - Verification: con la rama ya con los arreglos de T37, `bash ~/.claude/scripts/pesado.sh uv tool install --force .`, un solo reinicio del daemon y `test-window start --label puesta-al-dia-final`; se repiten los casos de T29 que toquen lo cambiado y lo que cambiaron T49 a T61, T70 y T83 (un caso por cada uno: GPU en panel y `doctor` para T51, aviso de config en `local_status` para T53, `doctor > fichero` para T83) y, siempre, un caso por tool (también `local_job` y las citas), uno por rol y el panel; además una llamada del mod con `caller_kind: "mod"` en la fila del log, la telemetría de hooks escribiendo `telemetry-AAAAMM.jsonl` con el hook instalado y una lectura grande por el mod con `hook-failures.jsonl` sin pérdidas; `test-window stop`; lo que falle vuelve a su tarea y se repite hasta pasar
   - Agente: sesión principal (Opus/medium) — recurso único (daemon y backend)
@@ -606,7 +606,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — preparar candidatos, corpus y criterio
   - Estimación: 5 h
   - Depends on: T13
-- [ ] T78 — Prueba en vivo de las funciones del Backlog con el daemon y `test-window` (REQ-081, REQ-082, REQ-089, REQ-093, REQ-095, REQ-099, REQ-101)
+- [x] T78 — Prueba en vivo de las funciones del Backlog con el daemon y `test-window` (REQ-081, REQ-082, REQ-089, REQ-093, REQ-095, REQ-099, REQ-101)
   - Files or modules: verification.md, evidence/
   - Verification: cada llamada real con su resultado; descargas de modelos con la máquina tranquila
   - Agente: sesión principal (daemon y backend, recurso único)
@@ -618,7 +618,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — revisión adversarial
   - Estimación: 3 h
   - Depends on: T78
-- [ ] T80 — Páginas de la wiki de las funciones nuevas, en los dos idiomas (REQ-083, REQ-086, REQ-088, REQ-095, REQ-099)
+- [x] T80 — Páginas de la wiki de las funciones nuevas, en los dos idiomas (REQ-083, REQ-086, REQ-088, REQ-095, REQ-099)
   - Files or modules: docs/wiki/
   - Verification: check de docs bilingües de T30
   - Agente: Haiku/medium — documentación con el comportamiento ya fijado
