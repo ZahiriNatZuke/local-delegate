@@ -309,3 +309,12 @@ el programa. El umbral de `criteria.md` no cambia.
 el modelo por defecto de `long` en el catálogo del producto y en la config de llama-swap de esta PC; gemma4-26b-a4b
 queda como respaldo de `long`. Cambio aparte con sus tests (T95), dentro de este PR. Veredicto en
 `benchmarks/modelos-2026-11/verdict.md`.
+
+## 2026-11-30 23:44 (hora de Uruguay): decisiones para cerrar sin interrupciones
+
+- **Envíos de T82**: los hace la sesión principal con la cuenta de GitHub de Yohan, tras publicar la 0.57.0 (listas awesome, marketplace de Cline y de plugins de Claude Code). Show HN y Reddit los publica Yohan con los textos de `docs/launch/`.
+- **FUNDING.yml, GitHub Sponsors y Polar**: fuera de esta versión; Yohan no tiene esas cuentas. Queda en «Para Yohan».
+- **Panel de Desktop (REQ-081)**: sale con los tests del mod en verde; Yohan lo comprueba tras publicar (paso de dos minutos en «Para Yohan»).
+- **Calidad de transcripts condensados (REQ-089)**: la puntúa un agente ciego, como la hoja de commits.
+- **Modelos sin uso borrados** (~35,3 GB): los 4 candidatos perdedores del laboratorio, la carpeta vacía de Qwen3.8 en `lab` y el mmproj de Inkling.
+- **Commits (REQ-093)**: Inkling 27 a 2 a ciegas; `local_commit_msg` sigue en `code`.
