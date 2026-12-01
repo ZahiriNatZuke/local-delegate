@@ -35,6 +35,8 @@ _YAML_SUFFIXES = (".yaml", ".yml")
 _MIN_WORD = 2
 #: Two stems match when one starts with the other and the shorter has at least this length.
 _MIN_PREFIX = 5
+#: A key named exactly as the field outranks every partial match (a field has fewer words).
+_EXACT_RANK = 1000
 _STOPWORDS = frozenset(
     {
         # English
@@ -327,10 +329,14 @@ def match_fields(fields: Sequence[str], doc: Document) -> dict[str, list[tuple[s
     """By program: for each field, the paths of the keys that match the most of its words.
 
     A key counts only if its own name matches a word of the field; its ancestors add to the score.
-    A field without words, or whose words match no key, is absent from the answer.
+    A key whose whole name is the field (folded, any length) always counts and beats the partial
+    ones: `a` finds the key `a` and nothing else, never a letter inside other keys (#748).
+    A field whose words match no key and that is no key is absent from the answer.
     """
-    wanted = {name: field_words(name) for name in dict.fromkeys(fields)}
-    wanted = {name: words for name, words in wanted.items() if words}
+    names = list(dict.fromkeys(fields))
+    wanted = {name: field_words(name) for name in names}
+    whole = {name: _fold(name.strip()) for name in names}
+    whole = {name: text for name, text in whole.items() if text}
     best: dict[str, tuple[int, list[tuple[str | int, ...]]]] = {}
     stem_cache: dict[str, frozenset[str]] = {}
 
@@ -345,16 +351,17 @@ def match_fields(fields: Sequence[str], doc: Document) -> dict[str, list[tuple[s
         if key is None:
             continue
         own = key_stems(key)
-        if not own:
-            continue
-        for name, words in wanted.items():
-            if not _hits(words, own):
+        folded_key = _fold(key)
+        for name in names:
+            words = wanted[name]
+            exact = whole.get(name) == folded_key
+            if not exact and not (own and _hits(words, own)):
                 continue
             around: set[str] = set(own)
             for part in node.path[:-1]:
                 if isinstance(part, str):
                     around |= key_stems(part)
-            score = len(_hits(words, around))
+            score = len(_hits(words, around)) + (_EXACT_RANK if exact else 0)
             current = best.get(name)
             if current is None or score > current[0]:
                 best[name] = (score, [node.path])

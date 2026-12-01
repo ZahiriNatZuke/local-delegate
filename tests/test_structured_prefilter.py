@@ -337,3 +337,35 @@ def test_748_a_branch_found_by_its_key_keeps_its_shape(backend, tmp_path):
     assert meta["prefilter"]["applied"] is True
     assert meta["prefilter"]["exact"] == ["occurrences_by_category", "top_files"]
     assert "type_mismatch_keys" not in meta and "missing_keys" not in meta
+
+
+def test_748_a_one_letter_key_that_exists_is_found_and_only_it():
+    """#748: `a` is a key of the document, so it matches; no letter inside other keys does."""
+    root = {"a": {"x": 1}, "b": [1, 2], "data": {"alpha": 1, "beta": 2}, "Z": 3}
+    doc = sp.detect(json.dumps(root), "s.json")
+    assert isinstance(doc, sp.Document)
+    found = sp.match_fields(["a", "b", "z", "c"], doc)
+    assert found == {"a": [("a",)], "b": [("b",)], "z": [("Z",)]}  # `c` is no key: absent
+
+
+def test_748_an_exact_key_beats_the_partial_match():
+    root = {"limit": {"v": 1}, "limits_extra": {"limit": {"v": 2}}, "tail_rows": 3}
+    doc = sp.detect(json.dumps(root), "s.json")
+    assert isinstance(doc, sp.Document)
+    found = sp.match_fields(["tail_rows", "limit"], doc)
+    assert found["limit"] == [("limit",), ("limits_extra", "limit")]
+    assert found["tail_rows"] == [("tail_rows",)]  # the partial match still works
+
+
+def test_748_the_reported_case_with_keys_a_and_b_applies_the_prefilter(backend, tmp_path):
+    _calls, state = backend
+    state["answer"] = lambda call: _ok('{"a": null, "b": null}')
+    stats = {"a": {"p": 1, "q": 2}, "b": [["f1", 285]], "other": {"filler": ["z" * 100] * 600}}
+    doc = tmp_path / "ab.json"
+    doc.write_text(json.dumps(stats), encoding="utf-8")
+    assert doc.stat().st_size > config.max_chars_for_role("mechanical")
+    data = server.local_extract(fields=["a", "b"], path=str(doc))
+    assert data["a"] == {"p": 1, "q": 2}
+    assert data["b"] == [["f1", 285]]
+    meta = data["_local_delegate"]["prefilter"]
+    assert meta["applied"] is True and meta["exact"] == ["a", "b"]
