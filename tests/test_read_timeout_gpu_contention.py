@@ -16,7 +16,9 @@ import pytest
 
 from local_delegate import concurrency, config, gpu_contention, i18n, server
 
-APPS = "100, C:\\llama\\llama-server.exe, 9000 MiB\n200, C:\\lab\\llama-server.exe, 7000 MiB\n"
+APPS = (
+    "100, C:/llama/llama-server.exe, 9000 MiB\n200, C:/lab/llama-server.exe, 7000 MiB\n"
+).replace("/", chr(92))
 PARENTS = {1: 0, 10: 1, 100: 10, 20: 1, 200: 20}
 BACKEND_PORT = 9292
 
@@ -145,3 +147,28 @@ def test_a_real_read_timeout_through_send_names_the_foreign_process(monkeypatch,
 
     assert result.error == "read_timeout"
     assert "llama-server.exe (PID 200, 7000 MiB)" in result.text
+
+
+WDDM = (
+    "5120, C:/Windows/System32/CrossDeviceResume.exe, [N/A]\n"
+    "5232, C:/Windows/explorer.exe, [N/A]\n"
+    "5300, C:/Windows/SystemApps/StartMenuExperienceHost.exe, [N/A]\n"
+    "5400, C:/Windows/SystemApps/SearchHost.exe, [N/A]\n"
+    "5500, C:/Program Files/Microsoft/EdgeWebView/msedgewebview2.exe, [N/A]\n"
+)
+
+
+def test_wddm_desktop_processes_with_unknown_memory_are_not_competitors():
+    """The real output of a Windows (WDDM) PC: desktop processes, memory `[N/A]`: no alert."""
+    assert gpu_contention.probe(_runner(apps=WDDM)) is None
+
+
+def test_a_foreign_inference_server_with_unknown_memory_does_warn():
+    lab = "6000, C:/lab/llama-server.exe, [N/A]\n"
+    found = gpu_contention.probe(_runner(apps=WDDM + lab))
+    assert found is not None
+    assert [(f.pid, f.name, f.mib) for f in found.foreign] == [(6000, "llama-server.exe", None)]
+
+
+def test_a_small_known_memory_is_not_a_competitor():
+    assert gpu_contention.probe(_runner(apps="200, C:/x/app.exe, 120 MiB\n")) is None

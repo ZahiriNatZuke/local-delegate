@@ -28,6 +28,22 @@ Runner = Callable[[list[str]], "subprocess.CompletedProcess[str] | None"]
 
 #: Cap of EACH probe; the whole check is a handful of them, run once on an already failed call.
 PROBE_TIMEOUT_S = 3.0
+#: A compute process with a KNOWN memory counts only from this size: under WDDM (Windows) the
+#: list also holds desktop processes (explorer, Edge...) with tiny or unknown memory.
+MIN_FOREIGN_MIB = 512
+#: Executable names (lower case, without `.exe`) that are inference servers. With an unknown
+#: memory (`[N/A]`, what WDDM reports) only these count; any other such process is ignored.
+INFERENCE_SERVERS = (
+    "llama-server",
+    "llama-swap",
+    "llama-cli",
+    "ollama",
+    "vllm",
+    "koboldcpp",
+    "lmstudio",
+    "llamafile",
+    "text-generation-launcher",
+)
 #: The GPU counts as full from this share of its memory in use.
 FULL_RATIO = 0.9
 
@@ -37,6 +53,18 @@ class Foreign:
     pid: int
     name: str
     mib: int | None
+
+
+def _is_inference_server(name: str) -> bool:
+    low = name.lower().removesuffix(".exe")
+    return any(low.startswith(known) for known in INFERENCE_SERVERS)
+
+
+def _counts(app: Foreign) -> bool:
+    """A real competitor: a big known memory, or an inference server when the memory is unknown."""
+    if app.mib is None:
+        return _is_inference_server(app.name)
+    return app.mib >= MIN_FOREIGN_MIB
 
 
 @dataclass(frozen=True)
@@ -194,7 +222,7 @@ def probe(runner: Runner | None = None, url: str | None = None) -> Contention | 
             return None
         owned = _tree(root, parents)
         owned.add(os.getpid())
-        foreign = tuple(a for a in apps if a.pid not in owned)
+        foreign = tuple(a for a in apps if a.pid not in owned and _counts(a))
         if not foreign:
             return None
         mem_text = _out(
