@@ -173,3 +173,14 @@ def test_a_prose_word_before_a_parenthesis_does_not_take_a_place_of_the_block():
     block = citations.summary_block(summary, source)
     assert "calidad" not in block
     assert "«9007»" in block  # the eighth figure kept the place the word would have taken
+
+
+# --- T37: no citation of short figures or counts; secrets hidden ---------------------------------
+
+
+def test_t37_extract_does_not_cite_a_short_figure_or_a_count_field():
+    text = "# Release notes\nPython 3 is required.\n- fix A\n- fix B\n- fix C\n"
+    assert citations.for_extract({"number_of_fixes": 3}, text) == {}
+    assert citations.for_extract({"level": 3}, text) == {}
+    # a figure of two digits or more is still cited
+    assert citations.for_extract({"port": 9393}, "a\nport 9393\n")["port"]["line"] == 2

@@ -15,7 +15,7 @@ import os
 import re
 from collections.abc import Iterable
 
-from local_delegate import grounding, i18n, line_check
+from local_delegate import extract_schema, grounding, i18n, line_check
 
 __all__ = ["MAX_ENTRIES", "MAX_TEXT", "enabled", "for_extract", "summary_block"]
 
@@ -85,6 +85,11 @@ def for_extract(data: dict, content: str, skip: Iterable[str] = ()) -> dict[str,
             continue
         needle = _scalar_text(value)
         if needle is None or "\n" in needle:
+            continue
+        # T37: a count says nothing about where it is, and a short figure matches any line.
+        if extract_schema.field_kind(key, False) == "count":
+            continue
+        if not isinstance(value, str) and len(re.sub(r"\D", "", needle)) < 2:
             continue
         whole = needle[0].isalnum() and needle[-1].isalnum()
         line = _find(lines, needle, whole=whole)
