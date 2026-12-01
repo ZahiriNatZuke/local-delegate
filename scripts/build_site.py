@@ -32,9 +32,6 @@ MARKER = "__LD_VERSION__"
 # el que se publica `site/` y no `docs/`: nada llega a una URL pública sin que se haya decidido.
 SOURCE_SUFFIX = ".src.html"
 
-# Files the site shares with the repo documentation: published name -> source.
-SHARED_ASSETS = {"demo.gif": ROOT / "docs" / "assets" / "demo.gif"}
-
 
 def declared_version() -> str:
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -46,9 +43,6 @@ def build(dest: Path, version: str) -> list[Path]:
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(SOURCE_DIR, dest, ignore=shutil.ignore_patterns(f"*{SOURCE_SUFFIX}"))
-    # The demo GIF has one source (`docs/assets/`, which the README also uses); the site gets a copy.
-    for name, source in SHARED_ASSETS.items():
-        shutil.copyfile(source, dest / name)
 
     written: list[Path] = []
     for path in sorted(dest.rglob("*")):

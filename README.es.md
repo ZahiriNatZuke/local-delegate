@@ -18,10 +18,6 @@ hace y por qué, en una página (es/en). Su fuente está en [`site/`](./site).
 
 ## Demo
 
-![Recorrido de 30 s por el panel de ahorro de local-delegate, con datos de ejemplo](https://raw.githubusercontent.com/ZahiriNatZuke/local-delegate/main/docs/assets/demo.gif)
-
-*Recorrido de 30 s por el panel, grabado en local con `scripts/record_demo.py`. Todo son datos de ejemplo generados para la demo.*
-
 <!-- URL absoluta a raw.githubusercontent.com para que la imagen también se renderice en
      PyPI (los links relativos solo se resuelven dentro de GitHub). -->
 <picture>
