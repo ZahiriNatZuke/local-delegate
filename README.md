@@ -1,42 +1,62 @@
 <!-- mcp-name: io.github.ZahiriNatZuke/local-delegate -->
 
+**English** · [Español](README.es.md)
+
 # local-delegate
 
-**Delega tareas mecánicas texto→texto a un LLM local para conservar la cuota de tu suscripción de Claude.**
-Un servidor MCP (`stdio` o daemon HTTP compartido) que es cliente **genérico** de cualquier
-endpoint OpenAI-compatible — llama-swap, Ollama, LM Studio, vLLM.
+**Delegate the mechanical steps of your coding agent to models on your own GPU, and keep your subscription quota for the hard parts.**
+An MCP server (`stdio` or a shared HTTP daemon) that is a **generic** client for any
+OpenAI-compatible endpoint — llama-swap, Ollama, LM Studio, vLLM.
 
 [![PyPI](https://img.shields.io/pypi/v/local-delegate-mcp.svg)](https://pypi.org/project/local-delegate-mcp/)
 [![CI](https://github.com/ZahiriNatZuke/local-delegate/actions/workflows/ci.yml/badge.svg)](https://github.com/ZahiriNatZuke/local-delegate/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-**[zahirinatzuke.github.io/local-delegate](https://zahirinatzuke.github.io/local-delegate/)** — qué
-hace y por qué, en una página (es/en). Su fuente está en [`site/`](./site).
+**[zahirinatzuke.github.io/local-delegate](https://zahirinatzuke.github.io/local-delegate/)** — what
+it does and why, on one page (es/en). Its source is in [`site/`](./site).
 
 ## Demo
 
-<!-- URL absoluta a raw.githubusercontent.com para que la imagen también se renderice en
-     PyPI (los links relativos solo se resuelven dentro de GitHub). -->
+![30 s walkthrough of the local-delegate savings dashboard, with sample data](https://raw.githubusercontent.com/ZahiriNatZuke/local-delegate/main/docs/assets/demo.gif)
+
+*30 s walkthrough of the dashboard, recorded locally with `scripts/record_demo.py`. Everything shown is sample data generated for the demo.*
+
+<!-- Absolute URL to raw.githubusercontent.com so the image also renders on PyPI
+     (relative links only resolve inside GitHub). -->
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/ZahiriNatZuke/local-delegate/main/docs/assets/dashboard-light.png">
-  <img alt="Dashboard de ahorro de local-delegate" src="https://raw.githubusercontent.com/ZahiriNatZuke/local-delegate/main/docs/assets/dashboard.png">
+  <img alt="local-delegate savings dashboard" src="https://raw.githubusercontent.com/ZahiriNatZuke/local-delegate/main/docs/assets/dashboard.png">
 </picture>
 
-*Dashboard embebido (datos de ejemplo): estado del backend local (modelos montados, delegación en curso con su progreso por trozos, tools MCP), RAM/VRAM del sistema con consumo por proceso, tokens de contexto conservados, ahorro por herramienta y modelo, dónde corrió el cómputo —esta máquina o un backend remoto— y actividad reciente paginada en tu hora local. Se sirve en `http://127.0.0.1:9393`.*
+*Embedded dashboard (sample data): local backend status (loaded models, delegation in progress with its per-chunk progress, MCP tools), system RAM/VRAM with per-process usage, context tokens preserved, savings by tool and model, where the compute ran —this machine or a remote backend— and paginated recent activity in your local time. Served at `http://127.0.0.1:9393`.*
 
-## ¿Por qué?
+## Figures and method
 
-Cuando Claude tiene que resumir un log enorme, clasificar, extraer campos o generar boilerplate,
-gasta cuota de tu suscripción en trabajo **mecánico**. `local-delegate` expone esas tareas como
-tools MCP que corren en un LLM **local**: pasas `path` en vez de `text` y el archivo se lee
-**del lado del servidor**, así el contenido grande **nunca entra al contexto de Claude**. Solo
-vuelve el resultado corto: el documento no ocupa tu ventana de contexto ni lo procesa Claude.
+Every figure says where it comes from; none is a savings promise for your case.
 
-## Instalación rápida
+| Figure | Method and source |
+|---|---|
+| **27 of 30** commit messages preferred blind with Inkling 2 Mini, against 2 with Gemma 4 26B (1 tie) | 33 cases per model (30 real and 3 traps); blind sheet judged by an agent with no access to the key or the results; the control trap did not win. [`benchmarks/commits-2026-11/verdict.md`](./benchmarks/commits-2026-11/verdict.md), 2026-11-30. |
+| **10 of 11** correct code explanations with Inkling 2 Mini, against 3 of 11 with Qwen3.6 35B | Measured on 2026-11-29 with llama.cpp b12845; it is about 4 times slower when explaining (~38 s against ~9 s). The entry for the `code` role change in the [CHANGELOG](./CHANGELOG.md). |
+| **Context preserved**, the one your dashboard shows | Characters read by the server (`source=path`, successful calls) minus what was returned, converted to Claude tokens with a density table per tokenizer and content type. Full method in “The savings metric”, below. |
 
-Con [`uv`](https://docs.astral.sh/uv/) no hay nada que instalar: `uvx` baja y ejecuta el paquete aislado.
+We do not publish an “X % less quota” figure yet: the control measurement with a clean install
+is pending and, until it runs, there is no honest number to give. The demo dashboard figures
+are sample data, not a measurement.
 
-Añádelo a tu config de MCP (Claude Desktop / Claude Code) en modo compatible `stdio`:
+## Why?
+
+When Claude has to summarize a huge log, classify, extract fields or generate boilerplate,
+it spends your subscription quota on **mechanical** work. `local-delegate` exposes those tasks as
+MCP tools that run on a **local** LLM: you pass `path` instead of `text` and the file is read
+**on the server side**, so the large content **never enters Claude's context**. Only the short
+result comes back: the document neither fills your context window nor is processed by Claude.
+
+## Quick install
+
+With [`uv`](https://docs.astral.sh/uv/) there is nothing to install: `uvx` downloads and runs the package in isolation.
+
+Add it to your MCP config (Claude Desktop / Claude Code) in the compatible `stdio` mode:
 
 ```json
 {
@@ -49,482 +69,431 @@ Añádelo a tu config de MCP (Claude Desktop / Claude Code) en modo compatible `
 }
 ```
 
-Ver plantillas completas en [`examples/`](./examples).
+See complete templates in [`examples/`](./examples).
 
-O deja que el paquete lo configure todo por ti —entrada MCP, hooks, skill y la regla de
-delegación en tu `CLAUDE.md`/`AGENTS.md` global— con un solo comando:
+Or let the package configure everything for you —MCP entry, hooks, skill and the delegation rule in
+your global `CLAUDE.md`/`AGENTS.md`— with a single command:
 
 ```bash
-uv tool install local-delegate-mcp          # deja `local-delegate` en el PATH
-local-delegate install --dry-run            # muestra exactamente qué tocaría
-local-delegate install                      # aplica
+uv tool install local-delegate-mcp          # leaves `local-delegate` on the PATH
+local-delegate install --dry-run            # shows exactly what it would touch
+local-delegate install                      # applies
 ```
 
-También sirve `uvx local-delegate-mcp install` para probarlo sin instalar nada, pero ten en cuenta
-que **`uvx` no deja el comando disponible**: monta un entorno efímero y lo borra al terminar, así
-que después `local-delegate doctor` responderá «command not found». El propio `install` te lo avisa
-si detecta ese caso.
+`uvx local-delegate-mcp install` also works to try it without installing anything, but note that
+**`uvx` does not leave the command available**: it builds an ephemeral environment and deletes it
+when it finishes, so `local-delegate doctor` will answer “command not found” afterwards. `install`
+itself warns you if it detects that case.
 
-Es idempotente, deja `.bak` de lo que edita (la primera vez que lo toca; después no lo pisa), no
-toca configuración ajena y se revierte con `local-delegate uninstall`. Desde la 0.44.0 escribe de
-forma atómica, reaplica su cambio si Claude Code guarda el fichero a la vez, y si un fichero no está
-en UTF-8 (cp1252, UTF-16) la acción falla sin tocarlo. Detalle y opciones en [Instalación de la integración](./docs/wiki/Integration-install.md).
+It is idempotent, leaves a `.bak` of what it edits (the first time it touches it; it does not
+overwrite it afterwards), does not touch other people's configuration and is reverted with
+`local-delegate uninstall`. Since 0.44.0 it writes atomically, reapplies its change if Claude Code
+saves the file at the same time, and if a file is not UTF-8 (cp1252, UTF-16) the action fails
+without touching it. Details and options in [Integration install](./docs/wiki/Integration-install.en.md).
 
-¿Autocompletado con Tab de subcomandos, opciones y valores? `local-delegate install
---shell-completion` lo deja cargado en el perfil de PowerShell, zsh o bash (opt-in, reversible con
-`uninstall --shell-completion`), y `local-delegate completion powershell|zsh|bash` imprime el script
-por si prefieres cargarlo tú. Ver [Autocompletado del shell](./docs/wiki/Integration-install.md#autocompletado-del-shell).
+Want Tab completion of subcommands, options and values? `local-delegate install
+--shell-completion` loads it into your PowerShell, zsh or bash profile (opt-in, reversible with
+`uninstall --shell-completion`), and `local-delegate completion powershell|zsh|bash` prints the script
+in case you prefer to load it yourself. See [Shell autocompletion](./docs/wiki/Integration-install.en.md#shell-autocompletion).
 
-Si usas **varias sesiones o varios clientes** en la misma máquina, se recomienda un solo daemon:
+If you use **several sessions or several clients** on the same machine, a single daemon is recommended:
 
 ```powershell
 uvx local-delegate-mcp serve
 ```
 
-El daemon sirve MCP en `http://127.0.0.1:9393/mcp` y el dashboard en
-`http://127.0.0.1:9393/`. Codex, Claude Code, opencode y cualquier cliente compatible con Streamable HTTP
-pueden compartir esa URL sin levantar procesos MCP duplicados. Con un llama-swap local, el extra
-`[llamaswap]` y `LLAMASWAP_CONFIG` apuntando a su `config.yaml`, el daemon además **reparte el backend por turno**:
-dos delegaciones cuyos modelos se desalojarían entre sí no se pisan, y la segunda espera (el panel
-lo enseña como espera local). Guía completa: [Daemon compartido](./docs/wiki/Daemon.md).
+The daemon serves MCP at `http://127.0.0.1:9393/mcp` and the dashboard at
+`http://127.0.0.1:9393/`. Codex, Claude Code, opencode and any Streamable HTTP-compatible client
+can share that URL without starting duplicate MCP processes. With a local llama-swap, the
+`[llamaswap]` extra and `LLAMASWAP_CONFIG` pointing at its `config.yaml`, the daemon also **hands
+out the backend by turns**: two delegations whose models would evict each other do not step on each
+other, and the second waits (the dashboard shows it as a local wait). Full guide: [Shared daemon](./docs/wiki/Daemon.en.md).
 
-Una delegación puede sumar espera de turno e inferencia, y algunos clientes cortan antes: **Codex
-corta toda llamada a una tool MCP a los 60 s** (`tool_timeout_sec` en `[mcp_servers.local-delegate]`
-de `config.toml` lo sube, y hay que reponerlo tras cada `install`/`update`, que reescriben ese
-bloque) y Claude Code corta una llamada HTTP **tras 5 min sin respuesta** (la variable
-`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`, en ms, lo sube y sobrevive a `install`). Detalle en
-[Instalación de la integración](./docs/wiki/Integration-install.md#plazos-de-los-clientes-mcp).
+A delegation can add turn waiting and inference, and some clients cut earlier: **Codex cuts any
+MCP tool call at 60 s** (`tool_timeout_sec` in `[mcp_servers.local-delegate]` of `config.toml`
+raises it, and it has to be restored after each `install`/`update`, which rewrite that block) and
+Claude Code cuts an HTTP call **after 5 min without a response** (the
+`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` variable, in ms, raises it and survives `install`). Details in
+[Integration install](./docs/wiki/Integration-install.en.md#mcp-client-timeouts).
 
-Para usar la GPU de otra máquina manteniendo los paths locales del cliente, usa un MCP local que
-apunte al backend remoto: [guía Mac → PC](./docs/wiki/Remote-backend.md) y
-[recipe técnica completa](./docs/recipes/remote-backend.md). Las operaciones de las dos máquinas
-hacen una sola cola: la que no tiene el backend pide turno al daemon de la otra, con la misma clave
-del backend y solo hacia un host privado (la tailnet), y si ese daemon no está disponible sigue sin
-turno, como antes ([turno común PC+Mac](./docs/wiki/Remote-backend.md#turno-común-pcmac)).
+To use another machine's GPU while keeping the client's local paths, use a local MCP that points at
+the remote backend: [Mac → PC guide](./docs/wiki/Remote-backend.en.md) and the
+[full technical recipe](./docs/recipes/remote-backend.md). The operations of both machines form a
+single queue: the one that does not have the backend asks the other's daemon for a turn, with the
+same backend key and only toward a private host (the tailnet), and if that daemon is not available it
+goes on without a turn, as before ([common PC+Mac turn](./docs/wiki/Remote-backend.en.md#common-pcmac-turn)).
 
-> **No fijes una versión vieja «por estabilidad».** Un pin (`==X.Y.Z`) congela también los rangos de
-> dependencias que declaraba aquel wheel, y eso envejece mal: las versiones anteriores a la 0.12.2
-> pedían `mcp` **sin techo**, así que hoy resuelven al SDK 2.x y **mueren en el import**. Si necesitas
-> fijar, fija la **actual**, y súbela cuando salga una nueva.
+> **Do not pin an old version “for stability”.** A pin (`==X.Y.Z`) also freezes the dependency
+> ranges that wheel declared, and that ages badly: versions before 0.12.2 asked for `mcp` **with no
+> ceiling**, so today they resolve to SDK 2.x and **die on import**. If you need to pin, pin the
+> **current** one, and bump it when a new one comes out.
 
-En Windows, si lo registras como tarea al iniciar sesión, ejecuta el `pythonw.exe` del entorno
-donde instalaste el paquete con `-m local_delegate serve --log-level warning`. `pythonw` no crea
-consola ni botón en la barra de tareas. La tarea pertenece al usuario de **Windows**, no a Codex
-ni a Claude: cualquier cliente local comparte el mismo daemon. El dashboard identifica ese único
-proceso con la insignia `DAEMON MCP`; las sesiones conectadas son clientes HTTP, no procesos MCP
-adicionales.
+On Windows, if you register it as a task at logon, run the `pythonw.exe` of the environment where
+you installed the package with `-m local_delegate serve --log-level warning`. `pythonw` creates no
+console and no taskbar button. The task belongs to the **Windows** user, not to Codex or Claude: any
+local client shares the same daemon. The dashboard identifies that single process with the
+`MCP DAEMON` badge; connected sessions are HTTP clients, not additional MCP processes.
 
-**Al actualizar en Windows, para el daemon antes de `uv tool install --force`.** Con el daemon
-corriendo, la reinstalación puede fallar a mitad (tiene abiertos ficheros del entorno) y dejarlo
-roto; `schtasks /End` no basta porque el lanzador está desacoplado, así que para el proceso
-`pythonw` del daemon, instala y vuelve a lanzarlo. Después, `local-delegate update` repone hooks,
-skill y el bloque de `CLAUDE.md`/`AGENTS.md` si quedaron desfasados.
+**When updating on Windows, stop the daemon before `uv tool install --force`.** With the daemon
+running, the reinstall can fail halfway (it has files of the environment open) and leave it broken;
+`schtasks /End` is not enough because the launcher is detached, so stop the daemon's `pythonw`
+process, install and launch it again. Afterwards, `local-delegate update` restores hooks, skill and
+the `CLAUDE.md`/`AGENTS.md` block if they were left out of date.
 
-Si instalaste con una versión fija (`uv tool install "local-delegate-mcp==X.Y.Z"`), `uv tool
-upgrade` dice «Nothing to upgrade» y no sube nada: reinstala con
-`uv tool install "local-delegate-mcp[llamaswap]@latest"` (con tus extras). Desde la 0.45.1,
-`local-delegate update` y `doctor` lo detectan y dan ese comando.
+If you installed with a pinned version (`uv tool install "local-delegate-mcp==X.Y.Z"`), `uv tool
+upgrade` says “Nothing to upgrade” and upgrades nothing: reinstall with
+`uv tool install "local-delegate-mcp[llamaswap]@latest"` (with your extras). Since 0.45.1,
+`local-delegate update` and `doctor` detect it and give that command.
 
-> **La 0.36.0 habla en español o en inglés y sigue al idioma del sistema.** Con el sistema en
-> inglés pasarás a ver inglés: para quedarte en español, `LOCAL_DELEGATE_LANG=es local-delegate
-> install` (o `update`). Las claves de `_local_delegate` y los marcadores de las tools pasan a
-> inglés (cambio incompatible); la tabla está en el [CHANGELOG](./CHANGELOG.md) y en
-> [Idioma](./docs/wiki/Language.md).
+> **0.36.0 speaks Spanish or English and follows the system language.** With the system in
+> English you will start seeing English: to stay in Spanish, `LOCAL_DELEGATE_LANG=es local-delegate
+> install` (or `update`). The `_local_delegate` keys and the tools' markers become
+> English (breaking change); the table is in the [CHANGELOG](./CHANGELOG.md) and in
+> [Language](./docs/wiki/Language.en.md).
 
-> **La 0.35.0 renombra comandos, variables, la skill y ficheros de datos a inglés.** Los nombres
-> viejos funcionaron con aviso desde la 0.35.0 y **en la 0.38.0 se retiraron**: ya no
-> tienen efecto. `local-delegate doctor` nombra los que sigan puestos (hasta la 0.40.x) y
-> `local-delegate update` migra los que puede. Volver a una versión anterior no está soportado. La
-> tabla completa está en el [CHANGELOG](./CHANGELOG.md).
+> **0.35.0 renames commands, variables, the skill and data files to English.** The old names worked
+> with a warning since 0.35.0 and **were removed in 0.38.0**: they no longer have any effect.
+> `local-delegate doctor` names those still set (up to 0.40.x) and `local-delegate update` migrates
+> the ones it can. Going back to an earlier version is not supported. The full table is in the
+> [CHANGELOG](./CHANGELOG.md).
 
-## Requisitos
+## Requirements
 
-**Python 3.11+** — con `uvx` no tienes que instalarlo tú, lo resuelve él; solo importa si instalas
-con `pip` en un entorno propio.
+**Python 3.11+** — with `uvx` you do not have to install it yourself, it resolves it; it only
+matters if you install with `pip` in an environment of your own.
 
-Y un **endpoint OpenAI-compatible** ya corriendo, accesible en `LOCAL_DELEGATE_BASE_URL`
-(default `http://127.0.0.1:9292/v1`). Cualquiera sirve:
+And an **OpenAI-compatible endpoint** already running, reachable at `LOCAL_DELEGATE_BASE_URL`
+(default `http://127.0.0.1:9292/v1`). Any of these works:
 
-- **llama-swap** — ver [recipe con GPU Blackwell](./docs/recipes/llama-swap-blackwell.md).
+- **llama-swap** — see the [recipe with a Blackwell GPU](./docs/recipes/llama-swap-blackwell.md).
 - **Ollama** — `http://127.0.0.1:11434/v1`.
-- **LM Studio**, **vLLM**, o cualquier servidor que hable la API de OpenAI.
+- **LM Studio**, **vLLM**, or any server that speaks the OpenAI API.
 
-El paquete **no arranca** ningún backend por defecto (`LOCAL_DELEGATE_AUTOSTART=0`). El
-auto-arranque de llama-swap es opt-in (ver tabla de configuración).
+The package **does not start** any backend by default (`LOCAL_DELEGATE_AUTOSTART=0`). Auto-starting
+llama-swap is opt-in (see the configuration table).
 
-¿Qué versiones de `llama-server`/`llama-swap` usar y cómo disponer el workspace? Ver
-[Versiones del backend y workspace de referencia](./docs/wiki/Backend-versions.md) (sugerencia
-probada, no requisito). `local-delegate doctor` compara tu instalación contra esas versiones y, de
-paso, comprueba el resto del andamiaje —hooks, skill, memoria, entradas MCP, el daemon, que el
-modelo de cada rol esté en la lista del backend y, en Codex, los hooks y el plugin— sin
-escribir nada ([qué mira cada check](./docs/wiki/Integration-install.md#comprobar-la-instalación-local-delegate-doctor)).
+Which versions of `llama-server`/`llama-swap` to use and how to lay out the workspace? See
+[Backend versions and reference workspace](./docs/wiki/Backend-versions.en.md) (a tested suggestion,
+not a requirement). `local-delegate doctor` compares your installation against those versions and,
+along the way, checks the rest of the scaffolding —hooks, skill, memory, MCP entries, the daemon,
+that each role's model is in the backend's list and, in Codex, the hooks and the plugin— without
+writing anything ([what each check looks at](./docs/wiki/Integration-install.en.md#check-the-installation-local-delegate-doctor)).
 
 ## Tools
 
-Pasar `path` (en vez de `text`) hace que el MCP lea el archivo server-side: el contenido no entra
-al contexto de Claude, y de ahí sale el ahorro. Un fichero que no es UTF-8 (UTF-16 con BOM,
-Windows-1252) se lee sin perder caracteres y la respuesta lo avisa.
+Passing `path` (instead of `text`) makes the MCP read the file server-side: the content does not
+enter Claude's context, and that is where the savings come from. A file that is not UTF-8 (UTF-16
+with BOM, Windows-1252) is read without losing characters and the response says so.
 
-| Tool | Qué hace | Rol de modelo (default) |
+| Tool | What it does | Model role (default) |
 |---|---|---|
-| `local_summarize` | Resume texto o archivo; `focus` opcional para decir qué conservar (p. ej. «cifras de configuración»); avisa si el resumen trae siglas, palabras o cifras que la entrada no tiene | mecánico / largo (auto; una entrada pequeña con tabla va a largo) |
-| `local_classify` | Devuelve UNA etiqueta de una lista | mecánico |
-| `local_extract` | Extrae campos → **objeto validado** con exactamente las claves pedidas (las que falten o vengan como «N/A», `null`), no una cadena que haya que parsear; cada campo con su tipo (una lista nunca vuelve como booleano; lo que no cuadra tiene un reintento y, si sigue igual, va en `type_mismatch_keys`); con `path`, un campo que pide líneas vuelve como lista de `{name, start, end}` **calculados por el programa**, nunca por el modelo (índice de Python, TS/JS, Markdown, diff e ids; o un trozo literal que el programa busca exacto), con `located` y `unlocated`; una entrada pequeña con tabla (HTML, ARIA, Markdown/GFM, CSV o TSV) va al modelo largo y `_local_delegate.role_reason` lo dice con su `format`; si el valor de una clave sale de la fila de otra clave pedida, avisa en `cross_filled_keys`, y si invierte una negación de la entrada, en `polarity_flipped_keys` | mecánico / largo (auto; también con tabla; código o largo con un campo de líneas que necesita modelo) |
-| `local_boilerplate` | Genera código desde una spec y lo **escribe en `target`**; devuelve solo un recibo | código |
-| `local_delegate` | Escape genérico texto→texto | mecánico (o el que pases) |
-| `local_lint_summary` | Resume logs de lint/tests/CI; con pytest parte de los fallos reales del log y avisa si el resumen no cuadra con ellos | mecánico / largo (auto) |
-| `local_commit_msg` | Mensaje de commit desde un diff; con `path` toma el idioma del repo y avisa si no pudo; con un diff enorme acaba a tiempo con lo leído y lo avisa; troceado, avisa y lista las condiciones cambiadas para revisarlo | código |
-| `local_translate` | Traduce texto o archivo | mecánico / largo (auto) |
-| `local_explain_code` | Explica código en prosa; con `path` y pregunta avisa de líneas citadas dudosas y de una premisa que el código no sostiene, aunque la respuesta la sitúe junto a código real | código |
-| `local_describe_image` | Describe una imagen o responde una pregunta sobre ella (imagen→texto); no mide alineación, tamaños ni saltos de línea, y avisa cuando la pregunta o la respuesta hablan de eso | visión |
-| `local_status` | Diagnóstico de solo lectura: backend, catálogo, log, VRAM, RAM de sistema | — (no llama al backend de chat) |
+| `local_summarize` | Summarizes text or a file; optional `focus` to say what to keep (e.g. “configuration figures”); warns if the summary carries acronyms, words or figures that the input does not have | mechanical / long (auto; a small input with a table goes to long) |
+| `local_classify` | Returns ONE label from a list | mechanical |
+| `local_extract` | Extracts fields → a **validated object** with exactly the requested keys (missing ones, or ones that come back as “N/A”, are `null`), not a string you have to parse; each field with its type (a list never comes back as a boolean; what does not fit gets one retry and, if it stays the same, goes into `type_mismatch_keys`); with `path`, a field that asks for lines comes back as a list of `{name, start, end}` **computed by the program**, never by the model (index of Python, TS/JS, Markdown, diff and ids; or a literal chunk that the program looks up exactly), with `located` and `unlocated`; a small input with a table (HTML, ARIA, Markdown/GFM, CSV or TSV) goes to the long model and `_local_delegate.role_reason` says so with its `format`; if a key's value comes from the row of another requested key, it warns in `cross_filled_keys`, and if it flips a negation of the input, in `polarity_flipped_keys` | mechanical / long (auto; also with a table; code or long input with a line field that needs a model) |
+| `local_boilerplate` | Generates code from a spec and **writes it to `target`**; returns only a receipt | code |
+| `local_delegate` | Generic text→text escape hatch | mechanical (or the one you pass) |
+| `local_lint_summary` | Summarizes lint/test/CI logs; with pytest it starts from the real failures in the log and warns if the summary does not match them | mechanical / long (auto) |
+| `local_commit_msg` | Commit message from a diff; with `path` it takes the repo's language and warns if it could not; with an enormous diff it finishes in time with what was read and says so; chunked, it warns and lists the changed conditions so you can review it | code |
+| `local_translate` | Translates text or a file | mechanical / long (auto) |
+| `local_explain_code` | Explains code in prose; with `path` and a question it warns about doubtful cited lines and about a premise the code does not support, even if the answer places it next to real code | code |
+| `local_describe_image` | Describes an image or answers a question about it (image→text); it does not measure alignment, sizes or line breaks, and warns when the question or the answer talk about that | vision |
+| `local_status` | Read-only diagnostics: backend, catalog, log, VRAM, system RAM | — (does not call the chat backend) |
 
-Los modelos locales **no** usan tool-calling: el server arma el prompt + guardrails, hace POST al
-endpoint y devuelve **solo texto**.
+Local models **do not** use tool-calling: the server assembles the prompt + guardrails, POSTs to the
+endpoint and returns **only text**.
 
-**Documentos largos.** `local_translate` (y `local_delegate` con entradas largas) parten el texto
-por límites naturales —headers Markdown, párrafos, líneas— y procesan **un trozo por llamada**
-respetando el techo de `max_tokens`, concatenando las salidas en orden y conservando el formato en
-las costuras. Un documento de 20 000+ caracteres vuelve completo en vez de cortado a mitad. El log
-registra `chunks: N` y el dashboard muestra el progreso (`trozo 3/7`) mientras corre. Desde la
-0.43.0, «En curso» dice también la fase: «Combinando 3 trozos…» mientras se juntan los parciales y
-«Reintentando trozo n/total» cuando un trozo cortado se vuelve a partir; y la actividad separa
-trozos de llamadas al backend (`3 +1`: tres trozos y una combinación). Desde la 0.47.2 ese caso
-dice «Dividiendo trozo n/total» y, en cuanto se conocen las partes, cuánto lleva la división
-sin mover el total de trozos: «Trozo 3/4 · dividido en 3 · parte 2» en el panel y
-`3/4 · dividido en 3 · parte 2` en la banda.
+**Long documents.** `local_translate` (and `local_delegate` with long inputs) splits the text at
+natural boundaries —Markdown headers, paragraphs, lines— and processes **one chunk per call**
+respecting the `max_tokens` ceiling, concatenating the outputs in order and keeping the format at the
+seams. A document of 20 000+ characters comes back complete instead of cut off halfway. The log
+records `chunks: N` and the dashboard shows the progress (`chunk 3/7`) while it runs. Since 0.43.0,
+“In progress” also says the phase: “Combining 3 chunks…” while the partials are being joined and
+“Retrying chunk n/total” when a truncated chunk is split again; and activity separates chunks from
+backend calls (`3 +1`: three chunks and one combination). Since 0.47.2 that case says “Splitting
+chunk n/total” and, as soon as the parts are known, how far the split has got without moving the
+total number of chunks: “Chunk 3/4 · split into 3 · part 2” in the dashboard and `3/4 · split into
+3 · part 2` in the band.
 
-**Llamadas largas y colas.** Desde la 0.45.0 cada llamada viva manda progreso MCP cada 20 s con su
-fase («esperando turno, puesto N», «procesando el trozo k/N»), así que Claude Code ya no corta a los
-300 s una delegación que espera en la cola. El daemon pone a cada llamada un plazo propio
-(`LOCAL_DELEGATE_CALL_MAX_S`, 1800 s) y, si la cola lleva 900 s sin avanzar, falla en el acto con
-«cola saturada» en vez de colgar al cliente. Las delegaciones abortadas quedan en el log como
-errores, «En curso» separa «Procesando (n)» de «En cola (m)», y cada entrada del log dice desde qué
-máquina vino (`host`) y cuánto esperó en cada fase (`concurrency`). Desde la 0.46.0 una
-delegación troceada larga cede el turno entre trozos a la que choca con ella
-(`LOCAL_DELEGATE_TURN_YIELD_S`, 120 s), «En curso» agrupa en «Esperando al backend» la llamada que
-espera a que llama-swap cambie de modelo, y un `read_timeout` nombra el modelo que lo bloqueaba.
-Desde la 0.47.0 esa espera se ve como tal aunque el trozo se esté dividiendo (antes salía como
-«reintentando»; desde la 0.47.2, «dividiendo»).
+**Long calls and queues.** Since 0.45.0 each live call sends MCP progress every 20 s with its phase
+(“waiting for turn, position N”, “processing chunk k/N”), so Claude Code no longer cuts at 300 s a
+delegation that is waiting in the queue. The daemon gives each call its own deadline
+(`LOCAL_DELEGATE_CALL_MAX_S`, 1800 s) and, if the queue has gone 900 s without progress, fails at
+once with “queue saturated” instead of leaving the client hanging. Aborted delegations stay in the
+log as errors, “In progress” separates “Processing (n)” from “In queue (m)”, and each log entry says
+which machine it came from (`host`) and how long it waited in each phase (`concurrency`). Since
+0.46.0 a long chunked delegation hands the turn over between chunks to the one that collides with it
+(`LOCAL_DELEGATE_TURN_YIELD_S`, 120 s), “In progress” groups under “Waiting for backend” the call
+that is waiting for llama-swap to switch models, and a `read_timeout` names the model that was
+blocking it. Since 0.47.0 that wait is shown as such even while the chunk is being split (it used to
+show as “retrying”; since 0.47.2, “splitting”).
 
-**Ráfagas que mezclan modelos.** El turno atiende por orden de llegada, así que una ráfaga que
-alterna tools de modelos que no caben juntos (resumir y explicar código, por ejemplo) obliga a
-cambiar de modelo en cada relevo, y la última puede esperar **minutos** sin que el modelo sea lento.
-Claude Code pasa a segundo plano la llamada que lleva 2 min y el resultado llega igual. Si la
-espera del turno pasa de `LOCAL_DELEGATE_TURN_WAIT_NOTICE_S` (60 s), la respuesta lleva un
-aviso que dice cuánto esperó. Agrupar las llamadas por tool (primero todos los resúmenes, luego
-todo el código) lo reduce.
+**Bursts that mix models.** The turn serves in arrival order, so a burst that alternates tools of
+models that do not fit together (summarize and explain code, for example) forces a model switch at
+each handover, and the last one can wait **minutes** without the model being slow. Claude Code sends
+to the background a call that has taken 2 min and the result arrives all the same. If the turn wait
+passes `LOCAL_DELEGATE_TURN_WAIT_NOTICE_S` (60 s), the response carries a notice saying how long it
+waited. Grouping the calls by tool (all the summaries first, then all the code) reduces it.
 
-**Resúmenes de documentos enormes.** `local_summarize` y `local_lint_summary` hacen **map-reduce**
-cuando la entrada no cabe en el modelo: resumen cada parte y luego resumen los resúmenes, por
-niveles si hace falta. Antes truncaban —de un log de CI enorme se resumía el principio y el resto
-se descartaba en silencio, que es justo donde suelen estar los errores— y ahora se lee entero. Si
-algún trozo se corta por `max_tokens`, el resultado lo avisa y el log registra `finish_reason:
-length`. Desde la 0.43.0 un parcial cortado ya no se da por bueno: se descarta, se parte el trozo
-(o el grupo del reagrupado) y se reintenta, hasta dos niveles; si aun así queda alguno cortado, el
-aviso dice qué trozo y sus líneas. Desde la 0.47.0 el reagrupado no repite rondas sin avanzar: si
-una ronda no reduce el material al menos un 20 % y las notas siguen sin caber en el paso final, se
-para y devuelve las notas agrupadas con un aviso, marcadas como truncadas (`finish_reason:
-length`, `truncated_out`). Y un diff unificado se resume en prosa, nunca «por secciones».
-Desde la 0.36.1, con un log que no cabe en una llamada, `local_lint_summary` da entrada solo a los
-diez ficheros más nombrados (y dice cuántos más hay), y las cifras del resumen final las pone el
-programa, no el modelo.
-Desde la 0.36.0 también `local_commit_msg`, `local_explain_code` (por `def`/`class` de primer
-nivel, con el inventario de nombres en el paso final) y `local_extract` (un objeto parcial por
-trozo y un paso final con schema que los combina) leen la entrada entera. Desde la 0.44.2, si tras
-trocear algún campo de `local_extract` queda `null` en todos los trozos, `_local_delegate.chunked`
-lo dice (`pieces`, `null_fields`, `notice`): ese `null` significa «no visto», no «no existe».
-Desde la 0.47.0 `local_explain_code` con `question` lleva la pregunta a cada trozo y, con `path`,
-comprueba al final las líneas que cita contra el fichero (avisa de las dudosas) y añade las
-apariciones exactas de cada identificador de la pregunta.
+**Summaries of huge documents.** `local_summarize` and `local_lint_summary` do **map-reduce** when
+the input does not fit in the model: they summarize each part and then summarize the summaries,
+level by level if needed. They used to truncate —with a huge CI log, the beginning was summarized
+and the rest silently discarded, which is exactly where the errors usually are— and now the whole
+thing is read. If a chunk is cut off by `max_tokens`, the result says so and the log records
+`finish_reason: length`. Since 0.43.0, a cut-off partial is no longer accepted as good: it is
+discarded, the chunk (or the regrouped batch) is split and retried, up to two levels; if any is
+still cut off, the notice says which chunk and which lines. Since 0.47.0, the regrouped batch does
+not repeat rounds without progress: if a round does not reduce the material by at least 20 % and the
+notes still do not fit in the final step, it stops and returns the grouped notes with a notice,
+marked as truncated (`finish_reason: length`, `truncated_out`). And a unified diff is summarized in
+prose, never “by sections”.
+Since 0.36.1, with a log that does not fit in one call, `local_lint_summary` only feeds in the ten
+most named files (and says how many more there are), and the figures of the final summary are put in
+by the program, not the model.
+Since 0.36.0, `local_commit_msg`, `local_explain_code` (by top-level `def`/`class`, with the name
+inventory in the final step) and `local_extract` (a partial object per chunk and a final step with a
+schema that combines them) also read the whole input. Since 0.44.2, if after chunking a
+`local_extract` field is `null` in every chunk, `_local_delegate.chunked` says so (`pieces`,
+`null_fields`, `notice`): that `null` means “not seen”, not “does not exist”.
+Since 0.47.0, `local_explain_code` with `question` carries the question to each chunk and, with
+`path`, at the end checks the lines it cites against the file (warns about the doubtful ones) and
+adds the exact occurrences of each identifier in the question.
 
-## Configuración
+## Configuration
 
-Todo por variables de entorno; nada hardcodeado. Los ids de modelo default son solo eso —
-cámbialos por los de tu backend.
+Everything through environment variables; nothing hardcoded. The default model ids are just that —
+swap them for those of your backend.
 
-| Variable | Default | Descripción |
+| Variable | Default | Description |
 |---|---|---|
-| `LOCAL_DELEGATE_BASE_URL` | `http://127.0.0.1:9292/v1` | Endpoint OpenAI-compatible |
-| `LOCAL_DELEGATE_API_KEY` | *(vacío)* | Bearer token, si tu endpoint lo exige |
-| `LOCAL_DELEGATE_BACKEND_ORIGIN` | `auto` | `local`/`remote` fuerzan el origen del cómputo; `auto` lo deduce del host. Ponlo si llegas al backend por un **túnel** (`ssh -L`, port-forward): en loopback se vería como local |
-| `LOCAL_DELEGATE_TIMEOUT` | `180` | Timeout HTTP (segundos) |
-| `LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS` | `2` | Backpressure máximo por proceso; compartido por todos los clientes del daemon |
-| `LOCAL_DELEGATE_ASK` | `1` | Preguntar al usuario (vía `elicitation`) en vez de fallar seco: backend caído, modelo fuera del catálogo, `output_format` vacío. `0` lo desactiva |
-| `LOCAL_DELEGATE_ASK_TIMEOUT` | `30` | Segundos de espera por una respuesta; agotados, la tool sigue como si no hubiera preguntado |
-| `LOCAL_DELEGATE_LOG_DIR` | *(dir de datos de usuario)* | Directorio de los `usage-YYYYMM.jsonl` rotados por mes y del `clients.jsonl`, y de `project-salt`, `project-names.json` y `self-projects.json`. El daemon, los hooks y los scripts tienen que resolver el mismo: si la defines en el lanzador y no en el daemon, o al revés, la sal y el mapa de nombres difieren entre filas y eventos |
-| `LOCAL_DELEGATE_LOG` | *(vacío = rotación activa)* | Si se fija, ruta de un `usage.jsonl` explícito sin rotar (compatibilidad) |
-| `LOCAL_DELEGATE_MACHINE_NAME` | *(nombre corto del equipo)* | Nombre de esta máquina en el log de uso (`host`) y en la cabecera `X-Local-Delegate-Host` que va al backend; útil si dos equipos se llaman igual |
-| `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | Modelo para clasificar/extraer/resumen corto |
-| `LOCAL_DELEGATE_MODEL_LONG` | `qwen38-27b` (respaldo: `gemma4-26b-a4b`) | Modelo para documentos largos |
-| `LOCAL_DELEGATE_MODEL_CODE` | `inkling2-mini` | Modelo para código: Inkling 2 Mini, que razona siempre (llama.cpp ≥ b12828, ~10 GB de RAM y ~13 GB de VRAM de pico). Trae sus valores de razonamiento (fuente `model` en `backend-params show`). Sin esa entrada en tu catálogo, el anterior: `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b`; `doctor` lo propone si tu backend lo sirve |
-| `LOCAL_DELEGATE_MODEL_VISION` | `qwen36-35b-a3b-vision` | Modelo de visión para `local_describe_image`: Qwen3.6 35B-A3B con `--mmproj` (~14 GB de RAM, ~11 GB de VRAM). Con menos VRAM o sin esa entrada en tu catálogo, la alternativa ligera: `LOCAL_DELEGATE_MODEL_VISION=gemma4-12b` |
-| `LOCAL_DELEGATE_MAX_IMAGE_MB` | `8` | Tope de tamaño de imagen para `local_describe_image` |
-| `LOCAL_DELEGATE_DUMP_CHUNK_NOTES` | *(vacío: apagado)* | Carpeta local donde cada operación troceada deja la salida de cada paso; solo para medir, nunca sale de la máquina |
-| `LOCAL_DELEGATE_LONG_INPUT_CHARS` | `6000` | Umbral mecánico↔largo |
-| `LOCAL_DELEGATE_EXTRACT_TABLE_LONG` | `1` | `local_extract` manda al modelo largo una entrada por debajo del umbral que trae una tabla (HTML, ARIA, Markdown/GFM, CSV o TSV), y lo dice en `role_reason` (respuesta, con el formato, y log). Tarda más y puede cargar el modelo; `0` lo apaga |
-| `LOCAL_DELEGATE_SUMMARIZE_TABLE_LONG` | `1` | La misma regla para `local_summarize`: el resumen acaba con un aviso que nombra el formato y la fila del log lleva `role_reason`; `0` lo apaga |
-| `LOCAL_DELEGATE_CHUNK_CHARS` | `3500` | Tamaño de trozo al partir documentos largos (`local_translate`, `local_delegate`) |
-| `LOCAL_DELEGATE_CHUNK_MAX_TOKENS` | `2048` | Techo de `max_tokens` por trozo |
-| `LOCAL_DELEGATE_CHUNK_MIN_CHARS` | `400` | Trozo mínimo: por debajo ya no se vuelve a partir |
-| `LOCAL_DELEGATE_JSON_SCHEMA` | `auto` | `response_format` con schema en `local_extract`: `auto`/`on`/`off` |
-| `LOCAL_DELEGATE_FEEDBACK` | `1` | Línea de ahorro anexada al resultado cuando `source=path` (`0` la apaga). En `local_extract` no se anexa al texto —rompería el JSON—: va dentro de `_local_delegate` |
-| `LOCAL_DELEGATE_ALLOWED_DIRS` | *(vacío = sin restricción adicional)* | Raíces permitidas para `path` y `target`, separadas por `;`. Las rutas protegidas (credenciales, arranque automático, configuración que ejecuta código) se rechazan siempre, con o sin esta variable: ver [Configuración](docs/wiki/Configuration.md#rutas-protegidas-siempre-activas) |
-| `LOCAL_DELEGATE_DENY_PATHS` | *(vacío)* | Rutas extra, separadas por `;`, que las tools no leen ni escriben; se suman a la lista protegida |
-| `LOCAL_DELEGATE_WEB` | `1` | Web embebida del modo `stdio` (`0` para desactivarla). Desde la 0.42.0 pide el token de `LOCAL_DELEGATE_WEB_TOKEN` si está puesto, igual que el daemon |
-| `LOCAL_DELEGATE_WEB_HOST` / `_PORT` | `127.0.0.1` / `9393` | Host/puerto de la web o del daemon. Vacía cuenta como no puesta |
-| `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS` | *(vacío)* | Nombres extra que el puerto admite en la cabecera `Host`, separados por comas (p. ej. el de `tailscale serve`). Por defecto solo loopback y `WEB_HOST`, contra el DNS rebinding (desde la 0.42.0: sin ella, entrar por otro nombre da 421); `*` desactiva la comprobación |
-| `LOCAL_DELEGATE_WEB_FONTS` | `1` | Tipografía de marca desde Google Fonts (`0` = cero peticiones a terceros) |
-| `LOCAL_DELEGATE_AUTOSTART` | `0` | Auto-arranque de llama-swap (opt-in) |
-| `LLAMASWAP_EXE` / `LLAMASWAP_CONFIG` / `LLAMASWAP_LISTEN` | — | Solo si `AUTOSTART=1`; `LLAMASWAP_CONFIG` además activa el turno y la afinidad del daemon (con el extra `[llamaswap]`). `LLAMASWAP_EXE` tiene que ser una ruta **absoluta** a un fichero que exista (si no, avisa y no arranca); sin ella, `llama-swap` se busca solo en las carpetas absolutas del `PATH`, nunca en la carpeta actual (desde la 0.44.0) |
-| `LLAMASWAP_WATCH_CONFIG` | `0` | `1` añade `-watch-config` al backend autoarrancado |
-| `LOCAL_DELEGATE_FALLBACK` | `1` | Respaldo entre modelos: si el modelo de un rol falla por su culpa, responde el siguiente de su cadena (`_MAX_HOPS`=2; cadenas con `_<ROL>`, ver la wiki). `0` lo apaga |
-| `LOCAL_DELEGATE_COOLDOWN` | `1` | Enfriamiento por modelo: 3 fallos seguidos (`_FAILURES`) lo paran 120 s (`_S`), doblando hasta 900 s (`_MAX_S`). `0` lo apaga |
-| `LOCAL_DELEGATE_BACKEND_BREAKER` | `1` | Corte por backend inalcanzable: 3 fallos de conexión seguidos (`_FAILURES`) hacen que las `local_*` respondan al momento «backend inalcanzable, hazlo tú» durante 60 s (`_S`), doblando hasta 600 s (`_MAX_S`), sin contar como delegación; al vencer, la siguiente llamada prueba. `0` lo apaga |
-| `LOCAL_DELEGATE_REMOTE_TURN_CUT` | `1` | Corte de turno remoto (#577): con el turno de la otra máquina sin responder, las operaciones van sin turno y de una en una por proceso (Claude Code y el daemon de Desktop llevan cada uno su fila); si una agota su plazo de lectura en el backend (`_FAILURES`, 1; un 5xx al momento no cuenta), durante 120 s (`_S`, doblando hasta 600 s, `_MAX_S`) las que irían sin turno fallan al momento con «el turno remoto no responde; reintentar ahora no sirve». `0` lo apaga (la serie se queda) |
-| `LOCAL_DELEGATE_COST_FALLBACK` | *(vacío = `claude-opus-5-5` en subagente)* | Con qué modelo e hilo se valora una delegación sin modelo atribuido: `modelo` o `modelo:main\|subagent`. Un valor inválido no rompe nada: el panel usa el declarado y lo dice |
-| `LOCAL_DELEGATE_COMMIT_LANGUAGE` | *(vacío = el idioma vigente)* | Idioma del mensaje de `local_commit_msg`: `es`, `en`, `fr`, `pt`, `de`, `it` o un nombre libre. Vacío: el idioma vigente del producto; `diff`: el idioma predominante de los textos del diff |
-| `LOCAL_DELEGATE_OUTPUT_LANGUAGE` | *(vacío = el idioma vigente)* | Idioma en que las tools de texto libre (`local_summarize`, `local_lint_summary`, `local_explain_code`, `local_describe_image`) piden responder al modelo: `fr`, `pt`, `português`… No cambia la interfaz ni `local_commit_msg` |
-| `LOCAL_DELEGATE_TURN_MAX_S` | `600` | Turno del daemon entre modelos que chocan en llama-swap: si la primera de la cola lleva estos segundos esperando **y** el daemon lleva otros tantos sin que empiece ni termine ninguna llamada al backend, se le concede el turno igual (`turn: "forced"` en el log) |
-| `LOCAL_DELEGATE_TURN_YIELD_S` | `120` | Cesión del turno entre trozos: si la primera de la cola lleva estos segundos esperando un modelo que choca con el de una operación que tiene el turno desde hace otro tanto, esa operación lo suelta antes de su siguiente trozo y vuelve al final de la cola (`turn_yields` en el log). Coste: como mucho una pareja de cargas de modelo cada este tiempo cuando dos operaciones largas chocan. `0` lo desactiva |
-| `LOCAL_DELEGATE_CALL_MAX_S` | `1800` | Plazo propio del daemon para una llamada, cola incluida: al pasarlo se cancela y queda en el log como fallo (`cancel_reason: "deadline"`). `0` lo desactiva |
-| `LOCAL_DELEGATE_PROGRESS_INTERVAL_S` | `20` | Cada cuántos segundos una llamada viva manda `notifications/progress` con su fase (puesto en la cola, plaza, trozo k/N), para que el cliente no la corte por inactividad (Claude Code: 300 s). `0` lo desactiva |
-| `LOCAL_DELEGATE_TURN_WAIT_NOTICE_S` | `60` | Si una llamada esperó el turno al menos estos segundos, su respuesta lleva un aviso (`[local-delegate warning: …]`; en `local_extract`, `_local_delegate.turn_wait`) que dice cuánto esperó, que fue cola de otras delegaciones y no lentitud del modelo, y que agrupar las llamadas por tool lo reduce. No va en `local_classify` (etiqueta exacta) ni en una respuesta de error. `0` lo desactiva |
-| `LOCAL_DELEGATE_QUEUE_MAX_WAIT_S` | `900` | Máximo de segundos que quien espera turno o plaza aguanta **sin que la cola avance** (una cola lenta que avanza no corta a nadie): al pasarlo la llamada falla en el acto con «cola saturada» (`error: "queue_saturated"`). `0` lo desactiva |
-| `LOCAL_DELEGATE_SLOW_THRESHOLD` | `0.5` | Una llamada es «lenta» (`slow` en el log, «lento ×0,37» en el panel) si genera a menos de esta fracción de la velocidad normal de su modelo |
-| `LOCAL_DELEGATE_AFFINITY_MARGIN_S` | `5` | Afinidad: un modelo ya cargado solo se aprovecha si le quedan al menos estos segundos de TTL |
-| `LOCAL_DELEGATE_BACKEND_PARAMS` | *(vacío)* | Override puntual, clave a clave, de los parámetros por rol de `backend-params.json` (muestreo y razonamiento): `rol.clave=valor;…`, p. ej. `code.top_k=20`. Exige reiniciar el daemon; el fichero no |
+| `LOCAL_DELEGATE_BASE_URL` | `http://127.0.0.1:9292/v1` | OpenAI-compatible endpoint |
+| `LOCAL_DELEGATE_API_KEY` | *(empty)* | Bearer token, if your endpoint requires one |
+| `LOCAL_DELEGATE_BACKEND_ORIGIN` | `auto` | `local`/`remote` force the compute origin; `auto` infers it from the host. Set it if you reach the backend through a **tunnel** (`ssh -L`, port-forward): on loopback it would look local |
+| `LOCAL_DELEGATE_TIMEOUT` | `180` | HTTP timeout (seconds) |
+| `LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS` | `2` | Maximum backpressure per process; shared by every daemon client |
+| `LOCAL_DELEGATE_ASK` | `1` | Ask the user (via `elicitation`) instead of failing silently: backend down, model outside the catalog, empty `output_format`. `0` disables it |
+| `LOCAL_DELEGATE_ASK_TIMEOUT` | `30` | Seconds to wait for an answer; once exhausted, the tool proceeds as if it had not asked |
+| `LOCAL_DELEGATE_LOG_DIR` | *(user data dir)* | Directory of the monthly-rotated `usage-YYYYMM.jsonl` and `clients.jsonl`, and of `project-salt`, `project-names.json` and `self-projects.json`. The daemon, hooks and scripts must resolve the same one: if you set it in the launcher and not in the daemon, or the other way round, the salt and the name map differ between rows and events |
+| `LOCAL_DELEGATE_LOG` | *(empty = rotation active)* | If set, path of an explicit non-rotated `usage.jsonl` (compatibility) |
+| `LOCAL_DELEGATE_MACHINE_NAME` | *(short machine name)* | Name of this machine in the usage log (`host`) and in the `X-Local-Delegate-Host` header sent to the backend; useful if two machines are named the same |
+| `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | Model for classify/extract/short summary |
+| `LOCAL_DELEGATE_MODEL_LONG` | `qwen38-27b` (fallback: `gemma4-26b-a4b`) | Model for long documents |
+| `LOCAL_DELEGATE_MODEL_CODE` | `inkling2-mini` | Model for code: Inkling 2 Mini, which always reasons (llama.cpp ≥ b12828, ~10 GB RAM and ~13 GB peak VRAM). It carries its own reasoning values (origin `model` in `backend-params show`). Without that entry in your catalog, the previous one: `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b`; `doctor` suggests it if your backend serves it |
+| `LOCAL_DELEGATE_MODEL_VISION` | `qwen36-35b-a3b-vision` | Vision model for `local_describe_image`: Qwen3.6 35B-A3B with `--mmproj` (~14 GB RAM, ~11 GB VRAM). With less VRAM or without that entry in your catalog, the light alternative: `LOCAL_DELEGATE_MODEL_VISION=gemma4-12b` |
+| `LOCAL_DELEGATE_MAX_IMAGE_MB` | `8` | Image size cap for `local_describe_image` |
+| `LOCAL_DELEGATE_DUMP_CHUNK_NOTES` | *(empty: off)* | Local folder where each chunked operation leaves the output of each step; for measurement only, it never leaves the machine |
+| `LOCAL_DELEGATE_LONG_INPUT_CHARS` | `6000` | Mechanical↔long threshold |
+| `LOCAL_DELEGATE_EXTRACT_TABLE_LONG` | `1` | `local_extract` sends to the long model an input below the threshold that contains a table (HTML, ARIA, Markdown/GFM, CSV or TSV), and says so in `role_reason` (response, with the format, and log). It takes longer and can load the model; `0` disables it |
+| `LOCAL_DELEGATE_SUMMARIZE_TABLE_LONG` | `1` | The same rule for `local_summarize`: the summary ends with a notice naming the format and the log row carries `role_reason`; `0` disables it |
+| `LOCAL_DELEGATE_CHUNK_CHARS` | `3500` | Chunk size when splitting long documents (`local_translate`, `local_delegate`) |
+| `LOCAL_DELEGATE_CHUNK_MAX_TOKENS` | `2048` | `max_tokens` ceiling per chunk |
+| `LOCAL_DELEGATE_CHUNK_MIN_CHARS` | `400` | Minimum chunk: below it, it is not split again |
+| `LOCAL_DELEGATE_JSON_SCHEMA` | `auto` | `response_format` with schema in `local_extract`: `auto`/`on`/`off` |
+| `LOCAL_DELEGATE_FEEDBACK` | `1` | Savings line appended to the result when `source=path` (`0` disables it). In `local_extract` it is not appended to the text —it would break the JSON—: it goes inside `_local_delegate` |
+| `LOCAL_DELEGATE_ALLOWED_DIRS` | *(empty = no additional restriction)* | Allowed roots for `path` and `target`, separated by `;`. Protected paths (credentials, autostart, configuration that executes code) are always rejected, with or without this variable: see [Configuration](docs/wiki/Configuration.en.md#protected-paths-always-active) |
+| `LOCAL_DELEGATE_DENY_PATHS` | *(empty)* | Extra paths, separated by `;`, that the tools neither read nor write; they are added to the protected list |
+| `LOCAL_DELEGATE_WEB` | `1` | Web embedded in `stdio` mode (`0` to disable it). Since 0.42.0 it asks for the `LOCAL_DELEGATE_WEB_TOKEN` token if set, like the daemon |
+| `LOCAL_DELEGATE_WEB_HOST` / `_PORT` | `127.0.0.1` / `9393` | Host/port of the web or the daemon. Empty counts as unset |
+| `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS` | *(empty)* | Extra names the port accepts in the `Host` header, comma-separated (e.g. the one from `tailscale serve`). By default only loopback and `WEB_HOST`, against DNS rebinding (since 0.42.0: without it, coming in through another name gives 421); `*` disables the check |
+| `LOCAL_DELEGATE_WEB_FONTS` | `1` | Brand typography from Google Fonts (`0` = zero requests to third parties) |
+| `LOCAL_DELEGATE_AUTOSTART` | `0` | Auto-start of llama-swap (opt-in) |
+| `LLAMASWAP_EXE` / `LLAMASWAP_CONFIG` / `LLAMASWAP_LISTEN` | — | Only if `AUTOSTART=1`; `LLAMASWAP_CONFIG` also enables the daemon's turn and affinity (with the `[llamaswap]` extra). `LLAMASWAP_EXE` must be an absolute path to an existing file (otherwise it warns and does not start); without it, `llama-swap` is searched only in the absolute folders of `PATH`, never in the current folder (since 0.44.0) |
+| `LLAMASWAP_WATCH_CONFIG` | `0` | `1` adds `-watch-config` to the auto-started backend |
+| `LOCAL_DELEGATE_FALLBACK` | `1` | Fallback between models: if a role's model fails on its own, the next one in its chain answers (`_MAX_HOPS`=2; chains with `_<ROLE>`, see the wiki). `0` disables it |
+| `LOCAL_DELEGATE_COOLDOWN` | `1` | Per-model cooldown: 3 consecutive failures (`_FAILURES`) stop it for 120 s (`_S`), doubling up to 900 s (`_MAX_S`). `0` disables it |
+| `LOCAL_DELEGATE_BACKEND_BREAKER` | `1` | Cut-off for an unreachable backend: 3 consecutive connection failures (`_FAILURES`) make the `local_*` tools answer at once “backend unreachable, do it yourself” for 60 s (`_S`), doubling up to 600 s (`_MAX_S`), without counting as a delegation; when it expires, the next call probes it. `0` disables it |
+| `LOCAL_DELEGATE_REMOTE_TURN_CUT` | `1` | Remote turn cut (#577): with the other machine's turn unanswered, operations go without a turn and one at a time per process (Claude Code and the Desktop daemon each carry their own row); if one exhausts its read deadline on the backend (`_FAILURES`, 1; a 5xx at the moment does not count), for 120 s (`_S`, doubling up to 600 s, `_MAX_S`) those that would go without a turn fail at once with “the remote turn does not respond; retrying now does not help”. `0` turns it off (the series stays) |
+| `LOCAL_DELEGATE_COST_FALLBACK` | *(empty = `claude-opus-5-5` in subagent)* | With which model and thread a delegation without an attributed model is valued: `model` or `model:main\|subagent`. An invalid value breaks nothing: the dashboard uses the declared one and says so |
+| `LOCAL_DELEGATE_COMMIT_LANGUAGE` | *(empty = current language)* | Language of the `local_commit_msg` message: `es`, `en`, `fr`, `pt`, `de`, `it` or a free name. Empty: the product's current language; `diff`: the predominant language of the diff's texts |
+| `LOCAL_DELEGATE_OUTPUT_LANGUAGE` | *(empty = current language)* | Language in which the free-text tools (`local_summarize`, `local_lint_summary`, `local_explain_code`, `local_describe_image`) ask the model to answer: `fr`, `pt`, `português`… It does not change the interface nor `local_commit_msg` |
+| `LOCAL_DELEGATE_TURN_MAX_S` | `600` | Daemon turn between models that collide in llama-swap: if the first in the queue has waited this many seconds **and** the daemon has gone another such time with no backend call starting or finishing, it is granted the turn anyway (`turn: "forced"` in the log) |
+| `LOCAL_DELEGATE_TURN_YIELD_S` | `120` | Turn handover between chunks: if the first in the queue has waited this many seconds for a model colliding with that of an operation that has held the turn for another such time, that operation releases it before its next chunk and goes to the back of the queue (`turn_yields` in the log). Cost: at most one pair of model loads every such time when two long operations collide. `0` disables it |
+| `LOCAL_DELEGATE_CALL_MAX_S` | `1800` | The daemon's own deadline for a call, queue included: on passing it, it is cancelled and logged as a failure (`cancel_reason: "deadline"`). `0` disables it |
+| `LOCAL_DELEGATE_PROGRESS_INTERVAL_S` | `20` | Every how many seconds a live call sends `notifications/progress` with its phase (queued, slot, chunk k/N), so the client does not cut it for inactivity (Claude Code: 300 s). `0` disables it |
+| `LOCAL_DELEGATE_TURN_WAIT_NOTICE_S` | `60` | If a call waited for the turn at least this many seconds, its response carries a notice (`[local-delegate warning: …]`; in `local_extract`, `_local_delegate.turn_wait`) saying how long it waited, that it was other delegations' queue and not model slowness, and that grouping calls by tool reduces it. Not in `local_classify` (exact label) nor in an error response. `0` disables it |
+| `LOCAL_DELEGATE_QUEUE_MAX_WAIT_S` | `900` | Maximum seconds a call waiting for the turn or a slot endures **without the queue advancing** (a slow queue that does advance cuts no one): on passing it, the call fails at once with “queue saturated” (`error: "queue_saturated"`). `0` disables it |
+| `LOCAL_DELEGATE_SLOW_THRESHOLD` | `0.5` | A call is “slow” (`slow` in the log, “slow ×0.37” in the dashboard) if it generates at less than this fraction of its model's normal speed |
+| `LOCAL_DELEGATE_AFFINITY_MARGIN_S` | `5` | Affinity: an already loaded model is used only if at least this many seconds of TTL remain |
+| `LOCAL_DELEGATE_BACKEND_PARAMS` | *(empty)* | Point override, key by key, of the per-role parameters in `backend-params.json` (sampling and reasoning): `role.key=value;…`, e.g. `code.top_k=20`. Needs a daemon restart; the file does not |
 
-Los **parámetros por rol** que viajan en cada petición al backend (`top_k`, `temperature`,
-`enable_thinking` con su presupuesto…) se guardan en `backend-params.json` y se editan con
-`local-delegate backend-params show|set|unset|reset`; la lista cerrada de claves, la precedencia y
-el razonamiento están en la [wiki](docs/wiki/Configuration.md#parámetros-del-backend-por-rol).
+The **per-role parameters** that travel in each request to the backend (`top_k`, `temperature`,
+`enable_thinking` with its budget…) are stored in `backend-params.json` and edited with
+`local-delegate backend-params show|set|unset|reset`; the closed list of keys, the precedence, and
+the reasoning are in the [wiki](docs/wiki/Configuration.en.md#backend-parameters-by-role).
 
-## La métrica de ahorro
+## The savings metric
 
-El MCP registra cada llamada en un log rotado por mes y sirve un **dashboard** en
-`http://127.0.0.1:9393`, con selector de rango y visibilidad de delegaciones en curso.
-El *contexto conservado* = la entrada leída server-side (llamadas con `source=path` que salieron
-bien) menos lo que la tool te devolvió, contada **una vez por delegación** aunque el MCP la trocee.
-Se mide en caracteres y se pasa a **tokens de Claude** con una tabla de densidad medida por familia
-de tokenizador y tipo de contenido (prosa, código, log, datos estructurados, diff): un `.md` no
-cuenta lo mismo que un `.json`, y Haiku 4.5 no cuenta como Opus 5.5. Las imágenes salen de esa
-cifra —sin sus dimensiones no hay forma de saber cuántos tokens le costarían a Claude— y se enseñan
-aparte. Enfrente, el *coste local* = los tokens que consumió de verdad tu GPU **sumando todas** las
-llamadas: una delegación troceada repite el prompt de sistema en cada trozo, y esa diferencia es lo
-que costó trocear. Ahí se usa el token real que reporta el backend; `chars ÷ 4` es solo el respaldo
-del modelo **local** cuando no lo da. Detalle en la [wiki](./docs/wiki/Savings-and-metrics.md).
+The MCP logs each call in a monthly-rotated log and serves a **dashboard** at
+`http://127.0.0.1:9393`, with a range selector and visibility of delegations in progress.
+The *context preserved* = the input read server-side (calls with `source=path` that succeeded) minus
+what the tool returned to you, counted **once per delegation** even if the MCP chunks it.
+It is measured in characters and converted to **Claude tokens** with a density table measured per
+tokenizer family and content type (prose, code, log, structured data, diff): a `.md` does not count
+the same as a `.json`, and Haiku 4.5 does not count like Opus 5.5. Images are left out of that
+figure —without their dimensions there is no way to know how many tokens they would cost Claude— and
+are shown separately. Against it, the *local cost* = the tokens your GPU actually consumed, **summing
+all** calls: a chunked delegation repeats the system prompt in each chunk, and that difference is
+what chunking cost. There the real token count reported by the backend is used; `chars ÷ 4` is only
+the fallback for the **local** model when it does not report one. Details in the
+[wiki](./docs/wiki/Savings-and-metrics.en.md).
 
-El panel enseña además un **equivalente estimado a precio de API**: lo que costaría ese mismo
-contexto leído por Claude a precio de lista, entre una cota baja y una estimación que cuenta las
-peticiones en las que ese contenido se habría vuelto a leer de la caché. **No es dinero que hayas
-ahorrado**: tu suscripción es de tarifa plana. Es una estimación con supuestos a la vista (con qué
-modelo se atribuye cada delegación, cuántas peticiones siguieron, qué densidad se usó) y no
-descuenta las relecturas del mismo fichero. Junto a ella, un bloque de **cuota** que sale «sin
-calibrar» hasta que hay al menos tres medidas del statusline de ventanas distintas, y nunca enseña
-un porcentaje sin esa calibración. Para atribuir el histórico y alimentar esos dos bloques, lanza
-de vez en cuando `local-delegate recompute-cost` (lee tus transcripts en local y escribe solo
-agregados; desde la 0.50.0, si no puede leer uno de sus ficheros se para sin reescribirlo);
-`doctor` avisa si hay delegaciones a punto de quedarse sin transcript.
+The dashboard also shows an **estimated API-price equivalent**: what that same context read by
+Claude would cost at list price, between a low bound and an estimate that counts the requests in
+which that content would have been re-read from the cache. **It is not money you saved**: your
+subscription is flat-rate. It is an estimate with its assumptions in view (with which model each
+delegation is attributed, how many requests followed, which density was used) and it does not
+deduct re-reads of the same file. Next to it, a **quota** block that reads “uncalibrated” until
+there are at least three measurements from statusline windows of different kinds, and never shows a
+percentage without that calibration. To attribute the history and feed those two blocks, run
+`local-delegate recompute-cost` from time to time (it reads your transcripts locally and writes only
+aggregates; since 0.50.0, if it cannot read one of its files it stops without rewriting it);
+`doctor` warns if there are delegations about to run out of transcript.
 
-Las **pruebas no cuentan**: las delegaciones del cliente `mcp` de los scripts, las de bancos y
-las que caen en una **ventana de prueba** se apartan del panel y de `local_status`. Antes de probar
-en vivo contra el MCP o el daemon, marca el intervalo y guarda el id que imprime:
+**Tests do not count**: delegations from the `mcp` client of scripts, those from benchmarks and
+those falling in a **test window** are set aside from the dashboard and from `local_status`. Before
+testing live against the MCP or the daemon, mark the interval and keep the id it prints:
 
 ```bash
-local-delegate test-window start --label "prueba del lunes"   # imprime el id
+local-delegate test-window start --label "Monday test"   # prints the id
 local-delegate test-window stop <id>
-local-delegate test-window list                               # ventanas y filas en cada una
+local-delegate test-window list                          # windows and rows in each
 ```
 
-El botón **Pruebas** de la barra del panel las vuelve a enseñar; su ⓘ dice cuántas quedaron fuera.
+The dashboard bar's **Tests** button shows them again; its ⓘ says how many were left out.
 
-**Por proyecto**: cada fila del log guarda desde qué proyecto de Claude Code se pidió la delegación
-(`caller_project`, un hash con la sal local de `LOG_DIR/project-salt`, nunca el nombre ni la ruta),
-y cada evento de la telemetría de hooks, `project`. El panel enseña la tarjeta **Por proyecto**
-(delegaciones y ahorro de cada repo, de mayor a menor) y, en la barra de filtros, un selector de
-**proyecto** que filtra todo el panel; por defecto lo enseña todo. El nombre legible sale de un mapa
-local aparte, `LOG_DIR/project-names.json` (hash → la última carpeta de la ruta real del proyecto,
-como `webshop`, con la carpeta padre si dos coinciden y la ruta completa al pasar el ratón), que se
-escribe al calcular el hash y nunca sale de la máquina; las filas de antes de existir el mapa se
-nombran solas la primera vez que abres el panel, desde las carpetas de `~/.claude/projects`. Un hash sin nombre sale como «Proyecto sin nombre» y las filas sin proyecto,
-como «Sin proyecto». La tarjeta «Quién delegó» separa hilo principal, subagentes y mod. Quien tenga
-el log **y** `project-salt` puede confirmar un nombre de proyecto por fuerza bruta: no compartas ese
-fichero (ni `project-names.json`) junto a un log. Detalle en
-[Savings & metrics](docs/wiki/Savings-and-metrics.md#por-proyecto) y en
-[Configuration](docs/wiki/Configuration.md#proyecto-de-cada-fila-project-salt-project-namesjson-y-self-projectsjson).
+**By project**: each log row stores from which Claude Code project the delegation was requested
+(`caller_project`, a hash with the local salt `LOG_DIR/project-salt`, never the name or the path),
+and each hook-telemetry event, `project`. The dashboard shows the **By project** card (delegations
+and savings of each repo, largest first) and, in the filter bar, a **project** selector that
+filters the whole dashboard; by default it shows everything. The readable name comes from a separate
+local map, `LOG_DIR/project-names.json` (hash → the last folder of the project's real path, such as
+`webshop`, with the parent folder if two coincide and the full path on hover), which is written
+when the hash is computed and never leaves the machine; rows from before the map existed name
+themselves the first time you open the dashboard, from the folders of `~/.claude/projects`. A hash
+without a name shows as “Unnamed project” and rows without a project, as “No project”. The “Who
+delegated” card separates main thread, subagents and mod. Whoever has the log **and** `project-salt`
+can confirm a project name by brute force: do not share that file (nor `project-names.json`) together
+with a log. Details in
+[Savings & metrics](docs/wiki/Savings-and-metrics.en.md#by-project) and in
+[Configuration](docs/wiki/Configuration.en.md#project-per-row-project-salt-project-namesjson-and-self-projectsjson).
 
-El panel sale en español o en inglés según el idioma de tu navegador, y el selector `ES`/`EN` de su
-cabecera lo cambia (se recuerda en ese navegador). Ver
-[Savings & metrics](docs/wiki/Savings-and-metrics.md#idioma).
+The dashboard comes out in Spanish or English depending on your browser's language, and the `ES`/`EN`
+selector in its header changes it (remembered in that browser). See
+[Savings & metrics](docs/wiki/Savings-and-metrics.en.md#language).
 
-Los rangos, los días del gráfico y las horas de la tabla usan **tu zona horaria** (el log se
-escribe en UTC, que es un instante sin ambigüedad; la conversión es de presentación). El
-dashboard también separa **dónde corrió el cómputo**: `local` si el backend escucha en loopback,
-`remote` si la inferencia se fue a otra máquina —por ejemplo esta Mac usando la GPU de la PC—.
-Los eventos anteriores a la v0.11.0 no traen el campo y aparecen como `n/d`.
+The ranges, the chart days and the table hours use **your time zone** (the log is written in UTC,
+which is an unambiguous instant; the conversion is presentation). The dashboard also separates
+**where the compute ran**: `local` if the backend listens on loopback, `remote` if the inference
+went to another machine —for example this Mac using the PC's GPU—. Events from before v0.11.0 do
+not carry the field and show as `n/a`.
 
-## Alcance / no-objetivos
+## Scope / non-goals
 
-`local-delegate` es deliberadamente **texto/imagen→texto**: arma el prompt (o el payload
-multimodal), hace POST a `/chat/completions` y devuelve solo texto. Cosas que **no** hace
-a propósito:
+`local-delegate` is deliberately **text/image→text**: it assembles the prompt (or the multimodal
+payload), POSTs to `/chat/completions` and returns only text. Things it does **not** do on purpose:
 
-- **Tool-calling local.** Los modelos locales no invocan herramientas ni ejecutan código;
-  eso lo sigue haciendo Claude. Añadirlo convertiría este paquete en un orquestador
-  paralelo, que no es el objetivo.
-- **Generación o edición de imágenes.** `local_describe_image` es solo imagen→texto
-  (describir, leer texto visible, responder una pregunta puntual); nada de generar ni
-  editar imágenes.
-- **Audio.** Para transcripción usa el companion
-  [`whisper-transcribe-mcp`](https://github.com/ZahiriNatZuke/whisper-transcribe-mcp) en
-  vez de intentar meter audio aquí.
-- **Sustituir la suscripción.** El objetivo es conservar cuota delegando pasos mecánicos
-  acotados, no enrutar todo el trabajo a modelos locales.
+- **Local tool-calling.** Local models do not invoke tools or execute code; Claude still does that.
+  Adding it would turn this package into a parallel orchestrator, which is not the goal.
+- **Image generation or editing.** `local_describe_image` is only image→text (describe, read visible
+  text, answer a specific question); nothing about generating or editing images.
+- **Audio.** For transcription, use the companion
+  [`whisper-transcribe-mcp`](https://github.com/ZahiriNatZuke/whisper-transcribe-mcp)
+  instead of trying to fit audio in here.
+- **Replacing the subscription.** The goal is to preserve quota by delegating bounded mechanical
+  steps, not to route all the work to local models.
 
-## Integración con el cliente: hooks, skill y memoria
+## Client integration: hooks, skill and memory
 
-`local-delegate install` deja lista la integración completa en tu HOME:
+`local-delegate install` leaves the complete integration ready in your HOME:
 
-| Componente | Dónde | Qué hace |
+| Component | Where | What it does |
 |---|---|---|
-| Entrada MCP | config de Claude Code / `~/.codex/config.toml` / `~/.config/opencode/opencode.json[c]` | registra el servidor (stdio con `uvx` o HTTP contra el daemon) |
-| Hooks | plugin de Claude Code `local-delegate@local-delegate` (o `~/.claude/hooks/local-delegate/` + `settings.json`) | sugieren delegar; los de lectura además pueden **rechazar** una lectura completa de documentación, si se enciende; uno anota qué agente pidió cada delegación |
-| Hooks de Codex | `~/.codex/hooks.json`, junto a los tuyos | dos hooks consultivos (`UserPromptSubmit` y `SubagentStart`), uno que resume las lecturas grandes de prosa por shell y frena la escritura sobre lo leído solo resumido (`PreToolUse` sobre Bash, `apply_patch` y lecturas MCP) y uno que anota la sesión de cada delegación (`PreToolUse` sobre las tools de `local-delegate`), que Codex ejecuta solo cuando los apruebas en `/hooks` |
-| Skill | `~/.claude/skills/local-delegation/` y `~/.config/opencode/skill/local-delegation/` | regla de oro y catálogo de tools |
-| Memoria | bloque gestionado en `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` y `~/.config/opencode/AGENTS.md` | la regla en una nota corta siempre cargada |
+| MCP entry | Claude Code config / `~/.codex/config.toml` / `~/.config/opencode/opencode.json[c]` | registers the server (stdio with `uvx` or HTTP against the daemon) |
+| Hooks | Claude Code plugin `local-delegate@local-delegate` (or `~/.claude/hooks/local-delegate/` + `settings.json`) | suggest delegating; the read ones can also **reject** a full read of documentation, if turned on; one records which agent requested each delegation |
+| Codex hooks | `~/.codex/hooks.json`, next to yours | two advisory hooks (`UserPromptSubmit` and `SubagentStart`), one that summarizes large prose reads through the shell and stops writing over what was only read summarized (`PreToolUse` on Bash, `apply_patch` and MCP reads) and one that records the session of each delegation (`PreToolUse` on the `local-delegate` tools), which Codex runs only when you approve them in `/hooks` |
+| Skill | `~/.claude/skills/local-delegation/` and `~/.config/opencode/skill/local-delegation/` | golden rule and tool catalog |
+| Memory | managed block in `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.config/opencode/AGENTS.md` | the rule in a short, always-loaded note |
 
-Por defecto se configuran **solo los clientes que tengas instalados**; se elige a mano con
-`--clients claude|codex|opencode`. Los **hooks** son de Claude Code y, desde la 0.53.0, también
-de Codex: cuatro en `~/.codex/hooks.json` (dos consultivos, uno que resume las lecturas grandes de
-prosa por shell y frena la escritura sobre lo leído solo resumido, y uno que anota de qué sesión
-viene cada delegación), que no tocan ni mueven los tuyos y que no corren hasta que los apruebas en
-`/hooks`. Ver
-[Hooks de Codex](docs/wiki/Integration-install.md#hooks-de-codex). opencode extiende con
-plugins en TypeScript, que es otra superficie, y Claude Desktop no tiene hooks en absoluto. El
-plugin de Claude Code **no sirve en Codex**: Codex 0.169 rechaza su `hooks/hooks.json` entero (por
-el `modules` del mod) con solo un aviso al arrancar. Si lo importaste a mano, `local-delegate
-doctor` lo dice y da `codex plugin remove local-delegate@<marketplace>`, que deja intacta la entrada
-MCP. Cada pieza se puede excluir (`--no-hooks`, `--no-skill`, `--no-memory`, `--no-mcp`).
+By default **only the clients you have installed** are configured; you choose by hand with
+`--clients claude|codex|opencode`. The **hooks** are Claude Code's and, since 0.53.0, Codex's too:
+four in `~/.codex/hooks.json` (two advisory, one that summarizes large prose reads through the shell
+and stops writing over what was only read summarized, and one that records which session each
+delegation comes from), which neither touch nor move yours and which do not run until you approve
+them in `/hooks`. See
+[Codex hooks](docs/wiki/Integration-install.en.md#codex-hooks). opencode extends with
+TypeScript plugins, which is another surface, and Claude Desktop has no hooks at all. The Claude
+Code plugin **does not work in Codex**: Codex 0.169 rejects its whole `hooks/hooks.json` (because of
+the mod's `modules`) with only a warning at startup. If you imported it by hand, `local-delegate
+doctor` says so and gives `codex plugin remove local-delegate@<marketplace>`, which leaves the MCP
+entry intact. Each piece can be excluded (`--no-hooks`, `--no-skill`, `--no-memory`, `--no-mcp`).
 
-Todo sale en **español o en inglés**. `install` y `update` guardan el idioma de la sesión en
-que corren (`LOCAL_DELEGATE_LANG=es|en`, o el del sistema) en `language.json`, para que el
-daemon y los hooks lo usen también, y escriben la skill, el bloque de memoria y el catálogo de
-los subagentes en ese idioma. Precedencia y cómo volver a seguir al sistema:
-[Idioma](./docs/wiki/Language.md).
+Everything comes out in **Spanish or English**. `install` and `update` save the language of the
+session they run in (`LOCAL_DELEGATE_LANG=es|en`, or the system's) in `language.json`, so the daemon
+and the hooks use it too, and they write the skill, the memory block and the subagents' catalog in
+that language. Precedence and how to go back to following the system:
+[Language](./docs/wiki/Language.en.md).
 
-Actúan solos tres hooks: `UserPromptSubmit` (intenciones mecánicas), `SubagentStart` (le recuerda
-a cada subagente cargar las tools `local_*` y leer por rangos) y `record_call.py`
-(`PreToolUse` sobre las tools de local-delegate), que no avisa ni bloquea: anota qué agente pidió
-cada delegación y con qué esfuerzo, para atribuir el coste equivalente a su modelo. Los dos de
-lectura —`PreToolUse`/`Read` y `PreToolUse`/`Bash|PowerShell`— quedan apagados salvo
-`--enable-read-hook`, que los enciende juntos (`--disable-read-hook` o `uninstall` los apagan). Van juntos
-porque son una regla sola sobre dos caminos: cerrar la tool `Read` y dejar `cat informe.md`
-abierto no cambia la conducta, la muda de sitio. Con una imagen grande que acepta
-`local_describe_image` (`.png`, `.jpg`, `.gif`, `.webp`) el aviso recomienda esa tool con `path`,
-no una lectura por rangos; `.svg`, `.bmp`, `.ico`, las imágenes pequeñas, los `.pdf` y los
-`.ipynb` pasan en silencio.
+Three hooks act on their own: `UserPromptSubmit` (mechanical intents), `SubagentStart` (reminds each
+subagent to load the `local_*` tools and read by ranges) and `record_call.py` (`PreToolUse` on the
+local-delegate tools), which neither warns nor blocks: it records which agent requested each
+delegation and with what effort, to attribute the equivalent cost to its model. The two read
+ones —`PreToolUse`/`Read` and `PreToolUse`/`Bash|PowerShell`— stay off unless
+`--enable-read-hook`, which turns them on together (`--disable-read-hook` or `uninstall` turn them
+off). They go together because they are a single rule over two paths: closing the `Read` tool and
+leaving `cat report.md` open does not change the behavior, it moves it elsewhere. With a large
+image that `local_describe_image` accepts (`.png`, `.jpg`, `.gif`, `.webp`) the notice recommends
+that tool with `path`, not a read by ranges; `.svg`, `.bmp`, `.ico`, small images, `.pdf` and
+`.ipynb` pass silently.
 
-Esos dos avisan; **rechazar** una lectura es otra cosa y viene aparte y apagada
-(`LD_HOOK_READ_BLOCK`). Solo alcanza a la lectura completa de un `.md` o un `.txt` grande, con
-el backend local respondiendo, y el mensaje del rechazo nombra la tool que sirve y la salida de
-emergencia: leer por franjas nunca se bloquea. El motivo de que exista es que está medido —cuatro
-veces— que sugerir no cambia la conducta.
-Ver [Instalación de la integración](./docs/wiki/Integration-install.md) y
+Those two warn; **rejecting** a read is something else and comes apart and off
+(`LD_HOOK_READ_BLOCK`). It only reaches the full read of a large `.md` or `.txt`, with the local
+backend answering, and the rejection message names the tool that serves and the emergency exit:
+reading by slices is never blocked. The reason it exists is that it is measured —four times— that
+suggesting does not change the behavior.
+See [Integration install](./docs/wiki/Integration-install.en.md) and
 [`docs/recipes/claude-code-hooks.md`](./docs/recipes/claude-code-hooks.md).
 
-### Plugin de Claude Code, comandos del mod y Claude Desktop
+### Claude Code plugin, mod commands and Claude Desktop
 
-Desde la 0.40, con Claude Code 2.1.292 o posterior instalado con `uv tool`, `install` entrega los
-hooks como un **plugin** (`local-delegate@local-delegate`) en vez de escribirlos en
-`settings.json`, y migra sola una instalación anterior conservando el bloqueo de lectura. Si no se
-cumplen las condiciones, sigue con `settings.json` y dice por qué; `--claude-delivery settings`
-vuelve atrás a mano y `update` lo respeta. El MCP **no** va dentro del plugin.
+Since 0.40, with Claude Code 2.1.292 or later installed with `uv tool`, `install` delivers the hooks
+as a **plugin** (`local-delegate@local-delegate`) instead of writing them to `settings.json`, and
+migrates an earlier installation on its own while preserving the read block. If the conditions are
+not met, it falls back to `settings.json` and says why; `--claude-delivery settings` goes back to
+that by hand and `update` respects it. The MCP **is not** inside the plugin.
 
-El plugin trae además un **mod**, que corre dentro de Claude Code sin gastar turnos del modelo:
+The plugin also carries a **mod**, which runs inside Claude Code without spending model turns:
 
-- `/local-summarize <ruta>`, `/local-commit` (propone el mensaje desde `git diff --cached`; solo
-  lo muestra) y `/local-lint <fichero|comando>` llaman a la tool local directamente.
-- Deja fijas `local_summarize`, `local_extract`, `local_lint_summary` y `local_commit_msg`, para
-  que el modelo no tenga que buscarlas con ToolSearch.
-- Pone sobre el prompt una banda con el estado de local-delegate en la sesión: en la terminal,
-  una barra de una fila con fondo y una etiqueta de estado (` ● LISTO `, ` ◐ DELEGANDO `,
-  ` ◔ CARGANDO `, ` ○ CAÍDO `), el modelo, la tool en curso con su trozo (`7/9`) y lo que lleva (`3 min 16 s`), las delegaciones y el ahorro de la
-  sesión y el modo de lectura (opción `status_style`: `bar` o `line`, una raya sobre una línea);
-  en Claude Desktop, una sola línea de texto en dos tonos, sin píldora ni enlace. Desde la 0.45.0,
-  con varias delegaciones a la vez nombra primero la que procesa el backend y, si todas esperan, la
-  más antigua con su espera (`en cola · 4 min 0 s`). Una delegación que espera a que llama-swap
-  cambie de modelo dice ` ◐ ESPERANDO BACKEND ` con el modelo que pidió, no el cargado. Se
-  refresca sola cada segundo mientras hay una delegación en curso. Desde la 0.50.0 un solo sondeo
-  lento no la pone en ` ○ CAÍDO `: como el panel, hace falta un segundo fallo seguido. Mientras
-  llama-swap arranca un modelo dice ` ◔ CARGANDO ` con ese modelo, aunque `/v1/models` no responda
-  a tiempo (#628): ` ○ CAÍDO ` queda para un backend que no responde. La cuota de Claude no va
-  aquí: es de la status line.
-- Desde la 0.41, el **mod de lectura** (encendido por defecto, opción `read_mod_enabled`) resume
-  con `local_summarize` la prosa grande que se lee entera y entrega el resumen como resultado de
-  la propia tool; con diálogo pregunta antes. Tras un resumen, escribir en ese fichero se rechaza
-  hasta leerlo de verdad. Mientras actúa, los hooks de lectura de la sesión se apartan. Para
-  decidir qué lee cada llamada le pregunta al daemon, sin arrancar procesos (la sobrecarga medida
-  por llamada `Bash` queda dentro del ruido). Sin valor guardado cuenta como encendido; si lo
-  apagaste en la 0.40.0, se vuelve a encender en el menú de configuración del plugin. Desde la
-  0.44.2 una lectura por rango pasa siempre literal en un subagente (sin gastar el margen del
-  80 % del hilo principal), en un fichero corto (200 líneas o menos y menos de 32 KB) y cuando el
-  rango empieza después de la última línea. Desde la 0.50.0 reutiliza el resumen de un fichero
-  cuyo texto no cambió (`summary_reused` en la telemetría, sin contar como ahorro nuevo), y los
-  hooks dejan pasar la lectura cuando la sesión no tiene el MCP. Desde la 0.51.0, si Claude Code
-  pasa el resumen a segundo plano, la lectura va literal en vez de entregar su aviso como resumen,
-  y la cabecera cuenta las líneas que el fichero tiene en ese momento.
-- Tras actualizar, abre una sesión nueva de Claude Code: los mods se cargan al empezar la sesión.
+- `/local-summarize <path>`, `/local-commit` (proposes the message from `git diff --cached`; only shows it) and `/local-lint <file|command>` call the local tool directly.
+- Pins `local_summarize`, `local_extract`, `local_lint_summary` and `local_commit_msg`, so the model does not have to look them up with ToolSearch.
+- Puts a band above the prompt with the state of local-delegate in the session: in the terminal, a one-row bar with a background and a state label (` ● READY `, ` ◐ DELEGATING `, ` ◔ LOADING `, ` ○ DOWN `), the model, the tool in progress with its slice (`7/9`) and how long it has taken (`3 min 16 s`), the delegations and the session's savings and the read mode (option `status_style`: `bar` or `line`, a dash over a line); in Claude Desktop, a single line of text in two tones, without pill or link. Since 0.45.0, with several delegations at once it names first the one processing the backend and, if all are waiting, the oldest with its wait (`in queue · 4 min 0 s`). A delegation waiting for llama-swap to switch models says ` ◐ WAITING BACKEND ` with the model it asked for, not the one loaded. It refreshes itself every second while a delegation is in progress. Since 0.50.0 a single slow poll does not put it in ` ○ DOWN `: like the dashboard, it takes a second consecutive failure. While llama-swap starts a model it says ` ◔ LOADING ` with that model, even if `/v1/models` does not answer in time (#628): ` ○ DOWN ` is left for a backend that does not respond. Claude quota is not here: it belongs to the status line.
+- Since 0.41, the **read mod** (on by default, option `read_mod_enabled`) summarizes with `local_summarize` the large prose read in full and delivers the summary as the result of the tool itself; with a dialog it asks first. After a summary, writing to that file is rejected until it is actually read. While it acts, the session's read hooks are set aside. To decide what each call reads it asks the daemon, without starting processes (the measured per-`Bash`-call overhead stays within the noise). A missing saved value counts as enabled; if you turned it off in 0.40.0, it turns back on in the plugin's configuration menu. Since 0.44.2 a range read always passes literally in a subagent (without spending the main thread's 80 % margin), in a short file (200 lines or fewer and less than 32 KB) and when the range starts after the last line. Since 0.50.0 it reuses the summary of a file whose text did not change (`summary_reused` in telemetry, not counted as new savings), and the hooks let the read pass when the session does not have the MCP. Since 0.51.0, if Claude Code sends the summary to the background, the read goes literally instead of delivering its notice as the summary, and the header counts the lines the file has at that moment.
+- After updating, open a new Claude Code session: the mods load when the session starts.
 
-En Windows, `install --desktop` añade el chat de **Claude Desktop**: escribe una entrada que lanza
-`local-delegate desktop-bridge`, un puente stdio hacia el daemon que lee el token él mismo, porque
-Desktop no pasa su entorno a los MCP. Para bajar a la 0.39, `uninstall` antes. Todo el detalle en
-[Entrega por plugin de Claude Code](./docs/wiki/Claude-plugin.md).
+On Windows, `install --desktop` adds the **Claude Desktop** chat: it writes an entry that launches `local-delegate desktop-bridge`, an stdio bridge to the daemon that reads the token itself, because Desktop does not pass its environment to the MCP. To go down to 0.39, `uninstall` first. Full details in [Claude Code plugin delivery](./docs/wiki/Claude-plugin.en.md).
 
-### El mod en Codex
+### The mod in Codex
 
-Codex no carga el mod ni tiene con qué: no hay comandos de usuario sin modelo (solo `!comando`, que
-corre un comando local) ni una barra en la que pintar algo propio (`/statusline` elige campos fijos
-de Codex). Lo que sí tiene es una forma de que el modelo vea las tools sin buscarlas:
-`install --clients codex --codex-direct-tools` pone `omit_tools_from = ["deferred"]` en la entrada
-MCP. Entran las once tools a la vez (Codex no deja elegir una a una), unos 15,8 KB más por turno,
-así que va apagado por defecto; `update` conserva lo que elijas. La tabla completa, con la
-evidencia de cada fila y las pruebas en vivo pendientes:
-[Codex: qué tiene y qué no del mod](./docs/wiki/Codex-capabilities.md).
+Codex does not load the mod and has nothing equivalent: there are no user commands without a model (only `!command`, which runs a local command) and no bar to paint your own thing in (`/statusline` picks Codex's fixed fields). What it does have is a way for the model to see the tools without searching for them:
+`install --clients codex --codex-direct-tools` sets `omit_tools_from = ["deferred"]` in the MCP entry. All eleven tools come in at once (Codex does not let you pick them one by one), about 15.8 KB more per turn, so it is off by default; `update` keeps what you choose. The full table, with the evidence for each row and the pending live tests:
+[Codex: what it has and what it does not have from the mod](./docs/wiki/Codex-capabilities.en.md).
 
-## Groups de llama-swap (opcional)
+## llama-swap groups (optional)
 
-Con `pip install "local-delegate-mcp[llamaswap]"` quedan disponibles los CLIs para gestionar
-**groups** de llama-swap (un pool que se turna y, solo si lo pides, un modelo que se queda
-cargado) con guardrail de VRAM **y RAM de sistema** incorporado (`--ram-gb` es opcional: `llama-server`
-mapea el GGUF también en RAM aunque el cómputo sea 100% GPU, así que un catálogo que cabe en
-VRAM puede igual agotar la RAM en máquinas con menos de 32 GB):
+With `pip install "local-delegate-mcp[llamaswap]"`, the CLIs to manage llama-swap **groups** (a pool that rotates and, only if you ask, a model that stays loaded) are available, with a built-in VRAM guardrail **and system RAM** (`--ram-gb` is optional: `llama-server` also maps the GGUF in RAM even when the compute is 100 % GPU, so a catalog that fits in VRAM can still exhaust RAM on machines with less than 32 GB):
 
 ```bash
 local-delegate check-llamaswap --config config.yaml --vram-gb 16 --ram-gb 32
 local-delegate init-llamaswap --config config.yaml --swap gemma3-4b,gemma4-26b-a4b,qwen36-35b-a3b --vram-gb 16 --ram-gb 32
-local-delegate llamaswap residency            # qué se queda cargado y con qué TTL; no escribe
-local-delegate llamaswap residency --none --ttl gemma3-4b=120   # volver a «ningún residente»
+local-delegate llamaswap residency            # what stays loaded and with what TTL; does not write
+local-delegate llamaswap residency --none --ttl gemma3-4b=120   # back to “no resident”
 ```
 
-**Lo recomendado es ningún residente**: con el turno del daemon, los modelos que chocan se
-reparten el backend sin pelearse, y un modelo ya cargado se aprovecha cuando hay una celda
-aprobada para esa tool (ver [Tools](./docs/wiki/Tools.md)). La **residencia es opt-in**:
-`init-llamaswap --resident ID` o `llamaswap residency --pin ID` dejan ese modelo en un grupo
-`persistent` con `ttl: 0`, y **retiene su VRAM de forma permanente** (`--pin` pide la VRAM medida de
-cada modelo con `--vram-model ID=GiB` y se niega si no cabe junto al peor caso del resto). `--ttl-resident` vale 0 por defecto: con `persistent` y un TTL
-mayor que 0 el modelo se descarga igual y no hay residencia de verdad.
+**The recommended option is no resident**: with the daemon's rotation, colliding models share the backend without fighting each other, and an already loaded model is used when there is an approved cell for that tool (see [Tools](./docs/wiki/Tools.en.md)). Residency is opt-in:
+`init-llamaswap --resident ID` or `llamaswap residency --pin ID` leave that model in a `persistent` group with `ttl: 0`, and **hold its VRAM permanently** (`--pin` asks for each model's measured VRAM with `--vram-model ID=GiB` and refuses if it does not fit together with the worst case of the rest). `--ttl-resident` defaults to 0: with `persistent` and a TTL above 0 the model unloads all the same and there is no real residency.
 
-El paquete **nunca** toca tu `config.yaml` por su cuenta — estos comandos solo corren si vos
-los invocás. `init-llamaswap` corre el/los guardrail(es) antes de escribir (no escribe nada si
-no cabe en VRAM o, si pasaste `--ram-gb`, en RAM) y nunca sobreescribe sin `--force` (dejando
-una copia `<config>.<AAAAMMDD-HHMMSS>.bak`). `llamaswap residency` edita solo las líneas que
-cambian, deja la misma copia con fecha, no escribe con delegaciones en curso (salvo `--now`) y
-dice qué hizo llama-swap con la recarga. Detalle completo, semántica de `groups` verificada contra el código de llama-swap, y
-ritual de aplicación en [`docs/recipes/llama-swap-groups.md`](./docs/recipes/llama-swap-groups.md).
+The package **never** touches your `config.yaml` on its own — these commands only run if you invoke them. `init-llamaswap` runs the guardrail(s) before writing (writes nothing if it does not fit in VRAM or, if you passed `--ram-gb`, in RAM) and never overwrites without `--force` (leaving a copy `<config>.<YYYYMMDD-HHMMSS>.bak`). `llamaswap residency` edits only the lines that change, leaves the same dated copy, does not write with delegations in progress (except with `--now`) and says what llama-swap did with the reload. Full detail, semantics of `groups` verified against llama-swap's code, and the application ritual in [`docs/recipes/llama-swap-groups.md`](./docs/recipes/llama-swap-groups.md).
 
-## Enlaces
+## Links
 
-- [Wiki](./docs/wiki/Home.md) · [Recipes](./docs/recipes)
+- [Wiki](./docs/wiki/Home.en.md) · [Recipes](./docs/recipes)
 - [CONTRIBUTING](./CONTRIBUTING.md) · [CODE OF CONDUCT](./CODE_OF_CONDUCT.md) · [CHANGELOG](./CHANGELOG.md)
-- [Licencia MIT](./LICENSE)
+- [MIT License](./LICENSE)
