@@ -296,3 +296,9 @@ queda el arreglo de robustez del commit 98af293a: un rol que apunta a un alias d
   3/11 de Qwen); el laboratorio de T78 no repite `code` salvo que Yohan lo pida.
 - **Turno común:** el tope de 30 s es de espera añadida, no de ventana (elección de Yohan, «Tope real de
   espera»); cerrado en T92 (H5 de `review-bloque-producto.md`).
+
+## Quién juzga la hoja ciega de commits (T78, REQ-093)
+
+**Decidido 2026-11-30 (Yohan): «un agente ciego».** La preferencia a ciegas de `benchmarks/commits-2026-11/` la
+da un agente sin acceso a la carpeta de la clave, que solo lee una copia de la hoja; las invenciones las cuenta
+el programa. El umbral de `criteria.md` no cambia.

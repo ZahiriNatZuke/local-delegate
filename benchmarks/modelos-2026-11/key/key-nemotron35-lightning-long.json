@@ -1,0 +1,52 @@
+{
+ "candidate": "nemotron35-lightning-long",
+ "control": "gemma4-26b-a4b",
+ "seed": 1,
+ "pairs": {
+  "1": {
+   "case": "lint-9k",
+   "run": 1,
+   "A": "gemma4-26b-a4b"
+  },
+  "2": {
+   "case": "lint-9k",
+   "run": 2,
+   "A": "nemotron35-lightning-long"
+  },
+  "3": {
+   "case": "lint-9k",
+   "run": 3,
+   "A": "nemotron35-lightning-long"
+  },
+  "4": {
+   "case": "resumen-changelog-7k",
+   "run": 1,
+   "A": "gemma4-26b-a4b"
+  },
+  "5": {
+   "case": "resumen-changelog-7k",
+   "run": 2,
+   "A": "gemma4-26b-a4b"
+  },
+  "6": {
+   "case": "resumen-changelog-7k",
+   "run": 3,
+   "A": "nemotron35-lightning-long"
+  },
+  "7": {
+   "case": "resumen-md-10k",
+   "run": 1,
+   "A": "nemotron35-lightning-long"
+  },
+  "8": {
+   "case": "resumen-md-10k",
+   "run": 2,
+   "A": "gemma4-26b-a4b"
+  },
+  "9": {
+   "case": "resumen-md-10k",
+   "run": 3,
+   "A": "nemotron35-lightning-long"
+  }
+ }
+}

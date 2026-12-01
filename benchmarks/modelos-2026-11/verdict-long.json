@@ -1,0 +1,78 @@
+{
+ "role": "long",
+ "control": "gemma4-26b-a4b",
+ "outcome": "gana qwen38-27b-long",
+ "candidates": [
+  {
+   "role": "long",
+   "candidate": "qwen38-27b-long",
+   "control": "gemma4-26b-a4b",
+   "wins": true,
+   "edge": {
+    "a_quality": false,
+    "b_blind": true,
+    "c_light": false
+   },
+   "latency_ratio": 1.128,
+   "blind": {
+    "wins": 7,
+    "lost": 1,
+    "ties": 1
+   },
+   "stats": {
+    "label": "qwen38-27b-long",
+    "calls": 13,
+    "errors": 0,
+    "ceiling_calls": 1,
+    "ceiling_failed": 0,
+    "auto_calls": 3,
+    "qa": 1.0,
+    "forbidden": 0,
+    "english": 0,
+    "median_latency_ms": 7733
+   },
+   "resources": {
+    "vram_peak_gb": 13.14,
+    "host_ram_peak_gb": 2.97
+   },
+   "reasons": []
+  },
+  {
+   "role": "long",
+   "candidate": "nemotron35-lightning-long",
+   "control": "gemma4-26b-a4b",
+   "wins": false,
+   "edge": {
+    "a_quality": false,
+    "b_blind": false,
+    "c_light": false
+   },
+   "latency_ratio": 0.991,
+   "blind": {
+    "wins": 3,
+    "lost": 6,
+    "ties": 0
+   },
+   "stats": {
+    "label": "nemotron35-lightning-long",
+    "calls": 13,
+    "errors": 0,
+    "ceiling_calls": 1,
+    "ceiling_failed": 0,
+    "auto_calls": 3,
+    "qa": 1.0,
+    "forbidden": 0,
+    "english": 0,
+    "median_latency_ms": 6799
+   },
+   "resources": {
+    "vram_peak_gb": 9.91,
+    "host_ram_peak_gb": 2.35
+   },
+   "reasons": [
+    "Block: pierde más pares a ciegas de los que gana",
+    "Ventaja: ni +0,05 de qa, ni ventaja a ciegas, ni claramente más ligero (empate: se queda el control)"
+   ]
+  }
+ ]
+}
