@@ -1,0 +1,57 @@
+{
+ "model": "gemma4-26b-a4b (qwen38-27b-long no descargado en lab)",
+ "note": "copias filtradas a los tipos de linea que reconoce el detector (ver issue de deteccion); sin puntuacion de calidad",
+ "transcripts": [
+  {
+   "name": "s1",
+   "raw_chars": 93605,
+   "kind": "claude",
+   "digest_chars": 1982,
+   "ratio": 0.0212,
+   "stat_turns": 7,
+   "stat_tool_calls": 4,
+   "stat_errors": 1,
+   "stat_edited": 0,
+   "stat_skipped_lines": 1,
+   "score": null,
+   "raw_summary_chars": 1044,
+   "raw_seconds": 46.94,
+   "digest_summary_chars": 843,
+   "digest_seconds": 4.51
+  },
+  {
+   "name": "s2",
+   "raw_chars": 391748,
+   "kind": "claude",
+   "digest_chars": 3861,
+   "ratio": 0.0099,
+   "stat_turns": 37,
+   "stat_tool_calls": 25,
+   "stat_errors": 1,
+   "stat_edited": 2,
+   "stat_skipped_lines": 2,
+   "score": null,
+   "raw_summary_chars": 947,
+   "raw_seconds": 139.36,
+   "digest_summary_chars": 1035,
+   "digest_seconds": 6.08
+  },
+  {
+   "name": "s3",
+   "raw_chars": 532689,
+   "kind": "claude",
+   "digest_chars": 9902,
+   "ratio": 0.0186,
+   "stat_turns": 82,
+   "stat_tool_calls": 53,
+   "stat_errors": 2,
+   "stat_edited": 7,
+   "stat_skipped_lines": 0,
+   "score": null,
+   "raw_summary_chars": 1099,
+   "raw_seconds": 161.52,
+   "digest_summary_chars": 976,
+   "digest_seconds": 6.36
+  }
+ ]
+}

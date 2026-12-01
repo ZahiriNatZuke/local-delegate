@@ -51,6 +51,10 @@ PROMPT = (
     "You verify the output of a text tool against its input. Tool: {tool}. Request: {request}\n"
     "Decide whether the OUTPUT is faithful to the INPUT: no invented figures or names, no value "
     "that belongs to another field, no data for an empty source, respecting the word budget.\n"
+    "Check line by line: every name, figure and claim in the OUTPUT must appear in the INPUT. "
+    "If the INPUT is empty or has no content, a faithful OUTPUT states that there is nothing to "
+    "work on (or is empty); any invented content is unfaithful. If the request names a focus, "
+    "the OUTPUT may only cover what the INPUT says about that focus, without mixing other sections.\n"
     'Answer ONLY a JSON object: {{"faithful": true|false, "reason": "<one sentence>"}}.\n\n'
     "=== INPUT ===\n{source}\n=== OUTPUT ===\n{output}\n"
 )
