@@ -184,3 +184,23 @@ def test_t37_extract_does_not_cite_a_short_figure_or_a_count_field():
     assert citations.for_extract({"level": 3}, text) == {}
     # a figure of two digits or more is still cited
     assert citations.for_extract({"port": 9393}, "a\nport 9393\n")["port"]["line"] == 2
+
+
+FAKE_KEY = "sk-" + "FAKE" + "0123456789abcdef"
+SECRET_FILE = f'# settings\nAPI_TOKEN = "{FAKE_KEY}"\nDEBUG = 1\n'
+
+
+def test_t37_summary_block_hides_the_value_of_a_secret_and_keeps_the_line():
+    block = citations.summary_block("The module reads `API_TOKEN` at start.", SECRET_FILE)
+    assert "API_TOKEN" in block
+    assert FAKE_KEY not in block
+    assert "FAKE" not in block
+    assert "2" in block  # the line number stays
+
+
+def test_t37_extract_hides_a_secret_in_the_cited_line():
+    found = citations.for_extract({"token_name": "API_TOKEN"}, SECRET_FILE)
+    assert found["token_name"]["line"] == 2
+    assert FAKE_KEY not in found["token_name"]["text"]
+    shaped = citations.for_extract({"note": "see docs"}, f"see docs {FAKE_KEY} here\n")
+    assert FAKE_KEY not in shaped["note"]["text"]
