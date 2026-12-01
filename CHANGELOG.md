@@ -6,6 +6,23 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.57.1] - 2026-12-01
+
+Versión de parche: arreglo de la etiqueta de los modelos de respaldo en el panel y retirada de la
+demo animada (PR #757).
+
+### Corregido
+
+- **El panel ya no marca «sin rol» a los modelos de respaldo de un rol.** `/api/status` lleva ahora
+  `fallback` (los modelos de cada cadena de respaldo) y la sección «Backend» los etiqueta como
+  «respaldo de <rol>» (#756).
+
+### Eliminado
+
+- **Se quita la demo animada de la web y del README.** El GIF de 30 s (`docs/assets/demo.gif`) y
+  su grabador (`scripts/record_demo.py`) salen del repo; la web ya no copia el GIF al publicarse y
+  el README conserva la captura fija del panel.
+
 ## [0.57.0] - 2026-12-01
 
 Versión menor: el rol `long` cambia de modelo por defecto y llegan los backends de pago y propios,
@@ -5630,7 +5647,9 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.56.0...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.1...HEAD
+[0.57.1]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.0...v0.57.1
+[0.57.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.55.0...v0.56.0
 [0.55.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.53.0...v0.54.0

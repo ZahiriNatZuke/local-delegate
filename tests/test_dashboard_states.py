@@ -1210,6 +1210,7 @@ def _role_labels_html(tmp_path, lang: str) -> dict:
             "function catalogNames(",
             "function servesModel(",
             "function roleLabels(",
+            "function fallbackLabels(",
             "function roleLabelsHtml(",
         ],
         body,
@@ -1259,6 +1260,7 @@ def test_a_latest_tag_keeps_its_role(tmp_path):
             "function catalogNames(",
             "function servesModel(",
             "function roleLabels(",
+            "function fallbackLabels(",
             "function roleLabelsHtml(",
         ],
         body,
@@ -1281,6 +1283,7 @@ def test_without_the_catalog_no_row_says_none(tmp_path):
             "function catalogNames(",
             "function servesModel(",
             "function roleLabels(",
+            "function fallbackLabels(",
             "function roleLabelsHtml(",
         ],
         body,
@@ -1288,3 +1291,38 @@ def test_without_the_catalog_no_row_says_none(tmp_path):
         "es",
     )
     assert unknown == "" and empty == "", (unknown, empty)
+
+
+# --- #756: the fallback of a role is not «no role» ---------------------------------------------
+
+
+def test_a_fallback_model_is_labelled_as_such_not_as_none(tmp_path):
+    """Mutant: ignoring `status.fallback` (0.57.0) -> `qwen38-backup` says «sin rol»."""
+    status = {
+        "catalog": CATALOG,
+        "fallback": [{"role": "long", "label": "largo", "model": "qwen38-backup"}],
+    }
+    body = f"""
+    const state = {{status: {json.dumps(status)}}};
+    emit([roleLabelsHtml('qwen38-backup'), roleLabelsHtml('qwen35-2b'), roleLabelsHtml('gemma4-26b-a4b')]);
+    """
+    backup, none, main = _run(
+        tmp_path,
+        [
+            "function catalogNames(",
+            "function servesModel(",
+            "function roleLabels(",
+            "function fallbackLabels(",
+            "function roleLabelsHtml(",
+        ],
+        body,
+        _globals(),
+        "es",
+    )
+    assert ">respaldo de largo<" in backup and 'class="mrole fb"' in backup, backup
+    assert "none" not in backup and "sin rol" not in backup, backup
+    assert 'class="mrole none"' in none, none
+    # A model that is already the main one of its role gets no extra «backup» chip for it.
+    assert "respaldo" not in main, main
+    assert i18n.t_lang("en", "panel.role.fallback") != "panel.role.fallback"
+    assert i18n.t_lang("en", "panel.role.fallback_title") != "panel.role.fallback_title"

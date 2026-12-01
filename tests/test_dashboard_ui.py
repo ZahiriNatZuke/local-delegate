@@ -2189,7 +2189,7 @@ _LANG_STATE = """() => ({
   tests: document.getElementById('tests').getAttribute('aria-pressed'),
   kpi: [...document.querySelectorAll('#kpis .k-lbl-t')].map(e => e.textContent),
   pill: document.getElementById('backendPill').textContent,
-  roles: [...document.querySelectorAll('#modelsBody .mrole')].map(e => e.textContent),
+  roles: [...document.querySelectorAll('#modelsBody .mrole:not(.fb)')].map(e => e.textContent),
   cause: state.view && state.view.last ? state.view.last.cause : null,
 })"""
 

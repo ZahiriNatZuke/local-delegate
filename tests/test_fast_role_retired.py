@@ -237,3 +237,19 @@ def test_the_fast_variables_left_the_registry_and_config(reload_config):
     assert not set(config.DEPRECATED_ENV_VALUES) & set(RETIRED_VARIABLES)
     # Y la suite deja de aislarlas: ya no las lee nadie.
     assert not config.ENVIRONMENT_VARIABLES & set(RETIRED_VARIABLES)
+
+
+@backend_mock.mock
+def test_the_status_lists_the_models_of_the_fallback_chains(monkeypatch):
+    """#756: the panel needs the chain models to not call them «no role»."""
+    monkeypatch.setattr(config, "BASE_URL", "http://test-backend/v1")
+    backend_mock.get("http://test-backend/v1/models").mock(
+        return_value=httpx2.Response(200, json={"data": [], "object": "list"})
+    )
+    data = TestClient(metrics.app).get("/api/status").json()
+
+    expected = {(role, m) for role in chains.TEXT_ROLES for m in chains.resolve(role).models}
+    got = {(f["role"], f["model"]) for f in data["fallback"]}
+    assert got == expected and expected, got
+    assert (("long", config.MODEL_LONG_PREVIOUS)) in got
+    assert all(f["label"] and f["names"] for f in data["fallback"])

@@ -49,6 +49,7 @@ HEADERS = [
     "function catalogNames(",
     "function servesModel(",
     "function roleLabels(",
+    "function fallbackLabels(",
     "function roleLabelsHtml(",
 ]
 

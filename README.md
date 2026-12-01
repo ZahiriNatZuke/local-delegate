@@ -18,10 +18,6 @@ it does and why, on one page (es/en). Its source is in [`site/`](./site).
 
 ## Demo
 
-![30 s walkthrough of the local-delegate savings dashboard, with sample data](https://raw.githubusercontent.com/ZahiriNatZuke/local-delegate/main/docs/assets/demo.gif)
-
-*30 s walkthrough of the dashboard, recorded locally with `scripts/record_demo.py`. Everything shown is sample data generated for the demo.*
-
 <!-- Absolute URL to raw.githubusercontent.com so the image also renders on PyPI
      (relative links only resolve inside GitHub). -->
 <picture>
