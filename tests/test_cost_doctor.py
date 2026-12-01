@@ -12,7 +12,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from local_delegate import attribution, checks, recompute
+from local_delegate import attribution, checks, config, recompute
 
 TOOL = "local_summarize"
 
@@ -202,3 +202,25 @@ def test_doctor_does_not_read_transcripts(tmp_path, monkeypatch):
     assert any(p.name.startswith("usage-") for p in opened)
     assert r.status == checks.WARN
     assert reads_in_projects == []
+
+
+def test_legacy_log_without_month_does_not_break_the_pending_warning(tmp_path, monkeypatch):
+    """T37/T62: con `usage.jsonl` (mes `None`) junto a los mensuales, `doctor` avisa en vez de `unknown`.
+
+    `None < "AAAAMM"` lanzaba `TypeError` y la comprobación de coste salía `unknown` con el texto de
+    la excepción en vez del aviso de relleno pendiente."""
+    log_dir = tmp_path / "log"
+    _log(log_dir, 21)
+    legacy = log_dir / "usage.jsonl"
+    legacy.write_text(
+        json.dumps({"ts": _ts(40), "tool": TOOL, "source": "path", "path": "old.md", "ok": True})
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(config, "LOG_DIR", log_dir)
+    monkeypatch.setattr(config, "USAGE_LOG", legacy)
+    # Guarda: el log legado entra en la lista con mes `None`, o el test no prueba nada.
+    assert (legacy, None) in recompute._log_files(log_dir)
+    r = _probe(_home(tmp_path), log_dir)
+    assert r.status == checks.WARN
+    assert "recompute-cost" in r.detail

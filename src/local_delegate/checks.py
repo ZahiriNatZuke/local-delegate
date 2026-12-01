@@ -3099,7 +3099,8 @@ def _oldest_pending(log_dir: Path, *, now: datetime, period_days: int) -> tuple[
     threshold = timedelta(days=period_days) - _BACKFILL_MARGIN
     count, oldest = 0, timedelta(0)
     for path, month in recompute._log_files(log_dir):
-        if month < first_month:
+        # El log sin rotar (`usage.jsonl`, mes `None`) puede tener filas de cualquier fecha: se lee entero.
+        if month is not None and month < first_month:
             continue
         for row in cost.merge(recompute._read_log(path), log_dir=log_dir):
             if cost.segment(row, now=now, cleanup_days=period_days) != "pending":
