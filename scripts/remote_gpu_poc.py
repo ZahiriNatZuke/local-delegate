@@ -36,8 +36,27 @@ MAX_WARM_MEDIAN_S = 8.0
 MIN_TOKENS_PER_S = 20.0
 PROMPT = "Summarize in two sentences why measuring before renting hardware is sensible."
 
-# No proxy from the environment: the key must only reach the host it is bound to.
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+class _KeepKeyOnOrigin(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect but drops `Authorization` when it leaves the origin (scheme, host, port)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and _origin(new.full_url) != _origin(req.full_url):
+            for store in (new.headers, new.unredirected_hdrs):
+                for name in [n for n in store if n.lower() == "authorization"]:
+                    del store[name]
+        return new
+
+
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parts = urlsplit(url)
+    return (parts.scheme, (parts.hostname or "").lower(), parts.port)
+
+
+# No proxy from the environment and no key on a redirect to another origin: the key must only
+# reach the host it is bound to.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _KeepKeyOnOrigin)
 
 
 @dataclass

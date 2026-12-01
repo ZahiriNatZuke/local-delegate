@@ -151,3 +151,48 @@ def test_proxy_of_environment_is_ignored(serve, monkeypatch):
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
     monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
     assert probe.wait_ready(serve(), KEY, 5.0) is not None
+
+
+def test_a_redirect_to_another_host_does_not_carry_the_key():
+    seen: list[str | None] = []
+
+    class Target(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            seen.append(self.headers.get("Authorization"))
+            raw = b'{"ok": true}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    target = HTTPServer(("127.0.0.1", 0), Target)
+    port_b = target.server_address[1]
+
+    class Redirector(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            # `localhost` is a different host from `127.0.0.1` for the redirect check.
+            self.send_response(302)
+            self.send_header("Location", f"http://localhost:{port_b}/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    redirector = HTTPServer(("127.0.0.1", 0), Redirector)
+    threads = [
+        threading.Thread(target=srv.serve_forever, daemon=True) for srv in (target, redirector)
+    ]
+    for thread in threads:
+        thread.start()
+    try:
+        out = probe._request(f"http://127.0.0.1:{redirector.server_address[1]}/", KEY, None, 5)
+    finally:
+        for srv in (target, redirector):
+            srv.shutdown()
+            srv.server_close()
+    assert out == {"ok": True}  # the redirect was followed...
+    assert seen == [None]  # ...but the key did not travel
