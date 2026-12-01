@@ -12642,7 +12642,7 @@ def _with_coalescing(tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         if not args and cancellation.current() is not None:
             # T37: a client with delegation switched off (its plugin disabled) never shares a
             # flight with one that has it on: each gets its own answer.
-            key = coalesce.call_key(tool, kwargs)
+            key = coalesce.call_key(tool, kwargs, variant=_delegation_off_text())
         if key is None:
             return fn(*args, **kwargs)
         path = kwargs.get("path") if isinstance(kwargs.get("path"), str) else None
