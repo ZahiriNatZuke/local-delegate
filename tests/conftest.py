@@ -84,6 +84,23 @@ def _reset_languages() -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_leftover_ignored_variables():
+    """Restaura la lista de variables mal escritas que `config` va apuntando al leerlas.
+
+    Un test que lee `LOCAL_DELEGATE_TIMEOUT=abc` deja su aviso en esa lista del proceso, y el
+    `doctor` de otro test del mismo trabajador lo enseña como «avisos de configuración» y sale con 1
+    (pasó en `test-lang-es` con la 0.57.2).
+    """
+    config = sys.modules.get("local_delegate.config")
+    saved = list(getattr(config, "_IGNORED", ()))
+    yield
+    config = sys.modules.get("local_delegate.config")
+    ignored = getattr(config, "_IGNORED", None)
+    if ignored is not None:
+        ignored[:] = saved
+
+
+@pytest.fixture(autouse=True)
 def no_saved_model_list():
     """Vacía la última lista buena de `/v1/models` que el sondeo guarda por URL (REQ-021).
 
