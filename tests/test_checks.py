@@ -1454,6 +1454,21 @@ def test_the_docstring_states_how_many_checks_there_really_are():
     assert not missing, f"el docstring de checks.py quedó desfasado: {missing}"
 
 
+def test_both_wiki_pages_state_how_many_checks_there_really_are():
+    """T37: la wiki en inglés decía «thirty-nine» con 43 dentro; las dos páginas deben cuadrar."""
+    from pathlib import Path
+
+    wiki = Path(__file__).resolve().parent.parent / "docs" / "wiki"
+    es = (wiki / "Integration-install.md").read_text(encoding="utf-8")
+    en = (wiki / "Integration-install.en.md").read_text(encoding="utf-8")
+    n = len(checks.CHECKS)
+    assert n == 43, "update the English number word below"
+    assert f"las {_NUMBER_WORDS[n]} piezas" in es
+    assert f"De las {_NUMBER_WORDS[n]} comprobaciones" in es
+    assert "checks all forty-three pieces" in en
+    assert "Of the forty-three checks" in en
+
+
 # --- El token del puerto del daemon -------------------------------------------
 #
 # Nace de una avería del 2026-08-18: `install` sin `--web-token-env` escribe la entrada HTTP sin

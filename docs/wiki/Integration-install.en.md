@@ -263,7 +263,7 @@ report is informative: it does **not** change the exit code, because after a cor
 
 Restart the client. Verify with:
 
-- `local-delegate doctor` → checks all thirty-nine pieces at once (see below), including the
+- `local-delegate doctor` → checks all forty-three pieces at once (see below), including the
   daemon and the backend, which the `install` report intentionally ignores.
 - `local_status` → backend, catalog, and whether the computation is local or remote.
 - A prompt like "summarize this file in five bullet points" → the hook suggestion should appear.
@@ -540,4 +540,4 @@ Four states, and the difference between the last two matters:
 
 `[ -- ]` is never `[FALT]` on purpose: if an unreadable file or a missing client were reported as "missing", a subsequent automatic fix would overwrite configuration that is not ours. The exit code is **0** without warnings and **1** with at least one.
 
-Of the thirty-nine checks, **"published version" is the only one that queries PyPI**, with a two-second timeout and degrading to `[ -- ]` if there is no network. And it does so **only in `doctor`**: neither the `install` report nor the internal diagnosis of `update` go out to the internet for it —the former because installing some hooks is no reason to do so, and the latter because it already asks for the version on its own and it would be querying the same thing twice—.
+Of the forty-three checks, **"published version" is the only one that queries PyPI**, with a two-second timeout and degrading to `[ -- ]` if there is no network. And it does so **only in `doctor`**: neither the `install` report nor the internal diagnosis of `update` go out to the internet for it —the former because installing some hooks is no reason to do so, and the latter because it already asks for the version on its own and it would be querying the same thing twice—.
