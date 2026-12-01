@@ -45,7 +45,7 @@ models:
     ttl: 60
   qwen38-27b-long:
     cmd: >-
-      D:\Projects\llms\llamacpp-b12845\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\Projects\llms\models\lab\Qwen3.8-27B-GGUF\Qwen3.8-27B-UD-IQ3_XXS.gguf --fit off -ngl 99 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off
+      D:\Projects\llms\llamacpp-b12845\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\Projects\llms\models\qwen38-27b\Qwen3.8-27B-UD-IQ3_XXS.gguf --fit off -ngl 99 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off
     ttl: 60
   nemotron35-lightning-long:
     cmd: >-
@@ -57,7 +57,7 @@ models:
     ttl: 60
   qwen38-27b-code:
     cmd: >-
-      D:\Projects\llms\llamacpp-b12845\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\Projects\llms\models\lab\Qwen3.8-27B-GGUF\Qwen3.8-27B-UD-IQ3_XXS.gguf --fit off -ngl 99 --ctx-size 16384 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning-format deepseek --reasoning-effort low
+      D:\Projects\llms\llamacpp-b12845\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\Projects\llms\models\qwen38-27b\Qwen3.8-27B-UD-IQ3_XXS.gguf --fit off -ngl 99 --ctx-size 16384 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning-format deepseek --reasoning-effort low
     ttl: 60
   devstral2-24b-code:
     cmd: >-
@@ -89,7 +89,7 @@ models:
     ttl: 60
   qwen38-27b-vision:
     cmd: >-
-      D:\Projects\llms\llamacpp-b12845\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\Projects\llms\models\lab\Qwen3.8-27B-GGUF\Qwen3.8-27B-UD-IQ3_XXS.gguf --mmproj D:\Projects\llms\models\lab\Qwen3.8-27B-GGUF\mmproj-F16.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off
+      D:\Projects\llms\llamacpp-b12845\llama-server.exe --port ${PORT} --host 127.0.0.1 --model D:\Projects\llms\models\qwen38-27b\Qwen3.8-27B-UD-IQ3_XXS.gguf --mmproj D:\Projects\llms\models\qwen38-27b\mmproj-F16.gguf --fit off -ngl 99 --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --jinja --load-mode mmap --cache-ram 1024 -np 1 --reasoning off
     ttl: 60
   gemma4-26b-a4b-vision:
     cmd: >-
