@@ -57,6 +57,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from .. import (
     attribution,
+    chains,
     clients,
     config,
     cost,
@@ -1207,6 +1208,18 @@ def status(lang: str | None = Query(None)):
         }
         for role, variable in _ROLES
     ]
+    # Models of each text role's fallback chain (#756): the tools do use them when the main model
+    # fails, so the panel must not call them «no role». `loaded` has no fixed model: left out.
+    fallback = [
+        {
+            "role": role,
+            "label": i18n.t_lang(language, f"panel.role.{role}"),
+            "model": model,
+            "names": _served_names(model),
+        }
+        for role, _variable in _ROLES
+        for model in chains.resolve(role).models
+    ]
     tools: list[dict] = []
     try:
         tools = [
@@ -1230,6 +1243,7 @@ def status(lang: str | None = Query(None)):
                 "kind": server.backend_kind(),
             },
             "catalog": catalog,
+            "fallback": fallback,
             "tools": tools,
             # Clientes MCP observados en ESTA ejecución del daemon (el histórico está en
             # clients.jsonl). Se reinicia con el proceso a propósito: aquí interesa con quién se
@@ -2044,6 +2058,7 @@ td.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .mname{font-family:var(--mono);font-size:12.5px;font-weight:600;color:var(--tx)}
 .mrole{font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:6px;
   background:color-mix(in srgb,var(--violet) 13%,transparent);color:var(--violet)}
+.mrole.fb{background:color-mix(in srgb,var(--violet) 6%,transparent);cursor:help}
 .mrole.none{background:color-mix(in srgb,var(--faint) 14%,transparent);color:var(--faint);cursor:help}
 .mstate{margin-left:auto;min-width:58px;text-align:right;font-size:11px;color:var(--mut);font-family:var(--mono)}
 .mrow.busy .mstate{color:var(--amber);font-weight:600}
@@ -3206,15 +3221,24 @@ function servesModel(c, model){
 function roleLabels(model){
   return ((state.status||{}).catalog||[]).filter(c=>servesModel(c, model)).map(c=>c.label);
 }
+// Los roles de los que `model` es un respaldo de la cadena (#756), sin repetir los que ya lo tienen
+// como modelo principal.
+function fallbackLabels(model){
+  const main = roleLabels(model);
+  return ((state.status||{}).fallback||[]).filter(c=>servesModel(c, model) && !main.includes(c.label))
+    .map(c=>c.label).filter((l,i,a)=>a.indexOf(l)===i);
+}
 
 // Las etiquetas de rol de una fila de «Backend». Un modelo que no sirve a ningún rol lleva una
 // apagada («sin rol»), para que no parezca un fallo del panel (vision-default-qwen36 REQ-003).
 function roleLabelsHtml(model){
-  const labels = roleLabels(model);
+  const labels = roleLabels(model), backups = fallbackLabels(model);
   // Sin catálogo (aún no llegó `/api/status`, o falló) no se sabe qué rol tiene: nada que decir.
   if(!((state.status||{}).catalog||[]).length) return '';
+  const backupHtml = backups.map(l=>`<span class="mrole fb" title="${escHooks(T('role.fallback_title', {role: l}))}">${escHooks(T('role.fallback', {role: l}))}</span>`).join('');
+  if(!labels.length && backups.length) return backupHtml;
   if(!labels.length) return `<span class="mrole none" title="${escHooks(T('role.none_title'))}">${escHooks(T('role.none'))}</span>`;
-  return labels.map(l=>`<span class="mrole">${escHooks(l)}</span>`).join('');
+  return labels.map(l=>`<span class="mrole">${escHooks(l)}</span>`).join('') + backupHtml;
 }
 
 // Causas en las que ALGUIEN CONTESTA (REQ-014): el badge dice su etiqueta en ámbar, sin «caído».

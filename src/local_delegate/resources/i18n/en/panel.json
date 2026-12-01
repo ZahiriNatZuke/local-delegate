@@ -337,6 +337,8 @@
   "panel.reload.aria": "Refresh",
   "panel.reload.title": "Refresh now",
   "panel.role.code": "code",
+  "panel.role.fallback": "backup for {role}",
+  "panel.role.fallback_title": "the main model of «{role}» may fail, and the tools then use this one as the next step of its fallback chain",
   "panel.role.long": "long",
   "panel.role.mechanical": "mechanical",
   "panel.role.none": "no role",

@@ -6,6 +6,12 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Corregido
+
+- **El panel ya no marca «sin rol» a los modelos de respaldo de un rol.** `/api/status` lleva ahora
+  `fallback` (los modelos de cada cadena de respaldo) y la sección «Backend» los etiqueta como
+  «respaldo de <rol>» (#756).
+
 ## [0.57.0] - 2026-12-01
 
 Versión menor: el rol `long` cambia de modelo por defecto y llegan los backends de pago y propios,

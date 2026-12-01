@@ -337,6 +337,8 @@
   "panel.reload.aria": "Refrescar",
   "panel.reload.title": "Refrescar ahora",
   "panel.role.code": "código",
+  "panel.role.fallback": "respaldo de {role}",
+  "panel.role.fallback_title": "el modelo principal de «{role}» puede fallar y esta tool lo usa entonces, como siguiente paso de su cadena de respaldo",
   "panel.role.long": "largo",
   "panel.role.mechanical": "mecánico",
   "panel.role.none": "sin rol",
