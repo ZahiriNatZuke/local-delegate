@@ -6,6 +6,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.57.2] - 2026-12-01
+
 ### Corregido
 
 - **`install` actualiza el plugin de Claude Code ya instalado.** Si el plugin está en otra versión,
@@ -5658,7 +5660,8 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.1...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.2...HEAD
+[0.57.2]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.1...v0.57.2
 [0.57.1]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.55.0...v0.56.0
