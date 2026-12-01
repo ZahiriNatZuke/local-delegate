@@ -8541,6 +8541,11 @@ def _structured_summary(
             text = _with_notice(
                 text, i18n.t("mcp.warning.degraded_sections", items=_listed(degraded))
             )
+        overlapping = sections.overlapping_sections(text, content)
+        if overlapping:
+            text = _with_notice(
+                text, i18n.t("mcp.warning.overlapping_sections", items=_listed(overlapping))
+            )
         without_data = sections.sections_without_data(text, content, plan)
         if without_data:
             text = _with_notice(
@@ -8745,6 +8750,12 @@ def _grounding_notice(
         text = before(text, truncated)
         if not found:
             return text
+        if found.excluded_figures:
+            # #752: the figures are the input's, not made up: the focus asked for none.
+            text = _with_notice(
+                text,
+                i18n.t("mcp.warning.excluded_figures", items=_listed(found.excluded_figures)),
+            )
         parts = [
             i18n.t(key, items=_listed(items))
             for key, items in (
@@ -8756,6 +8767,8 @@ def _grounding_notice(
             )
             if items
         ]
+        if not parts:
+            return text
         notice = i18n.t("mcp.warning.summary_ungrounded", details="; ".join(parts))
         return f"{text.rstrip()}\n\n{WARNING_MARKER}{notice}]"
 

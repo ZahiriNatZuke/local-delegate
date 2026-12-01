@@ -100,10 +100,17 @@ class Findings:
     foreign_words: list[str] = field(default_factory=list)
     names: list[str] = field(default_factory=list)
     focus_only: list[str] = field(default_factory=list)
+    #: Figures the summary holds although the focus asked for none (#752).
+    excluded_figures: list[str] = field(default_factory=list)
 
     def __bool__(self) -> bool:
         return bool(
-            self.acronyms or self.numbers or self.foreign_words or self.names or self.focus_only
+            self.acronyms
+            or self.numbers
+            or self.foreign_words
+            or self.names
+            or self.focus_only
+            or self.excluded_figures
         )
 
 
@@ -150,8 +157,45 @@ def check(
         acronyms=_ungrounded_acronyms(text, " " + " ".join(source_words) + " "),
         numbers=_ungrounded_figures(text, source, source_words) if figures else [],
         foreign_words=_foreign_words(text, set(source_words), language),
+        excluded_figures=_excluded_figures(text, focus),
         **_names_findings(text, source, source_words, focus),
     )
+
+
+#: A focus that asks for no figures (#752): a negator, up to two words (a verb of giving: «no des
+#: cifras», «do not give any numbers»), then the noun; or a verb of leaving out and the noun
+#: («omite las cifras», «avoid numbers»). A verb of leaving out after the negator turns it back into
+#: a request for them («no omitas las cifras»), so such a word is never skipped over.
+_FIGURES_NOUN = r"(?:cifras|n[u\u00fa]meros|figures|numbers|digits|numerals)"
+_OMIT_STEM = r"(?:omit|evit|exclu|dej|quit|suprim|elimin|skip|avoid|leave|drop)"
+_NO_FIGURES_REQUEST = re.compile(
+    r"(?<!dejes )(?<!dejar )(?<!leave )\b(?:sin|without|no|do not|don't|never|nunca)\s+"
+    r"(?:(?!" + _OMIT_STEM + r")\w+\s+){0,2}?"
+    r"(?:(?:las|los|ninguna|any|the)\s+)?" + _FIGURES_NOUN + r"\b"
+    r"|(?<!\bno )(?<!\bnot )(?<!n't )(?<!\bnunca )(?<!\bnever )\b" + _OMIT_STEM + r"\w*\s+"
+    r"(?:(?:todas|all|the|any|las|los)\s+)*" + _FIGURES_NOUN + r"\b",
+    re.IGNORECASE,
+)
+_HEADING_LINE_RE = re.compile(r"^ {0,3}#{1,6}[ \t].*$", re.MULTILINE)
+
+
+def focus_excludes_figures(focus: str | None) -> bool:
+    """Whether the `focus` asks the summary to leave the figures out («no des cifras», #752)."""
+    return bool(focus) and bool(_NO_FIGURES_REQUEST.search(unicodedata.normalize("NFC", focus)))
+
+
+def _excluded_figures(text: str, focus: str | None) -> list[str]:
+    """The figures of the summary, when the focus asked for none; headings are the source's."""
+    if not focus_excludes_figures(focus):
+        return []
+    body = _LIST_MARKER.sub(" ", _HEADING_LINE_RE.sub(" ", text))
+    found: list[str] = []
+    for pattern in (_GROUPED, _FIGURE):
+        for match in pattern.finditer(body):
+            raw = match.group()
+            if raw not in found and not any(raw in other for other in found):
+                found.append(raw)
+    return found
 
 
 def _spells(acronym: str, words: list[str]) -> bool:
@@ -347,6 +391,32 @@ def _held(token: str, source_folded: str, source_set: set[str]) -> bool:
     return stem in source_set
 
 
+#: A plain word of the focus this long names a topic (`seguridad`, `latencia`), not a connector.
+_SUBJECT_WORD_MIN = 6
+#: Letters that two forms of a word share (`seguridad`/`seguro`): a held stem is a held topic.
+_STEM = 5
+
+
+def _absent_subject_terms(text: str, source_words: list[str], focus: str) -> list[str]:
+    """#752 (#733): the topic words of a focus with no name in it that the input never treats and
+    the summary states without denying them («Se evitaron problemas de seguridad»).
+
+    Only when the input holds none of the topic's words (a focus the text does not treat at all);
+    a focus the input does treat is the model's to rephrase, and is left alone.
+    """
+    terms = [w for w in dict.fromkeys(_WORD.findall(focus)) if len(w) >= _SUBJECT_WORD_MIN]
+    source_stems = {_fold(w)[:_STEM] for w in source_words}
+    if not terms or any(_fold(t)[:_STEM] in source_stems for t in terms):
+        return []
+    found: list[str] = []
+    for sentence in _SENTENCE_END.split(text):
+        if _NEGATION.search(sentence):
+            continue
+        stems = {_fold(w)[:_STEM] for w in _WORD.findall(sentence)}
+        found.extend(t for t in terms if _fold(t)[:_STEM] in stems and t not in found)
+    return found
+
+
 def _names_findings(
     text: str, source: str, source_words: list[str], focus: str | None
 ) -> dict[str, list[str]]:
@@ -360,6 +430,8 @@ def _names_findings(
         if _fold(token) not in focus_keys and not _held(token, source_folded, source_set)
     ]
     focus_only: list[str] = []
+    if focus and not focus_names:
+        focus_only = _absent_subject_terms(text, source_words, focus)
     for term in focus_names:
         if _held(term, source_folded, source_set):
             continue

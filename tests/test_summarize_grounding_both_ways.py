@@ -285,3 +285,97 @@ def test_through_the_chunked_tool_a_section_without_a_datum_of_its_source_is_war
     output, _seen = retry._summarize(monkeypatch, tmp_path, _respond)
     assert i18n.t("mcp.warning.sections_without_data", items="").split("{")[0][:20] in output
     assert "«Parte 3»" in output
+
+
+# --- #739 residual: sections the summary gives twice, and sections the plan did not name -------------
+
+CHANGELOG = (
+    "# Changelog\n\n"
+    "## [0.48.0] - 2026-11-03\n\n### Added\n- Flag `--repeat 3` and 14 checks.\n\n"
+    "## [0.47.1] - 2026-10-30\n\n### Fixed\n- Timeout of 120 s in `local_job`.\n\n"
+    "## [0.47.0] - 2026-10-29\n\n### Fixed\n- Path `src/a_b.py` no longer fails.\n"
+)
+
+
+def test_a_section_given_alone_and_inside_a_group_is_flagged():
+    summary = (
+        "## [0.48.0] - 2026-11-03\n\nAñade `--repeat 3`.\n\n"
+        "## [0.48.0] - 2026-11-03 … [0.47.1] - 2026-10-30\n\nAñade `--repeat 3` y timeout de 120 s.\n"
+    )
+    assert sections.overlapping_sections(summary, CHANGELOG) == [
+        "[0.48.0] - 2026-11-03 … [0.47.1] - 2026-10-30"
+    ]
+
+
+def test_the_same_title_twice_is_flagged():
+    summary = (
+        "## [0.47.1] - 2026-10-30\n\nTimeout de 120 s.\n\n## [0.47.1] - 2026-10-30\n\nOtra vez.\n"
+    )
+    assert sections.overlapping_sections(summary, CHANGELOG) == ["[0.47.1] - 2026-10-30"]
+
+
+def test_a_good_summary_in_order_with_a_section_and_its_subheadings_is_not_flagged():
+    summary = (
+        "## [0.48.0] - 2026-11-03\n\n### Added\n\n14 checks.\n\n"
+        "## [0.47.1] - 2026-10-30 … [0.47.0] - 2026-10-29\n\nTimeout de 120 s; ruta `src/a_b.py`.\n"
+    )
+    assert sections.overlapping_sections(summary, CHANGELOG) == []
+
+
+def test_a_template_phrase_under_a_title_the_plan_does_not_hold_has_no_data_and_is_flagged():
+    summary = "## [0.47.1] - 2026-10-30\n\nSin información disponible para resumir esta sección.\n"
+    assert sections.sections_without_data(summary, CHANGELOG, []) == ["[0.47.1] - 2026-10-30"]
+
+
+def test_the_same_title_with_its_data_is_not_flagged_without_the_plan():
+    summary = "## [0.47.1] - 2026-10-30\n\nTimeout de 120 s en `local_job`.\n"
+    assert sections.sections_without_data(summary, CHANGELOG, []) == []
+
+
+# --- #752: the focus asks for no figures; the focus topic the input never treats ---------------------
+
+QUEUES = (
+    "Informe de la migración del servicio de colas. El equipo movió 14 colas hasta el nuevo broker. "
+    "La latencia bajó de 310 ms a 95 ms y la tarea llevó 120 horas."
+)
+
+
+@pytest.mark.parametrize(
+    "focus",
+    ["no des cifras", "sin números", "do not give numbers", "without figures", "omite las cifras"],
+)
+def test_figures_in_the_summary_under_a_focus_that_excludes_them_are_flagged(focus):
+    found = grounding.check("Migró 14 colas en 120 horas.", QUEUES, language="es", focus=focus)
+    assert found.excluded_figures == ["14", "120"]
+    assert found
+
+
+@pytest.mark.parametrize(
+    "focus", ["no omitas las cifras", "latencia y memoria", "cifras de latencia", None]
+)
+def test_a_focus_that_does_not_exclude_figures_flags_none(focus):
+    found = grounding.check("Migró 14 colas en 120 horas.", QUEUES, language="es", focus=focus)
+    assert found.excluded_figures == []
+
+
+def test_a_summary_without_figures_under_that_focus_is_no_finding():
+    summary = "Migraron las colas al nuevo broker y la latencia bajó."
+    assert not _check(summary, QUEUES, "no des cifras")
+
+
+def test_a_subject_of_the_focus_the_input_never_treats_given_as_fact_is_flagged():
+    found = _check("Se evitaron problemas de seguridad al migrar.", QUEUES, "seguridad y cifrado")
+    assert found.focus_only == ["seguridad"]
+
+
+def test_the_denial_of_that_subject_is_the_right_answer():
+    for sentence in (
+        "El texto no trata de seguridad ni de cifrado.",
+        "**Seguridad y cifrado** no se mencionan.",
+    ):
+        assert not _check(sentence, QUEUES, "seguridad y cifrado"), sentence
+
+
+def test_a_subject_the_input_does_treat_is_not_judged():
+    source = QUEUES + " La seguridad de los mensajes no cambió."
+    assert not _check("Habla de seguridad en la migración.", source, "seguridad y cifrado")

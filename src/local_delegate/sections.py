@@ -1333,12 +1333,16 @@ def sections_without_data(summary: str, content: str, plan: list[Section]) -> li
     («Cambios realizados.»). A source with no data token is left alone: nothing can be checked.
     """
     by_title = {normalize_heading(sec.heading): sec for sec in plan if not sec.synthetic}
+    ranges = _source_ranges(content)
     matches = list(_HEADING_LINE.finditer(summary))
     found: list[str] = []
     for i, match in enumerate(matches):
         title = match.group().strip().lstrip("#").strip()
         sec = by_title.get(normalize_heading(title))
-        if sec is None or sec.merged > 1:
+        # A heading the plan does not hold as it is (a member of a group the model wrote apart, a
+        # group's own title) is read against the span of the document its title names (#739).
+        span = (sec.start, sec.end) if sec is not None else _source_span(title, ranges)
+        if span is None:
             continue
         end = matches[i + 1].start() if i + 1 < len(matches) else len(summary)
         body = summary[match.end() : end]
@@ -1346,9 +1350,9 @@ def sections_without_data(summary: str, content: str, plan: list[Section]) -> li
             body = body[: body.index(WARNING_MARKER)]
         if not re.search(r"\w", body) or body.strip() in NOT_SUMMARIZED_FORMS:
             continue
-        source = content[sec.start : sec.end]
+        source = content[span[0] : span[1]]
         source = source[source.find("\n") + 1 :] if "\n" in source else ""
-        wanted = _data_tokens(source) - _data_tokens(sec.heading)
+        wanted = _data_tokens(source) - _data_tokens(title)
         folded = body.casefold()
         words = set(re.findall(r"\w+", folded))
         if wanted and not any(
@@ -1356,4 +1360,56 @@ def sections_without_data(summary: str, content: str, plan: list[Section]) -> li
             for token in wanted
         ):
             found.append(title)
+    return found
+
+
+def _source_ranges(content: str) -> dict[str, tuple[int, int, int]]:
+    """`{title: (start, end, level)}` of the headings that stand once in `content`.
+
+    The section runs to the next heading of its level or a higher one. A title that stands twice
+    (`### Added` of every release) is left out: no span can be told from it.
+    """
+    headings = markdown_headings(content)
+    counts: dict[str, int] = {}
+    for heading in headings:
+        counts[heading.text] = counts.get(heading.text, 0) + 1
+    ranges: dict[str, tuple[int, int, int]] = {}
+    for i, heading in enumerate(headings):
+        if counts[heading.text] == 1:
+            end = next(
+                (h.start for h in headings[i + 1 :] if h.level <= heading.level), len(content)
+            )
+            ranges[heading.text] = (heading.start, end, heading.level)
+    return ranges
+
+
+def _source_span(title: str, ranges: dict[str, tuple[int, int, int]]) -> tuple[int, int] | None:
+    """The span of the source a summary heading names: one title, or a group «first … last»."""
+    first, _sep, last = title.partition(GROUP_JOINER)
+    begin, finish = ranges.get(first), ranges.get(last if _sep else first)
+    if begin is None or finish is None or finish[1] < begin[1]:
+        return None
+    return begin[0], finish[1]
+
+
+def overlapping_sections(summary: str, content: str) -> list[str]:
+    """The headings of `summary` that give a part of the source already given by another (#739).
+
+    By program, from the spans of the source the titles name: the same title twice, or a title and
+    a group «first … last» that holds it, as `## 0.48.0` beside `## 0.48.0 … 0.47.1`. Only
+    headings of the same level count, so a section and its own subheadings are no overlap.
+    """
+    ranges = _source_ranges(content)
+    seen: list[tuple[int, int, int]] = []
+    found: list[str] = []
+    for match in _HEADING_LINE.finditer(summary):
+        title = match.group().strip().lstrip("#").strip()
+        level = len(match.group().strip()) - len(match.group().strip().lstrip("#"))
+        span = _source_span(title, ranges)
+        if span is None:
+            continue
+        clash = any(lv == level and span[0] < end and start < span[1] for start, end, lv in seen)
+        if clash and title not in found:
+            found.append(title)
+        seen.append((span[0], span[1], level))
     return found

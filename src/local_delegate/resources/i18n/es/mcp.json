@@ -306,6 +306,8 @@
   "mcp.warning.ungrounded_names": "nombres propios o términos técnicos que la entrada no trae ({items})",
   "mcp.warning.ungrounded_focus_terms": "términos que solo vienen del enfoque y la entrada no trata ({items}): el resumen los da por hechos",
   "mcp.warning.no_text_replies": "el modelo respondió que no recibió texto en {count} trozo(s); esa respuesta se quitó del resultado y esa parte puede faltar",
+  "mcp.warning.excluded_figures": "el enfoque pedía no dar cifras y el resumen trae ({items}); quítalas o léelas en la fuente",
+  "mcp.warning.overlapping_sections": "secciones que el resumen da más de una vez o que se solapan con otra ({items}): léelas en la fuente",
   "mcp.warning.degraded_sections": "secciones reducidas a fragmentos sueltos ({items}): el resumen de esa parte se degradó; léela en la fuente",
   "mcp.warning.sections_without_data": "secciones cuyo resumen no conserva ningún dato de su fuente ({items}): no dice nada de esa parte; léela en la fuente",
   "mcp.warning.extract_ambiguous_keys": "el valor de estos campos no lo decide la fuente: sale de una etiqueta repetida en varios registros o hay otro valor de la misma forma; revísalos (candidatos en `ambiguous_keys`): {fields}",
