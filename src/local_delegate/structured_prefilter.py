@@ -399,6 +399,26 @@ def _json_value(root: Any, path: Sequence[str | int]) -> Any:
     return value
 
 
+def exact_values(doc: Document, found: dict[str, list[tuple[str | int, ...]]]) -> dict[str, Any]:
+    """#748: the fields whose key matched ONE subtree of a JSON, with that subtree as the source has it.
+
+    An object or a list found whole by its key is data of the source, not something to ask the
+    model for: the name-based kind of a field (a list for a plural name) would flatten it. Only a
+    JSON subtree (YAML has no parsed value) found by a single path counts; with several equal
+    candidates the program cannot know which one the field means.
+    """
+    if doc.format != FORMAT_JSON:
+        return {}
+    exact: dict[str, Any] = {}
+    for name, paths in found.items():
+        if len(paths) != 1:
+            continue
+        value = _json_value(doc.root, paths[0])
+        if isinstance(value, (dict, list)):
+            exact[name] = value
+    return exact
+
+
 def render(doc: Document, paths: Sequence[tuple[str | int, ...]]) -> str:
     """The text the model sees: each kept subtree under its path."""
     if doc.format == FORMAT_JSON:

@@ -9749,18 +9749,19 @@ def _extract_prefilter(
     role: str,
     max_chars: int,
     source: str,
-) -> tuple[str, dict, int | None]:
+) -> tuple[str, dict, int | None, dict[str, Any]]:
     """T73, REQ-095, REQ-096: what the model sees of a JSON or block YAML larger than the window.
 
     Only the subtrees whose keys match the fields (by program first, then picked by the model from
     the index of paths). With a field left without a path, or YAML in flow style, the content
     stays whole (chunked as before) and `_local_delegate.prefilter.notice` says so. Returns the
-    text for the model, the `prefilter` metadata ({} when the input is not structured) and the held
-    usage row of the selection call, if there was one.
+    text for the model, the `prefilter` metadata ({} when the input is not structured), the held
+    usage row of the selection call, if there was one, and (#748) the fields whose subtree the
+    program found whole by its key, with the value as the source has it.
     """
     doc = structured_prefilter.detect(content, path)
     if doc is None:
-        return content, {}, None
+        return content, {}, None, {}
     if isinstance(doc, str):
         return (
             content,
@@ -9771,6 +9772,7 @@ def _extract_prefilter(
                 "notice": i18n.t("mcp.warning.extract_prefilter_yaml_flow"),
             },
             None,
+            {},
         )
     wanted = list(dict.fromkeys(name for name in fields if isinstance(name, str)))
     by_program = structured_prefilter.match_fields(wanted, doc)
@@ -9791,7 +9793,7 @@ def _extract_prefilter(
             "mcp.warning.extract_prefilter_no_match", format=label, fields=", ".join(missing)
         )
         meta = {"format": doc.format, "applied": False, "reason": "no_match", "fields": missing}
-        return content, {**meta, "notice": notice}, row
+        return content, {**meta, "notice": notice}, row, {}
     kept = structured_prefilter.minimal(
         found for paths in (*by_program.values(), *by_model.values()) for found in paths
     )
@@ -9799,7 +9801,8 @@ def _extract_prefilter(
     if len(reduced) >= len(content):
         notice = i18n.t("mcp.warning.extract_prefilter_not_smaller", format=label)
         meta = {"format": doc.format, "applied": False, "reason": "not_smaller"}
-        return content, {**meta, "notice": notice}, row
+        return content, {**meta, "notice": notice}, row, {}
+    exact = structured_prefilter.exact_values(doc, by_program)
     by = "program" if not by_model else "model" if not by_program else "program+model"
     return (
         reduced,
@@ -9811,6 +9814,7 @@ def _extract_prefilter(
             "kept": len(kept),
             "chars": len(reduced),
             "source_chars": len(content),
+            **({"exact": list(exact)} if exact else {}),
             "notice": i18n.t(
                 "mcp.warning.extract_prefilter_applied",
                 format=label,
@@ -9820,6 +9824,7 @@ def _extract_prefilter(
             ),
         },
         row,
+        exact,
     )
 
 
@@ -9961,6 +9966,8 @@ def local_extract(
     A JSON or block-style YAML larger than the window goes to the model as only the subtrees
     whose keys match the fields (by program, or picked by the model from an index of paths);
     `_local_delegate.prefilter` says which (`paths`, `by`) or why it was used whole and chunked.
+    A JSON field whose key matches ONE subtree (object or list) is returned with the source's
+    shape, not by the model, and is listed in `prefilter.exact` (#748).
 
     Args:
         fields: Names of the fields to extract (JSON keys).
@@ -10027,8 +10034,10 @@ def local_extract(
     # subtrees whose keys match the fields; the checks below keep reading the whole `content`.
     model_content = content
     prefilter_row: int | None = None
+    #: #748: subtrees the prefilter found whole by their key; they are the source's, not the model's.
+    exact_values: dict[str, Any] = {}
     if not location_fields and len(content) > max_chars:
-        model_content, prefilter_meta, prefilter_row = _extract_prefilter(
+        model_content, prefilter_meta, prefilter_row, exact_values = _extract_prefilter(
             content,
             path,
             fields,
@@ -10071,6 +10080,8 @@ def local_extract(
         if use_schema
         else None
     )
+    for name in exact_values:
+        kinds.pop(name, None)  # #748: no kind check, no retry, no mismatch for the source's value
     json_schema_fallback = config.JSON_SCHEMA_MODE == "auto"
     fallback_info: dict = {}
     report: dict = {}
@@ -10336,6 +10347,9 @@ def local_extract(
     # or `auto` after the backend refused the schema) nothing forces the model to it. Normalize
     # always, here, before `_local_delegate` is added (so it is never counted as an extra key).
     missing_keys, renamed_keys, dropped = _normalize_extract_keys(data, fields)
+    # #748: a subtree found whole by its key keeps the shape it has in the source (object, pairs).
+    data.update(exact_values)
+    missing_keys = [name for name in missing_keys if name not in exact_values]
     # #692: what still breaks its type after the one retry (or a reduce that wrote it) is null.
     for name, info in extract_schema.validate(data, kinds).items():
         data[name] = None

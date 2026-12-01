@@ -242,6 +242,9 @@ Dos cosas que conviene saber y solo estaban en el código:
   `_local_delegate.type_mismatch_keys` (`{campo: {"expected", "got"}}`) con aviso. Al trocear no
   hay reintento: el valor del trozo que no cuadra se descarta antes de unir y se informa igual.
   El tope de salida se calcula por campo (512 como mínimo, 4096 como máximo) en vez de 512 fijo.
+  Con un JSON mayor que el tope, un campo cuya clave el prefiltro halla entera (una sola ruta, un objeto
+  o una lista) se devuelve con la forma de la fuente, sin pasar por el modelo ni por la regla del
+  nombre, y se lista en `_local_delegate.prefilter.exact` (#748).
 - **Líneas con `path`: las calcula siempre el programa** (desde la 0.54.0, #694, #696, #697,
   #698; **cambio incompatible**). Si un campo pide líneas por su nombre (`sections_with_lines`,
   `funciones_con_lineas`, `heading_line`, `REQ_012_linea`…; no `location` ni una cantidad como

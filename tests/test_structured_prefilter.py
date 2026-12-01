@@ -286,3 +286,33 @@ def test_req096_flow_yaml_follows_the_current_path_with_a_notice(backend, tmp_pa
         "reason": sp.YAML_FLOW,
         "notice": i18n.t("mcp.warning.extract_prefilter_yaml_flow"),
     }
+
+
+def _stats_file(tmp_path: Path) -> Path:
+    stats = {
+        "occurrences_by_category": {"x": 1, "y": 10},
+        "top_files": [["f1", 285], ["f2", 73]],
+        "other": {"filler": ["z" * 100] * 600},
+    }
+    doc = tmp_path / "stats.json"
+    doc.write_text(json.dumps(stats), encoding="utf-8")
+    assert doc.stat().st_size > config.max_chars_for_role("mechanical")  # guard: above the cap
+    return doc
+
+
+def test_748_a_branch_found_by_its_key_keeps_its_shape(backend, tmp_path):
+    """#748: an object and a list of pairs come back as the source has them, not as key lists."""
+    _calls, state = backend
+    # What the name-based kinds (a list of strings for a plural name) made of them.
+    state["answer"] = lambda call: _ok(
+        '{"occurrences_by_category": ["x", "y"], "top_files": ["f1", "f2"]}'
+    )
+    data = server.local_extract(
+        fields=["occurrences_by_category", "top_files"], path=str(_stats_file(tmp_path))
+    )
+    assert data["occurrences_by_category"] == {"x": 1, "y": 10}
+    assert data["top_files"] == [["f1", 285], ["f2", 73]]
+    meta = data["_local_delegate"]
+    assert meta["prefilter"]["applied"] is True
+    assert meta["prefilter"]["exact"] == ["occurrences_by_category", "top_files"]
+    assert "type_mismatch_keys" not in meta and "missing_keys" not in meta
