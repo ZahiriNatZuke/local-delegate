@@ -1,0 +1,87 @@
+## IntroducciÃ³n â€¦ [0.54.0] - 2026-11-23 (5 secciones seguidas, resumidas juntas)
+Cambios en extract, visiÃ³n, CI, Codex y documentaciÃ³n.
+
+## [0.53.0] - 2026-11-16 â€¦ [0.52.0] - 2026-11-11
+Mejoras en Codex, extracciÃ³n local y panel de proyectos.
+
+## [0.51.0] - 2026-11-10
+Mediciones honestas, menos errores silenciosos, proyecto delegado, tablas largas, avisos de datos.
+
+## [0.50.0] - 2026-11-09
+Menos bloqueos, resÃºmenes grandes, diffs enormes, citas correctas, telemetrÃ­a estable, dependencias actualizadas.
+
+## [0.51.0] - 2026-11-10 â€¦ [0.50.0] - 2026-11-09
+Mejoras en mediciones, correcciones de errores y actualizaciones de dependencias.
+
+## [0.49.0] - 2026-11-04
+MÃ¡s fiable bajo carga y con datos dudosos.
+
+## [0.48.0] - 2026-11-03 â€¦ [0.47.1] - 2026-10-30 (4 secciones seguidas, resumidas juntas)
+Mejoras de seguridad, validaciÃ³n y panel en cuatro versiones.
+
+## [0.47.0] - 2026-10-30 â€¦ [0.44.2] - 2026-10-28
+Turno compartido PC-Mac, correcciones de truncado y mejoras de visibilidad.
+
+## [0.44.1] - 2026-10-28 â€¦ [0.41.1] - 2026-10-23
+Correcciones de seguridad, telemetrÃ­a y mejoras visuales en varias versiones.
+
+## [0.41.0] - 2026-10-23 â€¦ [0.39.0] - 2026-10-21
+ActualizaciÃ³n de plugin, mod de lectura y correcciones menores.
+
+## [0.38.0] - 2026-10-21
+Retira nombres viejos, aÃ±ade autocompletado y mejora duraciones.
+
+## [0.37.0] - 2026-10-20
+AÃ±ade parÃ¡metros de muestreo y razonamiento por rol.
+
+## [0.36.1] - 2026-10-19
+Corrige resumen de logs, panel y afinidad.
+
+## [0.36.0] - 2026-10-18
+El sistema soporta espaÃ±ol e inglÃ©s con cambios incompatibles en contratos y nombres de cÃ³digo.
+
+## [0.35.0] - 2026-10-13
+Los nombres de comandos, variables y ficheros pasan a inglÃ©s manteniendo compatibilidad temporal.
+
+## [0.34.0] - 2026-10-08 â€¦ [0.33.0] - 2026-10-08
+Ventanas de prueba, turno de modelos y mÃ©tricas de coste.
+## [0.32.0] - 2026-09-23 â€¦ [0.29.0] - 2026-09-15
+Resumen enfocado, correcciÃ³n de hooks y retiro del rol rÃ¡pido.
+
+## [0.28.0] - 2026-09-15
+AÃ±ade salto de modelos, enfriamiento y bloqueo de lectura.
+
+## [0.27.0] - 2026-09-08
+Modifica escritura de cÃ³digo y retira hooks obsoletos.
+
+## [0.26.0] - 2026-08-18
+Doctor verifica autenticaciÃ³n del daemon contra entradas MCP.
+
+## [0.25.0] - 2026-08-18 â€¦ [0.21.0] - 2026-08-01
+Mejoras en telemetrÃ­a, seguridad, autenticaciÃ³n, soporte opencode y correcciones crÃ­ticas.
+
+## [0.20.0] - 2026-07-31 â€¦ [0.18.1] - 2026-07-31
+Correcciones de seguridad, telemetrÃ­a, wiki y diagnÃ³stico.
+
+## [0.18.0] - 2026-07-31 â€¦ [0.14.0] - 2026-07-30
+Mejoras en doctor, instalaciÃ³n, seguridad y mÃ©tricas.
+
+## [0.13.1] - 2026-07-29 â€¦ [0.11.0] - 2026-07-27
+Correcciones, migraciones y mejoras en dashboard, seguridad y documentaciÃ³n.
+
+## [0.10.0] - 2026-07-23 â€¦ [0.1.0] - 2026-07-07
+Agrega doctor, daemon, dashboard, guardrails y herramientas de texto.
+
+[local-delegate warning: 3 secciones sin resumir por el lÃ­mite de palabras o del modelo: Â«[0.38.0] - 2026-10-21 â€¦ [0.36.1] - 2026-10-19Â», Â«[0.36.0] - 2026-10-18 â€¦ [0.35.0] - 2026-10-13Â», Â«[0.28.0] - 2026-09-15 â€¦ [0.26.0] - 2026-08-18Â»]
+
+[local-delegate warning: max_words=150 no alcanza para 80 secciones a 8 palabras cada una: se agruparon 79 secciones vecinas en 17 bloques, cada uno con un tÃ­tulo Â«primera â€¦ ÃºltimaÂ»]
+
+[local-delegate warning: el modelo escribiÃ³ 235 palabras para max_words=150 (mÃ¡s de 1,5 veces; sin contar tÃ­tulos ni las lÃ­neas del programa)]
+
+[local-delegate warning: secciones que el resumen da mÃ¡s de una vez o que se solapan con otra (Â«[0.51.0] - 2026-11-10 â€¦ [0.50.0] - 2026-11-09Â»): lÃ©elas en la fuente]
+
+[local-delegate warning: secciones cuyo resumen no conserva ningÃºn dato de su fuente (Â«[0.38.0] - 2026-10-21Â»): no dice nada de esa parte; lÃ©ela en la fuente]
+
+(leÃ­do server-side: 435158 chars â‰ˆ 217579 tokens de Claude que no entraron a tu contexto)
+
+(resumido de 17 partes en 18 pasadas por local-delegate)
