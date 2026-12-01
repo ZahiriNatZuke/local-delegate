@@ -247,12 +247,6 @@ _CHANGELOG = (
 )
 
 
-def _plan(text: str) -> list[sections.Section]:
-    structure = sections.detect(text)
-    assert structure is not None
-    return sections.sections_for_summary(text, structure)
-
-
 def test_a_section_that_keeps_no_datum_of_its_source_is_named():
     summary = (
         "## 0.55.0\n\nCambios realizados.\n\n"

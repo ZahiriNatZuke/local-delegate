@@ -30,3 +30,4 @@ Al hacer esa tarea, se tacha aquí con su evidencia.
 - T38 (de T70): comprobar en `gh pr checks` que `typecheck` sale verde y que su recuento en CI coincide con la línea base 15.
 - T29 (de T78, 2026-11-30): CHANGELOG entero con max_words=150 por local_job: avisa de palabras, secciones y truncados, pero NO de las secciones degradadas a frases genéricas («Cambios realizados.», «Correcciones varias.»); evidencia en #739. Arreglar antes de cerrar #739.
 - T95: matrix.allowed_direction acepta MODEL_LONG_PREVIOUS (decisión del agente): revisar en T37. check_bilingual_docs: Tools.md 19 encabezados frente a 18 en Tools.en.md (anterior a T95) → T80/T34.
+- T81 (de T79, 2026-11-30): el piloto con citas ahora se niega si el MCP va por HTTP; para correrlo de verdad hace falta un MCP stdio propio del banco (--mcp-config + --strict-mcp-config). Decidir en T81.

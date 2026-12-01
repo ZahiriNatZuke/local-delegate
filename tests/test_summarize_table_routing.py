@@ -18,7 +18,7 @@ from local_delegate import backend_params as bp
 from local_delegate import config, i18n, server
 
 MECHANICAL = "gemma3-4b"
-LONG = "gemma4-26b-a4b"
+LONG = config.MODEL_LONG
 VARIABLE = "LOCAL_DELEGATE_SUMMARIZE_TABLE_LONG"
 TEXT_KEY = "mcp.warning.summarize_role_reason_table"
 ROOT = Path(__file__).resolve().parents[1]
