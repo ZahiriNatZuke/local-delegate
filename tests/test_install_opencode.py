@@ -347,7 +347,8 @@ def test_uses_the_client_cli_and_sets_where_it_writes(tmp_path, opencode_spy):
 
     assert opencode_spy, "no se invocó el binario `opencode`"
     call = opencode_spy[0]
-    assert call["argv"][:4] == ["opencode", "mcp", "add", inst.SERVER_NAME]
+    # REQ-060: se lanza la ruta absoluta que dio `which`, no el nombre suelto.
+    assert call["argv"][:4] == ["/fake/opencode", "mcp", "add", inst.SERVER_NAME]
     # `XDG_CONFIG_HOME` se fija SIEMPRE: es lo único que garantiza que el cliente escriba donde
     # nosotros creemos que está su config, en los tres sistemas.
     assert call["env"]["XDG_CONFIG_HOME"] == str(d.parent)

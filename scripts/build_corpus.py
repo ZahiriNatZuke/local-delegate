@@ -737,6 +737,8 @@ MODEL_BOUNDARIES: dict[str, dict[str, tuple[str, str]]] = {
     "0.55.0": {"vision": ("gemma4-12b", "qwen36-35b-a3b-vision")},
     # SDD code-role-inkling (#740): `code` moves to Inkling 2 Mini.
     "0.56.0": {"code": ("qwen36-35b-a3b", "inkling2-mini")},
+    # T95 (0.57.0): `long` moves to Qwen3.8 27B (the 26B stays as its first fallback).
+    "0.57.0": {"long": ("gemma4-26b-a4b", "qwen38-27b")},
 }
 
 

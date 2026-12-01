@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "gates": {
+    "vram_peak_gb_max": 14.3,
+    "host_ram_peak_gb_max": 12.0,
+    "max_errors": 1,
+    "max_english_when_spanish_expected": 1,
+    "latency_factor_max": {"mechanical": 1.5, "long": 1.5, "code": 1.2, "vision": 1.5}
+  },
+  "quality": {
+    "absolute_floor": 0.75,
+    "margin_over_incumbent": 0.05,
+    "faster_factor": 0.75,
+    "vram_saving_gb": 2.0
+  },
+  "blind": {
+    "required_wins_fraction": 0.6667,
+    "min_pairs": 6
+  },
+  "runs": {"quality": 3, "ceiling": 1},
+  "roles": ["mechanical", "long", "code", "vision"]
+}

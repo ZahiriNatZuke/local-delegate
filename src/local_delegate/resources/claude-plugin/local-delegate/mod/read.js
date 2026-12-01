@@ -26,7 +26,8 @@
 // writes in `blocks.jsonl`, and the session's heartbeat says `read_mod_active`. The line goes first
 // to the daemon (`POST /api/hook/record-read`, F4-read-fixes), else through the process: in 0.41.0
 // it only went through the process, and no decision taken in the dialog ever reached the log. A
-// line neither road takes leaves a trace (`$.ui.log` to debug, `hook-failures.jsonl`) and is tried
+// line neither road takes leaves a trace (`$.ui.log` to debug, and `hook-failures.jsonl` through
+// `record-failure`, never written by the mod itself, REQ-065) and is tried
 // again at the start of the next tool call. Each decision carries one `id`, made here once and sent
 // on every road (F4-live-fixes), and `record-read` drops an id already in the log: in the live test
 // of 2026-10-23 the daemon wrote the line after the mod's limit, the mod called it lost and the
@@ -37,7 +38,7 @@
 // A piece of the mod: `scripts/build_mod.py` pastes it into `register.js`. It only declares at
 // load, and every top-level name carries `read`, so it cannot clash with another piece's.
 
-import { engineCommon, readModOn, toolResultText } from './common.js'
+import { delegationOff, engineCommon, readModOn, toolResultText } from './common.js'
 
 // REQ-020: ranges that cover this share of the file's lines count as reading it whole.
 export const READ_WHOLE_SHARE = 0.8
@@ -82,13 +83,19 @@ const READ_DAEMON_RECORD = '/api/hook/record-read'
 const READ_DAEMON_RECORD_TIMEOUT_MS = 1000
 // What `readWithin` resolves when the time limit runs out first: the request may still complete.
 const READ_TIMED_OUT = Symbol('timed out')
-// The hooks' failure log (`hook_entry.FAILURE_LOG`, capped at `FAILURE_LOG_MAX_BYTES`), in the
-// package's data folder: where a decision that reached neither the daemon nor the process is noted.
-const READ_FAILURE_LOG = 'hook-failures.jsonl'
-const READ_FAILURE_LOG_MAX_BYTES = 256 * 1024
-const READ_FAILURE_ERROR = 'ModRecordLost'
+// The line of a lost decision in the hooks' failure log (`hook_entry.FAILURE_LOG`) is not written
+// here: the mod asks Python for it (REQ-065), the daemon first and the process after, so the append
+// is locked, capped and shaped like the hooks' own, and a second writer loses nothing.
+const READ_RECORD_FAILURE = ['-I', '-m', 'local_delegate.hook', 'record-failure']
+const READ_DAEMON_RECORD_FAILURE = '/api/hook/record-failure'
 // Lost lines kept for one more try at the next tool call; beyond this many the oldest go.
 const READ_PENDING_MAX = 20
+// The most a tool call waits for the lines lost earlier (`readFlushPending`): each try can take the
+// daemon's and the process's time limits, and twenty of them in a row must not hold the next read.
+const READ_FLUSH_BUDGET_MS = 6000
+// The heartbeat is written again at a classified read when it is older than this, so the read hooks
+// step aside only for a mod that was seen working lately (`hook_common.read_mod_active`).
+const READ_BEAT_REFRESH_MS = 60 * 60 * 1000
 const READ_SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/
 // The tools that write a file by a path argument of their own.
 const READ_WRITE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' }
@@ -121,6 +128,7 @@ const READ_STATE = {
   guard: new Set(),
   guardSession: null,
   beat: false,
+  beatAt: 0,
   // The classifier's variables, read once per load (`undefined` until then, `null` if unreadable),
   // and until when the daemon is not asked after a failure.
   vars: undefined,
@@ -150,20 +158,71 @@ function readText(value) {
   return typeof value === 'string' && value.trim() !== ''
 }
 
-/** A path compared as the same file: absolute, forward slashes, a Windows drive in lower case. */
+/**
+ * The root and the segments of `text` (slashes already forward): `root` is `''` for a relative path,
+ * `'/'` for a POSIX one, `'d:/'` for a Windows drive (any case) and `'//'` for a Windows share.
+ * `windows` says the text is a Windows one (it names a drive, a share or the `\\?\` prefix), which
+ * decides whether `/d/x` (Git Bash) means the drive.
+ */
+function readSplit(text, windows) {
+  let p = text
+  let isWindows = windows
+  const verbatim = /^\/\/[?.]\/(UNC\/)?/i.exec(p)
+  if (verbatim) {
+    // `\\?\C:\x` is `C:\x`, and `\\?\UNC\srv\share` is `\\srv\share`.
+    p = verbatim[1] ? `//${p.slice(verbatim[0].length)}` : p.slice(verbatim[0].length)
+    isWindows = true
+  }
+  const bash = isWindows ? /^\/([A-Za-z])(?=\/|$)/.exec(p) : null
+  if (bash) {
+    p = `${bash[1]}:${p.slice(2)}`
+  }
+  let root = ''
+  const drive = /^([A-Za-z]):(?=\/|$)/.exec(p)
+  if (drive) {
+    root = `${drive[1].toLowerCase()}:/`
+    p = p.slice(2)
+    isWindows = true
+  } else if (isWindows && /^\/\/[^/]/.test(p)) {
+    root = '//'
+  } else if (p.startsWith('/')) {
+    root = '/'
+  }
+  return { root, segments: p.split('/').filter(part => part !== ''), windows: isWindows }
+}
+
+/**
+ * A path compared as the same file: absolute, forward slashes, `.`, `..` and repeated slashes
+ * resolved, the `\\?\` prefix dropped, Git Bash's `/d/x` read as `d:/x` on Windows, and a Windows
+ * path in lower case (the file system ignores the case there). A relative path joins `cwd`; without
+ * a `cwd` it stays relative.
+ */
 export function readNormalize(path, cwd) {
   if (!readText(path)) {
     return null
   }
-  let p = path.trim().replace(/\\/g, '/')
-  const absolute = p.startsWith('/') || /^[A-Za-z]:\//.test(p)
-  if (!absolute && readText(cwd)) {
-    p = `${cwd.replace(/\\/g, '/').replace(/\/+$/, '')}/${p.replace(/^\.\//, '')}`
+  const base = readText(cwd) ? readSplit(cwd.trim().replace(/\\/g, '/'), false) : null
+  let parts = readSplit(path.trim().replace(/\\/g, '/'), base ? base.windows : false)
+  if (parts.root === '' && base && base.root !== '') {
+    parts = { root: base.root, segments: [...base.segments, ...parts.segments], windows: base.windows }
   }
-  if (/^[A-Za-z]:\//.test(p)) {
-    p = p.toLowerCase()
+  const out = []
+  for (const part of parts.segments) {
+    if (part === '.') {
+      continue
+    }
+    if (part === '..') {
+      if (out.length > 0 && out[out.length - 1] !== '..') {
+        out.pop()
+      } else if (parts.root === '') {
+        out.push(part)
+      }
+      continue
+    }
+    out.push(part)
   }
-  return p
+  const text = `${parts.root}${out.join('/')}`
+  return parts.windows ? text.toLowerCase() : text
 }
 
 /** The `{ start, end }` of a classifier's `range` (1-based lines, `end` null to the end), or null. */
@@ -238,13 +297,178 @@ function readMayTouchFile(e) {
   return true
 }
 
+// The prefilter's reading of a shell command (REQ-066), the twin of `read_classifier.prefilter_words`
+// (`tests/test_read_prefilter_heredoc.py` holds the two to the same corpus). One pass, no
+// backtracking: the command is untrusted input.
+const READ_HEREDOC = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/g
+const READ_WORD_SPLIT = /[\s|;&<>()]+/
+const READ_BOUNDARY = '|;&()<>'
+const READ_VERB_WINDOW = 5
+
+/** Where the PowerShell here-strings are (`@'…'@`, `@"…"@`), as `read_classifier.herestring_spans`. */
+function readHerestringSpans(command) {
+  const spans = []
+  const done = { "'": false, '"': false }
+  let i = 0
+  for (;;) {
+    const start = command.indexOf('@', i)
+    if (start < 0 || start + 1 >= command.length) {
+      return spans
+    }
+    const kind = command[start + 1]
+    if (!(kind in done) || done[kind]) {
+      i = start + 1
+      continue
+    }
+    const end = command.indexOf(`${kind}@`, start + 2)
+    if (end < 0) {
+      done[kind] = true
+      i = start + 1
+      continue
+    }
+    spans.push([start, end + 2])
+    i = end + 2
+  }
+}
+
+/** The command without the text of its heredocs and here-strings, as `read_classifier.strip_heredocs`. */
+function readStripHeredocs(command) {
+  const spans = readHerestringSpans(command)
+  let text = command
+  if (spans.length > 0) {
+    const pieces = []
+    let last = 0
+    for (const [a, b] of spans) {
+      pieces.push(text.slice(last, a), "@''@")
+      last = b
+    }
+    pieces.push(text.slice(last))
+    text = pieces.join('')
+  }
+  const out = []
+  const lines = text.split('\n')
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i]
+    out.push(line)
+    const delimiters = [...line.matchAll(READ_HEREDOC)].map(m => m[2])
+    i += 1
+    for (const delimiter of delimiters) {
+      while (i < lines.length && lines[i].trim() !== delimiter) {
+        i += 1
+      }
+      i += 1
+    }
+  }
+  return out.join('\n')
+}
+
+function readIsBoundary(c) {
+  return /\s/.test(c) || READ_BOUNDARY.includes(c)
+}
+
+/** Past the closing quote of the string that opens at `start`, or the end when it has none. */
+function readClosing(command, start) {
+  const quote = command[start]
+  let i = start + 1
+  while (i < command.length && command[i] !== quote) {
+    i += quote === '"' && command[i] === '\\' ? 2 : 1
+  }
+  return Math.min(i + 1, command.length)
+}
+
+/** The command in segments (cut at `| ; & ( )` and line breaks) of `[text, quoted]`; as `_shell_items`. */
+function readShellItems(command) {
+  const segments = [[]]
+  const n = command.length
+  let i = 0
+  while (i < n) {
+    const ch = command[i]
+    if ('|;&()\n\r'.includes(ch)) {
+      if (segments[segments.length - 1].length > 0) {
+        segments.push([])
+      }
+      i += 1
+      continue
+    }
+    if (/\s/.test(ch) || ch === '<' || ch === '>') {
+      i += 1
+      continue
+    }
+    const start = i
+    if (ch === "'" || ch === '"') {
+      const end = readClosing(command, i)
+      if (end >= n || readIsBoundary(command[end])) {
+        const closed = end - start >= 2 && command[end - 1] === ch
+        segments[segments.length - 1].push([command.slice(start + 1, closed ? end - 1 : end), true])
+        i = end
+        continue
+      }
+    }
+    while (i < n && !readIsBoundary(command[i])) {
+      i = command[i] === "'" || command[i] === '"' ? readClosing(command, i) : i + 1
+    }
+    segments[segments.length - 1].push([command.slice(start, i), false])
+  }
+  return segments
+}
+
+/** The words of `text` that may name a file: no options (`-x`), the quotes at the ends taken off. */
+function readPlainWords(text) {
+  return text
+    .split(READ_WORD_SPLIT)
+    .map(word => word.replace(/^['"`]+/, '').replace(/['"`,]+$/, ''))
+    .filter(word => word !== '' && !word.startsWith('-'))
+}
+
+/**
+ * The words of a shell command the prefilter looks at, without the text of heredocs and without the
+ * quoted values of options that carry spaces (`-m "…"`, `--body "…"`): a commit message or a PR body
+ * that quotes `CHANGELOG.md` names no file that is read. A quoted argument that is a path
+ * (`cat "a.md"`, `cat -n "My Docs/a.md"`) and the whole command when a segment runs
+ * code (`keepVerbs`: `python -c "open('a.md')"`, `python - <<'EOF'`) stay. Without those two lists
+ * (an older Python) nothing is dropped, as before.
+ */
+export function readShellWords(command, keepVerbs, dropFlags) {
+  if (!Array.isArray(keepVerbs) || !Array.isArray(dropFlags)) {
+    return readPlainWords(command)
+  }
+  const segments = readShellItems(readStripHeredocs(command))
+  for (const segment of segments) {
+    for (const [text] of segment.slice(0, READ_VERB_WINDOW)) {
+      const verb = text.toLowerCase().replace(/^.*[\\/]/, '').replace(/\.exe$/, '')
+      if (keepVerbs.includes(verb)) {
+        return readPlainWords(command)
+      }
+    }
+  }
+  const words = []
+  for (const segment of segments) {
+    let previous = ''
+    for (const [text, quoted] of segment) {
+      if (quoted) {
+        const afterFlag = previous.length > 1 && previous[0] === '-' && previous !== '--'
+        if (!(afterFlag && dropFlags.includes(previous.toLowerCase()) && /\s/.test(text))) {
+          words.push(...readPlainWords(text))
+        }
+        previous = '"'
+      } else {
+        // An option, with its value attached or not (`--body="x y"`), names no file.
+        if (!text.startsWith('-')) {
+          words.push(...readPlainWords(text))
+        }
+        previous = text
+      }
+    }
+  }
+  return words
+}
+
 /** The words of a call that may name a file: the shell command's words, or the string arguments. */
 function readWords(e) {
   if (READ_SHELL_TOOLS.includes(e.tool)) {
-    return (typeof e.command === 'string' ? e.command : '')
-      .split(/[\s|;&<>()]+/)
-      .map(word => word.replace(/^['"`]+|['"`,]+$/g, ''))
-      .filter(word => word !== '' && !word.startsWith('-'))
+    const config = READ_STATE.config
+    return readShellWords(typeof e.command === 'string' ? e.command : '', config && config.keepVerbs, config && config.dropFlags)
   }
   return Object.values(readToolInput(e)).filter(readText)
 }
@@ -275,7 +499,7 @@ async function readNamesLargeFile($, words, cwd) {
     const path = absolute || !readText(cwd) ? word : `${cwd.replace(/[\\/]+$/, '')}/${word}`
     try {
       const stat = await $.fs.stat(path)
-      if (stat && stat.kind === 'file' && typeof stat.size === 'number' && stat.size >= READ_STATE.config.minBytes) {
+      if (stat && stat.kind === 'file' && typeof stat.size === 'number' && stat.size > READ_STATE.config.minBytes) {
         return true
       }
     } catch (error) {
@@ -483,6 +707,7 @@ async function readRecordVars($) {
   try {
     put('LD_HOOK_TELEMETRY_LOG', await $.env.get('LD_HOOK_TELEMETRY_LOG'))
     put('LD_HOOK_ENABLED', await $.env.get('LD_HOOK_ENABLED'))
+    put('LD_HOOK_READ_STRONG_KB', await $.env.get('LD_HOOK_READ_STRONG_KB'))
     READ_STATE.recordVars = vars
   } catch {
     READ_STATE.recordVars = null
@@ -573,63 +798,54 @@ function readRecordId() {
 }
 
 /**
- * The package's data folder (`LOG_DIR`), as `hook_common.log_dir` finds it, from the variables the
- * classifier already reads: `LOCAL_DELEGATE_LOG_DIR`; on Windows (a `USERPROFILE`) `LOCALAPPDATA`;
- * on macOS (a `HOME` of `/Users/<account>`) `Library/Application Support`; else `XDG_DATA_HOME` or
- * `~/.local/share`. `null` when none of them is there.
+ * The line of a decision neither road took, asked of Python (REQ-065): the daemon's
+ * `POST /api/hook/record-failure` first, else `hook record-failure` in a process. Python appends
+ * `{ts, hook, error, decision}` to `hook-failures.jsonl` under the lock and its size cap; the mod
+ * sends only the decision's name and never reads or writes that file. `true` when a road took it.
  */
-function readLogDir(vars) {
-  const pick = name => (vars && readText(vars[name]) ? vars[name].trim().replace(/[\\/]+$/, '') : null)
-  const explicit = pick('LOCAL_DELEGATE_LOG_DIR')
-  if (explicit) {
-    return explicit
+async function readAskFailureLine($, common, decision) {
+  const body = { decision }
+  try {
+    if (typeof common.daemonFetch === 'function' && typeof common.token === 'function' && (await common.token())) {
+      const now = await readNow($)
+      if (now >= READ_STATE.daemonDownUntil) {
+        const init = {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload: body, env: {} }),
+        }
+        const done = await readWithin($, common.daemonFetch(READ_DAEMON_RECORD_FAILURE, init), READ_DAEMON_RECORD_TIMEOUT_MS)
+        if (done === READ_TIMED_OUT || (done && (done.status === 204 || done.status === 200))) {
+          // took it, or may still be writing it: the process would race it
+          return true
+        }
+      }
+    }
+  } catch {
+    // the process is next
   }
-  const profile = pick('USERPROFILE')
-  if (profile) {
-    return `${pick('LOCALAPPDATA') || `${profile}/AppData/Local`}/local-delegate`
+  try {
+    const done = await common.runLd(READ_RECORD_FAILURE, JSON.stringify(body), READ_RECORD_TIMEOUT_MS)
+    return Boolean(done && done.exitCode === 0)
+  } catch {
+    return false
   }
-  const home = pick('HOME')
-  if (home && /^\/Users\/[^/]+$/.test(home)) {
-    return `${home}/Library/Application Support/local-delegate`
-  }
-  const xdg = pick('XDG_DATA_HOME')
-  if (xdg) {
-    return `${xdg}/local-delegate`
-  }
-  return home ? `${home}/.local/share/local-delegate` : null
 }
 
 /**
- * The trace of a line neither road took: a debug line and one in the hooks' failure log, the shape
- * `hook_entry._log_failure` writes (time, hook, type of failure) plus the decision's name. Neither
- * carries the file's path or content. Best effort: a trace that fails is not retried.
+ * The trace of a line neither road took: a debug line and, asked of Python, one in the hooks'
+ * failure log (`readAskFailureLine`). Neither carries the file's path or content. Best effort: a
+ * trace that fails is not retried, and if no road answers the debug line is all that is left.
  */
-async function readRecordLost($, entry) {
+async function readRecordLost($, common, entry) {
   const decision = String(entry.decision)
   try {
     await $.ui.log(`local-delegate: record-read lost (decision=${decision}, via=${String(entry.via)})`, { to: 'debug' })
   } catch {
-    // no debug log here: the failure log below still counts
+    // no debug log here: the failure line below still counts
   }
   try {
-    const dir = readLogDir(await readClassifierVars($))
-    if (!dir) {
-      return
-    }
-    const path = `${dir}/${READ_FAILURE_LOG}`
-    let before = ''
-    try {
-      const stat = await $.fs.stat(path)
-      if (stat && typeof stat.size === 'number' && stat.size > READ_FAILURE_LOG_MAX_BYTES) {
-        return
-      }
-      before = await $.fs.read(path)
-    } catch {
-      before = ''
-    }
-    const line = JSON.stringify({ ts: new Date().toISOString(), hook: 'record-read', error: READ_FAILURE_ERROR, decision })
-    const head = typeof before === 'string' && before !== '' && !before.endsWith('\n') ? `${before}\n` : before || ''
-    await $.fs.write(path, `${head}${line}\n`)
+    await readAskFailureLine($, common, decision)
   } catch {
     // the debug line is all that is left
   }
@@ -652,7 +868,7 @@ async function readRecord($, common, classified, decision, sessionId) {
     return
   }
   if (done === 'lost') {
-    await readRecordLost($, entry)
+    await readRecordLost($, common, entry)
     item.traced = true
   }
   readKeepPending(item)
@@ -674,12 +890,21 @@ function readKeepPending(item) {
 async function readFlushPending($, common) {
   const items = READ_STATE.pending
   READ_STATE.pending = []
-  for (const item of items) {
+  const started = await readNow($)
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    if (i > 0 && (await readNow($)) - started > READ_FLUSH_BUDGET_MS) {
+      // Out of time for this tool call: the rest wait for the next one, none is dropped.
+      for (const waiting of items.slice(i)) {
+        readKeepPending(waiting)
+      }
+      return
+    }
     const done = await readRecordOnce($, common, item)
     if (done === 'late') {
       readKeepPending(item)
     } else if (done === 'lost' && !item.traced) {
-      await readRecordLost($, item.entry)
+      await readRecordLost($, common, item.entry)
     }
   }
 }
@@ -700,14 +925,19 @@ function readParseConfig(stdout) {
   const prose = list(parsed.prose_extensions)
   const harmless = list(parsed.harmless_first)
   const minBytes = parsed.min_bytes
-  if (!tools || tools.length === 0 || !prose || !harmless || typeof minBytes !== 'number' || !(minBytes >= 0)) {
+  if (!tools || tools.length === 0 || !prose || !harmless || typeof minBytes !== 'number' || !Number.isFinite(minBytes) || !(minBytes >= 0)) {
     return null
   }
   return {
     tools,
     prose: prose.map(ext => ext.toLowerCase()),
     harmless: harmless.map(word => word.toLowerCase()),
-    minBytes,
+    // The text a command may keep for the prefilter (`prefilter_words`); an older Python sends none
+    // and then nothing is dropped from a command's words.
+    keepVerbs: list(parsed.text_keep_verbs),
+    dropFlags: Array.isArray(parsed.text_drop_flags) ? list(parsed.text_drop_flags).map(word => word.toLowerCase()) : null,
+    // Truncated, as `read_classifier._suggest_bytes` does: both sides decide with `bytes > minBytes`.
+    minBytes: Math.trunc(minBytes),
   }
 }
 
@@ -779,12 +1009,21 @@ async function readSaveGuard($, common, sessionId) {
   }
 }
 
-/** Says once per load, in this session's heartbeat, that the read mod is active (for `doctor`). */
+/**
+ * Says in this session's heartbeat that the read mod is active (for `doctor` and for the read hooks,
+ * which step aside only for a mod seen working): at the first classified read of a load and again
+ * when the last one is older than `READ_BEAT_REFRESH_MS`.
+ */
 async function readBeat($, common, sessionId) {
-  if (READ_STATE.beat || !sessionId) {
+  if (!sessionId) {
+    return
+  }
+  const now = await readNow($)
+  if (READ_STATE.beat && now - READ_STATE.beatAt < READ_BEAT_REFRESH_MS) {
     return
   }
   READ_STATE.beat = true
+  READ_STATE.beatAt = now
   let pieces
   try {
     const path = await common.dataPath(`heartbeats/${sessionId}.json`)
@@ -1107,6 +1346,11 @@ async function readOnToolCall($, common, e, next) {
   if (!(await readWorthClassifying($, e, cwd))) {
     return next(e)
   }
+  // REQ-027: with the general switch off, or `/mcp` turning our server off in this project, the
+  // read goes through as it is: steering it to a tool that will not answer helps nobody.
+  if (await delegationOff($, cwd)) {
+    return next(e)
+  }
   const classified = await readClassify($, common, e, sessionId, cwd)
   if (!classified) {
     return next(e)
@@ -1120,7 +1364,9 @@ async function readOnToolCall($, common, e, next) {
   }
   await readBeat($, common, sessionId)
   const minBytes = READ_STATE.config ? READ_STATE.config.minBytes : READ_MIN_BYTES
-  const big = typeof classified.bytes === 'number' && classified.bytes >= minBytes
+  // Strictly above, as the read hook and `read_classifier.summarizable` decide: a file of exactly the
+  // threshold is not large.
+  const big = typeof classified.bytes === 'number' && classified.bytes > minBytes
   // The band comes from `hook classify` (the read hook's own constants): only large prose can be
   // summarized. A classifier that does not say so is not trusted to summarize.
   const prose = classified.summarizable === true
@@ -1209,6 +1455,7 @@ export async function onSessionStart($, e, common) {
   await readLoadGuard($, c, await readSessionId($))
   await readLoadConfig($, c)
   READ_STATE.beat = true
+  READ_STATE.beatAt = await readNow($)
   return { read_mod_active: true }
 }
 
@@ -1222,6 +1469,7 @@ export function register(on, options, common) {
   READ_STATE.guard = new Set()
   READ_STATE.guardSession = null
   READ_STATE.beat = false
+  READ_STATE.beatAt = 0
   READ_STATE.vars = undefined
   READ_STATE.daemonDownUntil = 0
   READ_STATE.recordVars = undefined

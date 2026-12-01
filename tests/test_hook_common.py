@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 
 HOOKS = Path(__file__).parents[1] / "src" / "local_delegate" / "resources" / "hooks"
@@ -87,7 +88,7 @@ def test_the_block_is_recorded_and_told_apart_from_the_warning(capsys, monkeypat
     common.deny("PreToolUse", "bloqueo", category="read")
     capsys.readouterr()
 
-    events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    events = [json.loads(line) for line in view.read_text(log).splitlines()]
     assert [e.get("blocked", False) for e in events] == [False, True]
     assert all(e["suggested"] is True for e in events)
 
@@ -101,7 +102,7 @@ def test_the_switch_off_neither_blocks_nor_records(capsys, monkeypatch, tmp_path
     common.deny("PreToolUse", "bloqueo", category="read")
 
     assert capsys.readouterr().out == ""
-    assert not log.exists()
+    assert not view.exists(log)
 
 
 def test_the_script_fingerprint_changes_when_the_script_changes(tmp_path):
@@ -218,10 +219,11 @@ def test_a_401_means_the_backend_IS_there(monkeypatch, tmp_path):
         def __init__(self):
             super().__init__("http://x/v1/models", 401, "Unauthorized", {}, None)
 
-    def _raises_401(request, timeout=None):
+    def _raises_401(self, request, data=None, timeout=None):
         raise _Http401()
 
-    monkeypatch.setattr(urllib.request, "urlopen", _raises_401)
+    # La sonda abre por un `OpenerDirector` sin proxy (T87, H2), no por `urlopen`.
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _raises_401)
 
     assert common.backend_available(marker=tmp_path / "health.json") is True
 
@@ -238,7 +240,7 @@ def test_a_500_does_not_count_as_a_healthy_backend(monkeypatch, tmp_path):
         def __exit__(self, *a):
             return False
 
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: _Response())
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", lambda *a, **k: _Response())
 
     assert common.backend_available(marker=tmp_path / "health.json") is False
 

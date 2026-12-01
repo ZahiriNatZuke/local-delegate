@@ -1,0 +1,1 @@
+{"review_adjustments_requested": "N/A", "comments_authors_and_gist": "El cuerpo describe el modo rápido y los ajustes tras la revisión.", "closes_issue": "#101"}

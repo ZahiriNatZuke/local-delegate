@@ -1,0 +1,271 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 5070d146..5909b9fc 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -37,6 +37,7 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
+   tiene el turno o la plaza, ni cambio de quién lo tiene), la llamada falla en el acto con «cola
+   saturada…», qué hay por delante y qué hacer, en vez de bloquear al cliente hasta su plazo. Una
+   cola lenta que avanza no corta a nadie, y una llamada sola, sin cola, no cambia.
++- En Windows, «En curso» y la banda del mod ya no arrastran durante 30 min las delegaciones de un daemon o proceso `stdio` que murió (issue #483): `_pid_alive` comprobaba solo que el proceso se pudiera abrir, y eso funciona mientras alguien conserve un handle suyo. Ahora pide el código de salida y solo `STILL_ACTIVE` cuenta como vivo; el handle se cierra siempre. Un PID que existe pero no se puede consultar (otro usuario: acceso denegado en Windows, `EPERM` en Linux y macOS) cuenta como vivo, en vez de purgarse.
+ 
+ ## [0.44.2] - 2026-10-28
+ 
+diff --git a/docs/wiki/Savings-and-metrics.md b/docs/wiki/Savings-and-metrics.md
+index 51fed6ac..b461c629 100644
+--- a/docs/wiki/Savings-and-metrics.md
++++ b/docs/wiki/Savings-and-metrics.md
+@@ -848,6 +848,13 @@ El estado en curso vive en `LOG_DIR/inflight.json` con lock y limpieza de PID: e
+ llamadas de todas las sesiones que comparten el mismo usuario, incluso durante una migración en la
+ que todavía convivan clientes HTTP y procesos `stdio`.
+ 
++La limpieza descarta la entrada de un proceso muerto en la siguiente lectura de `/api/inflight`.
++En Windows, desde la 0.45.0 (issue #483), un PID cuenta como vivo solo si su código de salida es
++`STILL_ACTIVE`: antes bastaba con poder abrir el proceso, y eso funciona mientras alguien conserve
++un handle suyo, así que las entradas de un daemon o un proceso `stdio` muerto esperaban los 30 min
++de caducidad. Un PID que existe pero es de otro usuario (acceso denegado) cuenta como vivo; la
++caducidad de 30 min sigue de red de seguridad.
++
+ ## APIs
+ 
+ | Endpoint | Devuelve |
+diff --git a/src/local_delegate/server.py b/src/local_delegate/server.py
+index e11c871c..e5e7633b 100644
+--- a/src/local_delegate/server.py
++++ b/src/local_delegate/server.py
+@@ -276,29 +276,87 @@ def _inflight_file() -> Path:
+     return config.LOG_DIR / "inflight.json"
+ 
+ 
++_STILL_ACTIVE = 259  # GetExitCodeProcess: the process has not exited yet
++_ERROR_ACCESS_DENIED = 5
++_win_kernel32 = None
++
++
++def _kernel32():
++    """kernel32 of our own, with explicit signatures and `use_last_error` (issue #483).
++
++    A private `WinDLL` rather than `ctypes.windll.kernel32`: the latter is shared by the whole
++    process, so setting `argtypes` there would change it for any other caller, and only a library
++    loaded with `use_last_error=True` makes `ctypes.get_last_error()` reliable.
++    """
++    global _win_kernel32
++    if _win_kernel32 is None:
++        import ctypes
++        import ctypes.wintypes
++
++        k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
++        # restype/argtypes explícitos: sin ellos ctypes asume c_int y TRUNCA el HANDLE de
++        # 64 bits, con lo que CloseHandle recibe un handle inválido y el daemon acaba
++        # filtrando un handle por cada sondeo (el dashboard llama a esto cada 2 s).
++        k32.OpenProcess.restype = ctypes.wintypes.HANDLE
++        k32.OpenProcess.argtypes = [
++            ctypes.wintypes.DWORD,
++            ctypes.wintypes.BOOL,
++            ctypes.wintypes.DWORD,
++        ]
++        k32.GetExitCodeProcess.restype = ctypes.wintypes.BOOL
++        k32.GetExitCodeProcess.argtypes = [
++            ctypes.wintypes.HANDLE,
++            ctypes.POINTER(ctypes.wintypes.DWORD),
++        ]
++        k32.CloseHandle.restype = ctypes.wintypes.BOOL
++        k32.CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
++        _win_kernel32 = k32
++    return _win_kernel32
++
++
++def _pid_alive_windows(pid: int) -> bool:
++    """Issue #483: `OpenProcess` alone is not enough on Windows.
++
++    The process object outlives the process while anyone still holds a handle to it (a parent
++    that launched it, an antivirus, a debugger), so `OpenProcess` keeps succeeding on a dead PID
++    and its `inflight.json` entries waited the whole `_INFLIGHT_STALE_S`. Only an exit code of
++    `STILL_ACTIVE` counts as alive.
++
++    `ERROR_ACCESS_DENIED` on open means the PID exists and belongs to someone we may not query
++    (another user, a protected process): a PID that does not exist fails with
++    `ERROR_INVALID_PARAMETER` instead. That counts as alive: pruning a live delegation from the
++    panel is worse than keeping a dead one until the TTL, which stays as the safety net.
++    """
++    import ctypes
++    import ctypes.wintypes
++
++    k32 = _kernel32()
++    handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
++    if not handle:
++        return ctypes.get_last_error() == _ERROR_ACCESS_DENIED
++    try:
++        code = ctypes.wintypes.DWORD()
++        if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
++            # Opened but unreadable: it existed a moment ago; the TTL decides, as before #483.
++            return True
++        # A process that exited with code 259 reads as alive: the TTL covers that rare case.
++        return code.value == _STILL_ACTIVE
++    finally:
++        k32.CloseHandle(handle)
++
++
+ def _pid_alive(pid: int) -> bool:
+     """Best-effort: True si el proceso con ese PID sigue vivo. Nunca lanza."""
+     if pid == os.getpid():
+         return True
+     try:
+         if sys.platform == "win32":
+-            import ctypes
+-            from ctypes import wintypes
+-
+-            # restype/argtypes explícitos: sin ellos ctypes asume c_int y TRUNCA el HANDLE de
+-            # 64 bits, con lo que CloseHandle recibe un handle inválido y el daemon acaba
+-            # filtrando un handle por cada sondeo (el dashboard llama a esto cada 2 s).
+-            kernel32 = ctypes.windll.kernel32
+-            kernel32.OpenProcess.restype = wintypes.HANDLE
+-            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+-            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+-            handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+-            if not handle:
+-                return False
+-            kernel32.CloseHandle(handle)
+-            return True
++            return _pid_alive_windows(pid)
+         os.kill(pid, 0)
+         return True
++    except PermissionError:
++        # EPERM: the PID exists but belongs to another user; alive, as on Windows (#483).
++        return True
+     except Exception:
+         return False
+ 
+diff --git a/tests/test_pid_alive.py b/tests/test_pid_alive.py
+new file mode 100644
+index 00000000..e4579a52
+--- /dev/null
++++ b/tests/test_pid_alive.py
+@@ -0,0 +1,128 @@
++"""Issue #483: on Windows `_pid_alive` called a finished process alive.
++
++`OpenProcess` keeps working on a dead PID while anyone holds a handle to its process object, so
++the `inflight.json` entries of a dead daemon or stdio process waited the whole 1800 s TTL. Now
++only an exit code of `STILL_ACTIVE` counts as alive, and access denied (the PID exists, it is just
++not ours) counts as alive too.
++"""
++
++from __future__ import annotations
++
++import ctypes
++import json
++import subprocess
++import sys
++import time
++
++import pytest
++
++from local_delegate import config, server
++
++windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows process handles")
++
++
++def _finished_process() -> subprocess.Popen:
++    """A child that has exited, while the `Popen` still holds the handle to its process object."""
++    proc = subprocess.Popen([sys.executable, "-c", "pass"])
++    deadline = time.monotonic() + 30
++    while proc.poll() is None:
++        assert time.monotonic() < deadline, "the child never exited"
++        time.sleep(0.05)
++    return proc
++
++
++def _running_process() -> subprocess.Popen:
++    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
++
++
++@windows_only
++def test_a_finished_process_with_a_held_handle_is_dead():
++    proc = _finished_process()
++    # The guard: the handle is still open, which is exactly what fooled `OpenProcess`.
++    assert proc._handle  # type: ignore[attr-defined]
++    assert server._pid_alive(proc.pid) is False
++
++
++def test_a_running_process_is_alive():
++    proc = _running_process()
++    try:
++        assert server._pid_alive(proc.pid) is True
++    finally:
++        proc.kill()
++        proc.wait(timeout=30)
++
++
++def test_the_own_process_is_alive():
++    import os
++
++    assert server._pid_alive(os.getpid()) is True
++
++
++@pytest.fixture
++def log_dir(tmp_path, monkeypatch):
++    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
++    return tmp_path
++
++
++def test_the_snapshot_prunes_the_entry_of_a_dead_pid(log_dir):
++    dead = _finished_process()
++    live = _running_process()
++    try:
++        now = time.time()
++        entries = {
++            f"{dead.pid}:1": {"pid": dead.pid, "started_at": now, "tool": "local_summarize"},
++            f"{live.pid}:1": {"pid": live.pid, "started_at": now, "tool": "local_extract"},
++        }
++        (log_dir / "inflight.json").write_text(json.dumps(entries), encoding="utf-8")
++
++        snapshot = server.inflight_snapshot()
++
++        # Well inside the TTL: only the dead PID can have removed the first entry.
++        assert [e["tool"] for e in snapshot] == ["local_extract"]
++        kept = json.loads((log_dir / "inflight.json").read_text(encoding="utf-8"))
++        assert set(kept) == {f"{live.pid}:1"}
++    finally:
++        live.kill()
++        live.wait(timeout=30)
++
++
++class _FakeKernel32:
++    """Stands in for kernel32 to reach the branches a real process cannot choose."""
++
++    def __init__(self, *, open_error: int = 0, exit_code: int | None = None):
++        self.open_error = open_error
++        self.exit_code = exit_code
++        self.closed: list[int] = []
++
++    def OpenProcess(self, access, inherit, pid):
++        if self.open_error:
++            ctypes.set_last_error(self.open_error)
++            return 0
++        return 1234
++
++    def GetExitCodeProcess(self, handle, code_ref):
++        if self.exit_code is None:
++            return 0
++        code_ref._obj.value = self.exit_code
++        return 1
++
++    def CloseHandle(self, handle):
++        self.closed.append(handle)
++        return 1
++
++
++@windows_only
++@pytest.mark.parametrize(
++    ("fake", "alive", "closed"),
++    [
++        (_FakeKernel32(open_error=5), True, []),  # access denied: it exists, it is not ours
++        (_FakeKernel32(open_error=87), False, []),  # invalid parameter: no such PID
++        (_FakeKernel32(exit_code=259), True, [1234]),  # STILL_ACTIVE
++        (_FakeKernel32(exit_code=0), False, [1234]),  # exited
++        (_FakeKernel32(exit_code=None), True, [1234]),  # unreadable: the TTL decides
++    ],
++)
++def test_the_windows_branches(monkeypatch, fake, alive, closed):
++    monkeypatch.setattr(server, "_kernel32", lambda: fake)
++    assert server._pid_alive_windows(4242) is alive
++    assert fake.closed == closed

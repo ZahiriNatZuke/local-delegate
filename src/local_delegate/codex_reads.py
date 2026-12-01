@@ -45,6 +45,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
+from typing import cast
 
 NAME = "codex-tool-guard"
 EVENT = "PreToolUse"
@@ -306,7 +307,7 @@ class DaemonClient:
             headers["Mcp-Session-Id"] = self.session
         return headers
 
-    def _send(self, body: dict, method: str = "POST") -> dict | None:
+    def _send(self, body: dict | None, method: str = "POST") -> dict | None:
         data = None if body is None else json.dumps(body).encode("utf-8")
         request = urllib.request.Request(
             self.url, data=data, method=method, headers=self._headers()
@@ -1217,7 +1218,7 @@ def decide(
         if subagent and classified.get("scope") == "whole":
             return _note(common.hook_text("codex.read.warn.subagent", path=path, kb=kb))
         return None
-    parts = read_parts(command)
+    parts = read_parts(cast(str, command))  # `command` is a str here: `tool == "Bash"` was checked
     if not parts or len(reads) != parts or any(r.key != call.key for r in reads):
         # Denying would drop the rest of the command too (another order, another file, a filter):
         # the reads pass, they all count, and the note goes with them.
@@ -1260,7 +1261,7 @@ def _steer(call: _Call, path: str, summarize: Summarize, share, span) -> dict | 
         return None
     call.state.guard.add(call.key)
     _record(call.common, call.state_file, call.scope, "guard", call.key)
-    return _deny(f"{_header(call.common, path, share, span)}\n\n{summary.strip()}")
+    return _deny(f"{_header(call.common, path, share, span)}\n\n{cast(str, summary).strip()}")
 
 
 def _header(common: ModuleType, path: str, share, span) -> str:

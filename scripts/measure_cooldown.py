@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from collections.abc import Iterable
@@ -54,6 +55,41 @@ _RESULT_KEYS = {
 }
 
 CLASSES = {error_class.value for error_class in COUNTING_CLASSES}
+
+#: El corte de P-4 solo cuenta filas escritas por una version menor que esta: desde la 0.57.0 el
+#: turno comun (REQ-028) cambia lo que se mide (REQ-054). Una fila sin `version` es anterior.
+P4_BEFORE_VERSION = "0.57.0"
+
+
+def _version_key(value: object) -> tuple[int, ...] | None:
+    """La version como tupla de enteros, o None si falta o no se entiende."""
+    if not isinstance(value, str) or not value:
+        return None
+    parts = []
+    for piece in value.split(".")[:3]:
+        digits = re.match(r"\d+", piece)
+        if digits is None:
+            return None
+        parts.append(int(digits.group()))
+    return tuple(parts)
+
+
+def is_before(row: dict, limit: str | None) -> bool:
+    """True si la fila cuenta para el corte: sin limite, sin version o de version menor que `limit`."""
+    if not limit:
+        return True
+    key = _version_key(row.get("version"))
+    cut = _version_key(limit)
+    return key is None or cut is None or key < cut
+
+
+def missing_after_versioned(rows: list[dict]) -> int:
+    """Filas sin version posteriores a la primera fila con version: el escritor deberia ponerla."""
+    first = min((_ts(r) for r in rows if r.get("version")), default=None)
+    if first is None:
+        return 0
+    return sum(1 for r in rows if not r.get("version") and _ts(r) > first)
+
 
 #: Las reglas en su orden de precedencia: se aplica solo la primera que se cumpla. Cada una es
 #: (motivo, cambio), como claves del catálogo (`rule_text`).
@@ -173,15 +209,22 @@ def measure(
     excluded: Iterable[tuple[str, str]] = (),
     tmax_s: float = 900.0,
     include_tests: bool = False,
+    before_version: str | None = P4_BEFORE_VERSION,
 ) -> dict:
     excluded = list(excluded)
     window_filter = _Filter(excluded, include_tests)
-    usages = [
+    all_usage = [
         legacy_names.normalize("usage", event)
         for path in usage_logs()
         for event in read(path, None)
         if _in_range(_ts(event), since, until)
-        and window_filter.lets_through(_ts(event), "usage_rows")
+    ]
+    by_version = {"usage_rows": 0, "episodes": 0}
+    by_version["usage_rows"] = sum(1 for e in all_usage if not is_before(e, before_version))
+    usages = [
+        e
+        for e in all_usage
+        if is_before(e, before_version) and window_filter.lets_through(_ts(e), "usage_rows")
     ]
     # Un minimo, no el total: con salto, el log solo ve el fallo del pedido y el ultimo.
     failures = sum(1 for e in usages if e.get("error_class") in CLASSES) + sum(
@@ -197,6 +240,9 @@ def measure(
         for name in (LEGACY_EVENTS_FILE, EVENTS_FILE)
         for event in read(logs_dir() / name, None)
     ]
+    by_version["episodes"] = sum(1 for e in record if not is_before(e, before_version))
+    missing = missing_after_versioned(all_usage) + missing_after_versioned(record)
+    record = [e for e in record if is_before(e, before_version)]
     eps = [
         ep
         for ep in episodes(record, tmax_s)
@@ -212,6 +258,10 @@ def measure(
         "window_until": until or "(ahora)",
         "excluded": [list(span) for span in excluded],
         "include_tests": include_tests,
+        "before_version": before_version or None,
+        "excluded_by_version": by_version,
+        "missing_version_after_versioned": missing,
+        "partial": _is_partial(until),
         "excluded_manual": {
             "usage_rows": window_filter.removed["manual"]["usage_rows"],
             "episodes": window_filter.removed["manual"]["episodes"],
@@ -242,6 +292,16 @@ def measure(
     return measurement
 
 
+#: El corte de 90 dias de P-4 (2026-12-14): antes de el la medicion es parcial.
+P4_CUTOFF_DATE = "2026-12-14"
+
+
+def _is_partial(until: str | None, today: str | None = None) -> bool:
+    """True mientras los datos no llegan al corte de 90 dias (hoy o `until`, lo que sea menor)."""
+    today = today or f"{datetime.now(UTC):%Y-%m-%d}"
+    return min(until or today, today) < P4_CUTOFF_DATE
+
+
 def _span(text: str) -> tuple[str, str]:
     start, _, end = text.partition(",")
     if not start or not end:
@@ -268,11 +328,24 @@ def main() -> int:
     )
     parser.add_argument("--tmax", type=float, default=900.0, help=_t("help.tmax"))
     parser.add_argument("--json", action="store_true", help=_t("help.json"))
+    parser.add_argument(
+        "--before-version",
+        default=P4_BEFORE_VERSION,
+        help=_t("help.before_version", default=P4_BEFORE_VERSION),
+    )
+    parser.add_argument("--all-versions", action="store_true", help=_t("help.all_versions"))
     parser.add_argument("--include-tests", action="store_true", help=_t("help.include_tests"))
     with argparse_in_language(i18n.argparse_gettext, i18n.argparse_ngettext):
         args = parser.parse_args()
 
-    m = measure(args.since, args.until, args.exclude, args.tmax, include_tests=args.include_tests)
+    m = measure(
+        args.since,
+        args.until,
+        args.exclude,
+        args.tmax,
+        include_tests=args.include_tests,
+        before_version=None if args.all_versions else args.before_version,
+    )
     if args.json:
         print(json.dumps(m, ensure_ascii=False, indent=2))
         return 0
@@ -320,6 +393,20 @@ def report(m: dict) -> str:
                     f"    {w['id']}  {_t('span', start=w['start'], end=end)}  "
                     f"{_n(w['removed'])}  {w['label']}"
                 )
+    if m["before_version"]:
+        by_version = m["excluded_by_version"]
+        lines.append(
+            _t(
+                "removed_by_version",
+                version=m["before_version"],
+                rows=_n(by_version["usage_rows"]),
+                episodes=_n(by_version["episodes"]),
+            )
+        )
+    if m["missing_version_after_versioned"]:
+        lines.append(_t("missing_version_warning", n=_n(m["missing_version_after_versioned"])))
+    if m["partial"]:
+        lines.append(_t("partial", date=P4_CUTOFF_DATE))
     r = "None" if m["R"] is None else i18n.format_number(m["R"], None)
     lines += [
         "",

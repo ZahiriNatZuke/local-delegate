@@ -21,6 +21,7 @@ import sys
 import time
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 
 from local_delegate import config, hook_entry
@@ -102,9 +103,9 @@ def _payload(**fields: object) -> bytes:
 
 def _telemetry(base: Path) -> list[dict]:
     path = base / "telemetry.jsonl"
-    if not path.exists():
+    if not view.exists(path):
         return []
-    events = [json.loads(line) for line in path.read_text("utf-8").splitlines() if line]
+    events = [json.loads(line) for line in view.read_text(path).splitlines() if line]
     return [{k: v for k, v in e.items() if k not in {"ts", "id"}} for e in events]
 
 
@@ -309,6 +310,16 @@ def test_inactive_read_hook_imports_only_switch(tmp_path):
 # --- Misma conducta y misma huella que la entrega por settings -------------------------------------
 
 
+def _agent_transcript(directory: Path) -> Path:
+    """Un transcript de subagente con una llamada `local_*`, para el aviso de SubagentStop."""
+    directory.mkdir(parents=True, exist_ok=True)
+    block = {"type": "tool_use", "id": "t1", "name": "mcp__local-delegate__local_summarize"}
+    line = json.dumps({"message": {"content": [block]}})
+    path = directory / "agent-ag-3.jsonl"
+    path.write_text(line + chr(10), encoding="utf-8")
+    return path
+
+
 def _cases(tmp_path: Path) -> list[tuple[str, str, bytes, tuple[str, ...], bool]]:
     """(hook, script, stdin, argumentos de settings, ¿capa activo?). Cada uno con salida propia."""
     prose = _prose(tmp_path / "docs")
@@ -346,6 +357,31 @@ def _cases(tmp_path: Path) -> list[tuple[str, str, bytes, tuple[str, ...], bool]
             "subagent-start",
             "subagent_start.py",
             _payload(hook_event_name="SubagentStart", agent_id="ag-2", agent_type="Explore"),
+            (),
+            False,
+        ),
+        (
+            "subagent-nudge",
+            "subagent_nudge.py",
+            _payload(
+                tool_name="Agent",
+                tool_input={
+                    "description": "revisar",
+                    "prompt": "Revisa pagos.",
+                    "subagent_type": "x",
+                },
+                permission_mode="default",
+            ),
+            (),
+            False,
+        ),
+        (
+            "subagent-stop",
+            "subagent_stop.py",
+            _payload(
+                hook_event_name="SubagentStop",
+                agent_transcript_path=str(_agent_transcript(tmp_path)),
+            ),
             (),
             False,
         ),
@@ -389,7 +425,7 @@ def test_plugin_and_settings_fingerprints_match(tmp_path):
     for name, script, stdin, args, gated in _cases(tmp_path):
         by_entry, by_script = _run_both(tmp_path, name, script, stdin, args, gated)
         versions = {e.get("version") for e in by_entry["telemetry"]}
-        if name in ("record-call", "subagent-start"):
+        if name in ("record-call", "subagent-start", "subagent-stop"):
             assert versions == set(), f"{name} no escribe telemetría"
             continue
         assert versions == {common.version_de(str(HOOKS / script))}, name
@@ -464,6 +500,8 @@ def test_hook_names_are_the_plugin_contract():
         "shell",
         "mcp-read",
         "subagent-start",
+        "subagent-stop",
+        "subagent-nudge",
     }
     for script, _gated in hook_entry.HOOKS.values():
         assert (HOOKS / script).is_file(), script

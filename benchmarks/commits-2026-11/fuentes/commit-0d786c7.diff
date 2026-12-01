@@ -1,0 +1,67 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 93d02c8a..b6c01356 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -23,9 +23,15 @@ concurrency:
+ jobs:
+   # ruff y el parser de JS dan el mismo veredicto en cualquier sistema: se corren una sola vez.
+   # Lo que sí depende del SO son los tests, y por eso el job `test` va en matriz.
++  #
++  # El límite del job cubre los dos pasos del navegador con margen. Con 5 minutos, el 2026-10-27
++  # un `playwright install --with-deps` lento (3 min de apt en vez de ~25 s) dejó sin tiempo a
++  # los tests del panel (~2 min) y `lint` salió `cancelled` en main sin ningún fallo de código.
++  # Cada paso del navegador lleva su propio límite, y el job suma esos límites más un margen
++  # para el resto; `tests/test_ci_gate.py` lo ata.
+   lint:
+     runs-on: ubuntu-latest
+-    timeout-minutes: 5
++    timeout-minutes: 12
+     steps:
+       - uses: actions/checkout@v7
+ 
+@@ -69,11 +75,13 @@ jobs:
+       # falla si se salta con CI=true: un test que se salta en todas partes es verde sobre cero
+       # comprobaciones, que es un fallo que este repo ya cometió.
+       - name: Install browser for the dashboard UI tests
++        timeout-minutes: 5
+         run: |
+           uv sync --group dev --group ui
+           uv run playwright install --with-deps chromium
+ 
+       - name: Dashboard UI (Playwright)
++        timeout-minutes: 5
+         run: uv run pytest tests/test_dashboard_ui.py -q
+ 
+   # El paquete es multiplataforma de verdad: rutas, locks entre procesos y las llamadas a la
+diff --git a/tests/test_ci_gate.py b/tests/test_ci_gate.py
+index 18158945..b98213b2 100644
+--- a/tests/test_ci_gate.py
++++ b/tests/test_ci_gate.py
+@@ -380,6 +380,27 @@ def test_the_tests_step_has_its_own_limit_lower_than_the_jobs():
+     )
+ 
+ 
++def test_the_lint_job_limit_leaves_room_for_the_browser_steps():
++    """El job `lint` no puede quedarse sin tiempo antes que sus propios pasos del navegador.
++
++    El 2026-10-27 el job tenía 5 minutos: una instalación lenta del navegador (3 min) se comió el
++    tiempo de los tests del panel y `lint` salió `cancelled` en main sin ningún fallo de código.
++    Cada paso del navegador declara su límite, y el job debe superar su suma con margen para el
++    resto de pasos (checkout, uv, ruff, Node), que en verde tardan ~20 s.
++    """
++    job = yaml.safe_load(CI_YML.read_text(encoding="utf-8"))["jobs"]["lint"]
++    names = ("Install browser for the dashboard UI tests", "Dashboard UI (Playwright)")
++    limits = {p["name"]: p.get("timeout-minutes") for p in job["steps"] if p.get("name") in names}
++    assert set(limits) == set(names), f"faltan pasos del navegador en `lint`: {limits}"
++    assert all(v is not None for v in limits.values()), f"paso sin `timeout-minutes`: {limits}"
++
++    margin = 2
++    assert job["timeout-minutes"] >= sum(limits.values()) + margin, (
++        f"el límite de `lint` ({job['timeout-minutes']}) debe ser al menos la suma de sus pasos "
++        f"del navegador ({sum(limits.values())}) más {margin} de margen"
++    )
++
++
+ def test_the_classifiers_are_the_blocking_cells_of_the_matrix():
+     """`pyproject.toml` declara justo las versiones de la matriz del CLI, que bloquean todas (D8)."""
+     import tomllib

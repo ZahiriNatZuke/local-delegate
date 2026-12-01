@@ -354,7 +354,9 @@ def test_reads_the_log_the_module_writes(logs):
     record = (logs.directory / cooldown.EVENTS_FILE).read_text(encoding="utf-8")
     logs.new_log = [json.loads(line) for line in record.splitlines()]
     assert {e["event"] for e in logs.new_log} == {"enter", "reenter", "clear"}
-    measurement = logs.measure()
+    # The module stamps its own version; from 0.57.0 on that is past the P-4 cut, which this
+    # round trip does not test.
+    measurement = logs.measure(before_version=None)
     assert measurement["episodes"] == 1
     assert measurement["episodes_that_reentered"] == 1
     assert measurement["episodes_by_timeout"] == 1

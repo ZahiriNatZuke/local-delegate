@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import httpx2
@@ -29,7 +30,7 @@ from . import config, i18n
 def _backend_up() -> bool:
     """True si el endpoint OpenAI-compatible responde a /models."""
     try:
-        with httpx2.Client(timeout=2.0) as c:
+        with httpx2.Client(timeout=2.0, trust_env=False) as c:
             return c.get(f"{config.BASE_URL}/models", headers=config.backend_headers()).is_success
     except httpx2.HTTPError:
         return False
@@ -59,6 +60,59 @@ def which_absolute(name: str) -> str | None:
             if cand.is_file() and (sys.platform == "win32" or os.access(cand, os.X_OK)):
                 return str(cand)
     return None
+
+
+def _windows_system_candidates(name: str) -> list[Path]:
+    root = Path(os.environ.get("SystemRoot") or os.environ.get("SYSTEMROOT") or r"C:\Windows")
+    system32 = root / "System32"
+    exe = name if name.lower().endswith(".exe") else name + ".exe"
+    found = [system32 / exe]
+    if exe.lower() == "powershell.exe":
+        found = [system32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"]
+    if exe.lower() == "nvidia-smi.exe":
+        # Older NVIDIA drivers keep it here instead of System32.
+        program_files = Path(os.environ.get("ProgramFiles") or "C:/Progra~1")
+        found.extend(folder / exe for folder in sorted(program_files.glob("NVIDIA*/NVSMI")))
+    return found
+
+
+def system_exe(name: str) -> str | None:
+    r"""Absolute path of a system program (``schtasks``, ``nvidia-smi``, ``launchctl``...), or None.
+
+    Windows: ``%SystemRoot%\System32`` first. macOS and Linux: the fixed system folders. Then the
+    absolute folders of ``PATH`` (never the current directory, see ``which_absolute``). Never a bare
+    name: a ``schtasks.exe`` planted in the working folder must not run with the user's rights.
+    """
+    if os.path.dirname(name):
+        return name if Path(name).is_absolute() else None
+    if sys.platform == "win32":
+        candidates = _windows_system_candidates(name)
+    else:
+        candidates = [Path(d) / name for d in ("/usr/bin", "/bin", "/usr/sbin", "/sbin")]
+    for cand in candidates:
+        if cand.is_file():
+            return str(cand)
+    return which_absolute(name)
+
+
+def resolve_argv(argv: Sequence[str]) -> list[str]:
+    """``argv`` with a bare program name replaced by its absolute path (``system_exe``).
+
+    A first element that already carries a path is left as it is. Raises ``FileNotFoundError``
+    (an ``OSError``, what ``subprocess`` raises for a missing program) when it is not found, so
+    every caller keeps its existing "not available" branch.
+    """
+    items = list(argv)
+    if not items:
+        return items
+    first = str(items[0])
+    if os.path.dirname(first):
+        return items
+    resolved = system_exe(first)
+    if resolved is None:
+        raise FileNotFoundError(first)
+    items[0] = resolved
+    return items
 
 
 def configured_exe_problem() -> str | None:

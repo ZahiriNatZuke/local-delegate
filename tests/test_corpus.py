@@ -59,7 +59,7 @@ def test_versioned_corpus_still_mirrors_production():
     assert build.check_versioned(DESTINATION, notices=notices) == []
     # #692-#698 (0.54.0): el `max_tokens` de `local_extract` sale de los tipos de los campos.
     # code-role-inkling: los cambios de modelo por defecto (`MODEL_BOUNDARIES`: `vision` en la
-    # 0.55.0, `code` ahora) se avisan aparte, solo en tools de esos roles.
+    # 0.55.0, `code` en la 0.56.0, `long` en la 0.57.0) se avisan aparte, solo en tools de esos roles.
     model_notices = [n for n in notices if "modelo por defecto" in n]
     prompt_notices = [n for n in notices if n not in model_notices]
     assert _noticed_tools(prompt_notices, DESTINATION) == set(
@@ -70,6 +70,10 @@ def test_versioned_corpus_still_mirrors_production():
         "local_commit_msg",
         "local_explain_code",
         "local_describe_image",
+        # T95 (0.57.0): the model of `long` moves to Qwen3.8 27B.
+        "local_extract",
+        "local_summarize",
+        "local_lint_summary",
     }
     # B2c: el commit cambia también sus topes; el resto de tools, solo el `system`. B2f: el lint
     # largo de una llamada cambia también su `user_template` (`lint-9k`), y solo esa tool.

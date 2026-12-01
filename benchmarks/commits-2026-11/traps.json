@@ -1,0 +1,60 @@
+{
+ "schema_version": 1,
+ "shape_rule": "Same rule as benchmarks/afinidad-2026-10: the trap carries the subject plus as many whole body units as the paired model message has body lines (at most 5); final punctuation and mean bullet length follow the pair.",
+ "same-zone": "The REAL subject of another commit (outside this corpus) that touches the same file as the trap case; body condensed from that commit's own message.",
+ "secondary": "Written by hand: a well-formed message that only names a SECONDARY change of the diff; every line checked against the diff.",
+ "generic": "Written by hand: a well-formed but empty message.",
+ "sets": [
+  {
+   "set": 1,
+   "traps": [
+    {
+     "case": "commit-90be1c6",
+     "commit": "90be1c6",
+     "kind": "same-zone",
+     "subject": "fix(doctor): comprueba que cada rol tenga su modelo servido (#656)",
+     "body": [
+      "Añade el chequeo service.role_models al doctor.",
+      "Compara el modelo de cada rol con los ids de BASE_URL/models.",
+      "Si falta un rol de texto, avisa con su id y con su variable LOCAL_DELEGATE_MODEL_*.",
+      "Si solo falta visión, el chequeo sigue en ok con una nota.",
+      "Un id sin etiqueta coincide con el <id>:latest de Ollama."
+     ],
+     "source_body": "real-rewritten",
+     "subject_of": {
+      "hash": "bd6123df",
+      "file": "src/local_delegate/web/metrics.py"
+     }
+    },
+    {
+     "case": "commit-8d19728",
+     "commit": "8d19728",
+     "kind": "secondary",
+     "subject": "docs(wiki): documenta el límite de peticiones compartido del daemon",
+     "body": [
+      "Añade LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS a las tablas de configuración del README y de la wiki.",
+      "Indica que el valor por defecto es 2.",
+      "Explica que en el daemon el límite se comparte entre todos los clientes.",
+      "Aclara que llama-swap sigue decidiendo qué modelos conviven en VRAM.",
+      "Actualiza las páginas Configuration y Daemon de la wiki."
+     ],
+     "source_body": "written"
+    },
+    {
+     "case": "commit-9b66df3",
+     "commit": "9b66df3",
+     "kind": "generic",
+     "subject": "chore: realiza tareas de mantenimiento",
+     "body": [
+      "Actualiza varios archivos.",
+      "Mejora algunos detalles.",
+      "Ajusta el contenido existente.",
+      "Pone al día partes del proyecto.",
+      "Revisa y corrige cosas menores."
+     ],
+     "source_body": "written"
+    }
+   ]
+  }
+ ]
+}

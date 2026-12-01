@@ -1,0 +1,17 @@
+{
+  "id": "n593_focus_heading_children",
+  "issue": 593,
+  "tool": "local_summarize",
+  "arguments": {
+    "max_words": 80,
+    "focus": "local_extract"
+  },
+  "input": "input.md",
+  "checks": [
+    {
+      "type": "focus_coverage",
+      "class": "invented_terms",
+      "focus": "local_extract"
+    }
+  ]
+}

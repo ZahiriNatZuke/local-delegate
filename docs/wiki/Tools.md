@@ -1,6 +1,8 @@
+**Español** · [English](Tools.en.md)
+
 # Catálogo de tools
 
-Las **once** tools `local_*` que expone el servidor MCP, con su firma exacta, lo que devuelven y la
+Las **doce** tools `local_*` que expone el servidor MCP, con su firma exacta, lo que devuelven y la
 letra pequeña que solo estaba en el código. El [README](../../README.md) tiene la tabla de una
 ojeada; esta página es la referencia.
 
@@ -49,6 +51,7 @@ extensión. Un UTF-16 sin BOM cae aquí por sus bytes nulos: guárdalo como UTF-
 | [`local_translate`](#local_translate) | Traduce texto o archivo | mecánico / largo (auto) | **trozo a trozo** |
 | [`local_explain_code`](#local_explain_code) | Explica código en prosa | código | **map-reduce** (por definiciones) |
 | [`local_describe_image`](#local_describe_image) | Imagen → texto | visión | — |
+| [`local_job`](#local_job) | Corre en segundo plano una tool de lectura con `path` | el de la tool | el de la tool |
 | [`local_status`](#local_status) | Diagnóstico de solo lectura | — | — |
 
 Las dos formas de trocear **no** son la misma, y la diferencia se nota en el resultado:
@@ -142,6 +145,25 @@ El modelo cambiaba esas cifras («Python 3.11.5», «Veintiocho» pruebas por 21
 sabe leer no se le pide. Si el resumen nombra otra versión de Python que la cabecera, además sale
 un aviso. Las cifras de la prosa no se comparan (un «3 fallos en test_a.py» de un fichero es
 legítimo): la línea del programa va al lado.
+
+### Datos con su línea (T65, REQ-083)
+
+Al final del resumen, el programa añade el bloque **«Datos con su línea»**: cada cifra, ruta o
+identificador del resumen que aparece en la entrada, con el número de su línea y el texto literal de
+esa línea (recortado a 160 caracteres). Como mucho 8 entradas. Lo que la entrada no trae no se cita.
+Los números los pone el programa al buscar el texto en el fichero, nunca el modelo. Solo se citan
+entradas leídas con `path`: con `text` no hay líneas que dar. Las líneas se cuentan desde 1 y solo se
+parten por LF. Se apaga con `LOCAL_DELEGATE_CITATIONS=0`; viene encendido.
+
+### Transcripts de Claude Code y Codex (REQ-088)
+
+Si la entrada es un transcript JSONL de Claude Code o de Codex, el programa lo reconoce por su forma
+(mira las primeras 40 líneas) y lo condensa antes de que lo lea el modelo. Se conservan los turnos
+(600 caracteres cada uno), los nombres de las tools, los ficheros tocados y los errores (200
+caracteres cada uno). Se descartan los resultados de las tools y los bloques grandes. Si hay más de
+300 turnos, se quedan los primeros 60 y los últimos 240, con una marca de los que se omitieron. El
+aviso del resumen dice que el transcript se condensó y cuánto pesaba antes y después. Un fichero que
+no tiene esa forma se resume como cualquier texto.
 
 ### Resumen por secciones (experimental, apagado)
 
@@ -239,6 +261,18 @@ Dos cosas que conviene saber y solo estaban en el código:
   `_local_delegate.type_mismatch_keys` (`{campo: {"expected", "got"}}`) con aviso. Al trocear no
   hay reintento: el valor del trozo que no cuadra se descarta antes de unir y se informa igual.
   El tope de salida se calcula por campo (512 como mínimo, 4096 como máximo) en vez de 512 fijo.
+  Con un JSON mayor que el tope, un campo cuya clave el prefiltro halla entera (una sola ruta, un objeto
+  o una lista) se devuelve con la forma de la fuente, sin pasar por el modelo ni por la regla del
+  nombre, y se lista en `_local_delegate.prefilter.exact` (#748).
+- **Prefiltro de YAML de estilo bloque (REQ-096).** El mismo prefiltro sirve para un YAML de estilo
+  bloque mayor que la ventana del rol: el programa indexa sus claves por sangría, sin dependencias
+  nuevas, y manda al modelo solo los subárboles de los campos pedidos. Un YAML con varios documentos
+  (`---`) antepone el número de documento a cada ruta, para que las rutas repetidas no se pisen. Un
+  YAML de estilo flujo no entra en el prefiltro: sigue el camino de siempre, con aviso.
+- **Datos con su línea (REQ-084).** Con `path`, `local_extract` añade `_local_delegate.citations`: para
+  cada valor escalar que aparece literal en el fichero, `{campo: {"line": N, "text": "..."}}`, calculado
+  por el programa. Un valor que no aparece tal cual no lleva cita. Se apaga con
+  `LOCAL_DELEGATE_CITATIONS=0`.
 - **Líneas con `path`: las calcula siempre el programa** (desde la 0.54.0, #694, #696, #697,
   #698; **cambio incompatible**). Si un campo pide líneas por su nombre (`sections_with_lines`,
   `funciones_con_lineas`, `heading_line`, `REQ_012_linea`…; no `location` ni una cantidad como
@@ -628,6 +662,30 @@ guarda por programa, por palabras: el prompt del rol `vision` no cambia, la resp
 se devuelve como vino y una descripción que use esas palabras sin medir nada («un margen amplio»)
 también lleva el aviso.
 
+## `local_job`
+
+```python
+local_job(action, tool=None, arguments=None, job_id=None, wait_s=20) -> str
+```
+
+Corre una tool de lectura en segundo plano, para que una lectura larga (un fichero enorme, muchos
+trozos) no te deje esperando ni la corte el plazo del cliente. Una sola tool con tres acciones:
+
+- `action="start"`: `tool` es una tool de solo lectura que acepta `path` (`local_summarize`,
+  `local_extract`, `local_lint_summary`, `local_commit_msg`, `local_translate`,
+  `local_explain_code`, `local_describe_image`) y `arguments`, sus argumentos como en una llamada
+  directa. Devuelve al momento `{"job_id", "state": "running"}`.
+- `action="status"`: espera como mucho `wait_s` segundos (20 como máximo) a que termine y
+  devuelve su `state`: `running` con `progress` e `inflight` (la fase: turno, plaza, trozo),
+  `done` con `result` (lo mismo que daría la llamada directa), o `failed`/`cancelled` con `error`.
+- `action="cancel"`: para el trabajo en su siguiente punto de parada y libera su turno y su plaza.
+
+Un trabajo vive en el daemon: corre con el mismo turno, la misma plaza y el mismo plazo
+(`LOCAL_DELEGATE_CALL_MAX_S`) que una llamada directa, y se guarda 30 minutos después de terminar.
+No arranca con la delegación apagada. Como mucho 8 a la vez. Escribe **una sola fila** en el log de
+uso, la de su tool, con el campo `job`; consultarlo no escribe nada, así que el ahorro no se cuenta
+dos veces. No admite tools que escriben (`local_boilerplate`) ni argumentos con `target`.
+
 ## `local_status`
 
 ```python
@@ -655,7 +713,7 @@ Cuatro perfiles, todos cambiables por entorno (ver [Configuration](Configuration
 | Perfil | Variable | Por defecto | Lo usan |
 |---|---|---|---|
 | mecánico | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | resumir, clasificar, extraer, traducir, delegar |
-| contexto largo | `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | los mismos, cuando la entrada es grande |
+| contexto largo | `LOCAL_DELEGATE_MODEL_LONG` | `qwen38-27b` (respaldo: `gemma4-26b-a4b`) | los mismos, cuando la entrada es grande |
 | código | `LOCAL_DELEGATE_MODEL_CODE` | `inkling2-mini` (anterior: `qwen36-35b-a3b`) | boilerplate, commit-msg, explicar código, campos de líneas de `local_extract` en código |
 | visión | `LOCAL_DELEGATE_MODEL_VISION` | `qwen36-35b-a3b-vision` (ligera: `gemma4-12b`) | describir imágenes |
 
@@ -735,3 +793,4 @@ compensa un resultado que hay que rehacer.
 - **[Savings & metrics](Savings-and-metrics.md)** — cómo se cuenta el ahorro de cada llamada.
 - **[Backend remoto](Remote-backend.md)** — dónde se resuelve `path` cuando el modelo está en otra máquina.
 - **[Troubleshooting](Troubleshooting.md)** — qué hacer cuando una tool responde `401` o el backend no está.
+- **[Local, API o GPU alquilada](Cloud-or-local.md)** — cuándo conviene cada backend, qué sale de la máquina y cómo se midió la fidelidad de las tools de texto.

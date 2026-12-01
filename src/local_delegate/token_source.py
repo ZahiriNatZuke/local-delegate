@@ -28,16 +28,27 @@ sin ciclo): solo si falta la variable, en diferido (nunca al importar), con tope
 Llavero bloqueado puede dejar a `security` esperando un diálogo, y colgar el MCP es peor que un
 401— y una sola vez por proceso, también cuando no hay nada.
 
-**Linux**: solo el entorno del proceso.
+**Linux**: el entorno del proceso y, si falta, `secret-tool` (REQ-030).
+
+**El almacén del sistema (REQ-030)**: en Windows el Administrador de credenciales (DPAPI del
+usuario, `credential_store`), con los mismos nombres de servicio que el Llavero. Es la fuente
+preferida del token: `install --web-token-env` lo genera si falta y lo guarda ahí, y lo que haya en
+claro en `HKCU\\Environment` se copia al almacén (`migrate_from_registry`). La variable del registro
+se sigue leyendo por compatibilidad, y solo se borra cuando el almacén ya devuelve el mismo valor y
+ningún cliente la expande en su cabecera (Claude Code, Codex y opencode la leen de su entorno).
 """
 
 from __future__ import annotations
 
+import ctypes
+import hmac
 import importlib
+import json
+import secrets
 import sys
 from types import ModuleType
 
-from . import config, keychain
+from . import config, credential_store, keychain
 
 TOKEN_VARIABLE = "LOCAL_DELEGATE_WEB_TOKEN"
 API_KEY_VARIABLE = "LOCAL_DELEGATE_API_KEY"
@@ -101,6 +112,9 @@ def resolve(name: str) -> tuple[str, str | None]:
     La fuente es `SOURCE_ENVIRONMENT`, `SOURCE_KEYCHAIN` o `None` (cadena vacía: no hay). El
     registro de Windows no entra aquí: solo lo usa el puente, por `web_token`.
     """
+    if name == API_KEY_VARIABLE:
+        # T91, H1: la clave del backend sale atada al host de `BASE_URL`, como en `auth_headers`.
+        return keychain.backend_credential(_environment_raw(name), config.BASE_URL)
     return keychain.credential(_environment_raw(name), KEYCHAIN_SERVICES[name])
 
 
@@ -132,5 +146,154 @@ def web_token() -> str:
     token en ningún sitio (daemon sin token, o variable sin poner).
     """
     if sys.platform == "win32":
-        return read_user_environment(TOKEN_VARIABLE) or config.WEB_TOKEN
+        return (
+            keychain.read(keychain.WEB_TOKEN_SERVICE)
+            or read_user_environment(TOKEN_VARIABLE)
+            or config.WEB_TOKEN
+        )
     return daemon_token()
+
+
+# --- El almacén del sistema (REQ-030) ----------------------------------------------------------
+#: Bytes de aleatoriedad del token generado (`secrets.token_urlsafe`): 43 caracteres URL-safe.
+TOKEN_BYTES = 32
+
+# Lo que puede pasar al copiar una credencial al almacén. Son claves de catálogo (`install.json`,
+# `doctor.json`), así que no se renombran sin cambiar los textos.
+STORE_ABSENT = "absent"  # no había nada en claro que copiar
+STORE_UNAVAILABLE = "unavailable"  # este sistema no tiene almacén utilizable
+STORE_CONFLICT = "conflict"  # el almacén ya tiene OTRO valor: no se toca ninguno de los dos
+STORE_WRITE_FAILED = "write_failed"
+STORE_VERIFY_FAILED = "verify_failed"  # se escribió, pero no se lee lo mismo: la variable se queda
+STORE_COPIED = "copied"  # en el almacén y verificado; la variable se queda (aún la lee alguien)
+STORE_MIGRATED = "migrated"  # en el almacén, verificado, y la variable en claro borrada
+STORE_REMOVE_FAILED = "remove_failed"  # en el almacén, pero la variable no se pudo borrar
+STORE_PRESENT = "present"  # ya estaba en el almacén y no había nada en claro
+STORE_GENERATED = "generated"  # no había token en ningún sitio: se generó y se guardó
+
+
+def registry_has(name: str) -> bool:
+    """¿Está la credencial ``name`` en claro en `HKCU\\Environment`? Siempre False fuera de Windows."""
+    return read_user_environment(name) is not None
+
+
+def stored(name: str) -> str | None:
+    """La credencial ``name`` en el almacén del sistema, sin caché, o ``None``."""
+    return credential_store.read(KEYCHAIN_SERVICES[name])
+
+
+def _store_verified(service: str, value: str) -> str | None:
+    """Escribe ``value`` y comprueba que se lee lo mismo. ``None`` si salió bien, o el fallo."""
+    try:
+        credential_store.write(service, value)
+    except credential_store.CredentialStoreError:
+        return STORE_WRITE_FAILED
+    finally:
+        keychain.forget(service)
+    back = credential_store.read(service)
+    if back is None or not hmac.compare_digest(back.encode("utf-8"), value.encode("utf-8")):
+        return STORE_VERIFY_FAILED
+    return None
+
+
+def _delete_user_environment(name: str) -> bool:
+    winreg = _winreg()
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, _ENVIRONMENT_KEY, 0, winreg.KEY_SET_VALUE
+        ) as key:
+            winreg.DeleteValue(key, name)
+    except OSError:
+        return False
+    _broadcast_environment_change()
+    return True
+
+
+def _broadcast_environment_change() -> None:
+    """Avisa a Explorer de que cambió el entorno de usuario, como hace el panel de control.
+
+    Sin el aviso, lo que se lance desde el escritorio heredaría la variable ya borrada hasta cerrar
+    sesión. Es un aviso de cortesía: si falla, la variable ya no está en el registro igualmente.
+    """
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        result = ctypes.c_size_t()
+        user32.SendMessageTimeoutW(
+            0xFFFF,  # HWND_BROADCAST
+            0x001A,  # WM_SETTINGCHANGE
+            0,
+            "Environment",
+            0x0002,  # SMTO_ABORTIFHUNG
+            2000,
+            ctypes.byref(result),
+        )
+    except Exception:  # sin user32 (o sin sesión de escritorio) no hay a quién avisar
+        return
+
+
+def migrate_from_registry(name: str, *, remove: bool) -> str:
+    """Copia la credencial ``name`` de `HKCU\\Environment` al almacén y, si ``remove``, la borra.
+
+    Orden fijo para no perder nunca el secreto: leer del registro, escribir en el almacén, leer del
+    almacén y comparar, y solo entonces borrar la variable. Cualquier fallo deja la variable donde
+    estaba. Si el almacén ya tiene otro valor, no se toca ninguno: elegir cuál vale es del usuario.
+    Devuelve uno de los `STORE_*`; nunca el valor.
+    """
+    value = read_user_environment(name)
+    if value is None:
+        return STORE_ABSENT
+    if not credential_store.available():
+        return STORE_UNAVAILABLE
+    service = KEYCHAIN_SERVICES[name]
+    existing = credential_store.read(service)
+    if existing is not None:
+        if not hmac.compare_digest(existing.encode("utf-8"), value.encode("utf-8")):
+            return STORE_CONFLICT
+    else:
+        failure = _store_verified(service, value)
+        if failure:
+            return failure
+    if not remove:
+        return STORE_COPIED
+    if not _delete_user_environment(name):
+        return STORE_REMOVE_FAILED
+    return STORE_MIGRATED
+
+
+def header_helper_output() -> str | None:
+    """Lo que imprime `local-delegate token --header`: `{"Authorization": "Bearer …"}`, o ``None``.
+
+    Es el formato de `headersHelper` de Claude Code (un comando cuya salida estándar es un objeto
+    JSON de cabeceras, el mismo que ya usa `~/.claude/bin/mcp-secret-header.ps1`). El token sale
+    **solo** del almacén del sistema: el helper existe para que la variable en claro deje de hacer
+    falta, y leerla aquí escondería que el almacén está vacío hasta el día que se borre.
+    """
+    token = keychain.usable(stored(TOKEN_VARIABLE))
+    if not token:
+        return None
+    return json.dumps({"Authorization": f"Bearer {token}"}, separators=(",", ":"))
+
+
+def ensure_web_token(*, remove_plaintext: bool) -> str:
+    """Deja el token del puerto en el almacén del sistema (`install --web-token-env`, REQ-030).
+
+    - En claro en el registro: se migra (`migrate_from_registry`).
+    - Ya en el almacén: nada que hacer.
+    - Solo en el entorno del proceso (un `export` en el perfil del shell): se copia al almacén.
+    - En ningún sitio: se genera con `secrets.token_urlsafe` y se guarda.
+
+    Devuelve uno de los `STORE_*`. El token no sale de aquí: ni se devuelve ni se imprime.
+    """
+    if registry_has(TOKEN_VARIABLE):
+        return migrate_from_registry(TOKEN_VARIABLE, remove=remove_plaintext)
+    if not credential_store.available():
+        return STORE_UNAVAILABLE
+    service = KEYCHAIN_SERVICES[TOKEN_VARIABLE]
+    if credential_store.read(service) is not None:
+        return STORE_PRESENT
+    from_environment = environment_value(TOKEN_VARIABLE)
+    value = from_environment or secrets.token_urlsafe(TOKEN_BYTES)
+    failure = _store_verified(service, value)
+    if failure:
+        return failure
+    return STORE_COPIED if from_environment else STORE_GENERATED

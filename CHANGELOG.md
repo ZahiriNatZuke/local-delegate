@@ -6,6 +6,105 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-01
+
+Versión menor: el rol `long` cambia de modelo por defecto y llegan los backends de pago y propios,
+el servicio del daemon, las citas con línea y los trabajos en segundo plano. Cierra #733 a #739,
+#743 y #747 a #753 (PR #742).
+
+### Cambiado
+
+- **El rol `long` usa por defecto Qwen3.8 27B (`qwen38-27b`), con `gemma4-26b-a4b` como primer
+  respaldo.** Un paso de la cadena que el backend no sirve ya no la corta: se sigue al rol `code`.
+  Si tu catálogo de llama-swap no tiene la entrada, vuelve al modelo anterior con la variable de
+  modelo del rol `long`.
+- **`code` en Inkling 2 Mini también en el perfil de OpenRouter.**
+- **Turno común con tope de equidad** entre clientes (apagable en la config) y **llamadas idénticas
+  en vuelo fusionadas** en una sola; la clave de fusión lleva el interruptor de la delegación del
+  cliente.
+- **Telemetría de hooks por meses** (`telemetry-AAAAMM`), con lectura del fichero único anterior.
+- **El mod ya no reescribe `hook-failures.jsonl`** y su prefiltro ignora heredocs y textos
+  entrecomillados.
+- **`doctor` pasa a 43 comprobaciones**: avisos de host fuera de loopback sin token, números mal
+  escritos, nombres retirados en `settings.local` y `~/.claude.json`, y auditoría de la Mac (clientes
+  de prueba aparte, sello viejo, restos con nombres antiguos, clave en dos servicios).
+- **README en inglés con selector a `README.es.md`**, web del proyecto en `site/` (con servicios en
+  es y en) y GIF de demo de 30 s.
+
+### Añadido
+
+- **Backends de pago y propios** (`install --provider`, OpenRouter, Scaleway o custom): 429 con
+  `Retry-After`, 402 claro, `usage.cost` en el log, sin sondeo ni nombre de máquina a lo que no es
+  llama-swap, retención cero y plazo de conexión; el panel y `local_status` según el tipo de backend,
+  con gasto real y precios remotos.
+- **`setup --detect`, `setup --local`, `setup --serve` y `setup --join`**: camino todo local con
+  descarga fijada y verificada por SHA-256 (también las DLL de CUDA en Windows), y servidor propio
+  con la clave en un fichero `0600` y en el almacén del sistema.
+- **`local-delegate service install|uninstall|status`** en Windows, macOS y Linux.
+- **`local-delegate on|off`**: interruptor general de la delegación.
+- **Credenciales en el almacén del sistema** (token del puerto y claves) y
+  **`local-delegate token --header`** con `headersHelper` para retirar el token en claro.
+- **Subcomandos `summarize`, `commit-msg` y `lint-summary`** que llaman al daemon.
+- **Citas con su línea** en `local_summarize` y `local_extract`, calculadas por programa; el
+  transcript JSONL de Claude Code y Codex se condensa por programa antes de resumir (#749).
+- **Trabajos en segundo plano** para las tools de lectura con `local_job`.
+- **Prefiltro estructural de JSON y YAML de bloque** en `local_extract`.
+- **Hooks**: aviso al terminar un subagente, sugerencia de volcar tests y lint a fichero, medición
+  de lecturas que escapan, y empujón al subagente por `PreToolUse` sobre `Agent` (apagable y marcado
+  en el log). `install --agents` elige subagentes con tools explícito.
+- **`install --desktop` también en macOS** y panel de dashboard para Claude Desktop con inventario
+  de superficies.
+- **Atribución**: ventana de prueba automática para clientes de prueba conocidos, `caller_kind mod`,
+  versión y marca de instrucciones ajenas en cada fila del log.
+- **Laboratorios y medición** (para quien desarrolla): batería de fidelidad de las tools de texto,
+  laboratorios de modelos por rol, del verificador y de commits a ciegas, tabla de delegaciones
+  ofrecidas, aceptadas y rechazadas, y corte de P-4 por versión.
+- **Check de documentación bilingüe** (`scripts/check_bilingual_docs.py`) y regla de release.
+
+### Corregido
+
+- **`local_summarize` con `focus`** (#733, #752): ya no presenta como hechos del documento términos
+  que solo están en el foco, y avisa si el foco pedía omitir cifras y salen igualmente, o si hay
+  secciones solapadas o sin datos.
+- **`local_summarize` troceado** (#739): respeta `max_words`, no cuela «No se ha proporcionado ningún
+  fragmento» ni degrada secciones a palabras sueltas.
+- **`local_extract`** (#735, #736, #748): valores cruzados entre campos de un JSONL, elección del
+  candidato que no corresponde al campo y subárboles aplanados a listas de claves; ahora lo avisa o
+  lo evita. Las citas no citan cifras de un dígito ni campos de recuento.
+- **`local_lint_summary`** (#738): los recuentos por módulo de `unittest -v` los da el programa.
+- **`local_explain_code`** (#737): el 500 del rol `code` con un `.py` de unos 31 KB ya no cae al
+  respaldo desde el primer trozo.
+- **`local_translate`** (#750): un README de unos 46 KB ya no agota el plazo en el primer trozo.
+- **`doctor`** (#743): ya no termina con `UnicodeEncodeError` si la salida va a una tubería cp1252 en
+  Windows. El aviso de `read_timeout` nombra los procesos de cómputo ajenos en la misma GPU.
+- **`benchmark`** (#734, #747): `--n-cpu-moe` cambia la configuración medida y `--probe-process`
+  sin `.exe` encuentra el proceso.
+- **Codex en Windows** (#751): la CLI no corre dentro del sandbox de Codex («uv trampoline failed to
+  canonicalize script path»); `doctor` lo explica y se usan las tools MCP.
+- **El perfil de 24 GB** da a `long` más contexto que el de 16 GB.
+
+### Seguridad
+
+- **Las citas y el cuerpo del resumen tapan los valores con forma de secreto** (#753): se conserva el
+  nombre y la línea, y el valor ya no se repite en el texto del resumen de un fichero leído por
+  `path`.
+- **Las llamadas fusionadas ya no se comparten entre clientes** con distinto interruptor del plugin.
+- **Credenciales**: token y claves en el almacén del sistema y `setup --serve` con la clave en un
+  fichero `0600`; sin sondeo ni nombre de máquina hacia backends que no son llama-swap.
+
+### Limitaciones conocidas
+
+- **Perfiles de 8 y 12 GB de `setup`**: los roles `long` y `code` los sirve el modelo pequeño del
+  perfil mediante alias de llama-swap con los nombres por defecto, así que el log y el panel
+  muestran `qwen38-27b` e `inkling2-mini` aunque responda `gemma3-4b` o `gemma4-12b`. Además,
+  `local_describe_image` no está disponible en esos perfiles (ver la wiki, «Local, API o GPU
+  alquilada»).
+
+### Documentación
+
+- Wiki bilingüe al día (`setup`, backends de pago, `service`, citas, trabajos) y versiones de
+  llama.cpp recomendadas.
+
 ## [0.56.0] - 2026-11-29
 
 ### Cambiado

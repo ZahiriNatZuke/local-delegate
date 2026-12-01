@@ -29,6 +29,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 from fastapi.testclient import TestClient
 
@@ -95,9 +96,9 @@ def _prose(directory: Path, kb: int = 20) -> Path:
 
 
 def _lines(log: Path) -> list[dict]:
-    if not log.exists():
+    if not view.exists(log):
         return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line]
+    return [json.loads(line) for line in view.read_text(log).splitlines() if line]
 
 
 def _without_ts(line: dict) -> dict:
@@ -231,7 +232,7 @@ def test_without_a_destination_nothing_is_written(tmp_path, monkeypatch, client)
     del env["LD_HOOK_TELEMETRY_LOG"]
     response = client.post(RECORD, json={"payload": _entry(prose, "summarized"), "env": env})
     assert response.status_code == 204
-    assert not daemon_log.exists()
+    assert not view.exists(daemon_log)
 
 
 @pytest.mark.parametrize(
@@ -259,7 +260,7 @@ def test_a_destination_other_than_the_daemon_telemetry_is_refused(
     assert not (tmp_path / "notes.json").exists()
     assert not (tmp_path / "data" / "usage-202610.jsonl").exists()
     assert not (tmp_path / "created-by-the-request").exists()
-    assert not daemon_telemetry.exists()
+    assert not view.exists(daemon_telemetry)
     # Control: el mismo cuerpo con la telemetría del daemon entra, escrita de otra forma (`..`, y en
     # Windows otras mayúsculas): es el mismo fichero.
     same = str(tmp_path / "x" / ".." / "telemetry.jsonl")
@@ -281,7 +282,7 @@ def test_a_daemon_without_telemetry_refuses_any_destination(tmp_path, monkeypatc
     log = tmp_path / "telemetry.jsonl"
     body = {"payload": _entry(prose, "summarized"), "env": _client_env(tmp_path, log)}
     assert client.post(RECORD, json=body).status_code == 403
-    assert not log.exists()
+    assert not view.exists(log)
 
 
 @pytest.mark.parametrize(("field", "size"), [("scope", 5000), ("session_id", 300), ("path", 5000)])
@@ -291,7 +292,7 @@ def test_long_texts_are_refused(tmp_path, client, daemon_telemetry, field, size)
     entry = _entry(prose, "summarized")
     entry[field] = "s" * size
     assert client.post(RECORD, json={"payload": entry, "env": env}).status_code == 400
-    assert not daemon_telemetry.exists()
+    assert not view.exists(daemon_telemetry)
     # Control: la misma entrada sin el texto largo entra.
     good = _entry(prose, "summarized")
     assert client.post(RECORD, json={"payload": good, "env": env}).status_code == 204
@@ -309,7 +310,7 @@ def test_without_token_401(monkeypatch, tmp_path):
     assert TestClient(metrics.app, client=LOOPBACK).post(RECORD, json=body).status_code == 401
     wrong = TestClient(metrics.app, client=LOOPBACK, headers={"Authorization": "Bearer otro"})
     assert wrong.post(RECORD, json=body).status_code == 401
-    assert not log.exists()
+    assert not view.exists(log)
     good = TestClient(metrics.app, client=LOOPBACK, headers={"Authorization": f"Bearer {TOKEN}"})
     assert good.post(RECORD, json=body).status_code == 204
     assert len(_lines(log)) == 1
@@ -323,7 +324,7 @@ def test_only_from_loopback(monkeypatch, tmp_path):
     body = {"payload": _entry(prose, "summarized"), "env": _client_env(tmp_path, log)}
     lan = TestClient(metrics.app, client=("192.168.1.20", 50000), headers=headers)
     assert lan.post(RECORD, json=body).status_code == 403
-    assert not log.exists()
+    assert not view.exists(log)
     other_loopback = TestClient(metrics.app, client=("::1", 50000), headers=headers)
     assert other_loopback.post(RECORD, json=body).status_code == 204
 
@@ -348,7 +349,7 @@ def test_a_browser_request_is_refused(monkeypatch, tmp_path, daemon_telemetry, w
     ):
         response = web.post(RECORD, content=content, headers=extra)
         assert response.status_code == status, (extra, response.status_code)
-    assert not daemon_telemetry.exists()
+    assert not view.exists(daemon_telemetry)
     # Control: lo que manda el mod (JSON, sin `Origin`) entra.
     json_type = {"Content-Type": "application/json; charset=utf-8"}
     assert web.post(RECORD, content=content, headers=json_type).status_code == 204
@@ -378,9 +379,9 @@ def _notes(tmp: Path) -> list[dict]:
     hook_common = hook_entry._load_hook_module("hook_common")
 
     path = tmp / hook_common.FILE_NAMES["block_notes"][1]
-    if not path.exists():
+    if not view.exists(path):
         return []
-    return [json.loads(line) for line in path.read_text("utf-8").splitlines() if line]
+    return [json.loads(line) for line in view.read_text(path).splitlines() if line]
 
 
 @pytest.mark.parametrize(

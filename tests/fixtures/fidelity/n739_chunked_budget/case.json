@@ -1,0 +1,21 @@
+{
+  "id": "n739_chunked_budget",
+  "issue": 739,
+  "tool": "local_summarize",
+  "arguments": {
+    "max_words": 40
+  },
+  "input": "input.md",
+  "checks": [
+    {
+      "type": "budget",
+      "class": "budget_exceeded",
+      "max_words": 40,
+      "factor": 1.25,
+      "forbid_phrases": [
+        "No se ha proporcionado ningún fragmento"
+      ],
+      "degraded_avg_sentence_words": 3.5
+    }
+  ]
+}

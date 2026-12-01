@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import hook_telemetry_view as view
 import pytest
 from fastapi.testclient import TestClient
 
@@ -81,9 +82,9 @@ def _row_project(transcript: Path) -> dict:
 
 
 def _lines(log: Path) -> list[dict]:
-    if not log.exists():
+    if not view.exists(log):
         return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line]
+    return [json.loads(line) for line in view.read_text(log).splitlines() if line]
 
 
 def _request_env(world, **extra: str) -> dict[str, str]:
@@ -374,7 +375,7 @@ def test_a_found_session_is_not_walked_again(world, monkeypatch):
         world.loose.os, "scandir", lambda p: walked.append(str(p)) or real_scandir(p)
     )
     first = _record(world, _entry(world))
-    world.telemetry.unlink()
+    view.remove(world.telemetry)
     second = _record(world, _entry(world, decision="dismissed"))
     assert first["project"] == second["project"]
     assert len(walked) == 1, "the second decision of the session walked the root again"
@@ -383,7 +384,7 @@ def test_a_found_session_is_not_walked_again(world, monkeypatch):
 def test_a_session_that_shows_up_later_is_found_the_next_time(world):
     first = _record(world, _entry(world))
     assert "project_kind" not in first
-    world.telemetry.unlink()
+    view.remove(world.telemetry)
     _session(world.root, REPO_DIR)
     second = _record(world, _entry(world, decision="dismissed"))
     assert second["project_kind"] == "self"

@@ -284,7 +284,7 @@ def test_with_output_format_nothing_is_asked(monkeypatch, tmp_path):
 def test_no_tool_exposes_ctx_in_its_schema():
     """REQ-009: el contexto viaja por ContextVar, así que no puede haber aparecido en el contrato."""
     tools = server.mcp._tool_manager.list_tools()
-    assert len(tools) == 11
+    assert len(tools) == 12
     for t in tools:
         props = set(t.parameters.get("properties", {}))
         assert "ctx" not in props and "context" not in props, f"{t.name} expone el contexto"

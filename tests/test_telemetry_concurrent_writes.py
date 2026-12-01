@@ -19,6 +19,7 @@ import threading
 import time
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 
 from local_delegate import hook_entry
@@ -107,7 +108,7 @@ def _run_workers(tmp_path: Path, mode: str, *, processes=PROCESSES, count=LINES,
 
 def _lines(path: Path) -> tuple[list[dict], int]:
     good, bad = [], 0
-    for raw in path.read_bytes().split(b"\n"):
+    for raw in view.read_bytes(path).split(b"\n"):
         if not raw.strip():
             continue
         try:
@@ -211,7 +212,8 @@ def test_racing_mod_roads_write_one_line(tmp_path):
 
 def test_a_torn_last_line_does_not_swallow_the_next(tmp_path, monkeypatch):
     log = tmp_path / "telemetry.jsonl"
-    log.write_bytes(b'{"event": "ok"}\n{"event": "Pre')  # cortada, sin salto final
+    # Cortada, sin salto final, en el fichero del mes: es donde escribe el hook.
+    view.month_file(log).write_bytes(b'{"event": "ok"}\n{"event": "Pre')
     monkeypatch.setenv("LD_HOOK_TELEMETRY_LOG", str(log))
     hook_common.record("PreToolUse", n=1)
     good, bad = _lines(log)
@@ -288,7 +290,7 @@ def test_the_lock_does_not_block_readers(tmp_path):
     fd = os.open(log, os.O_RDWR | os.O_APPEND | getattr(os, "O_BINARY", 0))
     try:
         assert hook_common._try_lock(fd)
-        assert log.read_text(encoding="utf-8") == '{"a": 1}\n'
+        assert view.read_text(log) == '{"a": 1}\n'
         hook_common._unlock(fd)
     finally:
         os.close(fd)
@@ -300,4 +302,4 @@ def test_a_new_file_is_private(tmp_path, monkeypatch):
     log = tmp_path / "telemetry.jsonl"
     monkeypatch.setenv("LD_HOOK_TELEMETRY_LOG", str(log))
     hook_common.record("PreToolUse", n=1)
-    assert log.stat().st_mode & 0o077 == 0
+    assert view.month_file(log).stat().st_mode & 0o077 == 0

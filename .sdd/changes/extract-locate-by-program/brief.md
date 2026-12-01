@@ -7,7 +7,7 @@ heurísticas de palabras si acertó; el esquema JSON no tiene tipos por campo y 
 tope fijo de 512 tokens. Resultado: líneas equivocadas sin aviso y rangos correctos marcados como
 dudosos (#694, #696), null en patches con un nombre de campo no previsto (#697), JSON cortado o
 rangos sin nombre en `.ts` grandes (#698) y `true` en un campo de lista (#692). Detalle y evidencia:
-`.sdd/changes/text-tools-common-cause/research.md` (causas C1, C2, C3, C4, C6; arreglos R1 y R2).
+`.sdd/reference/text-tools-common-cause/research.md` (causas C1, C2, C3, C4, C6; arreglos R1 y R2).
 
 ## Desired outcome
 

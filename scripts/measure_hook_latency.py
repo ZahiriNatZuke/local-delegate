@@ -8,6 +8,17 @@ interruptor y las notas no tocan los del usuario, y el backend no se sondea (blo
     uv run python scripts/measure_hook_latency.py [--python RUTA] [--runs 20] [--json]
 
 Sale con 1 si algún p95 pasa del umbral.
+
+Segundo modo, `--probe-url` (T19, REQ-033): mide cuánto tarda `GET /models` de un backend, que es lo
+que espera la sonda del hook (`hook_common.probe_timeout_s`: 0,3 s en local, 1,5 s en remoto, 3 s en
+una API de pago). Da mínimo, mediana, p95 y máximo por endpoint y el plazo que cubre el p95 con un
+50 % de holgura. No gasta nada: `/models` es el catálogo, no una inferencia. La clave, si hace
+falta, se lee de la variable que nombras (`--key-env`) o del almacén del sistema (`--stored-key`),
+nunca de la línea de comandos ni se imprime; sin proxy del entorno, igual que el hook.
+
+    uv run python scripts/measure_hook_latency.py --probe-url http://127.0.0.1:9292/v1
+    uv run python scripts/measure_hook_latency.py --probe-url https://openrouter.ai/api/v1 \
+        --key-env OPENROUTER_API_KEY --samples 20
 """
 
 from __future__ import annotations
@@ -16,14 +27,21 @@ import argparse
 import json
 import math
 import os
+import statistics
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 THRESHOLD_MS = 300.0
+PROBE_SAMPLES = 10
+PROBE_TIMEOUT_S = 10.0
+PROBE_MARGIN = 1.5  # el plazo recomendado cubre el p95 con un 50 % de holgura
 
 
 def _default_python() -> Path:
@@ -106,12 +124,105 @@ def measure(python: Path, runs: int) -> list[dict]:
     return results
 
 
+def probe_sample(url: str, key: str, timeout_s: float) -> tuple[float, str]:
+    """Una petición `GET /models`: `(segundos, resultado)` con `ok`, `http_<código>` o `error`.
+
+    Un 401 o un 403 cuentan como respuesta (alguien escucha), igual que en la sonda del hook.
+    """
+    started = time.perf_counter()
+    status = "ok"
+    try:
+        request = urllib.request.Request(f"{url.rstrip('/')}/models", method="GET")
+        if key:
+            request.add_header("Authorization", f"Bearer {key}")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=timeout_s) as response:
+            response.read(1_000_000)
+            if response.status >= 500:
+                status = f"http_{response.status}"
+    except urllib.error.HTTPError as exc:
+        status = "ok" if exc.code < 500 else f"http_{exc.code}"
+    except Exception:
+        status = "error"
+    return time.perf_counter() - started, status
+
+
+def summarize_probe(
+    url: str, key: str, samples: int, timeout_s: float, clock: Callable = probe_sample
+) -> dict:
+    """Mide `samples` veces. Las que fallan se cuentan aparte y no entran en los tiempos."""
+    times: list[float] = []
+    failures = 0
+    for _ in range(samples):
+        seconds, status = clock(url, key, timeout_s)
+        if status == "ok":
+            times.append(seconds)
+        else:
+            failures += 1
+    result: dict = {"url": url, "samples": samples, "failures": failures}
+    if times:
+        p95 = _percentile(times, 0.95)
+        result.update(
+            {
+                "min_s": round(min(times), 3),
+                "median_s": round(statistics.median(times), 3),
+                "p95_s": round(p95, 3),
+                "max_s": round(max(times), 3),
+                "recommended_timeout_s": round(max(0.3, p95 * PROBE_MARGIN), 2),
+            }
+        )
+    return result
+
+
+def _probe_key(args: argparse.Namespace) -> str:
+    if args.key_env:
+        return os.environ.get(args.key_env, "").strip()
+    if args.stored_key:
+        from local_delegate import keychain
+
+        return (keychain.read(keychain.API_KEY_SERVICE) or "").strip()
+    return ""
+
+
+def _main_probe(args: argparse.Namespace) -> int:
+    key = _probe_key(args)
+    results = [summarize_probe(url, key, args.samples, args.timeout) for url in args.probe_url]
+    if args.json:
+        print(json.dumps(results, indent=2))
+    else:
+        for item in results:
+            print(
+                f"{item['url']}: {item['samples'] - item['failures']}/{item['samples']} respuestas"
+            )
+            if "median_s" in item:
+                print(
+                    f"  min {item['min_s']} s  mediana {item['median_s']} s  p95 {item['p95_s']} s"
+                    f"  max {item['max_s']} s  -> plazo recomendado {item['recommended_timeout_s']} s"
+                )
+            else:
+                print("  sin respuestas: no hay plazo que recomendar")
+    return 0 if all("median_s" in item for item in results) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--python", type=Path, default=_default_python())
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--probe-url", action="append", help="mide GET /models de este endpoint (repetible)"
+    )
+    parser.add_argument("--samples", type=int, default=PROBE_SAMPLES, help="con --probe-url")
+    parser.add_argument("--timeout", type=float, default=PROBE_TIMEOUT_S, help="con --probe-url")
+    parser.add_argument("--key-env", help="con --probe-url: variable de entorno con la clave")
+    parser.add_argument(
+        "--stored-key", action="store_true", help="con --probe-url: clave del almacén del sistema"
+    )
     args = parser.parse_args(argv)
+    if args.probe_url:
+        if args.samples < 1:
+            parser.error("--samples debe ser al menos 1")
+        return _main_probe(args)
 
     results = measure(args.python, args.runs)
     if args.json:

@@ -126,7 +126,7 @@
     },
     {
       "file": "src/local_delegate/benchmark.py",
-      "text": "\nimport json\ncomprobaciones = json.load(open(\"checks.json\", encoding=\"utf-8\"))\nespacio = {\"__name__\": \"generado\"}\ntry:\n    exec(compile(open(\"generated.py\", encoding=\"utf-8\").read(), \"generated.py\", \"exec\"), espacio)\n    cargado = True\nexcept BaseException:\n    cargado = False\nresultados = []\nfor c in comprobaciones:\n    ok = False\n    if cargado:\n        try:\n            valor = eval(c[\"expr\"], espacio)\n            ok = \"raises\" not in c and type(valor) is type(c[\"expected\"]) and valor == c[\"expected\"]\n        except BaseException as exc:\n            ok = type(exc).__name__ == c.get(\"raises\")\n    resultados.append(ok)\nprint(\"\\n\" + json.dumps(resultados))\n",
+      "text": "\nimport json, os\n_token = os.environ.pop(\"LD_HARNESS_TOKEN\")\n_dumps, _write = json.dumps, os.write\n_exprs = json.load(open(\"checks.json\", encoding=\"utf-8\"))\nos.remove(\"checks.json\")\n_ns = {\"__name__\": \"generado\"}\ntry:\n    exec(compile(open(\"generated.py\", encoding=\"utf-8\").read(), \"generated.py\", \"exec\"), _ns)\n    _loaded = True\nexcept BaseException:\n    _loaded = False\n_out = []\nfor _e in _exprs:\n    if not _loaded:\n        _out.append({\"loaded\": False})\n        continue\n    try:\n        _v = eval(_e, _ns)\n        try:\n            _dumps(_v)\n            _out.append({\"type\": type(_v).__name__, \"value\": _v})\n        except BaseException:\n            _out.append({\"type\": type(_v).__name__, \"not_json\": True})\n    except BaseException as _exc:\n        _out.append({\"raises\": type(_exc).__name__})\n_write(1, (\"\\n\" + _token + _dumps(_out) + \"\\n\").encode(\"utf-8\"))\n",
       "kind": "verbatim",
       "reason": "código Python del arnés que `benchmark` escribe y ejecuta en un directorio temporal para comprobar el código generado (protocolo-f2.md §4.7 punto 6); no es salida"
     },
@@ -348,7 +348,7 @@
     },
     {
       "file": "src/local_delegate/server.py",
-      "text": " Prioriza este aspecto: «{}». Conserva literales los datos concretos que tengan que ver con él (cifras, nombres, decisiones).",
+      "text": " Prioriza este aspecto: «{}». Conserva literales los datos concretos que tengan que ver con él (cifras, nombres, decisiones). Si el texto no trata algo del aspecto, dilo («el texto no menciona X»): nunca lo des por hecho ni lo inventes.",
       "kind": "verbatim",
       "reason": "prompt del modelo local: entra en la huella de afinidad (`matrix.PROMPT_INPUTS`) y en los corpus congelados (`scripts/build_corpus.py`), que lo comparan tal cual; no es texto de interfaz y su idioma lo decide REQ-028 (B2b-2 no lo traduce)"
     },
@@ -648,6 +648,12 @@
     },
     {
       "file": "src/local_delegate/server.py",
+      "text": "Run a read tool as a background job",
+      "kind": "verbatim",
+      "reason": "título o descripción que ve el cliente MCP: REQ-027 los quiere solo en inglés, literales y fuera del catálogo, sin depender de `LOCAL_DELEGATE_LANG` (el cliente los cachea por sesión)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
       "text": "Local backend diagnostics",
       "kind": "verbatim",
       "reason": "título o descripción que ve el cliente MCP: REQ-027 los quiere solo en inglés, literales y fuera del catálogo, sin depender de `LOCAL_DELEGATE_LANG` (el cliente los cachea por sesión)"
@@ -879,6 +885,12 @@
       "text": "Read",
       "kind": "machine_name",
       "reason": "matcher del hook de Claude Code: el nombre de la tool `Read`"
+    },
+    {
+      "file": "src/local_delegate/install.py",
+      "text": "Agent",
+      "kind": "machine_name",
+      "reason": "matcher del hook de Claude Code: el nombre de la tool `Agent` (empujón al subagente, T76)"
     },
     {
       "file": "src/local_delegate/install.py",
@@ -1311,6 +1323,168 @@
       "text": "Catálogo de elementos del fichero (tipo y nombre, calculado por programa):\n{}\n\n",
       "kind": "verbatim",
       "reason": "prompt del modelo local (#568, los números de línea de `local_extract` con `path` y un campo que pide líneas): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "un objeto JSON con exactamente estas claves: {{}}; el valor de cada una es la lista de rutas del índice cuyo contenido trae ese dato ([] si ninguna)",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (T73, REQ-095: el prefiltro de `local_extract` pide al modelo rutas de un índice calculado por programa): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "Índice de rutas de un documento (calculado por programa; `*` es cualquier elemento de una lista). Copia las rutas tal cual:\n\n",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (T73, REQ-095: el prefiltro de `local_extract` pide al modelo rutas de un índice calculado por programa): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "Esto es un trozo de un log mayor. Responde en formato escueto: una línea por código, «código: qué problema es, en pocas palabras», sin ficheros y sin cifras (los ficheros, los códigos de cada uno y las cifras los pone el programa). Códigos del trozo: {}.",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (#738, REQ-001: con cifras leídas por el programa no se le piden al modelo; el mapa troceado de lint solo pide descripciones y el programa fusiona ficheros y códigos): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "- (y {} ficheros más)",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (#738, REQ-001: con cifras leídas por el programa no se le piden al modelo; el mapa troceado de lint solo pide descripciones y el programa fusiona ficheros y códigos): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "Ficheros y códigos del trozo (leídos por el programa):",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (#738, REQ-001: con cifras leídas por el programa no se le piden al modelo; el mapa troceado de lint solo pide descripciones y el programa fusiona ficheros y códigos): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "\nQué es cada código:\n{}",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (#738, REQ-001: con cifras leídas por el programa no se le piden al modelo; el mapa troceado de lint solo pide descripciones y el programa fusiona ficheros y códigos): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": " No des cifras ni recuentos: el programa los pone delante de tu resumen. Nombra cada regla por su código.",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local (#738, REQ-001: con cifras leídas por el programa no se le piden al modelo; el mapa troceado de lint solo pide descripciones y el programa fusiona ficheros y códigos): no es texto de interfaz y su idioma lo decide REQ-028 (los prompts no se traducen)"
+    },
+    {
+      "file": "src/local_delegate/facts.py",
+      "text": "Facts",
+      "kind": "machine_name",
+      "reason": "nombre exportado en `__all__` (#738)"
+    },
+    {
+      "file": "src/local_delegate/facts.py",
+      "text": "Mismatch",
+      "kind": "machine_name",
+      "reason": "nombre exportado en `__all__` (#738)"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "[a-zñáéíóúü][A-ZÑÁÉÍÓÚÜ]",
+      "kind": "verbatim",
+      "reason": "patrón: una minúscula seguida de una mayúscula dentro de un token (`vLLM`, `GitHub`) con las letras del español (REQ-003); es dato de una expresión regular, nunca salida"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "(?:^|[.!?:;|>\\n…])[\\s*_#>\\-+\\d.)(¿¡\\\"'«“]*$",
+      "kind": "verbatim",
+      "reason": "patrón: lo que puede ir antes de una palabra que abre frase, línea, viñeta o celda, con las comillas y los signos de apertura del español (REQ-003); es dato de una expresión regular, nunca salida"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december i",
+      "kind": "verbatim",
+      "reason": "días, meses y la «I» inglesa, que se escriben con mayúscula sin ser nombres propios (REQ-003): son datos, nunca salida"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "\\b(?:no (?:se )?(?:menciona|mencionan|aparece|aparecen|habla|hablan|trata|tratan|figura|figuran|incluye|incluyen|contiene|contienen|dice|cita|cubre|cubren)|no (?:se )?(?:report[oó]|reportaron|registr[oó]|registraron|hubo|detect[oó]|detectaron|encontr[oó]|encontraron|observ[oó]|observaron)|no \\w+ (?:\\w+ )?ni \\w+|sin \\w+|(?:ning[uú]n|ninguna|ninguno)|(?:does|do) not (?:mention|cover|include|contain|discuss|treat)|not mentioned|(?:sin|ninguna) (?:menci[oó]n|referencia)|no (?:hay|existe|existen) (?:menci[oó]n|datos|informaci[oó]n))\\b",
+      "kind": "verbatim",
+      "reason": "patrón: frases en español e inglés que dicen que el texto no trata un término del foco (REQ-003, #733); es dato de una expresión regular, nunca salida"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "de la el los las que en y con por para una un se del es no su al lo",
+      "kind": "verbatim",
+      "reason": "palabras funcionales que distinguen el idioma de un texto (español o inglés), no texto para personas (#733)"
+    },
+    {
+      "file": "src/local_delegate/grounding.py",
+      "text": "the of and to in is that for with was are on as be by at an it this",
+      "kind": "verbatim",
+      "reason": "palabras funcionales que distinguen el idioma de un texto (español o inglés), no texto para personas (#733)"
+    },
+    {
+      "file": "src/local_delegate/sections.py",
+      "text": "^\\W*(?:no\\s+(?:se\\s+(?:ha\\s+|han\\s+)?(?:proporcion|facilit|recibi|entreg|adjunt|incluy)\\w*|(?:hay|he\\s+recibido|recibí|veo|encuentro)\\b)[^.\\n]{0,60}(?:fragmento|texto|contenido|documento|secci[oó]n)|(?:el|este)\\s+(?:fragmento|texto|contenido)\\s+(?:est[aá]|viene|llega)\\s+vac[ií]o|no\\s+(?:text|fragment|content|document)\\b[^.\\n]{0,40}\\b(?:was|were|has been|have been)?\\s*(?:provided|given|supplied|received|included)|(?:there\\s+is|i\\s+(?:see|received))\\s+no\\s+(?:text|fragment|content))",
+      "kind": "verbatim",
+      "reason": "patrón: la queja del modelo cuando recibe un trozo vacío («no se ha proporcionado ningún fragmento», «no text was provided»), que se quita del resultado (REQ-003, #739); es dato de una expresión regular, nunca salida"
+    },
+    {
+      "file": "src/local_delegate/credential_store.py",
+      "text": "Flags",
+      "kind": "machine_name",
+      "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
+    },
+    {
+      "file": "src/local_delegate/credential_store.py",
+      "text": "Type",
+      "kind": "machine_name",
+      "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
+    },
+    {
+      "file": "src/local_delegate/credential_store.py",
+      "text": "Comment",
+      "kind": "machine_name",
+      "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
+    },
+    {
+      "file": "src/local_delegate/credential_store.py",
+      "text": "Persist",
+      "kind": "machine_name",
+      "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
+    },
+    {
+      "file": "src/local_delegate/credential_store.py",
+      "text": "Attributes",
+      "kind": "machine_name",
+      "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
+    },
+    {
+      "file": "src/local_delegate/service.py",
+      "text": "Library",
+      "kind": "machine_name",
+      "reason": "componente de ruta de macOS (~/Library/LaunchAgents)"
+    },
+    {
+      "file": "src/local_delegate/service.py",
+      "text": "[Unit]\nDescription=local-delegate\n\n[Service]\nExecStart={}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n",
+      "kind": "machine_name",
+      "reason": "fichero de unidad de systemd: formato fijo del sistema, no salida para personas"
+    },
+    {
+      "file": "src/local_delegate/desktop_config.py",
+      "text": "Library",
+      "kind": "machine_name",
+      "reason": "carpeta de sistema de macOS donde Claude Desktop guarda su configuración (REQ-038); no es texto para personas"
+    },
+    {
+      "file": "src/local_delegate/desktop_config.py",
+      "text": "Application Support",
+      "kind": "verbatim",
+      "reason": "carpeta de sistema de macOS donde Claude Desktop guarda su configuración (REQ-038); no es texto para personas"
+    },
+    {
+      "file": "src/local_delegate/token_source.py",
+      "text": "Authorization",
+      "kind": "machine_name",
+      "reason": "nombre de cabecera HTTP que imprime `token --header` para `headersHelper`"
+    },
+    {
+      "file": "src/local_delegate/token_source.py",
+      "text": "Bearer {}",
+      "kind": "machine_name",
+      "reason": "esquema de autenticación HTTP (RFC 6750) con el token, en la salida de `token --header`"
     }
   ]
 }

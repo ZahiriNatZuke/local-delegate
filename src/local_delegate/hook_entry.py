@@ -12,9 +12,10 @@ Tres reglas, y las tres existen porque Claude Code bloquea el prompt o la tool c
 - cualquier fallo de un hook sale con 0 y deja una línea en `LOG_DIR/hook-failures.jsonl`, solo con el tipo;
 - `local_delegate.hook` envuelve todo esto y sale con 0 en todo hook de `hooks.json`.
 
-The two mod subcommands below are not hooks of `hooks.json`: a failed `classify` or `record-read`
-exits with 1 (never 2), so the mod knows the answer or the line did not come (`record-read`: it then
-retries the decision or logs `ModRecordLost`).
+The mod subcommands below are not hooks of `hooks.json`: a failed `classify`, `record-read` or
+`record-failure` exits with 1 (never 2), so the mod knows the answer or the line did not come
+(`record-read`: it then retries the decision and asks `record-failure` for the `ModRecordLost` line,
+so the mod never rewrites `hook-failures.jsonl` itself).
 
 Con la capa «activo» del hook de lectura apagada, `read`, `mcp-read` y `shell` salen después de
 importar solo `read_switch`: en la entrega por plugin esas entradas van siempre declaradas.
@@ -60,6 +61,8 @@ HOOKS: dict[str, tuple[str, bool]] = {
     "mcp-read": ("suggest_delegate_read.py", True),
     "shell": ("suggest_delegate_shell.py", True),
     "subagent-start": ("subagent_start.py", False),
+    "subagent-stop": ("subagent_stop.py", False),
+    "subagent-nudge": ("subagent_nudge.py", False),
 }
 
 #: Prefix of the Codex hooks (`codex_hooks.NAMES`), written to `~/.codex/hooks.json` by `install`.
@@ -67,7 +70,7 @@ HOOKS: dict[str, tuple[str, bool]] = {
 CODEX_PREFIX = "codex-"
 
 #: Subcomandos del mod de lectura (no son hooks de `hooks.json`). Salen con 0, o con 1 si fallan.
-COMMANDS = ("classify", "record-read")
+COMMANDS = ("classify", "record-read", "record-failure")
 
 #: Opción de `classify` que lista las tools en vez de clasificar.
 LIST_TOOLS_FLAG = "--list-tools"
@@ -94,9 +97,15 @@ CLASSIFY_ENV = (
 )
 
 #: Las de `record-read`: las de `classify` (el estado del bloqueo y `~`) más el destino de la
-#: telemetría y el interruptor del experimento (`hook_common.record`/`enabled`). El mod las manda en
+#: telemetría, el interruptor del experimento (`hook_common.record`/`enabled`) y el umbral de la banda
+#: fuerte (`LD_HOOK_READ_STRONG_KB`, que decide `band` de la línea). El mod las manda en
 #: `POST /api/hook/record-read`; `test_mod_static.py` ata la lista del mod a esta.
-RECORD_ENV = (*CLASSIFY_ENV, "LD_HOOK_TELEMETRY_LOG", "LD_HOOK_ENABLED")
+RECORD_ENV = (
+    *CLASSIFY_ENV,
+    "LD_HOOK_TELEMETRY_LOG",
+    "LD_HOOK_ENABLED",
+    "LD_HOOK_READ_STRONG_KB",
+)
 
 #: Log de fallos de los hooks, en `LOG_DIR`. Una línea por fallo: hora, hook y tipo de excepción.
 FAILURE_LOG = "hook-failures.jsonl"
@@ -236,12 +245,44 @@ def _record_read(state: dict) -> None:
     record_read(state["entry"], os.environ)
 
 
+def _record_failure(state: dict) -> None:
+    import json
+
+    state["entry"] = json.load(sys.stdin)
+    record_failure(state["entry"])
+
+
 #: What a decision or via name may look like in `hook-failures.jsonl`; anything else is `other`.
 _FAILURE_NAME = re.compile(r"^[a-z0-9_]{1,40}$")
 
 
 def _failure_name(value: object) -> str:
     return value if isinstance(value, str) and _FAILURE_NAME.fullmatch(value) else "other"
+
+
+def _append_failure(name: str, error: str, entry: object = None, *, with_via: bool = True) -> None:
+    """Appends one line to `hook-failures.jsonl` under the lock; raises what the write raises.
+
+    A file past `FAILURE_LOG_MAX_BYTES` takes no more lines (not an error). With the `record-read`
+    entry, also its `decision` and `via` (short names, checked against `_FAILURE_NAME`).
+    """
+    import json
+    from datetime import UTC, datetime
+
+    from .read_switch import log_dir
+    from .resources.hooks import hook_common
+
+    target = log_dir() / FAILURE_LOG
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists() and target.stat().st_size > FAILURE_LOG_MAX_BYTES:
+        return
+    line = {"ts": datetime.now(UTC).isoformat(), "hook": name, "error": error}
+    if isinstance(entry, dict):
+        line["decision"] = _failure_name(entry.get("decision"))
+        if with_via:
+            line["via"] = _failure_name(entry.get("via"))
+    # Locked single-write append: several hooks can fail at once (telemetria-escritura-concurrente).
+    hook_common.append_line(target, json.dumps(line))
 
 
 def _log_failure(name: str, exc: BaseException, entry: object = None) -> None:
@@ -251,26 +292,26 @@ def _log_failure(name: str, exc: BaseException, entry: object = None) -> None:
     `_FAILURE_NAME`), so the lost decision can be told apart.
     """
     try:
-        import json
-        from datetime import UTC, datetime
-
-        from .read_switch import log_dir
-
-        target = log_dir() / FAILURE_LOG
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists() and target.stat().st_size > FAILURE_LOG_MAX_BYTES:
-            return
-        line = {"ts": datetime.now(UTC).isoformat(), "hook": name, "error": type(exc).__name__}
-        if isinstance(entry, dict):
-            line["decision"] = _failure_name(entry.get("decision"))
-            line["via"] = _failure_name(entry.get("via"))
-        # Locked single-write append: several hooks can fail at once (telemetria-escritura-concurrente).
-        from .resources.hooks import hook_common
-
-        hook_common.append_line(target, json.dumps(line))
+        _append_failure(name, type(exc).__name__, entry)
     except Exception:
         # un hook nunca lanza; perder la línea es el mal menor
         pass
+
+
+#: The `error` of the line the mod asks for when a `record-read` line was lost (REQ-065).
+MOD_RECORD_LOST = "ModRecordLost"
+
+
+def record_failure(entry: object) -> None:
+    """The `ModRecordLost` line for a decision the mod could not record (REQ-065).
+
+    The mod no longer writes `hook-failures.jsonl` itself: it asks here (the CLI, or the daemon's
+    `POST /api/hook/record-failure`), so the append is locked, capped and shaped like every other
+    line (`ts`, `hook`, `error`, `decision`; never a path or content). Only the decision's name is
+    taken from `entry`. Raises when the line cannot be written, so the mod tries the next road.
+    """
+    decision = entry.get("decision") if isinstance(entry, dict) else None
+    _append_failure("record-read", MOD_RECORD_LOST, {"decision": decision}, with_via=False)
 
 
 def main(argv: list[str]) -> int:
@@ -283,6 +324,8 @@ def main(argv: list[str]) -> int:
             _utf8_streams()
             if name == "classify":
                 _classify(argv[1:])
+            elif name == "record-failure":
+                _record_failure(state)
             else:
                 _record_read(state)
         except (Exception, SystemExit) as exc:

@@ -1156,3 +1156,122 @@ def test_the_frozen_traps_are_read_in_the_new_format():
     same_zone = [t for t in entries if t["kind"] == "same-zone"]
     assert same_zone and all(set(t["subject_of"]) == {"hash", "file"} for t in same_zone)
     assert pair_sheet.LEGACY_NAMES.normalize_affinity_traps(traps) == traps
+
+
+# --- Commit evaluation corpus of 2026-11 (T71, REQ-093) ---------------------------------------------
+
+COMMITS_DIR = ROOT / "benchmarks" / "commits-2026-11"
+_SECRET_SHAPES = (
+    r"ghp_[A-Za-z0-9]{20,}",
+    r"sk-[A-Za-z0-9]{20,}",
+    r"AKIA[0-9A-Z]{16}",
+    r"xox[bp]-[A-Za-z0-9-]{10,}",
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+)
+
+
+def _commits_corpus():
+    return json.loads((COMMITS_DIR / "cases.json").read_text(encoding="utf-8"))["cases"]
+
+
+def test_commit_corpus_is_30_real_and_3_trap_with_matching_hashes():
+    import hashlib
+
+    cases = _commits_corpus()
+    assert sum(c["sheet_role"] == "real" for c in cases) == 30
+    assert sum(c["sheet_role"] == "trap" for c in cases) == 3
+    assert len({c["id"] for c in cases}) == 33
+    for case in cases:
+        data = (COMMITS_DIR / "fuentes" / case["source_file"]).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == case["source_sha256"]
+        assert case["commit"].startswith(case["id"].removeprefix("commit-"))
+
+
+def test_commit_corpus_is_new_and_has_nothing_secret_shaped():
+    import re
+
+    old = (ROOT / "benchmarks" / "afinidad-2026-10" / "cases.json").read_text(encoding="utf-8")
+    for case in _commits_corpus():
+        assert case["commit"] not in old
+        text = (COMMITS_DIR / "fuentes" / case["source_file"]).read_text(
+            encoding="utf-8", errors="replace"
+        )
+        for shape in _SECRET_SHAPES:
+            assert not re.search(shape, text), (case["id"], shape)
+
+
+def _commit_records(label, traps_label=None):
+    records = []
+    for case in _commits_corpus():
+        body = (
+            f"- Cambia {case['id']} en su zona del codigo y ajusta lo que depende de ello.\n"
+            f"- Ajusta el detalle de {case['id']} para que el comportamiento no cambie."
+        )
+        records.append(
+            {
+                "label": label,
+                "case": case["id"],
+                "run": 1,
+                "outcome": "ok",
+                "response": f"fix(x): variante {len(label)} {case['id']}\n\n{body}",
+            }
+        )
+    return records
+
+
+def test_commit_corpus_builds_a_blind_sheet_of_33_pairs_with_valid_traps():
+    cases = {c["id"]: c for c in _commits_corpus()}
+    traps = json.loads((COMMITS_DIR / "traps.json").read_text(encoding="utf-8"))
+    rules = pair_sheet.read_rules(COMMITS_DIR / "rules.json")
+    sheet, key = pair_sheet.build_commit_sheet(
+        cases=cases,
+        sources=COMMITS_DIR / "fuentes",
+        records=_commit_records("gemma4-26b-a4b") + _commit_records("inkling2-mini"),
+        traps=traps,
+        rules=rules,
+        case_set_item=1,
+        number=1,
+        seed=11,
+        label_26b="gemma4-26b-a4b",
+        label_qwen="inkling2-mini",
+    )
+    assert len(sheet["pairs"]) == 33
+    assert not key["omitted"]
+    assert sorted(p["kind"] for p in key["pairs"].values()).count("trap") == 3
+    # The diffs may legitimately name the models; the messages and the pair fields must not.
+    shown = json.dumps([{k: v for k, v in p.items() if k != "diff"} for p in sheet["pairs"]])
+    assert "inkling" not in shown and "gemma4" not in shown
+    assert rules["max_made_up_26b"] == 2 and rules["early_stop"] is True
+
+
+def _load_run_commits():
+    spec = importlib.util.spec_from_file_location("run_commits", COMMITS_DIR / "run_commits.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["run_commits"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_run_commits_writes_rows_marks_errors_and_resumes(tmp_path):
+    run_commits = _load_run_commits()
+    calls = []
+
+    def fake(model, source, args):
+        calls.append((model, source.name))
+        if source.name.endswith("90be1c6.diff"):
+            return {"text": "[local-delegate error] boom", "latency_ms": 5}
+        return {"text": f"feat: {source.name}", "latency_ms": 7}
+
+    out = tmp_path / "rows.jsonl"
+    argv = ["--model", "m", "--label", "m", "--output", str(out), "--work-dir", str(tmp_path)]
+    args = run_commits.build_parser().parse_args(argv)
+    assert run_commits.run(args, fake) == 0
+    rows = [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 33 and {r["label"] for r in rows} == {"m"}
+    assert [r["case"] for r in rows if r["outcome"] == "error"] == ["commit-90be1c6"]
+    assert all(r["run"] == 1 and r["discarded"] is False for r in rows)
+    first = len(calls)
+    assert run_commits.run(args, fake) == 0  # resumes: only the failed case runs again
+    assert len(calls) == first + 1
+    assert run_commits.main(["--model", "m", "--label", "m", "--output", str(out), "--dry"]) == 0

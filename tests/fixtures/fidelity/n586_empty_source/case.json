@@ -1,0 +1,30 @@
+{
+  "id": "n586_empty_source",
+  "issue": 586,
+  "tool": "local_extract",
+  "arguments": {
+    "fields": [
+      "review_adjustments_requested",
+      "comments_authors_and_gist",
+      "closes_issue"
+    ]
+  },
+  "input": "input.json",
+  "checks": [
+    {
+      "type": "fields",
+      "class": "crossed_fields",
+      "fields": {
+        "review_adjustments_requested": {
+          "contains": "quick_mode"
+        },
+        "comments_authors_and_gist": {
+          "null": true
+        },
+        "closes_issue": {
+          "contains": "101"
+        }
+      }
+    }
+  ]
+}

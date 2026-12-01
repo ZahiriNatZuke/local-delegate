@@ -221,7 +221,7 @@ def test_chunked_operation_sums_every_real_call_including_a_hop(reload_config, t
     con un 500 (sin `timings`) y salta al de código, que hace ese y los dos siguientes (60 ms cada
     uno): 120 + 3 × 60 = 300.
     """
-    reload_config()
+    reload_config(LOCAL_DELEGATE_FALLBACK_LONG="loaded,code")
     long_ok = backend_mock.chat_response(
         "uno", timings=backend_mock.llama_timings(prompt_ms=20.0, predicted_ms=100.0)
     )
@@ -255,7 +255,7 @@ def test_a_useless_200_counts_its_inference(reload_config, tmp_path):
 
     Mutante (b): `_body_failure` sin los `timings` → falla `assert line["inference_ms"] == 150`.
     """
-    reload_config()
+    reload_config(LOCAL_DELEGATE_FALLBACK_LONG="loaded,code")
     useless = httpx2.Response(
         200,
         json={
@@ -318,7 +318,7 @@ def test_hop_pace_is_the_answering_models(reload_config, tmp_path, free_ram):
     """Mutante (b): sumar los dos modelos → `tok_s` ≈ 41,2 contra 100 → falla
     `assert line.get("pace_rel") == 1.0` (y saldría `slow: true` sin que el de código fuera lento).
     """
-    reload_config(LOCAL_DELEGATE_BACKEND_ORIGIN="local")
+    reload_config(LOCAL_DELEGATE_BACKEND_ORIGIN="local", LOCAL_DELEGATE_FALLBACK_LONG="loaded,code")
     _seed_log(tmp_path, model=CODE, speeds=(99.0, 101.0))
     requested = _useless_long_then_fast_code()
 
@@ -337,7 +337,7 @@ def test_hop_pace_is_the_answering_models(reload_config, tmp_path, free_ram):
 def test_hop_does_not_pollute_the_fallback_window(reload_config, tmp_path, free_ram):
     """Mutante (b): sumar los dos modelos → la ventana del de código recibe ~41 → falla
     `assert window[-1] == 100.0`."""
-    reload_config(LOCAL_DELEGATE_BACKEND_ORIGIN="local")
+    reload_config(LOCAL_DELEGATE_BACKEND_ORIGIN="local", LOCAL_DELEGATE_FALLBACK_LONG="loaded,code")
     _seed_log(tmp_path, model=CODE, speeds=(99.0, 101.0))
     _useless_long_then_fast_code()
 
@@ -358,7 +358,7 @@ def test_chunked_hop_at_the_end_measures_only_the_answering_model(
     Mutante (b): sumar todos los modelos → `tok_s` 43,75 contra 100 → falla
     `assert line.get("pace_rel") == 1.0`.
     """
-    reload_config(LOCAL_DELEGATE_BACKEND_ORIGIN="local")
+    reload_config(LOCAL_DELEGATE_BACKEND_ORIGIN="local", LOCAL_DELEGATE_FALLBACK_LONG="loaded,code")
     _seed_log(tmp_path, model=CODE, speeds=(99.0, 101.0))
     long_ok = backend_mock.chat_response(
         "uno",
@@ -490,4 +490,4 @@ def test_local_status_shows_reference_and_samples(tmp_path, monkeypatch):
     text = server.local_status()
 
     assert "Ritmo de referencia" in text
-    assert "gemma4-26b-a4b 40.5 tok/s (20 muestras)" in text
+    assert f"{LONG} 40.5 tok/s (20 muestras)" in text

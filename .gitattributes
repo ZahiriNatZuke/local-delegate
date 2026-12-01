@@ -53,3 +53,6 @@ tests/fixtures/extract_table_routing/** -text
 # `core.autocrlf=true` llegarían con CRLF y bash se cae en la primera línea (`$'\r': command not
 # found`).
 *.sh text eol=lf
+
+# The commit-evaluation sources (T71) are verified by SHA-256 too.
+benchmarks/commits-2026-11/fuentes/** -text

@@ -100,6 +100,11 @@ class Index:
     corrupt_lines: int = 0
 
 
+def _object_or_empty(value: object) -> dict:
+    """`value` if it is a dict, else an empty one (a typed form of `x if isinstance(x, dict) else {}`)."""
+    return value if isinstance(value, dict) else {}
+
+
 def request_cost(message: dict) -> float | None:
     """Coste a precio de lista de una petición (USD), con la escritura a 5 min y a 1 h separadas
     según `usage.cache_creation`; `None` si el modelo no tiene precio (REQ-051).
@@ -111,8 +116,8 @@ def request_cost(message: dict) -> float | None:
     p = pricing.entry(model)
     if p is None:
         return None
-    u = message.get("usage") if isinstance(message.get("usage"), dict) else {}
-    cc = u.get("cache_creation") if isinstance(u.get("cache_creation"), dict) else {}
+    u = _object_or_empty(message.get("usage"))
+    cc = _object_or_empty(u.get("cache_creation"))
     w5 = cc.get("ephemeral_5m_input_tokens")
     w1 = cc.get("ephemeral_1h_input_tokens")
     if w5 is None and w1 is None:
@@ -164,7 +169,7 @@ def _read_line(
             usage if isinstance(usage, dict) else {},
         )
     elif entry_type == "assistant":
-        message = r.get("message") if isinstance(r.get("message"), dict) else {}
+        message = _object_or_empty(r.get("message"))
         t = parse_instant(r.get("timestamp"))
         if message.get("model") == "<synthetic>":
             for q in _quota_limits(r.get("quotaLimits")):
@@ -184,7 +189,7 @@ def _read_line(
             tool_name = str(block.get("name") or "")
             if not tool_name.startswith(TOOL_PREFIX):
                 continue
-            entry = block.get("input") if isinstance(block.get("input"), dict) else {}
+            entry = _object_or_empty(block.get("input"))
             effort = r.get("effort")
             raw_path = entry.get("path")
             index.delegations[str(block.get("id"))] = Delegation(
@@ -200,7 +205,7 @@ def _read_line(
                 project=project,
             )
     elif entry_type == "user":
-        message = r.get("message") if isinstance(r.get("message"), dict) else {}
+        message = _object_or_empty(r.get("message"))
         content = message.get("content")
         for block in content if isinstance(content, list) else []:
             if not (isinstance(block, dict) and block.get("type") == "tool_result"):
@@ -439,6 +444,8 @@ def match_lines(
             continue
         candidates = []
         for _tid, d in groups.get(str(row.get("tool") or ""), []):
+            if d.ts_use is None:  # `_by_tool` only keeps delegations that have one
+                continue
             end = d.ts_res or (d.ts_use + NO_RESULT_WINDOW)
             if d.ts_use - MARGIN_BEFORE <= t <= end + MARGIN_AFTER:
                 candidates.append(d)
@@ -466,7 +473,8 @@ def cost_state(index: Index) -> list[dict]:
         for model, values in usage.items():
             if not isinstance(values, dict):
                 continue
-            row = {"model": str(model)}
+            row: dict = {"model": str(model)}
+
             for field_name in pricing.CHECK_FIELDS:
                 row[field_name] = values.get(field_name) or 0
             rows.append(row)

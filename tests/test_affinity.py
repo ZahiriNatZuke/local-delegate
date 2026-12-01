@@ -42,7 +42,7 @@ CHAT = f"{BASE}/chat/completions"
 LLAMASWAP = "http://127.0.0.1:9292"
 MECH = "gemma3-4b"
 LONG = "gemma4-26b-a4b"
-CODE = "qwen36-35b-a3b"
+CODE = config.MODEL_CODE
 VERDICT_DIR = Path(__file__).parent.parent / "benchmarks" / "afinidad-2026-10"
 CAP_S = 3.0
 
@@ -827,7 +827,8 @@ def test_loaded_hop_without_member_with_margin_is_skipped_without_spending_hop(
 
     _translate()
 
-    assert [i.model for i in attempts] == [MECH, LONG]
+    # The chain of `mechanical` ends in the role's model (Qwen3.8 since 0.57.0), not the 26B.
+    assert [i.model for i in attempts] == [MECH, config.MODEL_LONG]
 
 
 # --- `matrix.choose`, pura (REQ-012) ----------------------------------------------------------

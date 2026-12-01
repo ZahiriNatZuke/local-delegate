@@ -28,7 +28,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import install
+from . import autostart, install
 from .i18n import t
 from .simulated_home import is_simulated_home
 
@@ -61,7 +61,7 @@ def run_subprocess(
     """The real runner: never interactive (stdin closed), UTF-8 output, bounded in time."""
     merged = {**os.environ, **env} if env else None
     return subprocess.run(
-        list(argv),
+        autostart.resolve_argv(argv),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

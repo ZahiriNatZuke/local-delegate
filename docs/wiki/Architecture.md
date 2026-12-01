@@ -1,3 +1,5 @@
+**Español** · [English](Architecture.en.md)
+
 # Architecture
 
 ## Visión general
@@ -16,8 +18,9 @@ Codex / Claude Code / otros
 `local-delegate` es un servidor MCP (Python + `MCPServer`, del SDK `mcp` 2.x; hasta la 0.12.x era
 `FastMCP`, que ese major eliminó). El modo recomendado para varias sesiones
 es el daemon singleton Streamable HTTP; el transporte `stdio` sigue disponible sin argumentos para
-compatibilidad. Expone 11 tools texto/imagen→texto
-(10 texto→texto + `local_describe_image` imagen→texto). Cada tool arma un prompt con *guardrails*,
+compatibilidad. Expone 12 tools texto/imagen→texto
+(10 texto→texto, `local_describe_image` imagen→texto y `local_job`, que corre las de lectura en
+segundo plano). Cada tool arma un prompt con *guardrails*,
 hace `POST /chat/completions` al endpoint configurado y devuelve **solo texto**.
 
 ## Decisiones de diseño
@@ -104,7 +107,7 @@ kilobytes de listado y ni un token de modelo.
 
 `subscriptions/listen` notifica eventos sobre **recursos y prompts**: `ResourceUpdated`,
 `ResourcesListChanged`, `PromptsListChanged`. Este servidor no expone **ni uno** — `@mcp.resource` y
-`@mcp.prompt` dan cero coincidencias en `src/`; solo hay 11 tools. No es que aporte poco: **no
+`@mcp.prompt` dan cero coincidencias en `src/`; solo hay 12 tools. No es que aporte poco: **no
 habría nada que emitir**.
 
 Para que sirviera habría que exponer antes recursos MCP (el estado del backend, los modelos
@@ -271,7 +274,8 @@ operación ──▶ turno (¿choca con lo que está en uso?) ──▶ plaza (M
 
 | Módulo | Rol |
 |---|---|
-| `server.py` | Las 11 tools, `_chat`/`_post_chat`, guardrail, logging |
+| `server.py` | Las 12 tools, `_chat`/`_post_chat`, guardrail, logging |
+| `jobs.py` | Los trabajos de `local_job`: un hilo con su propio token de cancelación, espera de 20 s como mucho y caducidad de 30 minutos tras terminar |
 | `clients.py` | Observa qué cliente MCP hay al otro lado: capabilities y protocolo negociado, a `clients.jsonl` y a `/api/status` |
 | `questions.py` | Preguntar al usuario vía `elicitation` cuando el servidor ya sabe el arreglo; devuelve `None` en todo camino malo, así que nunca empeora nada |
 | `config.py` | Toda la config por env + `platformdirs` (log de usuario) |

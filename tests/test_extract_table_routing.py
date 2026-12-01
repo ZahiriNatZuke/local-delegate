@@ -23,8 +23,8 @@ from local_delegate import cancellation, config, failures, i18n, server
 
 FIXTURES = Path(__file__).parent / "fixtures" / "extract_table_routing"
 MECHANICAL = "gemma3-4b"
-LONG = "gemma4-26b-a4b"
-CODE = "qwen36-35b-a3b"
+LONG = config.MODEL_LONG
+CODE = config.MODEL_CODE
 
 
 def _cases() -> dict[str, dict]:
@@ -459,7 +459,8 @@ def test_the_parameters_of_the_long_role_apply_to_the_call(backend):
 # --- REQ-019: the fallback is the one of `long`: the model of `code` --------------------------
 
 
-def test_when_the_long_model_fails_the_code_model_answers(backend, tmp_path):
+def test_when_the_long_model_fails_the_code_model_answers(backend, reload_config, tmp_path):
+    reload_config(LOCAL_DELEGATE_FALLBACK_LONG="loaded,code")
     case = _case("01-")
     answer = _answer(case["fields"])
 

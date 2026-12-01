@@ -516,7 +516,8 @@ def _spans(
         if m.group(1) in names or text_line[max(0, m.start() - 1) : m.start()] == ".":
             spans.append((m.start(), m.end(), (number, number)))
     spans.extend(
-        (m.start(), m.end(), (int(m.group(1)),) * 2) for m in _PREFIX_FORM.finditer(text_line)
+        (m.start(), m.end(), (int(m.group(1)), int(m.group(1))))
+        for m in _PREFIX_FORM.finditer(text_line)
     )
     for m in _SLASH_LIST.finditer(text_line):
         numbers = [int(n) for n in m.group(1).split("/")]

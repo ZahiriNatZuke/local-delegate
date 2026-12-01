@@ -45,17 +45,21 @@ import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import i18n, topology
 from . import llamaswap_config as lc
 
 try:
-    import yaml
+    import yaml as _yaml
 except ImportError:  # pragma: no cover - depende del entorno de instalación
-    yaml = None  # type: ignore[assignment]
+    _yaml = None
+
+#: PyYAML o `None` si falta el extra; `Any` porque cada función lo comprueba antes de usarlo.
+yaml: Any = _yaml
+
 
 BOM = b"\xef\xbb\xbf"
 # Campo de `GET /api/llamaswap/status` (T13) con la ruta de la config que usa el daemon. Lo
@@ -581,7 +585,7 @@ def _sensitive_lines(text: str) -> set[int]:
         key = m.group(2) if m else None
         if key and _SENSITIVE_KEY.search(key) and not clean.startswith("#"):
             sensitive.add(i)
-            rest = m.group(3).strip()
+            rest = cast(re.Match[str], m).group(3).strip()
             if not rest or rest.startswith("#") or rest[0] in "|>":
                 block = indent
         elif "key" in clean.lower():
@@ -1034,11 +1038,44 @@ def plan_pin(
 
 
 def _now() -> datetime:
-    return datetime.now().astimezone()
+    return datetime.now(UTC)
+
+
+#: Cuántas copias fechadas de un mismo config se conservan; las más viejas se borran al hacer otra.
+KEEP_DATED_COPIES = 5
+
+
+def prune_dated_copies(
+    path: Path, *, keep: int = KEEP_DATED_COPIES, protect: Path | None = None
+) -> list[Path]:
+    """Borra las copias `<config>.<AAAAMMDD-HHMMSS>[-n].bak` de `path` salvo las `keep` más nuevas.
+
+    El orden es el del nombre (la fecha va en él, en UTC: la hora local se repite al cambiar de
+    huso o de horario y reordenaría las copias), no el `mtime`:
+    `shutil.copystat` deja en la copia el `mtime` del original. Solo toca nombres con ese patrón
+    exacto y jamás `protect` (la que se acaba de escribir). Un fallo al borrar se ignora.
+    """
+    pattern = re.compile(rf"^{re.escape(path.name)}\.\d{{8}}-\d{{6}}(-\d+)?\.bak$")
+    found = sorted((p for p in path.parent.iterdir() if pattern.match(p.name)), key=_copy_order)
+    removed: list[Path] = []
+    for old in found[: max(len(found) - keep, 0)]:
+        if protect is not None and old == protect:
+            continue
+        try:
+            old.unlink()
+            removed.append(old)
+        except OSError:
+            continue
+    return removed
+
+
+def _copy_order(p: Path) -> tuple[str, int]:
+    stamp = re.search(r"\.(\d{8}-\d{6})(?:-(\d+))?\.bak$", p.name)
+    return (stamp.group(1), int(stamp.group(2) or 0)) if stamp else ("", 0)
 
 
 def dated_copy(path: Path, content: bytes | None = None) -> Path:
-    """`<config>.<AAAAMMDD-HHMMSS>.bak` sin pisar ninguna (REQ-033). Con `content`, guarda esos
+    """`<config>.<AAAAMMDD-HHMMSS>.bak` (hora UTC) sin pisar ninguna (REQ-033). Con `content`, guarda esos
     bytes (los que se acaban de comprobar) en vez de volver a leer el fichero."""
     base = f"{path.name}.{_now():%Y%m%d-%H%M%S}"
     if content is None:
@@ -1053,6 +1090,7 @@ def dated_copy(path: Path, content: bytes | None = None) -> Path:
             n += 1
             continue
         shutil.copystat(path, target)
+        prune_dated_copies(path, keep=KEEP_DATED_COPIES, protect=target)
         return target
 
 

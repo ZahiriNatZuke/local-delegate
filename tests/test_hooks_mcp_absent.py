@@ -18,6 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -123,7 +124,7 @@ def _run(world, script: str, payload: dict) -> tuple[str, list[dict]]:
     )
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
     log = world["tmp"] / "telemetry.jsonl"
-    lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    lines = view.read_text(log).splitlines() if view.exists(log) else []
     return done.stdout.decode("utf-8"), [json.loads(line) for line in lines if line]
 
 

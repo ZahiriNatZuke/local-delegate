@@ -1,0 +1,13 @@
+## `local_extract`
+
+### Campos
+
+Devuelve un objeto JSON con una clave por cada campo pedido.
+
+### Ejemplos
+
+Lee el fichero del lado del servidor con el argumento path.
+
+## `local_summarize`
+
+Resume un fichero largo con el modelo del servidor.

@@ -114,8 +114,8 @@ def test_registry_ids_are_unique_and_groups_are_known():
 
 
 def test_check_ids_exact():
-    """A6 (REQ-011), REQ-009 and #668: the 37 exact ids, in English. An id is a contract with its readers."""
-    assert len(checks.CHECKS) == 37
+    """A6 (REQ-011), REQ-009 and #668: the 43 exact ids, in English. An id is a contract with its readers."""
+    assert len(checks.CHECKS) == 43
     assert {check.id for check in checks.CHECKS} == {
         "cli.path",
         "cli.published",
@@ -125,8 +125,12 @@ def test_check_ids_exact():
         "config.deprecated_names",
         "config.claude_settings",
         "config.cost",
+        "config.delegation_switch",
+        "config.warnings",
         "metrics.test_windows",
+        "metrics.legacy_files",
         "claude.delivery",
+        "install.stamp",
         "scaffold.hook_files",
         "scaffold.hook_orphans",
         "scaffold.hook_settings",
@@ -136,6 +140,7 @@ def test_check_ids_exact():
         "scaffold.mcp_codex",
         "codex.plugin",
         "codex.hooks",
+        "codex.cli_sandbox",
         "scaffold.mcp_opencode",
         "scaffold.shell_completion",
         "plugin.ld_bin",
@@ -146,6 +151,7 @@ def test_check_ids_exact():
         "service.backend",
         "service.role_models",
         "service.credential",
+        "service.keychain_services",
         "service.daemon_auth",
         "service.desktop_auth",
         "claude.version",
@@ -553,6 +559,7 @@ def test_empty_home_reports_missing_with_fix_hint(tmp_path):
     separate = {
         "codex.plugin",
         "codex.hooks",
+        "codex.cli_sandbox",
         "scaffold.memory",
         "scaffold.hook_orphans",
         "scaffold.shell_completion",
@@ -741,6 +748,30 @@ def test_codex_mcp_written_by_hand_is_warn(tmp_path):
     result = result_for("scaffold.mcp_codex", make_ctx(home))
     assert result.status == checks.WARN
     assert "a mano" in result.detail
+
+
+def test_codex_cli_sandbox_check_explains_the_windows_limit_and_points_to_mcp(
+    tmp_path, monkeypatch
+):
+    # Issue #751: the CLI dies inside the Codex Windows sandbox (it cannot read the `uv tool`
+    # environment nor get the port token). The check is informational, never a failure.
+    ctx = make_ctx(make_home(tmp_path))
+    monkeypatch.setattr(checks.sys, "platform", "win32")
+    result = result_for("codex.cli_sandbox", ctx)
+    assert result.status == checks.OK
+    assert "uv trampoline failed to canonicalize script path" in result.detail
+    assert "local_summarize" in result.detail  # the way out: the MCP tools
+    # Positive control: on another platform the Windows explanation must not appear.
+    monkeypatch.setattr(checks.sys, "platform", "linux")
+    other = result_for("codex.cli_sandbox", ctx)
+    assert other.status == checks.OK
+    assert "trampoline" not in other.detail
+
+
+def test_codex_cli_sandbox_check_is_unknown_without_codex(tmp_path, monkeypatch):
+    ctx = make_ctx(make_home(tmp_path, codex=False))
+    monkeypatch.setattr(checks.sys, "platform", "win32")
+    assert result_for("codex.cli_sandbox", ctx).status == checks.UNKNOWN
 
 
 def test_claude_mcp_entry_reports_its_type(tmp_path):
@@ -1385,8 +1416,19 @@ _NUMBER_WORDS = {
     35: "treinta y cinco",
     36: "treinta y seis",
     37: "treinta y siete",
+    38: "treinta y ocho",
+    39: "treinta y nueve",
+    40: "cuarenta",
+    41: "cuarenta y un",
+    42: "cuarenta y dos",
+    43: "cuarenta y tres",
 }
-_NUMBER_WORDS_WITHOUT_NOUN = {**_NUMBER_WORDS, 21: "veintiuno", 31: "treinta y uno"}
+_NUMBER_WORDS_WITHOUT_NOUN = {
+    **_NUMBER_WORDS,
+    21: "veintiuno",
+    31: "treinta y uno",
+    41: "cuarenta y uno",
+}
 
 
 def test_the_docstring_states_how_many_checks_there_really_are():
@@ -1410,6 +1452,21 @@ def test_the_docstring_states_how_many_checks_there_really_are():
     )
     missing = [text for text in claims if text not in source]
     assert not missing, f"el docstring de checks.py quedó desfasado: {missing}"
+
+
+def test_both_wiki_pages_state_how_many_checks_there_really_are():
+    """T37: la wiki en inglés decía «thirty-nine» con 43 dentro; las dos páginas deben cuadrar."""
+    from pathlib import Path
+
+    wiki = Path(__file__).resolve().parent.parent / "docs" / "wiki"
+    es = (wiki / "Integration-install.md").read_text(encoding="utf-8")
+    en = (wiki / "Integration-install.en.md").read_text(encoding="utf-8")
+    n = len(checks.CHECKS)
+    assert n == 43, "update the English number word below"
+    assert f"las {_NUMBER_WORDS[n]} piezas" in es
+    assert f"De las {_NUMBER_WORDS[n]} comprobaciones" in es
+    assert "checks all forty-three pieces" in en
+    assert "Of the forty-three checks" in en
 
 
 # --- El token del puerto del daemon -------------------------------------------
@@ -1921,7 +1978,7 @@ def test_fallback_with_resident_works_like_loaded_and_warns(
     reload_config, tmp_path, obsolete_value
 ):
     """`residente,long` sigue valiendo como `loaded,long`, y `doctor` pide renombrarlo."""
-    from local_delegate import chains
+    from local_delegate import chains, config
 
     reload_config(LOCAL_DELEGATE_FALLBACK_CODE=f"{obsolete_value},long")
     r = checks._probe_fallback(checks.Context(home=tmp_path))
@@ -1929,9 +1986,9 @@ def test_fallback_with_resident_works_like_loaded_and_warns(
     assert "renombra" in (r.fix_hint or "")
     assert r.status == checks.WARN
     assert "LOCAL_DELEGATE_FALLBACK_CODE" in r.detail
-    assert chains.resolve("code").steps == (chains.LOADED, "gemma4-26b-a4b")
+    assert chains.resolve("code").steps == (chains.LOADED, config.MODEL_LONG)
     reload_config(LOCAL_DELEGATE_FALLBACK_CODE="loaded,long")
-    assert chains.resolve("code").steps == (chains.LOADED, "gemma4-26b-a4b")
+    assert chains.resolve("code").steps == (chains.LOADED, config.MODEL_LONG)
     assert checks._probe_fallback(checks.Context(home=tmp_path)).status == checks.OK
 
 

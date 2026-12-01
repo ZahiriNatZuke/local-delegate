@@ -1,3 +1,5 @@
+**Español** · [English](Configuration.en.md)
+
 # Configuration
 
 Todo se configura por variables de entorno (en el bloque `env` de tu config MCP, o en el shell).
@@ -29,7 +31,8 @@ Los defaults apuntan a un setup de referencia con llama-swap; cámbialos por los
 
 Largo, código y visión son los modelos que ganaron la medición de septiembre de 2026 (antes
 `llama31-8b`, `qwen25-coder-14b` y `qwen3-vl-8b`). En una GPU de 16 GB, medida con `gemma3-4b` cargado
-al lado, la configuración de referencia es: Gemma 4 26B-A4B con `-ncmoe 12 --ctx-size 38400`, Qwen3.6-35B-A3B
+al lado, la configuración de referencia es: Qwen3.8 27B (`UD-IQ3_XXS`, denso, sin `-ncmoe`, desde la 0.57.0; antes
+Gemma 4 26B-A4B con `-ncmoe 12`, que queda de respaldo) con `--ctx-size 38400`, Qwen3.6-35B-A3B
 con `-ncmoe 20 --ctx-size 16384`, los dos con `--reasoning off`, y Gemma 4 12B con su `--mmproj`,
 `--batch-size 2048 --ubatch-size 2048` (sin eso aborta al procesar una imagen). Con menos expertos en
 RAM van más rápidos, pero Windows desaloja al modelo pequeño de la VRAM para hacerles sitio.
@@ -37,12 +40,13 @@ RAM van más rápidos, pero Windows desaloja al modelo pequeño de la VRAM para 
 | Variable | Default | Rol |
 |---|---|---|
 | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | clasificar, extraer, resumen corto |
-| `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | documentos largos |
+| `LOCAL_DELEGATE_MODEL_LONG` | `qwen38-27b` (respaldo: `gemma4-26b-a4b`) | documentos largos |
 | `LOCAL_DELEGATE_MODEL_CODE` | `inkling2-mini` | código: Inkling 2 Mini IQ3_S, que razona siempre (llama.cpp ≥ b12828, ~10 GB de RAM y ~13 GB de VRAM de pico). Trae sus [valores de modelo](#valores-de-modelo). Sin esa entrada en tu catálogo, el anterior: `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b`; `doctor` lo propone si tu backend lo sirve y no el otro |
 | `LOCAL_DELEGATE_MODEL_VISION` | `qwen36-35b-a3b-vision` | visión (imagen→texto, `local_describe_image`): Qwen3.6 35B-A3B con `--mmproj`, ~14 GB de RAM y ~11 GB de VRAM. Alternativa ligera (~10 GB de RAM, ~9 GB de VRAM) para máquinas con menos VRAM: `LOCAL_DELEGATE_MODEL_VISION=gemma4-12b`; `doctor` la propone si tu backend la sirve y no la otra |
 | `LOCAL_DELEGATE_LONG_INPUT_CHARS` | `6000` | umbral mecánico↔largo |
 | `LOCAL_DELEGATE_EXTRACT_TABLE_LONG` | `1` | `local_extract` manda al rol `long` una entrada por debajo del umbral que trae una tabla (HTML, ARIA, Markdown/GFM, CSV o TSV), también con un solo campo, y lo dice en `role_reason` (respuesta, con el `format` visto, y log). Tarda más, puede cargar el modelo largo y su respaldo es el de `code`; `0` lo apaga. Lo lee el servidor al arrancar; ver [Tools](Tools#local_extract) |
 | `LOCAL_DELEGATE_SUMMARIZE_TABLE_LONG` | `1` | La misma regla para `local_summarize` (#650): una entrada pequeña con tabla va al rol `long`, el resumen acaba con un aviso que nombra el formato y la fila del log lleva `role_reason`. `0` lo apaga. Lo lee el servidor al arrancar; ver [Tools](Tools#local_summarize) |
+| `LOCAL_DELEGATE_CITATIONS` | `1` | Bloque «Datos con su línea» de `local_summarize` y `_local_delegate.citations` de `local_extract` (REQ-083, REQ-084), calculados por el programa. `0` lo apaga |
 | `LOCAL_DELEGATE_STRUCTURED_SUMMARY` | `0` | `local_summarize` sigue la estructura de un Markdown (solo modelo largo); experimental, ver [Tools](Tools#resumen-por-secciones-experimental-apagado) |
 | `LOCAL_DELEGATE_MAX_CHARS_MECHANICAL` / `_LONG` / `_CODE` | `20000` / `48000` / `20000` | tope de chars de entrada **por rol**: por encima, las tools que reducen (`local_summarize`, `local_lint_summary`, `local_commit_msg`, `local_explain_code`, `local_extract`) hacen map-reduce y las que transforman trocean |
 | `LOCAL_DELEGATE_MAX_IMAGE_MB` | `8` | tope de tamaño de imagen para `local_describe_image` |
@@ -825,6 +829,7 @@ sigue la misma regla.
 | `LD_HOOK_READ_BLOCK` | `0` | **Rechaza** la lectura en vez de sugerir. Ver abajo |
 | `LD_HOOK_ENABLED` | `1` | Interruptor del experimento: `0` apaga hooks **y** telemetría, para la rama baseline de un A/B. Solo puede apagar |
 | `LD_HOOK_TELEMETRY_LOG` | *(vacío = sin telemetría)* | Fichero JSONL donde los hooks registran lo que deciden |
+| `LD_HOOK_SUBAGENT_NUDGE` | `1` | Hook `PreToolUse` sobre `Agent` (REQ-099): añade al `prompt` del subagente un paso concreto para cargar y usar las `local_*`. `0` lo apaga. No hace nada si la versión instalada de Claude Code no admite `updatedInput` |
 
 ### El bloqueo
 

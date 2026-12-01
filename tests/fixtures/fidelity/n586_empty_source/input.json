@@ -1,0 +1,7 @@
+{
+  "state": "MERGED",
+  "comments": [],
+  "reviews": [],
+  "mergedAt": "2026-01-02T03:04:05Z",
+  "body": "## Cambios\n- Se añade el modo rápido.\n- **Tras la revisión**: se renombró `fast_mode` a `quick_mode` y se quitó un import sin uso.\n- Closes #101\n"
+}

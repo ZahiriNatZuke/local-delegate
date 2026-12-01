@@ -58,7 +58,14 @@ def test_the_fast_role_has_no_cap_of_its_own(reload_config):
 def test_the_retired_role_model_leaves_the_catalog(reload_config):
     reload_config()
     assert RETIRED_MODEL not in config.ALLOWED_MODELS
-    assert config.ALLOWED_MODELS == {config.MODEL_MECHANICAL, config.MODEL_LONG, config.MODEL_CODE}
+    # The previous `code` default stays allowed (code-role-inkling).
+    assert config.ALLOWED_MODELS == {
+        config.MODEL_MECHANICAL,
+        config.MODEL_LONG,
+        config.MODEL_LONG_PREVIOUS,
+        config.MODEL_CODE,
+        config.MODEL_CODE_PREVIOUS,
+    }
 
 
 @backend_mock.mock

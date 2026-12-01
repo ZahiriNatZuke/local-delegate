@@ -20,12 +20,16 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import getpass
+import os
 import shutil
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
-from . import benchmark, completion, doctor, i18n
+from . import benchmark, cli_tools, clients, completion, doctor, i18n, providers
 from . import llamaswap_config as lc
 from .i18n import t
 from .version import get_version
@@ -70,7 +74,7 @@ def _resolve_clients(args: argparse.Namespace, home: Path) -> tuple[set[str], st
         raise ValueError(t("cli.install.clients_and_target"))
 
     if target:  # semántica histórica intacta: `all` fuerza los dos, existan o no
-        chosen = set(_ALL_TARGETS) if "all" in target else set(target)
+        chosen: set[str] = set(_ALL_TARGETS) if "all" in target else set(target)
         return chosen, t("cli.install.clients_by_target", clients=", ".join(sorted(chosen)))
 
     explicit = {c for c in (clients or []) if c != "auto"}
@@ -85,7 +89,12 @@ def _resolve_clients(args: argparse.Namespace, home: Path) -> tuple[set[str], st
     return present, t("cli.install.clients_auto_none")
 
 
-def _install_options(args: argparse.Namespace, targets: set[str], skip_codex_mcp: bool = False):
+def _install_options(
+    args: argparse.Namespace,
+    targets: set[str],
+    skip_codex_mcp: bool = False,
+    agent_names: frozenset[str] = frozenset(),
+):
     from . import install as inst
 
     home = Path(args.home).expanduser() if args.home else Path.home()
@@ -110,6 +119,106 @@ def _install_options(args: argparse.Namespace, targets: set[str], skip_codex_mcp
         claude_delivery=getattr(args, "claude_delivery", None),
         disable_read_hook=getattr(args, "disable_read_hook", False),
         desktop=getattr(args, "desktop", False),
+        agent_names=agent_names,
+    )
+
+
+#: `install --backend-kind`: what the entry declares in `LOCAL_DELEGATE_BACKEND_KIND`.
+BACKEND_KINDS = ("auto", "llama-swap", "other")
+
+
+def _provider_key(profile, dry_run: bool) -> tuple[str | None, int]:
+    """La clave del proveedor: la del almacén (no se pide), la de la sesión o la de teclado.
+
+    Devuelve `(clave_nueva_o_None, código)`: `None` con código 0 significa «no hay que guardar
+    nada» (ya está en el almacén, `--dry-run` o un `custom` sin clave). La clave nunca se imprime.
+    Solo se reutiliza la clave atada al host del perfil (T91, H1): la de otro host, o la vieja
+    sin host, no sale hacia este proveedor y se pide la suya.
+    """
+    from . import keychain
+
+    if keychain.bound_key(profile.base_url):
+        print(t("install.provider.key_in_store"))
+        return None, 0
+    if keychain.read(keychain.API_KEY_SERVICE):
+        print(t("install.provider.key_other_host", url=keychain.origin(profile.base_url)))
+    session = keychain.usable(os.environ.get("LOCAL_DELEGATE_API_KEY"))
+    if session:
+        print(t("install.provider.key_from_env"))
+        return session, 0
+    if dry_run:
+        print(t("install.provider.key_would_prompt", provider=profile.name))
+        return None, 0
+    if _has_terminal():
+        typed = getpass.getpass(t("install.provider.key_prompt", provider=profile.name)).strip()
+        if typed:
+            return typed, 0
+        if profile.needs_key:
+            print(t("install.provider.key_empty"), file=sys.stderr)
+            return None, 2
+    elif profile.needs_key:
+        print(t("install.provider.key_required", provider=profile.name), file=sys.stderr)
+        return None, 2
+    print(t("install.provider.key_none"))
+    return None, 0
+
+
+def _apply_provider(args: argparse.Namespace, opts, dry_run: bool) -> tuple[Any, int]:
+    """`install --provider` (REQ-031): perfil, aviso de privacidad y clave, antes de escribir nada.
+
+    Devuelve `(opciones, 0)` o `(None, código)`. La clave va solo al almacén del sistema.
+    """
+    from . import install as inst
+
+    if opts.mcp_mode != "stdio":
+        print(t("install.provider.http_mode"), file=sys.stderr)
+        return None, 2
+    chosen = {role: getattr(args, f"model_{role}", None) for role in providers.ROLES}
+    try:
+        profile = providers.resolve(args.provider, getattr(args, "base_url", None), chosen)
+    except providers.ProviderError as exc:
+        print(t(exc.key, **exc.values), file=sys.stderr)
+        return None, 2
+    print(t("install.provider.heading", provider=profile.name, url=profile.base_url))
+    for role in providers.ROLES:
+        if profile.models.get(role):
+            print(t("install.provider.model_line", role=role, model=profile.models[role]))
+    print(t(f"install.provider.privacy.{profile.privacy}", url=profile.base_url))
+    key, code = _provider_key(profile, dry_run)
+    if code:
+        return None, code
+    if dry_run:
+        print(t("install.provider.catalog_dry_run"))
+    else:
+        from . import keychain
+
+        known = key or keychain.bound_key(profile.base_url) or ""
+        ids = providers.catalog_ids(cast(str, profile.base_url), known)
+        if ids is None:
+            print(t("install.provider.catalog_unreadable", provider=profile.name))
+        else:
+            lost = providers.missing_models(profile, ids)
+            if lost:
+                print(
+                    t(
+                        "install.provider.catalog_missing",
+                        provider=profile.name,
+                        models=", ".join(lost),
+                    )
+                )
+            else:
+                print(t("install.provider.catalog_ok", provider=profile.name))
+    if key and inst.is_simulated_home(opts.home):
+        print(t("install.provider.key_simulated"))
+        key = None
+    return (
+        replace(
+            opts,
+            base_url=profile.base_url,
+            extra_env=providers.client_env(profile),
+            provider_key=key,
+        ),
+        0,
     )
 
 
@@ -120,6 +229,67 @@ def _has_terminal() -> bool:
     except (AttributeError, ValueError, OSError):
         # stdin cerrado, redirigido o un objeto sin `isatty` usable: no hay a quién preguntar.
         return False
+
+
+def _choose_agents(args: argparse.Namespace, home: Path) -> frozenset[str]:
+    """Subagent files (``name.md``) the user picked (REQ-025); only those are written.
+
+    The candidates are the agents with an explicit ``tools:`` that do not carry our tools and,
+    since T92 (H3), the ones that already delegate and would change: they are listed too, marked,
+    and are no longer rewritten unless picked. They are picked by ``--agent NAME`` (repeatable)
+    or, on a terminal, from a numbered list; with no terminal and no ``--agent`` the candidates
+    are listed and none is touched. A versioned file is warned about before anything is written,
+    also with ``--agent`` (H10). Nothing is written here: the choice only feeds the plan.
+    """
+    from . import agents as agents_mod
+    from . import i18n
+    from . import install as inst
+
+    language = i18n.lang()
+    found = agents_mod.candidates(
+        home / ".claude" / "agents", inst.skill_source(language), language
+    )
+    if not found:
+        return frozenset()
+    by_name = {path.stem: path for path in found}
+    asked = list(getattr(args, "agent", None) or [])
+    if asked:
+        unknown = [name for name in asked if name not in by_name]
+        if unknown:
+            print(t("cli.install.agents.unknown", names=", ".join(unknown)))
+        chosen = [by_name[name] for name in asked if name in by_name]
+        versioned = [path.name for path in chosen if agents_mod.is_versioned(path)]
+        if versioned:
+            print(t("cli.install.agents.warn_versioned", names=", ".join(versioned)))
+        return frozenset(path.name for path in chosen)
+    print(t("cli.install.agents.candidates"))
+    for number, path in enumerate(found, start=1):
+        try:
+            delegates = agents_mod.is_delegator(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            delegates = False
+        mark = f" {t('cli.install.agents.delegator_mark')}" if delegates else ""
+        print(f"  {number}. {path.stem}{mark}")
+    versioned = [path.name for path in found if agents_mod.is_versioned(path)]
+    if versioned:
+        print(t("cli.install.agents.warn_versioned", names=", ".join(versioned)))
+    if args.dry_run or not _has_terminal():
+        print(t("cli.install.agents.pick_hint"))
+        return frozenset()
+    try:
+        answer = input(t("cli.install.agents.question")).strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        answer = ""
+    if answer in ("todos", "all", "a"):
+        return frozenset(path.name for path in found)
+    picked = set()
+    for part in answer.replace(" ", "").split(","):
+        if part.isdigit() and 1 <= int(part) <= len(found):
+            picked.add(found[int(part) - 1].name)
+    if not picked:
+        print(t("cli.install.agents.none_picked"))
+    return frozenset(picked)
 
 
 def _codex_mcp_set_by_hand(results) -> str:
@@ -223,8 +393,9 @@ def _run_install(args: argparse.Namespace, uninstall: bool) -> int:
     from . import install as inst
 
     home = Path(args.home).expanduser() if args.home else Path.home()
-    # REQ-012: the Desktop bridge is Windows only. Refused before anything is written.
-    if getattr(args, "desktop", False) and sys.platform != "win32":
+    # REQ-012/REQ-038: the Desktop bridge exists on Windows and macOS (Desktop has no Linux
+    # build). Refused before anything is written.
+    if getattr(args, "desktop", False) and sys.platform not in inst.DESKTOP_PLATFORMS:
         print(t("cli.install.desktop_not_windows", platform=sys.platform), file=sys.stderr)
         return 2
     # REQ-030, fixed order: 1) clients (an error exits with 2 without writing anything);
@@ -299,7 +470,20 @@ def _run_install(args: argparse.Namespace, uninstall: bool) -> int:
         if detail:
             skip_codex_mcp = _decide_on_foreign_codex(detail, args)
 
-    opts = _install_options(args, targets, skip_codex_mcp=skip_codex_mcp)
+    agent_names: frozenset[str] = frozenset()
+    if not uninstall and getattr(args, "agents", False) and "claude" in targets:
+        agent_names = _choose_agents(
+            args, Path(args.home).expanduser() if args.home else Path.home()
+        )
+    opts = _install_options(args, targets, skip_codex_mcp=skip_codex_mcp, agent_names=agent_names)
+    if getattr(args, "provider", None) and not uninstall:
+        opts, code = _apply_provider(args, opts, args.dry_run)
+        if code:
+            return code
+    kind = getattr(args, "backend_kind", None)
+    if kind and kind != "auto" and not uninstall:
+        # T91, H3/H12: the declared kind wins over the profile's and over detection by host.
+        opts = replace(opts, extra_env={**opts.extra_env, "LOCAL_DELEGATE_BACKEND_KIND": kind})
     if opts.codex_direct_tools is not None and (
         "codex" not in targets or skip_codex_mcp or "mcp" not in opts.components
     ):
@@ -326,6 +510,7 @@ def _run_install(args: argparse.Namespace, uninstall: bool) -> int:
         _scaffold_report(opts.home, dry_run=True)
         return 0
     if not uninstall and not failures:
+        _refresh_install_stamp(opts.home, opts.data_dir)
         print(t("cli.install.done"))
         _warn_if_cli_not_on_path()
         _leave_daemon_up(opts)
@@ -393,7 +578,108 @@ def _update_options(args: argparse.Namespace):
 def cmd_update(args: argparse.Namespace) -> int:
     from . import update as upd
 
-    return upd.run_update(_update_options(args))
+    opts = _update_options(args)
+    code = upd.run_update(opts)
+    if code == 0 and not opts.dry_run:
+        _refresh_install_stamp(opts.home, opts.data_dir)
+    return code
+
+
+def _refresh_install_stamp(home: Path, data_dir: Path | None) -> None:
+    """REQ-071: a finished `install` or `update` stamps `install-state.json` with this version.
+
+    Even when nothing in the configuration changed: otherwise `doctor` would keep showing the
+    version that last wrote a piece. Never fails the command: the stamp is a note, not the work.
+    """
+    from . import install_state
+
+    try:
+        install_state.refresh_stamp(home, get_version(), data_dir)
+    except OSError:
+        # The stamp is only a note (see the docstring): a read-only home must not fail the command.
+        return
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """`doctor`, or with `--archive-legacy` only the archive of the old-named leftovers (REQ-072)."""
+    if getattr(args, "archive_legacy", False):
+        return _archive_legacy()
+    return doctor.run_doctor(args)
+
+
+def _archive_legacy() -> int:
+    """Moves the old-named files whose new file exists to a dated folder; deletes nothing."""
+    from datetime import datetime
+
+    from . import config, legacy_names
+
+    log_dir = Path(config.LOG_DIR)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    folder, moved, failed = legacy_names.archive_leftovers(log_dir, stamp=stamp)
+    if not moved and not failed:
+        print(t("doctor.archive_legacy.none", path=log_dir))
+        return 0
+    if moved:
+        print(t("doctor.archive_legacy.moved", n=i18n.format_number(len(moved)), folder=folder))
+        for path in moved:
+            print(f"  {path.name}")
+    if failed:
+        print(
+            t(
+                "doctor.archive_legacy.failed",
+                n=i18n.format_number(len(failed)),
+                detail="; ".join(failed),
+            ),
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+def cmd_service(args: argparse.Namespace) -> int:
+    from . import service
+
+    return getattr(service, args.service_command)()
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    """`setup --detect` (read-only) and `setup --local` (REQ-035)."""
+    import json
+
+    from . import config
+    from . import setup as setup_mod
+
+    if args.serve and args.join:
+        print(t("cli.setup.exclusive"), file=sys.stderr)
+        return 2
+    if args.serve:
+        return setup_mod.run_serve(
+            setup_mod.ServeOptions(
+                directory=Path(args.dir) if args.dir else Path(config.LOG_DIR) / "setup" / "serve",
+                tier=args.tier or 24,
+                tls=args.tls,
+                domain=args.domain,
+                dry_run=args.dry_run,
+            )
+        )
+    if args.join:
+        return setup_mod.run_join(
+            setup_mod.JoinOptions(url=args.join, key_env=args.key_env, dry_run=args.dry_run)
+        )
+    if args.local:
+        opts = setup_mod.LocalOptions(
+            directory=Path(args.dir) if args.dir else Path(config.LOG_DIR) / "setup",
+            tier=args.tier,
+            dry_run=args.dry_run,
+            call=setup_mod.backend_call,
+        )
+        return setup_mod.run_local(opts)
+    detection = setup_mod.detect()
+    if args.json:
+        print(json.dumps(setup_mod.detection_json(detection), indent=2))
+    else:
+        print(setup_mod.detection_text(detection))
+    return 0
 
 
 def cmd_install(args: argparse.Namespace) -> int:
@@ -431,7 +717,7 @@ def _count_rows_by_window(log_dir: Path, windows) -> dict[str, int]:
     counts: dict[str, int] = {}
     # Los mismos ficheros que lee el panel: los rotados por mes y el log de nombre fijo, si existe.
     paths = sorted(log_dir.glob("usage-*.jsonl"))
-    fixed = config.USAGE_LOG
+    fixed = config.usage_log()
     if fixed.is_file() and fixed.resolve() not in {r.resolve() for r in paths}:
         paths.append(fixed)
     for path in paths:
@@ -465,15 +751,19 @@ def cmd_test_window(args: argparse.Namespace) -> int:
             print(w.id)
             return 0
         if action == "stop":
-            w = tw.stop(log_dir, args.id)
+            w = tw.stop(log_dir, args.id, at=args.at)
             print(
                 t(
                     "cli.test_window.stopped",
                     id=w.id,
                     start=tw.format_instant(w.start),
-                    end=tw.format_instant(w.end),
+                    end=tw.format_instant(cast(Any, w.end)),
                 )
             )
+            return 0
+        if action == "remove":
+            w = tw.remove(log_dir, args.id)
+            print(t("cli.test_window.removed", id=w.id))
             return 0
         if action == "add":
             w, created = tw.add(log_dir, args.start, args.end, args.label or "")
@@ -530,6 +820,11 @@ def _add_test_window_parser(sub) -> None:
     start.add_argument("--label", default="", help=t("cli.help.test_window.label"))
     stop = twsub.add_parser("stop", help=t("cli.help.test_window.stop"))
     stop.add_argument("id", nargs="?", default=None, help=t("cli.help.test_window.stop.id"))
+    stop.add_argument(
+        "--at", default=None, metavar="INSTANT", help=t("cli.help.test_window.stop.at")
+    )
+    remove = twsub.add_parser("remove", help=t("cli.help.test_window.remove"))
+    remove.add_argument("id", help=t("cli.help.test_window.remove.id"))
     add = twsub.add_parser("add", help=t("cli.help.test_window.add"))
     add.add_argument("start", help=t("cli.help.test_window.add.start"))
     add.add_argument("end", help=t("cli.help.test_window.add.end"))
@@ -1072,6 +1367,7 @@ def _daemon_status():
             f"{_daemon_url()}/api/llamaswap/status",
             headers=headers,
             timeout=llamaswap_api.CLI_TO_DAEMON,
+            trust_env=False,
         )
     except httpx2.TimeoutException:
         return None, t("cli.daemon.timeout")
@@ -1119,6 +1415,7 @@ def _daemon_watch(watch_id: str):
                 f"{_daemon_url()}/api/llamaswap/watch/{watch_id}",
                 headers=headers,
                 timeout=llamaswap_api.CLI_TO_DAEMON,
+                trust_env=False,
             )
             data = response.json() if response.status_code == 200 else {}
         except (httpx2.HTTPError, ValueError):
@@ -1147,6 +1444,7 @@ def _open_watch(origin: str, why: str):
                 f"{_daemon_url()}/api/llamaswap/watch",
                 headers=headers,
                 timeout=llamaswap_api.CLI_TO_DAEMON_WATCH,
+                trust_env=False,
             )
             data = response.json()
         except (httpx2.HTTPError, ValueError) as e:
@@ -1575,7 +1873,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=t("cli.help.doctor.home"),
     )
-    doc.set_defaults(func=doctor.run_doctor)
+    doc.add_argument(
+        "--archive-legacy",
+        action="store_true",
+        help=t("doctor.help.archive_legacy"),
+    )
+    doc.set_defaults(func=cmd_doctor)
 
     serve = sub.add_parser(
         "serve",
@@ -1600,6 +1903,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     _add_test_window_parser(sub)
     _add_backend_params_parser(sub)
+    cli_tools.add_parsers(sub)
 
     _add_install_parsers(sub)
     _add_completion_parser(sub)
@@ -1673,6 +1977,12 @@ def _add_common_install_args(p: argparse.ArgumentParser) -> None:
         help=t("cli.help.install_common.agents"),
     )
     p.add_argument(
+        "--agent",
+        action="append",
+        metavar="NAME",
+        help=t("cli.help.install_common.agent"),
+    )
+    p.add_argument(
         "--no-client-cli",
         action="store_true",
         help=t("cli.help.install_common.no_client_cli"),
@@ -1720,6 +2030,26 @@ def _add_install_parsers(sub) -> None:
         default=None,
         help=t("cli.help.install.base_url"),
     )
+    install.add_argument(
+        "--backend-kind",
+        choices=BACKEND_KINDS,
+        default=None,
+        help=t("cli.help.install.backend_kind"),
+    )
+    install.add_argument(
+        "--provider",
+        choices=providers.PROVIDER_NAMES,
+        default=None,
+        help=t("cli.help.install.provider"),
+    )
+    for _role in providers.ROLES:
+        install.add_argument(
+            f"--model-{_role}",
+            dest=f"model_{_role}",
+            default=None,
+            metavar="ID",
+            help=t("cli.help.install.model", role=_role),
+        )
     install.add_argument(
         "--api-key-env",
         action="store_true",
@@ -1793,6 +2123,31 @@ def _add_install_parsers(sub) -> None:
     upd.add_argument("--no-restart", action="store_true", help=t("cli.help.update.no_restart"))
     upd.set_defaults(func=cmd_update)
 
+    service_parser = sub.add_parser("service", help=t("cli.help.service"))
+    service_sub = service_parser.add_subparsers(dest="service_command", required=True)
+    service_sub.add_parser("install", help=t("cli.help.service.install"))
+    service_sub.add_parser("uninstall", help=t("cli.help.service.uninstall"))
+    service_sub.add_parser("status", help=t("cli.help.service.status"))
+    service_parser.set_defaults(func=cmd_service)
+
+    setup_parser = sub.add_parser("setup", help=t("cli.help.setup"))
+    setup_parser.add_argument("--detect", action="store_true", help=t("cli.help.setup.detect"))
+    setup_parser.add_argument("--json", action="store_true", help=t("cli.help.setup.json"))
+    setup_parser.add_argument("--local", action="store_true", help=t("cli.help.setup.local"))
+    setup_parser.add_argument("--dir", default=None, help=t("cli.help.setup.dir"))
+    setup_parser.add_argument(
+        "--tier", type=int, choices=(8, 12, 16, 24, 48), default=None, help=t("cli.help.setup.tier")
+    )
+    setup_parser.add_argument("--dry-run", action="store_true", help=t("cli.help.setup.dry_run"))
+    setup_parser.add_argument("--serve", action="store_true", help=t("cli.help.setup.serve"))
+    setup_parser.add_argument("--join", default=None, metavar="URL", help=t("cli.help.setup.join"))
+    setup_parser.add_argument(
+        "--tls", choices=("tailscale", "caddy"), default="tailscale", help=t("cli.help.setup.tls")
+    )
+    setup_parser.add_argument("--domain", default=None, help=t("cli.help.setup.domain"))
+    setup_parser.add_argument("--key-env", default=None, help=t("cli.help.setup.key_env"))
+    setup_parser.set_defaults(func=cmd_setup)
+
     uninstall = sub.add_parser(
         "uninstall",
         help=t("cli.help.uninstall"),
@@ -1805,6 +2160,56 @@ def _add_install_parsers(sub) -> None:
     bridge = sub.add_parser("desktop-bridge", help=t("cli.help.desktop_bridge"))
     bridge.add_argument("--url", default=None, help=t("cli.help.desktop_bridge.url"))
     bridge.set_defaults(func=cmd_desktop_bridge)
+
+    # REQ-030 (T84): what the `headersHelper` of Claude Code's HTTP entry runs.
+    token = sub.add_parser("token", help=t("cli.help.token"))
+    token.add_argument("--header", action="store_true", help=t("cli.help.token.header"))
+    token.set_defaults(func=cmd_token)
+
+    # REQ-027 (T25): the general switch, the same file for every installed client.
+    switch_on = sub.add_parser("on", help=t("cli.help.switch.on"))
+    switch_on.set_defaults(func=cmd_switch_on)
+    switch_off = sub.add_parser("off", help=t("cli.help.switch.off"))
+    switch_off.set_defaults(func=cmd_switch_off)
+
+
+def cmd_switch_on(args: argparse.Namespace) -> int:
+    """`on`: deletes the switch file; hooks, mod and server delegate again in every client."""
+    from . import switch
+
+    target, changed = switch.turn_on()
+    print(t("cli.switch.on.done" if changed else "cli.switch.on.already", path=target))
+    if switch.plugin_disabled():
+        print(t("cli.switch.on.plugin_disabled"))
+    return 0
+
+
+def cmd_switch_off(args: argparse.Namespace) -> int:
+    """`off`: writes the switch file; nothing delegates until `on`, in any client."""
+    from . import switch
+
+    target, changed = switch.turn_off()
+    print(t("cli.switch.off.done" if changed else "cli.switch.off.already", path=target))
+    return 0
+
+
+def cmd_token(args: argparse.Namespace) -> int:
+    """`token --header`: the header JSON from the system store on stdout, and nothing else.
+
+    Without a token it exits 1 and prints nothing at all: whatever it printed would go to the
+    client's header parser, and the token is never echoed anywhere else.
+    """
+    if not args.header:
+        print(t("cli.token.header_required"), file=sys.stderr)
+        return 2
+    from . import token_source
+
+    output = token_source.header_helper_output()
+    if output is None:
+        return 1
+    sys.stdout.write(output)
+    sys.stdout.flush()
+    return 0
 
 
 def cmd_desktop_bridge(args: argparse.Namespace) -> int:
@@ -1836,12 +2241,14 @@ def _argparse_in_language() -> Iterator[None]:
     solo proceso y, sin restaurarlos, el argparse de los scripts y de otros tests quedaría en el
     idioma del último `run()`, según el orden en que `xdist` reparta los tests.
     """
-    saved = (argparse._, argparse.ngettext)
-    argparse._, argparse.ngettext = i18n.argparse_gettext, i18n.argparse_ngettext
+    # `argparse` keeps its translation hooks as module attributes the stubs do not declare.
+    argparse_module: Any = argparse
+    saved = (argparse_module._, argparse_module.ngettext)
+    argparse_module._, argparse_module.ngettext = i18n.argparse_gettext, i18n.argparse_ngettext
     try:
         yield
     finally:
-        argparse._, argparse.ngettext = saved
+        argparse_module._, argparse_module.ngettext = saved
 
 
 def _reject_retired_names(argv: list[str]) -> int | None:
@@ -1872,10 +2279,40 @@ def _reject_retired_names(argv: list[str]) -> int | None:
     return None
 
 
+def _fix_stream_errors() -> None:
+    """Una tubería o fichero cp1252 no debe tumbar la CLI con `UnicodeEncodeError` (#743).
+
+    Solo toca un flujo cuya codificación no es UTF-8, y solo cambia `errors`: la codificación y la
+    consola interactiva quedan como estaban.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("_", "-")
+        if encoding in ("utf-8", "utf8") or not hasattr(stream, "reconfigure"):
+            continue
+        with contextlib.suppress(ValueError, OSError):
+            cast(Any, stream).reconfigure(errors="replace")
+
+
+#: Subcommands that delegate on their own account, to check the product (REQ-075). Not
+#: `summarize`, `commit-msg` or `lint-summary`: those are the user's real use.
+_SELF_DIAGNOSTIC_COMMANDS = frozenset({"doctor", "benchmark", "check-llamaswap", "setup"})
+
+
+def _is_self_diagnostic(args: argparse.Namespace) -> bool:
+    command = getattr(args, "command", None)
+    if command == "setup":
+        return bool(getattr(args, "detect", False))
+    return command in _SELF_DIAGNOSTIC_COMMANDS
+
+
 def run(argv: list[str]) -> int:
+    _fix_stream_errors()
     with _argparse_in_language():
         rejected = _reject_retired_names(argv)
         if rejected is not None:
             return rejected
         args = build_parser().parse_args(argv)
+        if _is_self_diagnostic(args):
+            with clients.as_client(clients.CLI_CLIENT):
+                return args.func(args)
         return args.func(args)

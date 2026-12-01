@@ -304,11 +304,13 @@ class SendWatch:
 
     def _write(self, others: dict[str, str] | None) -> bool:
         """Mark (`others`) or unmark (`None`) unless stopped. False once stopped."""
+        was_marked = False
         with self._lock:
             if self._stop.is_set():
                 return False
             if others is None:
                 was_marked, self.marked = self.marked, False
+
             else:
                 self.marked = True
         if others is None:
@@ -453,9 +455,15 @@ _cache = _RunningCache()
 
 
 def _query_running(base: str) -> dict[str, str] | None:
-    """`{model: state}` of `GET {base}/running`, or `None` if it does not answer in time."""
+    """`{model: state}` of `GET {base}/running`, or `None` if it does not answer in time.
+
+    `None` without a request when the backend is not llama-swap (a paid API has no `/running`,
+    and the probe would carry its key and this machine's name to a third party).
+    """
+    if not config.backend_is_llamaswap():
+        return None
     try:
-        with httpx2.Client(timeout=RUNNING_QUERY_CAP_S) as c:
+        with httpx2.Client(timeout=RUNNING_QUERY_CAP_S, trust_env=False) as c:
             r = c.get(f"{base}/running", headers=config.backend_headers())
         if not r.is_success:
             return None

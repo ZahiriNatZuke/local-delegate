@@ -1,0 +1,218 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index b791f952..d37a02af 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -44,6 +44,14 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
+   supuesto, sin inventar un número; `doctor` y `local_status` ya lo avisan cuando el rol tiene
+   razonamiento con presupuesto configurado.
+ 
++- **Los tests del proyecto de la sesión ya no fallan al azar en el CI de Windows.** La búsqueda del
++  transcript de una sesión (`hook_common.project_of_session`) tiene un tope de 50 ms, y un runner
++  de Windows cargado lo gasta recorriendo un solo directorio: la línea del mod salía sin
++  `project`/`project_kind` y fallaba `test_the_salt_and_the_list_come_from_the_process_log_dir` en
++  un PR que no tocaba nada de esto. El tope por defecto se lee ahora al llamar (antes quedaba fijado
++  al definir la función), los tests lo ensanchan y solo el test del tope usa el valor de producción,
++  que no cambia. El test del tope cuenta las entradas recorridas en vez de cronometrar.
++
+ ## [0.51.0] - 2026-11-10
+ 
+ Mediciones más honestas y menos respuestas equivocadas en silencio. Cada fila del log de uso guarda
+diff --git a/src/local_delegate/resources/hooks/hook_common.py b/src/local_delegate/resources/hooks/hook_common.py
+index 4a6e3e46..7c65240a 100644
+--- a/src/local_delegate/resources/hooks/hook_common.py
++++ b/src/local_delegate/resources/hooks/hook_common.py
+@@ -1069,18 +1069,21 @@ def project_of_session(
+     *,
+     root: Path | None = None,
+     clock=time.monotonic,
+-    budget_s: float = PROJECT_SEARCH_BUDGET_S,
++    budget_s: float | None = None,
+ ) -> Path | None:
+     """The only `<root>/*/<session_id>.jsonl`, or `None` (REQ-016, D13, D14).
+ 
+     `session_id` must have the shape of a UUID: any other shape, separators or `..` included,
+     never forms a path. `None` too if it is in no directory, in more than one, or if the search
+-    takes more than `budget_s`. The root is the process's (`projects_root()`). A found or
+-    ambiguous result is cached per root and session; "not found" and a spent budget are not, so a
+-    session that shows up later is found the next time.
++    takes more than `budget_s` (by default `PROJECT_SEARCH_BUDGET_S`, read at call time so a test
++    can widen it: a 50 ms budget is spent by a loaded CI runner). The root is the process's
++    (`projects_root()`). A found or ambiguous result is cached per root and session; "not found"
++    and a spent budget are not, so a session that shows up later is found the next time.
+     """
+     if not isinstance(session_id, str) or not _SESSION_UUID.fullmatch(session_id):
+         return None
++    if budget_s is None:
++        budget_s = PROJECT_SEARCH_BUDGET_S
+     base = Path(root) if root is not None else projects_root()
+     key = (str(base), session_id)
+     if key in _SESSION_TRANSCRIPTS:
+diff --git a/tests/test_hook_project.py b/tests/test_hook_project.py
+index 2b9f4045..a50e85e4 100644
+--- a/tests/test_hook_project.py
++++ b/tests/test_hook_project.py
+@@ -38,6 +38,12 @@ TOKEN = "hook-project-token"
+ LOOPBACK = ("127.0.0.1", 50000)
+ TIMEOUT_S = 60
+ CACHES = ("_SALTS", "_SELF_ENTRIES", "_SESSION_TRANSCRIPTS")
++#: The production budget of the transcript search, read before any fixture widens it.
++SEARCH_BUDGET_S = package_common.PROJECT_SEARCH_BUDGET_S
++#: The budget every test runs with: a loaded Windows CI runner spends 50 ms on a one-directory walk
++#: (PR #654), and a line without project would fail a test that is not about the budget. The test
++#: of the budget puts the production value back.
++WIDE_SEARCH_BUDGET_S = 30.0
+ 
+ 
+ @pytest.fixture
+@@ -54,6 +60,7 @@ def world(tmp_path, monkeypatch):
+     for module in (loose, package_common):
+         for name in CACHES:
+             monkeypatch.setattr(module, name, {})
++        monkeypatch.setattr(module, "PROJECT_SEARCH_BUDGET_S", WIDE_SEARCH_BUDGET_S)
+     telemetry = tmp_path / "telemetry.jsonl"
+     monkeypatch.setattr(config, "HOOK_TELEMETRY_LOG", telemetry)
+     return SimpleNamespace(
+@@ -298,9 +305,10 @@ def test_the_projects_root_is_the_process_one_not_the_requests(world):
+ class _SlowEntries:
+     """`os.scandir` of a root whose entries take `delay_s` each, the session's directory last."""
+ 
+-    def __init__(self, real, last: str, delay_s: float) -> None:
++    def __init__(self, real, last: str, delay_s: float, walked: list) -> None:
+         self._entries = sorted(real, key=lambda e: e.name == last)
+         self._delay_s = delay_s
++        self._walked = walked
+ 
+     def __enter__(self):
+         return self
+@@ -311,6 +319,7 @@ class _SlowEntries:
+     def __iter__(self):
+         for entry in self._entries:
+             time.sleep(self._delay_s)
++            self._walked.append(entry.name)
+             yield entry
+ 
+ 
+@@ -318,20 +327,41 @@ def test_a_slow_search_stops_at_its_budget_and_the_line_has_no_project(world, mo
+     for letter in "abcdefg":
+         (world.root / f"D--work-{letter}").mkdir()
+     _session(world.root, REPO_DIR)
++    monkeypatch.setattr(world.loose, "PROJECT_SEARCH_BUDGET_S", SEARCH_BUDGET_S)
+     real_scandir = os.scandir
++    walked: list[str] = []
+ 
+     def slow(path):
+         with real_scandir(path) as entries:
+-            return _SlowEntries(list(entries), REPO_DIR, 0.040)
++            return _SlowEntries(list(entries), REPO_DIR, 0.040, walked)
+ 
+     hook_entry._load_hook_module("suggest_delegate_read")  # its import is not the search's time
+     monkeypatch.setattr(world.loose.os, "scandir", slow)
+-    start = time.monotonic()
+     line = _record(world, _entry(world))
+-    elapsed = time.monotonic() - start
+     assert "project" not in line and "project_kind" not in line
+-    # Walking all eight entries takes 320 ms; the budget cuts it at the second one (~80 ms).
+-    assert elapsed < 0.250, f"the search did not stop at its budget ({elapsed:.3f} s)"
++    # Each entry takes 40 ms and the session's directory is the eighth: the 50 ms budget cuts the
++    # walk before it. Counted, not timed, so a slow runner cannot turn it red or green.
++    assert walked, "the search walked nothing, so the test checks nothing"
++    assert REPO_DIR not in walked, f"the search did not stop at its budget ({len(walked)} entries)"
++
++
++def test_a_stalled_runner_still_gives_the_line_its_project(world, monkeypatch):
++    """The flake of PR #654: a loaded Windows runner stalls the walk of a one-directory root past
++    the 50 ms of production, and the line of a test that is not about the budget lost its project.
++    The tests run with a wide budget; this stall (60 ms) would spend the production one."""
++    transcript = _session(world.root, OTHER_DIR)
++    real_scandir = os.scandir
++    walked: list[str] = []
++
++    def stalled(path):
++        with real_scandir(path) as entries:
++            return _SlowEntries(list(entries), OTHER_DIR, 0.060, walked)
++
++    monkeypatch.setattr(world.loose.os, "scandir", stalled)
++    line = _record(world, _entry(world))
++    assert walked == [OTHER_DIR], "the stall did not reach the search, so the test checks nothing"
++    assert line["project_kind"] == "other"
++    assert line["project"] == _row_project(transcript)["caller_project"]
+ 
+ 
+ def test_a_found_session_is_not_walked_again(world, monkeypatch):
+diff --git a/tests/test_project_identity.py b/tests/test_project_identity.py
+index ea6387d8..eac69ab6 100644
+--- a/tests/test_project_identity.py
++++ b/tests/test_project_identity.py
+@@ -19,10 +19,14 @@ from pathlib import Path
+ import pytest
+ 
+ import local_delegate
++from local_delegate.resources.hooks.hook_common import PROJECT_SEARCH_BUDGET_S
+ 
+ HOOK_COMMON = Path(local_delegate.__file__).parent / "resources" / "hooks" / "hook_common.py"
+ REPO_DIR = "D--Projects-local-delegate"
+ SESSION = "0b9c3f9e-1d2a-4c5b-8e7f-123456789abc"
++#: The budget of the transcript search in every test: a loaded Windows CI runner spends the 50 ms of
++#: production on a one-directory walk (PR #654). The test of the budget passes its own.
++WIDE_SEARCH_BUDGET_S = 30.0
+ 
+ 
+ @pytest.fixture
+@@ -33,6 +37,7 @@ def hc(monkeypatch, tmp_path):
+     module = importlib.util.module_from_spec(spec)
+     sys.modules[name] = module
+     spec.loader.exec_module(module)
++    monkeypatch.setattr(module, "PROJECT_SEARCH_BUDGET_S", WIDE_SEARCH_BUDGET_S)
+     monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(tmp_path / "logs"))
+     yield module
+     sys.modules.pop(name, None)
+@@ -433,10 +438,27 @@ def test_the_search_stops_at_its_budget_and_is_not_cached(hc, tmp_path):
+     for name in ("D--work-a", "D--work-b", "D--work-c"):
+         (root / name).mkdir()
+     ticks = iter(i * 0.030 for i in range(100))
+-    assert hc.project_of_session(SESSION, root=root, clock=lambda: next(ticks)) is None
++    spent = hc.project_of_session(
++        SESSION, root=root, clock=lambda: next(ticks), budget_s=PROJECT_SEARCH_BUDGET_S
++    )
++    assert spent is None
+     assert hc.project_of_session(SESSION, root=root) == _transcript(root, "D--work-zz")
+ 
+ 
++def test_the_default_budget_is_the_constant_at_call_time(hc, tmp_path, monkeypatch):
++    """The widened budget of the tests (and of anyone who sets the constant) reaches the search:
++    a default bound when the function is defined would keep 50 ms whatever the constant says."""
++    root = _session_world(tmp_path, "D--work-zz")
++    (root / "D--work-a").mkdir()
++    monkeypatch.setattr(hc, "PROJECT_SEARCH_BUDGET_S", 0.010)
++    ticks = iter(i * 0.030 for i in range(100))
++    assert hc.project_of_session(SESSION, root=root, clock=lambda: next(ticks)) is None
++    monkeypatch.setattr(hc, "PROJECT_SEARCH_BUDGET_S", WIDE_SEARCH_BUDGET_S)
++    ticks = iter(i * 0.030 for i in range(100))
++    found = hc.project_of_session(SESSION, root=root, clock=lambda: next(ticks))
++    assert found == _transcript(root, "D--work-zz")
++
++
+ def test_a_found_or_ambiguous_result_is_cached_and_not_found_is_not(hc, tmp_path, monkeypatch):
+     root = _session_world(tmp_path, "D--work-shop")
+     assert hc.project_of_session(SESSION, root=root) is not None
+diff --git a/tests/test_project_privacy.py b/tests/test_project_privacy.py
+index 6ac34eca..fe5e21a5 100644
+--- a/tests/test_project_privacy.py
++++ b/tests/test_project_privacy.py
+@@ -56,6 +56,7 @@ S_SELF = "5a5a5a5a-1b1b-4c2c-8d3d-0e4e5f6a7b8c"
+ S_OTHER = "6b6b6b6b-2c2c-4d3d-9e4e-1f5a6b7c8d9e"
+ HOOKS = Path(config.__file__).parent / "resources" / "hooks"
+ CACHES = ("_SALTS", "_SELF_ENTRIES", "_SESSION_TRANSCRIPTS")
++WIDE_SEARCH_BUDGET_S = 30.0
+ HEX16 = re.compile(r"^[0-9a-f]{16}$")
+ OLD_MONTH = "202610"
+ NOW_OF_BACKFILL = BASE + timedelta(days=1)
+@@ -93,6 +94,8 @@ def world(tmp_path, monkeypatch):
+     for module in (loose, package_common):
+         for name in CACHES:
+             monkeypatch.setattr(module, name, {})
++        # A loaded Windows CI runner spends the 50 ms of production on the walk (PR #654).
++        monkeypatch.setattr(module, "PROJECT_SEARCH_BUDGET_S", WIDE_SEARCH_BUDGET_S)
+     notes = tmp_path / "notes"
+     monkeypatch.setattr(package_common, "call_notes_dir", lambda: notes)
+     monkeypatch.setattr(attribution, "_projects_root", lambda: root)

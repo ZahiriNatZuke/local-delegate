@@ -25,10 +25,12 @@ Tres cosas medidas contra el SDK instalado, no leídas de la documentación (tra
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import json
 import os
 import threading
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -85,6 +87,26 @@ _CURRENT_CLIENT: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 )
 
 
+#: T75: a piece of work shared by identical calls (`coalesce`) writes its row from a copy of the
+#: context of the call that started it; if that call leaves, the row must carry the attribution of
+#: whoever still waits. The source answers `{client, tool_use_id, job}` of that caller, or None.
+_ATTRIBUTION_SOURCE: contextvars.ContextVar[
+    Callable[[], Mapping[str, str | None] | None] | None
+] = contextvars.ContextVar("local_delegate_attribution_source", default=None)
+
+
+def set_attribution_source(source: Callable[[], Mapping[str, str | None] | None]) -> None:
+    """From now on, in this context, who asked is what `source()` says (None: the context's own)."""
+    _ATTRIBUTION_SOURCE.set(source)
+
+
+def attributed(name: str, own: str | None) -> str | None:
+    """`own`, or the `name` of the caller a shared piece of work is now attributed to."""
+    source = _ATTRIBUTION_SOURCE.get()
+    found = source() if source is not None else None
+    return own if found is None else found.get(name)
+
+
 def current_client() -> str | None:
     """El nombre del cliente MCP de la petición en curso, o `None` fuera de una.
 
@@ -95,7 +117,7 @@ def current_client() -> str | None:
     Devuelve `None` sin quejarse fuera de una petición (el benchmark, el arranque): quien
     registra omite el campo en vez de inventarlo.
     """
-    return _CURRENT_CLIENT.get()
+    return attributed("client", _CURRENT_CLIENT.get())
 
 
 # El `tool_use_id` que Claude Code manda en `_meta["claudecode/toolUseId"]` de cada `tools/call`
@@ -109,6 +131,22 @@ TOOL_USE_ID_KEY = "claudecode/toolUseId"
 # (the `session_id` of that hook: both are `sess.session_id()`, `core/src/mcp_tool_call.rs` of
 # `rust-v0.169.0`). They are read ONLY from that client; the session only as its one-way key.
 CODEX_CLIENT = "codex-mcp-client"
+
+#: Name the CLI signs with the delegations it launches on its own account (`doctor`, `benchmark`,
+#: `setup --detect`...; REQ-075). `attribution.TEST_CLIENTS` counts it as a test.
+CLI_CLIENT = "local-delegate-cli"
+
+
+@contextlib.contextmanager
+def as_client(name: str):
+    """Sign the delegations made inside the block with `name` (the CLI's own calls, REQ-075)."""
+    token = _CURRENT_CLIENT.set(name)
+    try:
+        yield
+    finally:
+        _CURRENT_CLIENT.reset(token)
+
+
 CODEX_CALL_ID_KEY = "callId"
 CODEX_SESSION_ID_KEY = "sessionId"
 
@@ -188,7 +226,7 @@ def origin_from_request(request: Any) -> tuple[str, str] | None:
 
 def current_tool_use_id() -> str | None:
     """El `tool_use_id` de la petición en curso, o `None` si el cliente no lo mandó o no hay una."""
-    return _CURRENT_TOOL_USE_ID.get()
+    return attributed("tool_use_id", _CURRENT_TOOL_USE_ID.get())
 
 
 def request_memory() -> dict | None:

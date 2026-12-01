@@ -524,6 +524,15 @@ _CHILD = (
 )
 
 
+def test_find_pids_accepts_the_name_without_exe():
+    """#747: `--probe-process llama-server` never matched `llama-server.exe` and annulled the batch."""
+    listed = {10: "llama-server.exe", 11: "llama-server-helper.exe", 12: "python.exe"}
+    assert benchmark.find_pids("llama-server", lister=lambda: listed) == [10]
+    assert benchmark.find_pids("LLAMA-SERVER.EXE", lister=lambda: listed) == [10]
+    # A name with its own extension is matched as given, never with `.exe` added.
+    assert benchmark.find_pids("llama-server.bin", lister=lambda: listed) == []
+
+
 @windows_only
 def test_toolhelp_sees_this_process_by_its_name():
     import os

@@ -69,6 +69,9 @@ export const STATUS_SWITCH = 'status_enabled'
 export const STATUS_STYLE = 'status_style'
 
 const STATUS_SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/
+// The most the band waits for each daemon answer: a daemon that does not answer must leave the band
+// as it was, not hold its refresh (`daemonFetch` would otherwise wait its own, longer, limit).
+const STATUS_FETCH_TIMEOUT_MS = 4000
 const STATUS_MODEL_WIDTH = 28
 const STATUS_SEPARATOR = ' · '
 // Desktop (F4-desktop-spacing, live 2026-10-23: «textos que quedan muy juntos»): its proportional
@@ -664,9 +667,10 @@ async function statusRead($, view, full) {
   }
   const lang = language()
   const session = encodeURIComponent(sessionId)
-  const asks = [daemonFetch($, `/api/backend?lang=${lang}`), daemonFetch($, `/api/inflight?session=${session}`)]
+  const ask = { timeoutMs: STATUS_FETCH_TIMEOUT_MS }
+  const asks = [daemonFetch($, `/api/backend?lang=${lang}`, ask), daemonFetch($, `/api/inflight?session=${session}`, ask)]
   if (full) {
-    asks.push(daemonFetch($, `/api/stats?session=${session}&lang=${lang}`))
+    asks.push(daemonFetch($, `/api/stats?session=${session}&lang=${lang}`, ask))
   }
   const [backend, inflight, stats] = await Promise.all(asks)
   view.backend = statusBody(backend)

@@ -92,3 +92,60 @@ def test_explicit_delivery_is_optional_and_keeps_schema():
 
     removed = install_state.with_delivery_explicit(marked, False)
     assert removed == old
+
+
+def test_first_at_survives_every_reinstall(tmp_path):
+    """REQ-020: `at` and `updated_at` say when `install` last ran; `first_at` keeps the first."""
+    home = tmp_path / "home"
+    home.mkdir()
+    first = install_state.new_state("plugin", "0.40.0", now="2026-10-21T10:00:00Z")
+    install_state.save(home, install_state.with_piece(first, "plugin", now="2026-10-21T10:00:00Z"))
+
+    # A later install builds its state from scratch and rewrites every piece with a new `at`.
+    later = install_state.new_state("plugin", "0.57.0", now="2026-11-29T09:00:00Z")
+    later = install_state.with_piece(later, "plugin", now="2026-11-29T09:00:00Z")
+    install_state.save(home, later)
+
+    loaded = install_state.load(home)
+    assert loaded["first_at"] == "2026-10-21T10:00:00Z"
+    assert loaded["updated_at"] == "2026-11-29T09:00:00Z"
+    assert install_state.piece(loaded, "plugin")["at"] == "2026-11-29T09:00:00Z"
+
+
+def test_first_at_of_a_state_written_before_the_field(tmp_path):
+    """No `first_at` on disk: the oldest instant the state records is the best guess."""
+    home = tmp_path / "home"
+    home.mkdir()
+    old = {
+        "schema": 1,
+        "claude_delivery": "plugin",
+        "version": "0.40.0",
+        "updated_at": "2026-11-01T00:00:00Z",
+        "pieces": {"plugin": {"at": "2026-10-21T10:00:00Z"}},
+    }
+    install_state.save(home, old)
+    assert install_state.load(home)["first_at"] == "2026-10-21T10:00:00Z"
+
+
+def test_adoption_script_uses_first_at(tmp_path, monkeypatch, capsys):
+    """REQ-020: without `--install`, `measure_plugin_adoption` takes `first_at`, not `at`."""
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location(
+        "measure_plugin_adoption_first_at", root / "scripts" / "measure_plugin_adoption.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(module.Path, "home", classmethod(lambda cls: home))
+    log_dir = tmp_path / "logs"
+    state = install_state.new_state("plugin", "0.57.0", now="2026-10-21T10:00:00Z")
+    state = install_state.with_piece(state, "plugin", now="2026-11-29T09:00:00Z")
+    install_state.save(home, state, log_dir)
+
+    assert module.stored_install_instant(log_dir) == "2026-10-21T10:00:00Z"
+    assert module.stored_install_instant(tmp_path / "empty") is None

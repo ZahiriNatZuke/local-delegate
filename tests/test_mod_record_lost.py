@@ -20,6 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 from fastapi.testclient import TestClient
 
@@ -46,9 +47,9 @@ def _env(base: Path, destination: Path) -> dict[str, str]:
 
 
 def _broken_destination(base: Path) -> Path:
-    """A destination that cannot be opened for append: a folder with the log's name."""
+    """A destination that cannot be opened for append: a folder with the name of the month's file."""
     target = base / "telemetry.jsonl"
-    target.mkdir(parents=True)
+    view.month_file(target).mkdir(parents=True)
     return target
 
 
@@ -72,9 +73,9 @@ def _entry(base: Path, decision: str = "summarized", via: str = "read_whole") ->
 
 def _failures(base: Path) -> list[dict]:
     path = base / "data" / hook_entry.FAILURE_LOG
-    if not path.exists():
+    if not view.exists(path):
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    return [json.loads(line) for line in view.read_text(path).splitlines() if line]
 
 
 def _process_env(base: Path, destination: Path) -> dict[str, str]:
@@ -154,7 +155,7 @@ def test_cli_in_process_reports_a_lost_line(tmp_path, monkeypatch):
 def test_cli_in_process_still_succeeds_when_written(tmp_path, monkeypatch):
     log = tmp_path / "telemetry.jsonl"
     assert _in_process(monkeypatch, json.dumps(_entry(tmp_path)), _env(tmp_path, log)) == 0
-    assert len(log.read_text(encoding="utf-8").splitlines()) == 1
+    assert len(view.read_text(log).splitlines()) == 1
     assert _failures(tmp_path) == []
 
 
@@ -180,7 +181,7 @@ def test_real_process_exit_codes(tmp_path):
     garbled = _process(broken, "record-read", b'{"payload": roto', broken / "telemetry.jsonl")
 
     assert written.returncode == 0, written.stderr
-    assert len((good / "telemetry.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+    assert len(view.read_text(good / "telemetry.jsonl").splitlines()) == 1
     assert lost.returncode == 1, lost.stderr
     assert [line["decision"] for line in _failures(bad)] == ["summarized"]
     assert garbled.returncode == 1, garbled.stderr
@@ -248,5 +249,112 @@ def test_endpoint_still_answers_204_when_written(tmp_path, monkeypatch, client):
     monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(tmp_path / "data"))
     response = client.post(RECORD, json={"payload": _entry(tmp_path), "env": _env(tmp_path, log)})
     assert response.status_code == 204, response.text
-    assert len(log.read_text(encoding="utf-8").splitlines()) == 1
+    assert len(view.read_text(log).splitlines()) == 1
     assert _failures(tmp_path) == []
+
+
+# --- The mod asks Python for the failure line (T55, REQ-065) ---------------------------------------
+
+FAILURE = "/api/hook/record-failure"
+
+
+def _spawn_failure(base: Path, decision: str) -> subprocess.Popen:
+    env = _process_env(base, base / "telemetry.jsonl")
+    # The code under test, not an installed copy: `-I` ignores `PYTHONPATH`, so the path is put in.
+    src = str(Path(hook_entry.__file__).resolve().parents[1])
+    code = f"import sys; sys.path.insert(0, {src!r}); from local_delegate import hook_entry; sys.exit(hook_entry.main(['record-failure']))"
+    return subprocess.Popen(
+        [sys.executable, "-c", code],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+
+
+def test_record_failure_writes_the_line_the_mod_used_to_write(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(
+        sys, "stdin", io.StringIO(json.dumps({"decision": "summarized", "path": "/secret/x.md"}))
+    )
+    assert hook_entry.main(["record-failure"]) == 0
+    (line,) = _failures(tmp_path)
+    # Same shape as before: time, hook, error, decision; no `via`, no path.
+    assert sorted(line) == ["decision", "error", "hook", "ts"]
+    assert (line["hook"], line["error"], line["decision"]) == (
+        "record-read",
+        "ModRecordLost",
+        "summarized",
+    )
+    assert "secret" not in json.dumps(line)
+
+
+def test_record_failure_keeps_only_a_short_name_and_respects_the_cap(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(tmp_path / "data"))
+    hook_entry.record_failure({"decision": "x" * 500})
+    assert [line["decision"] for line in _failures(tmp_path)] == ["other"]
+    log = tmp_path / "data" / hook_entry.FAILURE_LOG
+    log.write_bytes(b"x" * (hook_entry.FAILURE_LOG_MAX_BYTES + 1))
+    before = log.read_bytes()
+    hook_entry.record_failure({"decision": "summarized"})
+    assert log.read_bytes() == before
+
+
+def test_record_failure_exits_one_when_the_line_cannot_be_written(tmp_path, monkeypatch):
+    # The folder of the log is a file: the append cannot happen, and the mod must know.
+    plain_file = tmp_path / "data"
+    plain_file.write_text("not a folder", encoding="utf-8")
+    monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(plain_file))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"decision": "summarized"})))
+    assert hook_entry.main(["record-failure"]) == 1
+
+
+def test_two_processes_writing_at_once_lose_no_line(tmp_path):
+    """Two writers at a time (REQ-065): the append is Python's and locked, so every line stays."""
+    (tmp_path / "data").mkdir()
+    procs = []
+    for n in range(8):
+        proc = _spawn_failure(tmp_path, f"d{n}")
+        proc.stdin.write(json.dumps({"decision": f"d{n}"}).encode("utf-8"))
+        proc.stdin.close()
+        procs.append(proc)
+    codes = [proc.wait(timeout=TIMEOUT_S) for proc in procs]
+    assert codes == [0] * 8, [proc.stderr.read() for proc in procs]
+    assert sorted(line["decision"] for line in _failures(tmp_path)) == sorted(
+        f"d{n}" for n in range(8)
+    )
+
+
+def test_endpoint_writes_the_failure_line_and_answers_204(tmp_path, monkeypatch, client):
+    monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(tmp_path / "data"))
+    response = client.post(FAILURE, json={"payload": {"decision": "dismissed"}, "env": {}})
+    assert response.status_code == 204, response.text
+    (line,) = _failures(tmp_path)
+    assert (line["hook"], line["error"], line["decision"]) == (
+        "record-read",
+        "ModRecordLost",
+        "dismissed",
+    )
+
+
+def test_endpoint_failure_route_needs_the_token_and_a_valid_body(tmp_path, monkeypatch, client):
+    monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(tmp_path / "data"))
+    anonymous = TestClient(metrics.app, client=LOOPBACK)
+    assert anonymous.post(FAILURE, json={"payload": {"decision": "x"}}).status_code in {401, 403}
+    assert client.post(FAILURE, json={"payload": {"decision": "x" * 1000}}).status_code == 400
+    assert (
+        client.post(
+            FAILURE, content=b"no json", headers={"Content-Type": "application/json"}
+        ).status_code
+        == 400
+    )
+    assert _failures(tmp_path) == []
+
+
+def test_endpoint_answers_500_when_the_failure_line_cannot_be_written(
+    tmp_path, monkeypatch, client
+):
+    plain_file = tmp_path / "data"
+    plain_file.write_text("not a folder", encoding="utf-8")
+    monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(plain_file))
+    assert client.post(FAILURE, json={"payload": {"decision": "x"}}).status_code == 500

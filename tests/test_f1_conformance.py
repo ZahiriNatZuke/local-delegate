@@ -23,6 +23,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 
 from local_delegate import config
@@ -30,6 +31,8 @@ from local_delegate import install as inst
 
 HOOKS = Path(__file__).parents[1] / "src" / "local_delegate" / "resources" / "hooks"
 sys.path.insert(0, str(HOOKS))
+#: The environment before any fixture: `conftest` points the default data folder elsewhere.
+REAL_ENVIRON = dict(os.environ)
 
 
 def _load(name: str):
@@ -64,9 +67,9 @@ def hook_env(tmp_path, monkeypatch):
 
 def _events(tmp_path: Path) -> list[dict]:
     log = tmp_path / "telemetry.jsonl"
-    if not log.exists():
+    if not view.exists(log):
         return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    return [json.loads(line) for line in view.read_text(log).splitlines()]
 
 
 def _run(hook, monkeypatch, capsys, payload: dict) -> str:
@@ -174,7 +177,7 @@ def test_the_installer_registers_the_hook_for_reads_from_other_mcps():
 
 def test_with_the_long_model_cooling_down_prose_is_not_blocked(hook_env, monkeypatch, capsys):
     dest = _prose(hook_env)  # 40 KB > 6000 chars: el resumen iria al modelo largo
-    _cool_down(hook_env, "gemma4-26b-a4b", 100)
+    _cool_down(hook_env, "qwen38-27b", 100)
     output = _run(read_hook, monkeypatch, capsys, {"tool_input": {"file_path": str(dest)}})
     assert "deny" not in output
     assert any(e.get("reason") == "model_cooled" for e in _events(hook_env))
@@ -182,7 +185,7 @@ def test_with_the_long_model_cooling_down_prose_is_not_blocked(hook_env, monkeyp
 
 def test_an_expired_cooldown_does_not_lift_the_block(hook_env, monkeypatch, capsys):
     dest = _prose(hook_env)
-    _cool_down(hook_env, "gemma4-26b-a4b", -5)
+    _cool_down(hook_env, "qwen38-27b", -5)
     output = _run(read_hook, monkeypatch, capsys, {"tool_input": {"file_path": str(dest)}})
     assert "deny" in output
 
@@ -214,7 +217,7 @@ def test_the_shell_dump_also_respects_the_cooldown(hook_env, monkeypatch, capsys
     dest = _prose(hook_env)
     payload = {"tool_input": {"command": f"cat {dest}"}}
     assert "deny" in _run(shell_hook, monkeypatch, capsys, payload), "control: sin enfriar bloquea"
-    _cool_down(hook_env, "gemma4-26b-a4b", 100)
+    _cool_down(hook_env, "qwen38-27b", 100)
     assert "deny" not in _run(shell_hook, monkeypatch, capsys, payload)
     assert _events(hook_env)[-1]["reason"] == "model_cooled"
 
@@ -232,6 +235,13 @@ def test_the_hook_defaults_are_the_config_ones():
 
 def test_the_hook_log_directory_is_the_config_one(monkeypatch):
     monkeypatch.delenv("LOCAL_DELEGATE_LOG_DIR", raising=False)
+    # The suite points these at a temporary folder (T92, H1: the switch's default folder); here
+    # the real ones are wanted, as `platformdirs` reads the system's and not the variable.
+    for name in ("LOCALAPPDATA", "XDG_DATA_HOME"):
+        if name in REAL_ENVIRON:
+            monkeypatch.setenv(name, REAL_ENVIRON[name])
+        else:
+            monkeypatch.delenv(name, raising=False)
     assert common.log_dir() == config._default_log_dir()
 
 

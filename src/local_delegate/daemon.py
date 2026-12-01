@@ -505,7 +505,7 @@ def _port_available(host: str, port: int) -> bool:
 def query_daemon(host: str, port: int, timeout: float = 1.0) -> dict | None:
     """Devuelve el estado del daemon si el puerto pertenece a local-delegate."""
     try:
-        with httpx2.Client(timeout=timeout) as client:
+        with httpx2.Client(timeout=timeout, trust_env=False) as client:
             response = client.get(
                 f"http://{host}:{port}{DAEMON_STATUS_PATH}", headers=config.web_auth_headers()
             )
@@ -536,7 +536,7 @@ def daemon_requires_token(host: str, port: int, timeout: float = 1.0) -> bool | 
     sería exactamente el diagnóstico inventado que esta comprobación existe para no dar.
     """
     try:
-        with httpx2.Client(timeout=timeout) as client:
+        with httpx2.Client(timeout=timeout, trust_env=False) as client:
             response = client.get(f"http://{host}:{port}{DAEMON_STATUS_PATH}")
     except httpx2.HTTPError:
         return None
@@ -554,7 +554,7 @@ def daemon_accepts_token(host: str, port: int, token: str, timeout: float = 1.0)
     rotarlo: saber que el puerto exige token no dice si el que lleva ese fichero sigue valiendo.
     """
     try:
-        with httpx2.Client(timeout=timeout) as client:
+        with httpx2.Client(timeout=timeout, trust_env=False) as client:
             response = client.get(
                 f"http://{host}:{port}{DAEMON_STATUS_PATH}",
                 headers={"Authorization": f"Bearer {token}"},
@@ -566,7 +566,7 @@ def daemon_accepts_token(host: str, port: int, token: str, timeout: float = 1.0)
     return True if 200 <= response.status_code < 300 else None
 
 
-def query_backend(host: str, port: int, timeout: float = 1.0) -> dict | None:
+def query_backend(host: str, port: int, timeout: float | httpx2.Timeout = 1.0) -> dict | None:
     """Lo que el daemon ve del backend de inferencia, o ``None`` si no se le pudo preguntar.
 
     Existe porque el diagnóstico y el daemon **no tienen las mismas credenciales**: la clave del
@@ -580,7 +580,7 @@ def query_backend(host: str, port: int, timeout: float = 1.0) -> dict | None:
     su cuenta).
     """
     try:
-        with httpx2.Client(timeout=timeout) as client:
+        with httpx2.Client(timeout=timeout, trust_env=False) as client:
             response = client.get(
                 f"http://{host}:{port}{BACKEND_STATUS_PATH}", headers=config.web_auth_headers()
             )

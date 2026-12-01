@@ -23,6 +23,8 @@ SENTINELS = ("SENTINEL-7Q", "SENTINEL-8R")
 def offline(reload_config, monkeypatch):
     """`local_status` without backend, GPU or llama-swap, and no parameters to start with."""
     reload_config()
+    # code-role-inkling: the role on a model without values of its own (set after the reload).
+    monkeypatch.setattr(server.config, "MODEL_CODE", server.config.MODEL_CODE_PREVIOUS)
     monkeypatch.delenv(VARIABLE, raising=False)
     monkeypatch.setattr(llamaswap_config, "model_context_size", lambda model: (32768, False))
     monkeypatch.setattr(

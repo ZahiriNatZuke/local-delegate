@@ -3,7 +3,7 @@
 Los parámetros de rol los pone quien configura la máquina, nunca quien llama a la tool. Dos asserts
 independientes:
 
-- **(a) Instantánea**: nombres, orden y tipos de los parámetros de las 11 tools MCP, tomados de
+- **(a) Instantánea**: nombres, orden y tipos de los parámetros de las 12 tools MCP, tomados de
   `main` (`f2dd267`) en `tests/fixtures/tool_signatures.json`. Un argumento nuevo la rompe.
 - **(b) Guarda permanente**: ningún parámetro se llama como una clave permitida (REQ-004), una
   reservada (REQ-005), `role`, `backend_params` o `extra_body`, ni empieza por `reasoning`. No
@@ -59,7 +59,7 @@ def current_signatures() -> dict[str, list[list[str]]]:
 def test_tool_parameters_match_snapshot():
     expected = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
     current = current_signatures()
-    assert len(expected) == 11, "la instantánea de f2dd267 tiene las 11 tools"
+    assert len(expected) == 12, "la instantánea de f2dd267 tiene las 11 tools, más local_job (T67)"
     assert current == expected, (
         "los parámetros de las tools MCP no son los de la instantánea: si añadiste un argumento a "
         "propósito, actualiza la instantánea (`uv run python tests/test_tool_signatures.py`)"

@@ -50,6 +50,24 @@ def load_prices() -> dict:
 
 
 @functools.cache
+def load_cloud_prices() -> dict:
+    """La tabla de precios de una API de pago (`resources/data/cloud-prices.json`). Sin sockets."""
+    return _read_table("cloud-prices.json")
+
+
+def cloud_price(model: object, table: dict | None = None) -> dict | None:
+    """`{input, output}` en USD por millon de tokens del modelo `model`, o None si no hay precio."""
+    models = (table if table is not None else load_cloud_prices()).get("models") or {}
+    p = models.get(model) if isinstance(model, str) else None
+    if not isinstance(p, dict):
+        return None
+    try:
+        return {"input": float(p["input"]), "output": float(p["output"])}
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+@functools.cache
 def load_density() -> dict:
     """La tabla de densidad del paquete (`resources/data/density.json`). No abre sockets."""
     return _read_table("density.json")
@@ -141,3 +159,15 @@ def priced_verdict(results: list[str | None]) -> str:
     if "unpriced" in results and "inside" not in results:
         return "fail"
     return "pass"
+
+
+def check_verdict(results: list[str | None]) -> str:
+    """El veredicto del cotejo real: `no_data` si ninguna fila se juzgó, si no `priced_verdict`.
+
+    `priced_verdict` da `pass` sin filas juzgadas (todas por debajo de `MIN_JUDGED_COST`) y eso
+    decía «la tabla está avalada» sin haber mirado nada. `no_data` no es `pass` ni `fail`: el
+    resumen lo dice y `doctor` no lo da por bueno.
+    """
+    if not any(r in ("inside", "outside", "unpriced") for r in results):
+        return "no_data"
+    return priced_verdict(results)

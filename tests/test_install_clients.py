@@ -38,7 +38,10 @@ def claude_spy(monkeypatch) -> list[list[str]]:
 
     def _run(argv, **kwargs):
         env = kwargs.get("env") or {}
-        if not env.get("CLAUDE_CONFIG_DIR"):
+        # Only `claude` counts: on macOS other system programs (`security`, `launchctl`) also go
+        # through `subprocess.run`, and they are not what this spy watches.
+        is_claude = Path(str(argv[0])).stem.lower() == "claude"
+        if is_claude and not env.get("CLAUDE_CONFIG_DIR"):
             calls.append(list(argv))
         return subprocess.CompletedProcess(list(argv), returncode=0, stdout="", stderr="")
 

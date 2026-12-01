@@ -1,0 +1,1 @@
+{"review_adjustments_requested": "Renombrar fast_mode a quick_mode y quitar un import sin uso (quick_mode)", "comments_authors_and_gist": null, "closes_issue": "#101"}

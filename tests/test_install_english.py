@@ -41,8 +41,9 @@ def _outputs(tmp_path, capsys, agents_text: str) -> dict[str, tuple[int, str]]:
     common += ["--clients", "opencode"]
     outputs = {
         "dry_run": _run(["install", *common, "--agents", "--dry-run"], capsys),
-        "install": _run(["install", *common, "--agents"], capsys),
-        "install_again": _run(["install", *common, "--agents"], capsys),
+        # T92, H3: an agent that already delegates is only touched when picked.
+        "install": _run(["install", *common, "--agents", "--agent", "probe"], capsys),
+        "install_again": _run(["install", *common, "--agents", "--agent", "probe"], capsys),
     }
     lines: list[str] = []
     code = update.run_update(opts_for(home, version="0.1.0"), out=lines.append)

@@ -14,6 +14,7 @@ import json
 import sys
 from pathlib import Path
 
+import hook_telemetry_view as view
 import pytest
 
 HOOKS = Path(__file__).parents[1] / "src" / "local_delegate" / "resources" / "hooks"
@@ -157,16 +158,16 @@ def test_every_command_leaves_a_trace_to_measure(monkeypatch, capsys, document, 
     _run(monkeypatch, capsys, "git status", log=log)
     _run(monkeypatch, capsys, f"cat {document}", log=log)
 
-    events = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    events = [json.loads(x) for x in view.read_text(log).splitlines()]
     assert [e["reason"] for e in events] == ["not_a_dump", "not_a_dump", "large_prose"]
     assert all(e["route"] == "shell" for e in events)
     assert events[-1]["blocked"] is True
     # Ni el comando ni la ruta entran nunca en la telemetría.
-    assert str(document) not in log.read_text(encoding="utf-8")
+    assert str(document) not in view.read_text(log)
 
 
 def _reasons(log) -> list[str]:
-    return [json.loads(x)["reason"] for x in log.read_text(encoding="utf-8").splitlines()]
+    return [json.loads(x)["reason"] for x in view.read_text(log).splitlines()]
 
 
 @pytest.mark.parametrize(

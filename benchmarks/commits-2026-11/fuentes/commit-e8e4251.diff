@@ -1,0 +1,1288 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index b3bca8c1..266c501f 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,23 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
+ 
+ ## [Unreleased]
+ 
++### Añadido
++
++- **Una operación larga cede el turno a otra que choca con ella** (cambio SDD
++  `concurrencia-pc-mac`, lote 2). Si la primera de la cola lleva `LOCAL_DELEGATE_TURN_YIELD_S`
++  (120 s) esperando un modelo que choca con el de una operación que ya tiene el turno desde hace al
++  menos ese tiempo, esa operación lo suelta entre dos trozos y vuelve a pedirlo al final de la cola.
++  Así una delegación troceada de muchos minutos ya no deja esperando a otra hasta que acaba: la
++  espera queda acotada por ese tiempo más el trozo en curso. El evento de la operación que cedió
++  lleva `turn_yields` (cuántas veces cedió) y la espera de después suma en `turn_wait_ms`.
++  Si una operación cedió con la afinidad puesta, al volver se decide de nuevo (vuelve al alternativo
++  si sigue cargado). Coste: cuando dos operaciones largas chocan, como mucho una pareja de cargas de
++  modelo cada `LOCAL_DELEGATE_TURN_YIELD_S`; `LOCAL_DELEGATE_TURN_YIELD_S=0` lo apaga
++  (comportamiento anterior). Por dentro, el turno del
++  daemon gana una API sin bloqueo (`enqueue`, `poll`, `expire`, `remote_flight`, `wait_change`)
++  que usará el turno compartido con la Mac, y al soltar o abandonar el turno se reevalúa la cola en
++  el acto (la misma concesión que antes, sin esperar al siguiente tic).
++
+ ## [0.45.1] - 2026-10-29
+ 
+ Versión de correcciones: el reintento partido de un trozo cortado ya no vuelve a cortarse en
+diff --git a/README.md b/README.md
+index 9682838a..8fa65c2a 100644
+--- a/README.md
++++ b/README.md
+@@ -252,6 +252,7 @@ cámbialos por los de tu backend.
+ | `LOCAL_DELEGATE_COMMIT_LANGUAGE` | *(vacío = el idioma vigente)* | Idioma del mensaje de `local_commit_msg`: `es`, `en`, `fr`, `pt`, `de`, `it` o un nombre libre. Vacío: el idioma vigente del producto; `diff`: el idioma predominante de los textos del diff |
+ | `LOCAL_DELEGATE_OUTPUT_LANGUAGE` | *(vacío = el idioma vigente)* | Idioma en que las tools de texto libre (`local_summarize`, `local_lint_summary`, `local_explain_code`, `local_describe_image`) piden responder al modelo: `fr`, `pt`, `português`… No cambia la interfaz ni `local_commit_msg` |
+ | `LOCAL_DELEGATE_TURN_MAX_S` | `600` | Turno del daemon entre modelos que chocan en llama-swap: si la primera de la cola lleva estos segundos esperando **y** el daemon lleva otros tantos sin que empiece ni termine ninguna llamada al backend, se le concede el turno igual (`turn: "forced"` en el log) |
++| `LOCAL_DELEGATE_TURN_YIELD_S` | `120` | Cesión del turno entre trozos: si la primera de la cola lleva estos segundos esperando un modelo que choca con el de una operación que tiene el turno desde hace otro tanto, esa operación lo suelta antes de su siguiente trozo y vuelve al final de la cola (`turn_yields` en el log). Coste: como mucho una pareja de cargas de modelo cada este tiempo cuando dos operaciones largas chocan. `0` lo desactiva |
+ | `LOCAL_DELEGATE_CALL_MAX_S` | `1800` | Plazo propio del daemon para una llamada, cola incluida: al pasarlo se cancela y queda en el log como fallo (`cancel_reason: "deadline"`). `0` lo desactiva |
+ | `LOCAL_DELEGATE_PROGRESS_INTERVAL_S` | `20` | Cada cuántos segundos una llamada viva manda `notifications/progress` con su fase (puesto en la cola, plaza, trozo k/N), para que el cliente no la corte por inactividad (Claude Code: 300 s). `0` lo desactiva |
+ | `LOCAL_DELEGATE_QUEUE_MAX_WAIT_S` | `900` | Máximo de segundos que quien espera turno o plaza aguanta **sin que la cola avance** (una cola lenta que avanza no corta a nadie): al pasarlo la llamada falla en el acto con «cola saturada» (`error: "queue_saturated"`). `0` lo desactiva |
+diff --git a/docs/wiki/Architecture.md b/docs/wiki/Architecture.md
+index 32fc4250..5c6c18c5 100644
+--- a/docs/wiki/Architecture.md
++++ b/docs/wiki/Architecture.md
+@@ -148,7 +148,14 @@ operación ──▶ turno (¿choca con lo que está en uso?) ──▶ plaza (M
+   primera de la cola se concede si alguno de sus modelos es compatible con lo que está en uso; una
+   que llega después solo se adelanta si no choca ni con lo que está en uso ni con lo que piden las de
+   delante (E-1), así que nadie espera para siempre. Si la cola no avanza en
+-  `LOCAL_DELEGATE_TURN_MAX_S` sin llamadas en vuelo, la cabeza se concede forzada. Un salto de
++  `LOCAL_DELEGATE_TURN_MAX_S` sin llamadas en vuelo, la cabeza se concede forzada. Una operación
++  que tiene el turno desde hace `LOCAL_DELEGATE_TURN_YIELD_S` (120 s) y bloquea a una cabeza que
++  lleva ese mismo tiempo esperando **cede** entre dos trozos: lo suelta antes de su siguiente envío,
++  olvida la afinidad y vuelve a pedirlo al final de la cola (`turn.must_yield`, en `ensure`). Con
++  eso la espera de la cabeza queda acotada por ese tiempo más el trozo en curso; las que llegan
++  después con el modelo en uso no la adelantan (E-1). Soltar o abandonar el turno reevalúa la cola
++  en el acto, y el turno tiene una API sin bloqueo (`enqueue`, `poll`, `expire`, `remote_flight`,
++  `wait_change`) para las operaciones que no tienen hilo en el daemon. Un salto de
+   respaldo suelta la plaza y vuelve a pedir turno. El estado se ve en `local_status`, en
+   `/api/inflight` (`local_wait`, `turn_in_use`, `turn_position`) y en el panel.
+ - **Afinidad.** Con la plaza en la mano, en la primera llamada de la operación y solo si la tool
+diff --git a/docs/wiki/Configuration.md b/docs/wiki/Configuration.md
+index a1c13a98..7e6e4508 100644
+--- a/docs/wiki/Configuration.md
++++ b/docs/wiki/Configuration.md
+@@ -193,6 +193,7 @@ está en [Architecture](Architecture.md#turno-afinidad-y-lentitud); aquí, lo qu
+ | Variable | Default | Qué hace |
+ |---|---|---|
+ | `LOCAL_DELEGATE_TURN_MAX_S` | `600` | red de seguridad del turno: la primera de la cola se concede **forzada** si lleva estos segundos esperando **y** el daemon lleva otros tantos sin que empiece ni termine ninguna llamada al backend (el reloj se pone a cero con cada llamada que empieza o termina, y no corre mientras hay alguna en vuelo). Su evento lleva `turn: "forced"` |
++| `LOCAL_DELEGATE_TURN_YIELD_S` | `120` | cesión entre trozos: si la primera de la cola lleva estos segundos esperando un modelo que choca con el de una operación que ya tiene el turno desde hace al menos lo mismo, esa operación lo suelta antes de su siguiente trozo y vuelve a pedirlo al final de la cola. Acota la espera de la primera de la cola a este tiempo más el trozo en curso, aunque la otra sea una delegación troceada de muchos minutos. Si cedió con la afinidad puesta, al volver se decide de nuevo. Coste: cuando dos operaciones largas chocan, como mucho una pareja de cargas de modelo cada este tiempo. Su evento lleva `turn_yields`. `0` lo desactiva (la espera depende entonces de la operación más larga) |
+ | `LOCAL_DELEGATE_CALL_MAX_S` | `1800` | plazo propio del daemon para **una** llamada a una tool, espera en cola incluida. Al pasarlo la llamada se cancela, quien la pidió recibe un error que dice por qué, y queda en el log con `ok: false`, `error: "cancelled"` y `cancel_reason: "deadline"`. Existe porque un cliente que se rinde (el plazo de Claude Code) no siempre se lo dice al daemon, que seguía trabajando sin dejar rastro. `0` lo desactiva |
+ | `LOCAL_DELEGATE_PROGRESS_INTERVAL_S` | `20` | cada cuántos segundos una llamada viva manda `notifications/progress` al cliente, con su fase: «esperando turno, puesto N», «esperando una plaza libre», «procesando el trozo k/N». Claude Code corta una tool que pasa 300 s sin respuesta ni progreso; con esto, una delegación en cola o en una inferencia larga ya no se corta mientras el daemon trabaja. Solo se manda si la petición trae `progressToken`. `0` lo desactiva |
+ | `LOCAL_DELEGATE_QUEUE_MAX_WAIT_S` | `900` | cuánto aguanta quien espera turno o plaza **sin que la cola avance**: ninguna llamada al backend termina y ni el turno ni una plaza cambian de manos. No es la duración de la espera, así que una cola lenta que avanza no corta a nadie. Al pasarlo la llamada falla en el acto con «cola saturada…» (cuántas hay por delante y qué hacer) y `error: "queue_saturated"` en el log, en vez de gastar el plazo del cliente en la cola. Está por encima de `LOCAL_DELEGATE_TURN_MAX_S`, para que la red de seguridad del turno actúe antes, y por debajo de `LOCAL_DELEGATE_CALL_MAX_S`. Una llamada sola, sin cola, no espera nunca. `0` lo desactiva |
+diff --git a/docs/wiki/Savings-and-metrics.md b/docs/wiki/Savings-and-metrics.md
+index 2e54e066..16c0990c 100644
+--- a/docs/wiki/Savings-and-metrics.md
++++ b/docs/wiki/Savings-and-metrics.md
+@@ -127,7 +127,9 @@ con saltos pudo contaminarla un swap.
+     llamada lenta lleva además `free_ram_mb` (la RAM libre en ese momento, best-effort), porque la
+     causa más común es que Windows haya echado parte del modelo de la VRAM.
+ - **Turno del daemon:** `turn_wait_ms` (solo si > 0) es lo que la operación esperó turno; `turn:
+-  "forced"` marca una concesión forzada por `LOCAL_DELEGATE_TURN_MAX_S`.
++  "forced"` marca una concesión forzada por `LOCAL_DELEGATE_TURN_MAX_S`; `turn_yields` (solo
++  si > 0) cuenta las veces que la operación cedió el turno entre dos trozos por
++  `LOCAL_DELEGATE_TURN_YIELD_S`, y la espera de después suma en `turn_wait_ms`.
+ - **Afinidad** (ver [Tools](Tools.md#afinidad-usar-el-modelo-que-ya-está-cargado)): `routing:
+   "affinity"` cuando respondió un alternativo ya cargado en lugar del modelo del rol, con
+   `model_requested` (el del rol), `affinity_foreign_flight` (peticiones de otros clientes en vuelo
+diff --git a/scripts/data/spanish_lexicon.json b/scripts/data/spanish_lexicon.json
+index 690f435d..b2f28f02 100644
+--- a/scripts/data/spanish_lexicon.json
++++ b/scripts/data/spanish_lexicon.json
+@@ -2815,6 +2815,7 @@
+   "concurrent",
+   "cond",
+   "condition",
++  "conditions",
+   "confidential",
+   "config",
+   "configs",
+@@ -3027,6 +3028,7 @@
+   "delimiters",
+   "deliver",
+   "delivering",
++  "delivers",
+   "delivery",
+   "delta",
+   "demo",
+@@ -3258,6 +3260,7 @@
+   "enetunreach",
+   "english",
+   "enough",
++  "enqueue",
+   "ensure",
+   "ent",
+   "enter",
+@@ -3496,6 +3499,7 @@
+   "floor",
+   "flow",
+   "flush",
++  "flying",
+   "fm",
+   "fmt",
+   "fn",
+@@ -4448,6 +4452,7 @@
+   "operator",
+   "operators",
+   "opposite",
++  "ops",
+   "opt",
+   "option",
+   "optional",
+@@ -4494,6 +4499,7 @@
+   "override",
+   "overrides",
+   "overserialized",
++  "overtook",
+   "overwritable",
+   "overwrite",
+   "overwrites",
+@@ -4914,6 +4920,7 @@
+   "redirected",
+   "redo",
+   "reduce",
++  "reduced",
+   "reduces",
+   "reducing",
+   "reenter",
+@@ -5339,6 +5346,7 @@
+   "simplicity",
+   "simulate",
+   "simulated",
++  "simulation",
+   "simultaneous",
+   "since",
+   "single",
+@@ -5446,6 +5454,7 @@
+   "starts",
+   "starttag",
+   "startup",
++  "starvation",
+   "stat",
+   "state",
+   "statement",
+@@ -6085,6 +6094,7 @@
+   "within",
+   "without",
+   "withstand",
++  "woke",
+   "word",
+   "wording",
+   "words",
+@@ -6129,6 +6139,7 @@
+   "yes",
+   "yesterday",
+   "yet",
++  "yield",
+   "yields",
+   "ym",
+   "yml",
+diff --git a/src/local_delegate/config.py b/src/local_delegate/config.py
+index 4d95b295..25228c5f 100644
+--- a/src/local_delegate/config.py
++++ b/src/local_delegate/config.py
+@@ -405,6 +405,11 @@ FALLBACK_CHAINS: dict[str, str | None] = {
+ # Red de seguridad del turno: la cabeza de la cola se concede forzada si lleva este tiempo
+ # esperando Y el daemon lleva este tiempo sin ninguna llamada al backend en vuelo.
+ TURN_MAX_S = _env_float("LOCAL_DELEGATE_TURN_MAX_S", 600.0)
++# Concurrency PC+Mac (REQ-030): an operation that has held the turn this long yields it between two
++# chunks when the head of the queue has waited this long for a model that clashes with its own; it
++# goes back to the end of the queue. Bounds how long a long operation keeps a clashing one waiting
++# (REQ-031). `0` disables yielding (the wait then depends on the longest operation, as before).
++TURN_YIELD_S = max(0.0, _env_float("LOCAL_DELEGATE_TURN_YIELD_S", 120.0))
+ 
+ # --- Aborted delegations and a saturated queue (issue #476) ----------------------------------
+ # The daemon's own budget for ONE tool call, queue included: past it the call is cancelled with
+diff --git a/src/local_delegate/server.py b/src/local_delegate/server.py
+index c127a55f..60cfc11f 100644
+--- a/src/local_delegate/server.py
++++ b/src/local_delegate/server.py
+@@ -1051,6 +1051,7 @@ def _log_event(
+     connection_failure: str | None = None,
+     turn_wait_ms: int | None = None,
+     turn: str | None = None,
++    turn_yields: int | None = None,
+     routing: str | None = None,
+     affinity_foreign_flight: int | None = None,
+     affinity_failed: bool | None = None,
+@@ -1247,6 +1248,9 @@ def _log_event(
+             rec["turn_wait_ms"] = int(turn_wait_ms)
+         if turn is not None:
+             rec["turn"] = turn
++        # PC+Mac, REQ-032: how many times the operation yielded the turn between chunks, only if any.
++        if turn_yields:
++            rec["turn_yields"] = int(turn_yields)
+         # Afinidad (REQ-016): respondió un alternativo ya cargado en lugar del modelo del rol
+         # (`model_requested`). No es un respaldo ni lleva aviso. `affinity_foreign_flight`: las
+         # peticiones de otros clientes contra ese modelo en la foto; `affinity_failed`, sin
+@@ -1998,7 +2002,12 @@ def _refresh_topology() -> None:
+ def _new_turn() -> turn.Turn:
+     # La relación de choques real llega con la primera foto (`_on_snapshot_seen`), antes de que nadie
+     # pida turno; la de partida no decide nada.
+-    return turn.Turn(lambda _a, _b: False, turn_max_s=config.TURN_MAX_S, on_tick=_refresh_topology)
++    return turn.Turn(
++        lambda _a, _b: False,
++        turn_max_s=config.TURN_MAX_S,
++        on_tick=_refresh_topology,
++        yield_s=config.TURN_YIELD_S,
++    )
+ 
+ 
+ _turn = _new_turn()
+@@ -2016,7 +2025,7 @@ _turn_version = _TurnVersion()
+ 
+ 
+ def _reset_turn() -> None:
+-    """El estado del turno, a cero, con el `TURN_MAX_S` vigente (lo usan los tests)."""
++    """El estado del turno, a cero, con el `TURN_MAX_S` y el `TURN_YIELD_S` vigentes (tests)."""
+     global _turn
+     with _turn_lock:
+         _turn = _new_turn()
+@@ -2289,6 +2298,8 @@ class _OperationTurn:
+         self.model: str | None = None
+         self.wait_ms = 0
+         self.forced = False
++        #: Veces que la operación cedió el turno entre dos trozos (PC+Mac, REQ-030 y REQ-032).
++        self.yields = 0
+         self._turn: turn.Turn | None = None
+         self._snapshot: topology.Snapshot | None = None
+         self._chain: tuple[str, ...] = ()
+@@ -2298,6 +2309,8 @@ class _OperationTurn:
+         self._loaded_hop = False
+         #: Ya hubo una primera llamada: la afinidad solo se decide en ella.
+         self._started = False
++        #: Tras ceder el turno (PC+Mac, REQ-030), la siguiente petición decide la afinidad de nuevo.
++        self._decide_again = False
+         #: El alternativo que eligió la afinidad mientras siga siendo el modelo de la operación.
+         self.affinity: str | None = None
+         #: El alternativo que eligió la afinidad, aunque después un salto la apagara: el motivo de
+@@ -2400,6 +2413,21 @@ class _OperationTurn:
+     def ensure(
+         self, model: str, chain: Sequence[str] = (), *, hop: bool = False, size: int = 0
+     ) -> None:
++        if not hop and self._turn is not None and self._turn.must_yield(self.op_id):
++            # PC+Mac, REQ-030: ceder entre dos trozos, antes de las dos salidas tempranas de
++            # abajo. Los trozos de una operación van en serie y `ensure` corre sin plaza, así que
++            # no queda ningún envío propio en vuelo. Suelta el turno, olvida la afinidad y vuelve
++            # a pedirlo al final de la cola (la espera suma en `turn_wait_ms` y en la fase `turn`).
++            # La afinidad se decide de nuevo al volver (REQ-030): ceder no es un fallo del
++            # alternativo, así que tampoco deja `affinity_dropped` en el evento. Si un salto ya la
++            # había apagado por un fallo (`affinity_tried` sin `affinity`), no se vuelve a probar.
++            if self.affinity is not None:
++                self.affinity_tried = None
++                self.affinity_foreign_flight = None
++            self._decide_again = self.affinity_tried is None
++            self.affinity = None
++            self._reset()
++            self.yields += 1
+         if not hop and self.affinity is not None and model == self.role:
+             return  # los trozos siguientes siguen en el alternativo que eligió la afinidad
+         if hop:
+@@ -2414,7 +2442,9 @@ class _OperationTurn:
+             self.model = model
+             return
+         acceptable = {model}
+-        if not hop and not self._started and not self.explicit and model == self.role:
++        decide = not self._started or self._decide_again
++        self._decide_again = False
++        if not hop and decide and not self.explicit and model == self.role:
+             acceptable.update(
+                 _approved_alternatives(self.tool, self.role_name, self.role, snapshot, size)
+             )
+@@ -2551,6 +2581,8 @@ class _OperationTurn:
+             "turn_wait_ms": self.wait_ms,
+             "turn": "forced" if self.forced else None,
+         }
++        if self.yields:
++            fields["turn_yields"] = self.yields
+         if self.affinity is not None:
+             fields["routing"] = "affinity"
+             fields["affinity_foreign_flight"] = self.affinity_foreign_flight
+diff --git a/src/local_delegate/turn.py b/src/local_delegate/turn.py
+index cf47bd11..6055824e 100644
+--- a/src/local_delegate/turn.py
++++ b/src/local_delegate/turn.py
+@@ -77,11 +77,17 @@ class Wait:
+ 
+ @dataclass(frozen=True)
+ class Active:
+-    """Una operación con turno: su reserva (un modelo = elegido) y si entró forzada."""
++    """Una operación con turno: su reserva (un modelo = elegido) y si entró forzada.
++
++    `granted_at` es el instante de la concesión (concurrencia PC+Mac, REQ-030 c). Va al final y
++    fuera de la comparación: dos `Active` iguales lo siguen siendo aunque se concedieran en otro
++    instante, y quien construye uno a mano no tiene que darlo.
++    """
+ 
+     wait: Wait
+     reserve: frozenset[str]
+     forced: bool = False
++    granted_at: float = field(default=0.0, compare=False)
+ 
+     @property
+     def id(self) -> str:
+@@ -210,7 +216,7 @@ def evaluate(
+     had_forced = False
+ 
+     def do_grant(wait: Wait, reserve: frozenset[str], forced: bool) -> None:
+-        actives.append(Active(wait, reserve, forced))
++        actives.append(Active(wait, reserve, forced, granted_at=now))
+         queue.remove(wait)
+         grants.append(Grant(wait.id, reserve, forced))
+ 
+@@ -243,6 +249,32 @@ def evaluate(
+     return Decision(State(tuple(actives), tuple(queue)), tuple(grants))
+ 
+ 
++def must_yield(state: State, op_id: str, now: float, yield_s: float, clashes: Clashes) -> bool:
++    """La operación activa `op_id` debe ceder el turno entre dos trozos (PC+Mac, REQ-030).
++
++    Las tres condiciones a la vez:
++
++    (a) la cabeza de la cola no es concedible frente a `actives` y alguno de sus modelos choca
++        con la reserva de esta operación (así ceden **todas** las activas que la bloquean, cada
++        una al cumplir su propia condición c);
++    (b) la cabeza lleva `yield_s` esperando;
++    (c) esta operación tiene el turno desde hace al menos `yield_s` (`Active.granted_at`).
++
++    `yield_s <= 0` apaga la cesión. Sin cola o sin la operación en `actives`, nunca cede.
++    """
++    if yield_s <= 0 or not state.queue:
++        return False
++    own = state.active(op_id)
++    if own is None:
++        return False
++    head = state.queue[0]
++    if grantable(head.request, state.actives, clashes):
++        return False  # la cabeza entra en la siguiente evaluación: ceder no la adelanta
++    if all(compatible(m, own.reserve, clashes) for m in head.request.A):
++        return False  # esta operación no es la que la bloquea
++    return now - head.since >= yield_s and now - own.granted_at >= yield_s
++
++
+ def compatible_when_choosing(state: State, op_id: str, clashes: Clashes) -> frozenset[str]:
+     """Modelos de la reserva de `op_id` compatibles con `actives` sin contar la propia operación.
+ 
+@@ -344,6 +376,9 @@ class _Flight:
+     calls: int = 0
+     last_change: float = 0.0
+     abandoned: set[str] = field(default_factory=set)
++    #: Operaciones remotas (sin hilo en el daemon) que declaran una llamada al backend en vuelo
++    #: (PC+Mac, REQ-013): mientras haya alguna, el reloj de la red de seguridad no corre.
++    remote: set[str] = field(default_factory=set)
+ 
+ 
+ class Turn:
+@@ -351,7 +386,12 @@ class Turn:
+ 
+     `clock` es inyectable (por defecto `time.monotonic`); `tick` es el tope de cada `wait`
+     (REQ-003, punto 6: 1 s por defecto). `on_tick`, opcional, se llama fuera del cerrojo antes de
+-    cada reevaluación por tic (añadido en T10 para releer la topología, REQ-009).
++    cada reevaluación por tic (añadido en T10 para releer la topología, REQ-009). `yield_s` es el
++    `TURN_YIELD_S` de la cesión entre trozos (PC+Mac, REQ-030); `0`, el de partida, la apaga.
++
++    Además de la espera con hilo (`request`), las operaciones remotas usan una API **sin bloqueo**
++    (PC+Mac, REQ-011): `enqueue`, `poll`, `expire` y `remote_flight`; `wait_change` bloquea hasta
++    el siguiente cambio del estado (la espera larga del endpoint).
+     """
+ 
+     def __init__(
+@@ -362,18 +402,25 @@ class Turn:
+         tick: float = 1.0,
+         clock: Callable[[], float] = time.monotonic,
+         on_tick: Callable[[], None] | None = None,
++        yield_s: float = 0.0,
+     ) -> None:
+         self._clashes = clashes
+         #: Se llama FUERA del cerrojo antes de cada reevaluación por tic de una espera. El daemon
+         #: lo usa para releer la topología: una espera ya en cola ve la config nueva (REQ-009).
+         self._on_tick = on_tick
+         self._turn_max_s = turn_max_s
++        self._yield_s = max(0.0, yield_s)
+         self._tic = tick
+         self._clock = clock
+-        self._cond = threading.Condition()
++        lock = threading.RLock()
++        self._cond = threading.Condition(lock)
++        #: Misma cerradura que `_cond`: la espera larga de `wait_change` (ver `_bump`).
++        self._changed = threading.Condition(lock)
+         self._state = State()
+         self._granted: dict[str, Grant] = {}
+         self._flight = _Flight(last_change=clock())
++        #: Sube con cada cambio del estado del turno (`_notify`); lo mira `wait_change`.
++        self._version = 0
+ 
+     # --- lectura -----------------------------------------------------------------------------
+ 
+@@ -385,10 +432,30 @@ class Turn:
+         with self._cond:
+             return tuple(sorted(models(self._state.actives)))
+ 
++    def version(self) -> int:
++        """El contador de cambios del estado: lo que `wait_change(since=…)` compara."""
++        with self._cond:
++            return self._version
++
++    def wait_change(self, timeout: float, since: int | None = None) -> bool:
++        """Bloquea hasta el siguiente cambio del estado del turno o hasta `timeout` segundos.
++
++        `since` es una `version()` leída antes: si ya cambió desde entonces, vuelve en el acto (así
++        no se pierde un cambio que llegó entre dos llamadas). Devuelve si hubo cambio.
++        """
++        with self._cond:
++            start = self._version if since is None else since
++            return self._changed.wait_for(lambda: self._version != start, timeout=max(0.0, timeout))
++
++    def must_yield(self, op_id: str) -> bool:
++        """`must_yield` puro con el reloj, la topología y el `yield_s` de este turno (REQ-030)."""
++        with self._cond:
++            return must_yield(self._state, op_id, self._clock(), self._yield_s, self._clashes)
++
+     # --- red de seguridad --------------------------------------------------------------------
+ 
+     def _no_progress_since(self) -> float | None:
+-        if self._flight.calls > 0:
++        if self._flight.calls > 0 or self._flight.remote:
+             return None
+         return self._flight.last_change
+ 
+@@ -405,8 +472,38 @@ class Turn:
+                 self._flight.calls -= 1
+                 self._flight.last_change = self._clock()
+ 
++    def remote_flight(self, op_id: str, in_backend: bool) -> None:
++        """Una operación remota declara (o deja de declarar) una llamada al backend en vuelo.
++
++        Como `in_flight` para las locales: cada cambio pone a cero el reloj de la red de seguridad
++        y, mientras alguna la declara, ese reloj no corre (REQ-013). `expire` la quita.
++        """
++        with self._cond:
++            if in_backend == (op_id in self._flight.remote):
++                return
++            if in_backend:
++                self._flight.remote.add(op_id)
++            else:
++                self._flight.remote.discard(op_id)
++            self._flight.last_change = self._clock()
++            self._bump()
++
+     # --- evaluación (con el cerrojo tomado) --------------------------------------------------
+ 
++    def _bump(self) -> None:
++        """Un cambio del estado: sube la versión y despierta solo a `wait_change`.
++
++        Va en su propia condición (sobre el mismo cerrojo) para no despertar a las esperas con
++        hilo en cambios que antes no las despertaban: su ritmo de tics no cambia.
++        """
++        self._version += 1
++        self._changed.notify_all()
++
++    def _notify(self) -> None:
++        """Un cambio del estado que además despierta a todas las esperas con hilo."""
++        self._bump()
++        self._cond.notify_all()
++
+     def _apply(self) -> None:
+         decision = evaluate(
+             self._state,
+@@ -423,7 +520,7 @@ class Turn:
+                 # el mismo tic, antes de que la forzada llegue a hacer su primera llamada.
+                 self._flight.last_change = self._clock()
+         if decision.grants:
+-            self._cond.notify_all()
++            self._notify()
+ 
+     def _warning(self, op_id: str) -> tuple[int, tuple[str, ...]]:
+         position = next(i for i, e in enumerate(self._state.queue, 1) if e.id == op_id)
+@@ -490,7 +587,7 @@ class Turn:
+                 if pending is not None:
+                     self._state = release_slot(self._state, op_id)
+                 if exited or pending is not None:
+-                    self._cond.notify_all()
++                    self._notify()
+             raise
+         if on_grant is not None:
+             try:
+@@ -516,14 +613,74 @@ class Turn:
+         """
+         _check_without_slot()
+         with self._cond:
+-            if self._busy(request.id):
+-                raise ValueError(t("cli.turn.already_in_turn", op=repr(request.id)))
+-            self._state = replace(
+-                self._state, queue=(*self._state.queue, Wait(request, self._clock()))
+-            )
+-            self._apply()  # punto 1: llega una petición
++            self._enqueue(request)
+         return self._wait(request.id, on_wait, on_grant, should_stop)
+ 
++    def _enqueue(self, request: PendingRequest) -> None:
++        if self._busy(request.id):
++            raise ValueError(t("cli.turn.already_in_turn", op=repr(request.id)))
++        self._state = replace(self._state, queue=(*self._state.queue, Wait(request, self._clock())))
++        self._bump()
++        self._apply()  # punto 1: llega una petición
++
++    # --- API sin bloqueo (operaciones remotas, PC+Mac REQ-011) -------------------------------
++
++    def enqueue(self, request: PendingRequest) -> Grant | tuple[int, tuple[str, ...]]:
++        """Pide turno **sin** esperar: la operación entra al final de la cola y se reevalúa.
++
++        Devuelve lo que daría `poll` justo después: la concesión si ya la hay, o
++        `(posicion, en_uso)`. La concesión se entrega una sola vez (aquí o en un `poll`).
++        """
++        with self._cond:
++            self._enqueue(request)
++            result = self._poll(request.id)
++        if result is None:  # pragma: no cover - recién encolada: o concedida o en la cola
++            raise RuntimeError(request.id)
++        return result
++
++    def poll(self, op_id: str) -> Grant | tuple[int, tuple[str, ...]] | None:
++        """El estado de una operación sin hilo, tras reevaluar con el reloj de ahora.
++
++        `Grant` la primera vez que se mira tras concederse (la saca de las pendientes, como
++        `_wait`); `(posicion, en_uso)` mientras está en la cola; `None` si ya tiene el turno
++        entregado o no se conoce. Reevalúa porque nadie hace tic por ella: la red de seguridad
++        (`TURN_MAX_S`) de una cabeza remota depende de esta llamada o del tic de otra espera.
++        """
++        with self._cond:
++            self._apply()
++            return self._poll(op_id)
++
++    def _poll(self, op_id: str) -> Grant | tuple[int, tuple[str, ...]] | None:
++        grant = self._granted.pop(op_id, None)
++        if grant is not None:
++            return grant
++        if self._state.queued(op_id) is not None:
++            return self._warning(op_id)
++        return None
++
++    def expire(self, op_id: str) -> bool:
++        """La operación sale de todo: cola, `actives`, concesión pendiente y vuelo remoto.
++
++        Idempotente: devuelve si había algo que quitar. Reevalúa, así lo que esperaba detrás se
++        concede en este mismo `expire`.
++        """
++        with self._cond:
++            exited = self._dequeue(op_id)
++            active = self._state.active(op_id) is not None
++            if active:
++                self._state = release_slot(self._state, op_id)
++            pending = self._granted.pop(op_id, None) is not None
++            flying = op_id in self._flight.remote
++            if flying:
++                self._flight.remote.discard(op_id)
++                self._flight.last_change = self._clock()
++            self._flight.abandoned.discard(op_id)
++            changed = exited or active or pending or flying
++            if changed:
++                self._notify()
++                self._apply()
++            return changed
++
+     def choose_without_waiting(self, op_id: str, candidates: Sequence[str]) -> str | None:
+         """La elección atómica de REQ-003, sin esperar: válida con una plaza en la mano.
+ 
+@@ -535,7 +692,7 @@ class Turn:
+         """
+         with self._cond:
+             self._state, model = choose(self._state, op_id, candidates, self._clashes)
+-            self._cond.notify_all()  # punto 3 (se reduce) o punto 2 (sale de `actives`)
++            self._notify()  # punto 3 (se reduce) o punto 2 (sale de `actives`)
+             if model is None:
+                 self._apply()
+             return model
+@@ -587,7 +744,7 @@ class Turn:
+         """La reserva se reduce al modelo elegido (punto 3). Para elegir, usa `choose`."""
+         with self._cond:
+             self._state = reduce(self._state, op_id, model)
+-            self._cond.notify_all()
++            self._notify()
+ 
+     def back(
+         self,
+@@ -599,15 +756,20 @@ class Turn:
+         _check_without_slot()
+         with self._cond:
+             self._state = back_to_head(self._state, op_id)
+-            self._cond.notify_all()  # punto 2: sale de `actives`
++            self._notify()  # punto 2: sale de `actives`
+             self._apply()
+         return self._wait(op_id, on_wait, on_grant)
+ 
+     def release_slot(self, op_id: str) -> None:
+-        """La operación sale de `actives` (punto 2). Idempotente."""
++        """La operación sale de `actives` (punto 2). Idempotente.
++
++        Reevalúa en el acto (PC+Mac, REQ-011): una espera sin hilo se concede en este mismo
++        `release_slot` y no en el siguiente tic de otra espera. La concesión es la misma de antes.
++        """
+         with self._cond:
+             self._state = release_slot(self._state, op_id)
+-            self._cond.notify_all()
++            self._notify()
++            self._apply()
+ 
+     def abandon(self, op_id: str) -> bool:
+         """Saca una espera de la cola (punto 4); su `request` lanza `AbandonedWait`."""
+@@ -615,7 +777,8 @@ class Turn:
+             if not self._dequeue(op_id):
+                 return False
+             self._flight.abandoned.add(op_id)
+-            self._cond.notify_all()
++            self._notify()
++            self._apply()  # PC+Mac, REQ-011: lo que esperaba detrás se concede ya
+             return True
+ 
+     def wake(self) -> None:
+@@ -627,4 +790,4 @@ class Turn:
+         """La topología nueva rige desde la siguiente concesión (punto 5, REQ-009)."""
+         with self._cond:
+             self._clashes = clashes
+-            self._cond.notify_all()
++            self._notify()
+diff --git a/tests/test_turn_remote_core.py b/tests/test_turn_remote_core.py
+new file mode 100644
+index 00000000..226ef460
+--- /dev/null
++++ b/tests/test_turn_remote_core.py
+@@ -0,0 +1,638 @@
++"""Concurrencia PC+Mac, lote 2: API sin bloqueo del turno, vuelo remoto y cesión entre trozos.
++
++REQ-011 (API de `Turn`), REQ-013 (vuelo remoto frente a la red de seguridad), REQ-030 (cesión),
++REQ-031 (sin inanición, con una simulación de reloj falso) y REQ-032 (`turn_yields` en el log).
++
++Los tests del núcleo no duermen. Los de la envoltura y del daemon esperan con tope propio y
++fallan con mensaje propio. Cada uno lleva una guarda de que el guion llega de verdad a lo que mide.
++"""
++
++from __future__ import annotations
++
++import json
++import threading
++import time
++from collections.abc import Callable
++from dataclasses import dataclass, field
++from pathlib import Path
++
++import backend_mock
++import pytest
++from test_affinity import affinity  # noqa: F401  (fixture)
++
++from local_delegate import config, server, turn
++from local_delegate.turn import Active, Grant, PendingRequest, State, Turn, Wait
++
++M4B = "gemma3-4b"
++M26B = "gemma4-26b-a4b"
++QWEN = "qwen3.6-35b-a3b"
++CAP_S = 2.0
++
++
++def clashes_today(a: str, b: str) -> bool:
++    return a != b
++
++
++def req(op_id: str, role: str, *alternatives: str) -> PendingRequest:
++    return PendingRequest(op_id, frozenset({role, *alternatives}), role)
++
++
++class Clock:
++    def __init__(self, t: float = 0.0) -> None:
++        self.t = t
++
++    def __call__(self) -> float:
++        return self.t
++
++
++def _until(condition: Callable[[], object], cap: float = CAP_S) -> object:
++    end = time.monotonic() + cap
++    while time.monotonic() < end:
++        value = condition()
++        if value:
++            return value
++        time.sleep(0.005)
++    return None
++
++
++# --- `must_yield` puro (REQ-030) ------------------------------------------------------------
++
++
++def _blocked_state(granted_at: float = 0.0, head_since: float = 10.0) -> State:
++    """X activa con el 26B; Y (Qwen) en la cabeza, bloqueada por X."""
++    x = Active(Wait(req("x", M26B), 0.0), frozenset({M26B}), granted_at=granted_at)
++    return State(actives=(x,), queue=(Wait(req("y", QWEN), head_since),))
++
++
++def test_must_yield_when_all_three_conditions_hold():
++    assert turn.must_yield(_blocked_state(), "x", 130.0, 120.0, clashes_today)
++
++
++@pytest.mark.parametrize(
++    ("state", "op_id", "now", "yield_s", "clashes", "why"),
++    [
++        (_blocked_state(), "x", 129.9, 120.0, clashes_today, "(b) la cabeza no lleva 120 s"),
++        (
++            _blocked_state(granted_at=50.0),
++            "x",
++            130.0,
++            120.0,
++            clashes_today,
++            "(c) la operación no lleva 120 s con el turno",
++        ),
++        (
++            _blocked_state(),
++            "x",
++            130.0,
++            120.0,
++            lambda _a, _b: False,
++            "(a) la cabeza es concedible",
++        ),
++        (_blocked_state(), "x", 10_000.0, 0.0, clashes_today, "TURN_YIELD_S=0 la apaga"),
++        (_blocked_state(), "otra", 130.0, 120.0, clashes_today, "no está en actives"),
++        (
++            State(actives=_blocked_state().actives),
++            "x",
++            130.0,
++            120.0,
++            clashes_today,
++            "sin cola",
++        ),
++    ],
++)
++def test_must_yield_each_condition_false_alone(state, op_id, now, yield_s, clashes, why):
++    assert turn.must_yield(_blocked_state(), "x", 130.0, 120.0, clashes_today)  # guarda
++    assert not turn.must_yield(state, op_id, now, yield_s, clashes), why
++
++
++def test_must_yield_only_the_actives_that_clash_with_the_head():
++    """(a): una activa con un modelo que no choca con la cabeza no cede (el 4B no choca con nada)."""
++
++    def clashes(a: str, b: str) -> bool:
++        return M4B not in (a, b) and a != b
++
++    x = Active(Wait(req("x", M26B), 0.0), frozenset({M26B}), granted_at=0.0)
++    small = Active(Wait(req("small", M4B), 0.0), frozenset({M4B}), granted_at=0.0)
++    state = State(actives=(x, small), queue=(Wait(req("y", QWEN), 0.0),))
++    assert turn.must_yield(state, "x", 200.0, 120.0, clashes)  # guarda: la cabeza sí está bloqueada
++    assert not turn.must_yield(state, "small", 200.0, 120.0, clashes)
++
++
++def test_two_actives_blocking_the_head_both_yield_each_on_its_own_clock():
++    x1 = Active(Wait(req("x1", M26B), 0.0), frozenset({M26B}), granted_at=0.0)
++    x2 = Active(Wait(req("x2", M26B), 0.0), frozenset({M26B}), granted_at=100.0)
++    state = State(actives=(x1, x2), queue=(Wait(req("y", QWEN), 10.0),))
++    assert turn.must_yield(state, "x1", 130.0, 120.0, clashes_today)
++    assert not turn.must_yield(state, "x2", 130.0, 120.0, clashes_today)
++    assert turn.must_yield(state, "x2", 220.0, 120.0, clashes_today)
++
++
++def test_does_not_yield_right_after_getting_the_turn():
++    """Control de (c): la cabeza lleva mucho esperando, pero la activa acaba de recibir el turno.
++
++    Sin (c), la que entra tras una cesión cedería en su primer trozo y nadie avanzaría.
++    """
++    state = _blocked_state(granted_at=500.0, head_since=0.0)
++    assert not turn.must_yield(state, "x", 501.0, 120.0, clashes_today)
++    assert turn.must_yield(state, "x", 620.0, 120.0, clashes_today)  # guarda
++
++
++def test_evaluate_stamps_granted_at_and_reduce_keeps_it():
++    decision = turn.evaluate(
++        State(queue=(Wait(req("a", M26B, QWEN), 0.0),)), clashes_today, 42.0, None, 600.0
++    )
++    own = decision.state.active("a")
++    assert own is not None and own.granted_at == 42.0
++    reduced = turn.reduce(decision.state, "a", M26B).active("a")
++    assert reduced is not None and reduced.granted_at == 42.0
++    # `compare=False`: dos `Active` que solo difieren en el instante siguen siendo iguales.
++    assert Active(own.wait, own.reserve) == own
++
++
++# --- API sin bloqueo (REQ-011) ------------------------------------------------------------
++
++
++def test_enqueue_and_poll_grant_like_request():
++    """La misma secuencia con `request` (hilos) y con `enqueue`/`poll`: las mismas concesiones."""
++
++    def with_threads() -> list[set[str]]:
++        t = Turn(clashes_today, tick=0.02)
++        t.request(req("a", M26B))
++        results: dict[str, Grant] = {}
++        threads = []
++        for op_id, model in (("b", QWEN), ("c", M26B)):
++            r = req(op_id, model)
++            th = threading.Thread(
++                target=lambda r=r: results.__setitem__(r.id, t.request(r)), daemon=True
++            )
++            th.start()
++            threads.append(th)
++            assert _until(lambda op_id=op_id: t.snapshot().queued(op_id)), op_id
++        steps = [set(results)]
++        t.release_slot("a")
++        assert _until(lambda: "b" in results)
++        steps.append(set(results))
++        t.release_slot("b")
++        assert _until(lambda: "c" in results)
++        steps.append(set(results))
++        for th in threads:
++            th.join(CAP_S)
++        return steps
++
++    def without_threads() -> list[set[str]]:
++        t = Turn(clashes_today, tick=60.0)
++        granted: set[str] = set()
++        for op_id, model in (("a", M26B), ("b", QWEN), ("c", M26B)):
++            if isinstance(t.enqueue(req(op_id, model)), Grant):
++                granted.add(op_id)
++        assert granted == {"a"}
++        steps = [set()]
++        t.release_slot("a")
++        for op_id in ("b", "c"):
++            if isinstance(t.poll(op_id), Grant):
++                granted.add(op_id)
++        steps.append(granted - {"a"})
++        t.release_slot("b")
++        if isinstance(t.poll("c"), Grant):
++            granted.add("c")
++        steps.append(granted - {"a"})
++        return steps
++
++    assert with_threads() == without_threads() == [set(), {"b"}, {"b", "c"}]
++
++
++def test_poll_delivers_the_grant_once_and_reports_position():
++    t = Turn(clashes_today, tick=60.0)
++    assert isinstance(t.enqueue(req("a", M26B)), Grant)
++    assert t.enqueue(req("b", QWEN)) == (1, (M26B,))
++    assert t.poll("b") == (1, (M26B,))
++    t.release_slot("a")
++    grant = t.poll("b")
++    assert isinstance(grant, Grant) and grant.model == QWEN
++    assert t.poll("b") is None  # entregada una sola vez
++    assert t.poll("nadie") is None
++
++
++def test_enqueue_twice_raises():
++    t = Turn(clashes_today)
++    t.enqueue(req("a", M26B))
++    with pytest.raises(ValueError):
++        t.enqueue(req("a", M26B))
++
++
++def test_wait_without_thread_is_granted_in_the_same_release_slot():
++    """Sin la reevaluación en `release_slot`, B sigue en la cola hasta que alguien haga tic."""
++    t = Turn(clashes_today, tick=60.0)
++    t.enqueue(req("a", M26B))
++    t.enqueue(req("b", QWEN))
++    assert t.snapshot().queued("b") is not None  # guarda: B espera de verdad
++    t.release_slot("a")
++    assert t.snapshot().active("b") is not None, "B no se concedió en el mismo release_slot"
++
++
++def test_wait_without_thread_is_granted_in_the_same_abandon():
++    t = Turn(clashes_today, tick=60.0)
++    t.enqueue(req("a", M26B))
++    t.enqueue(req("head", QWEN))
++    t.enqueue(req("c", M26B))
++    assert t.snapshot().queued("c") is not None  # guarda: E-1 la frena detrás de la cabeza
++    assert t.abandon("head")
++    assert t.snapshot().active("c") is not None
++    assert t.poll("head") is None
++
++
++def test_expire_cleans_queue_actives_pending_grant_and_flight():
++    t = Turn(clashes_today, tick=60.0)
++    t.enqueue(req("a", M26B))
++    t.remote_flight("a", True)
++    t.enqueue(req("b", QWEN))
++    t.enqueue(req("c", QWEN))
++    assert t._flight.remote == {"a"}  # guarda
++
++    assert t.expire("a")  # activa y en vuelo: sale, y B y C se conceden en el acto
++    state = t.snapshot()
++    assert state.active("a") is None and not t._flight.remote
++    assert state.active("b") is not None and state.active("c") is not None
++
++    assert t.expire("b")  # concedida pero sin entregar: también sale la concesión pendiente
++    assert "b" not in t._granted and t.snapshot().active("b") is None
++
++    t.enqueue(req("d", M26B))  # choca con C: en cola
++    assert t.expire("d") and t.snapshot().queued("d") is None
++    assert not t.expire("d")  # idempotente
++    assert t.poll("d") is None
++
++
++def test_wait_change_wakes_on_each_change_and_respects_its_deadline():
++    t = Turn(clashes_today, tick=60.0)
++    t0 = time.monotonic()
++    assert not t.wait_change(0.05)
++    assert time.monotonic() - t0 >= 0.05
++
++    woke: list[bool] = []
++    th = threading.Thread(target=lambda: woke.append(t.wait_change(5.0)), daemon=True)
++    th.start()
++    time.sleep(0.05)
++    t.enqueue(req("a", M26B))
++    th.join(CAP_S)
++    assert woke == [True]
++
++    seen = t.version()
++    t.enqueue(req("b", QWEN))
++    assert t.wait_change(5.0, since=seen)  # el cambio llegó antes de esperar: vuelve ya
++    seen = t.version()
++    t.remote_flight("a", True)
++    assert t.version() != seen
++    seen = t.version()
++    t.release_slot("a")
++    assert t.version() != seen
++
++
++def test_remote_flight_prevents_forcing_and_expire_allows_it_again():
++    """Una operación remota con `in_backend` cuenta como llamada en vuelo (REQ-013)."""
++    clock = Clock()
++    t = Turn(clashes_today, tick=60.0, clock=clock, turn_max_s=600.0)
++    t.enqueue(req("local", M26B))  # tiene el turno pero no llama al backend
++    t.enqueue(req("remote", M26B))  # misma reserva: concedida también
++    t.remote_flight("remote", True)
++    t.enqueue(req("head", QWEN))
++
++    clock.t = 700.0
++    assert t.poll("head") == (1, (M26B,)), "forzada con una llamada remota en vuelo"
++
++    t.expire("remote")  # el arrendamiento caduca: deja de contar y el reloj arranca a 700
++    clock.t = 1299.0
++    assert t.poll("head") == (1, (M26B,))
++    clock.t = 1300.0
++    grant = t.poll("head")
++    assert isinstance(grant, Grant) and grant.forced
++
++
++def test_turn_must_yield_uses_its_clock_and_yield_s():
++    clock = Clock()
++    t = Turn(clashes_today, tick=60.0, clock=clock, yield_s=120.0)
++    t.enqueue(req("x", M26B))
++    t.enqueue(req("y", QWEN))
++    clock.t = 119.0
++    assert not t.must_yield("x")
++    clock.t = 120.0
++    assert t.must_yield("x")
++    off = Turn(clashes_today, tick=60.0, clock=clock)  # `yield_s` de partida: 0, apagada
++    off.enqueue(req("x", M26B))
++    off.enqueue(req("y", QWEN))
++    clock.t = 10_000.0
++    assert not off.must_yield("x")
++
++
++# --- Simulación de inanición (REQ-031) ------------------------------------------------------
++
++
++@dataclass
++class _Op:
++    request: PendingRequest
++    arrival: float
++    chunks: int
++    busy_until: float = 0.0
++    granted: list[float] = field(default_factory=list)
++
++
++@dataclass
++class _Result:
++    y_arrival: float
++    y_granted: float
++    yields: int
++    overtook: list[str]
++    x_end_before_y: float
++
++
++def _simulate(yield_s: float, *, chunk_s: float = 20.0, x_chunks: int = 30) -> _Result:
++    """«La Mac» abre una operación de X cada 5 s (30 trozos de 20 s: 600 s cada una); «la PC» pide
++    Y a los 50 s. Paso de 1 s; antes de cada trozo, `must_yield`. Siempre hay llamadas en vuelo
++    (`no_progress_since=None`), así que la red de seguridad no fuerza nada: se mide solo la cesión.
++    """
++    x_model, y_model = M26B, QWEN
++    ops: dict[str, _Op] = {}
++    state = State()
++    yields = 0
++    y_arrival = 50.0
++    y_granted: float | None = None
++    order: list[tuple[str, float]] = []
++    now = 0.0
++    while now <= 5000.0:
++        if now < 3000.0 and now % 5.0 == 0.0:
++            op_id = f"x{int(now)}"
++            ops[op_id] = _Op(req(op_id, x_model), now, x_chunks)
++            state = State(state.actives, (*state.queue, Wait(ops[op_id].request, now)))
++        if now == y_arrival:
++            ops["y"] = _Op(req("y", y_model), now, 1)
++            state = State(state.actives, (*state.queue, Wait(ops["y"].request, now)))
++        decision = turn.evaluate(state, clashes_today, now, None, 600.0)
++        state = decision.state
++        for g in decision.grants:
++            ops[g.id].granted.append(now)
++            order.append((g.id, now))
++            if g.id == "y" and y_granted is None:
++                y_granted = now
++        for a in list(state.actives):
++            op = ops[a.id]
++            if op.busy_until > now:
++                continue  # su trozo sigue en vuelo
++            if op.chunks == 0:
++                state = turn.release_slot(state, a.id)
++                continue
++            if turn.must_yield(state, a.id, now, yield_s, clashes_today):
++                yields += 1
++                state = turn.release_slot(state, a.id)
++                state = State(state.actives, (*state.queue, Wait(op.request, now)))
++                continue
++            op.chunks -= 1
++            op.busy_until = now + chunk_s
++        if y_granted is not None:
++            break
++        now += 1.0
++    assert y_granted is not None, "Y no obtuvo el turno en toda la simulación"
++    overtook = [
++        op_id
++        for op_id, at in order
++        if op_id != "y" and ops[op_id].arrival > y_arrival and at < y_granted
++    ]
++    x_before = [o for o in ops.values() if o.request.id != "y" and o.arrival < y_arrival]
++    x_end = max(o.granted[0] + x_chunks * chunk_s for o in x_before)
++    return _Result(y_arrival, y_granted, yields, overtook, x_end)
++
++
++def test_starvation_simulation_bounds_the_wait_with_yield():
++    chunk_s = 20.0
++    result = _simulate(120.0, chunk_s=chunk_s)
++    waited = result.y_granted - result.y_arrival
++    assert result.yields > 0, "la simulación no llegó a ceder: no mide nada"  # guarda
++    # Cota de REQ-031 en el núcleo: TURN_YIELD_S + el trozo en curso (+1 s de paso de la simulación).
++    # En vivo se suman `heartbeat_s` y la carga del modelo.
++    assert waited <= 120.0 + chunk_s + 1.0, waited
++    assert result.overtook == [], "operaciones de X llegadas después adelantaron a Y"
++
++
++def test_starvation_simulation_without_yield_waits_for_the_active_x():
++    result = _simulate(0.0)
++    waited = result.y_granted - result.y_arrival
++    assert result.yields == 0
++    assert result.overtook == []
++    # Sin cesión, Y espera a que acaben TODAS las X que ya tenían el turno: depende de la más larga.
++    assert result.y_granted >= result.x_end_before_y
++    assert waited > 120.0 + 20.0 + 1.0  # guarda: la simulación distingue los dos casos
++
++
++# --- En el daemon: `_OperationTurn.ensure` cede (REQ-030, REQ-032) --------------------------
++
++BASE = "http://127.0.0.1:9292/v1"
++LONG = "gemma4-26b-a4b"
++CODE = "qwen36-35b-a3b"
++TODAY = Path(__file__).parent / "fixtures" / "topology" / "today.yaml"
++
++
++@pytest.fixture
++def with_topology(tmp_path, monkeypatch) -> Path:
++    copy = tmp_path / "llamaswap.yaml"
++    copy.write_bytes(TODAY.read_bytes())
++    monkeypatch.setenv("LLAMASWAP_CONFIG", str(copy))
++    monkeypatch.setattr(config, "BASE_URL", BASE)
++    monkeypatch.setattr(server, "_chat_slots", threading.BoundedSemaphore(2))
++    return copy
++
++
++def _events(tmp_path: Path) -> list[dict]:
++    lines: list[str] = []
++    for file in sorted(tmp_path.glob("usage*.jsonl")):
++        lines += file.read_text(encoding="utf-8").splitlines()
++    return [json.loads(line) for line in lines if line.strip()]
++
++
++def _of_tool(events: list[dict], tool: str) -> dict:
++    return next((e for e in events if e.get("tool") == tool), {})
++
++
++class _Thread(threading.Thread):
++    def __init__(self, name: str, function: Callable, *args, **kwargs) -> None:
++        super().__init__(name=name, daemon=True)
++        self._call = (function, args, kwargs)
++        self.result: object = None
++        self.error: Exception | None = None
++
++    def run(self) -> None:
++        function, args, kwargs = self._call
++        try:
++            self.result = function(*args, **kwargs)
++        except Exception as e:  # el test lo mira
++            self.error = e
++
++
++def _paragraphs(n: int, long: int = 450) -> str:
++    return "\n\n".join(f"p{i} " + ("palabra " * (long // 8)).strip() for i in range(1, n + 1))
++
++
++def _long_op_with_one_waiting(monkeypatch, tmp_path, yield_s: float) -> tuple[dict, dict, bool]:
++    """X (26B) trocea en 8 trozos de 0,1 s; Y (Qwen, choca) llega tras el primero."""
++    monkeypatch.setattr(config, "TURN_YIELD_S", yield_s)
++    server._reset_turn()
++    first_chunk = threading.Event()
++    calls: list[tuple[str, float, float]] = []  # (hilo, inicio, fin) de cada envío al backend
++
++    def post_chat(model, _payload):
++        start = time.monotonic()
++        if threading.current_thread().name == "X":
++            first_chunk.set()
++            time.sleep(0.1)
++        calls.append((threading.current_thread().name, start, time.monotonic()))
++        return server.ChatResult(text="ok", ok=True, finish_reason="stop")
++
++    monkeypatch.setattr(server, "_post_chat", post_chat)
++    x = _Thread(
++        "X",
++        server._chat_chunked,
++        LONG,
++        "s",
++        _paragraphs(8),
++        lambda piece: piece,
++        tool="op_x",
++        source="inline",
++        role="long",
++        chunk_chars=500,
++    )
++    y = _Thread("Y", server._chat, CODE, "s", "u", 8, tool="op_y", role="code")
++    try:
++        x.start()
++        assert first_chunk.wait(CAP_S), "X no llegó al backend"
++        y.start()
++        x.join(10)
++        y.join(10)
++    finally:
++        x.join(5)
++        y.join(5)
++    assert x.error is None and y.error is None, (x.error, y.error)
++    x_ends = [end for name, _start, end in calls if name == "X"]
++    y_starts = [start for name, start, _end in calls if name == "Y"]
++    assert len(x_ends) >= 8 and len(y_starts) == 1, calls  # guarda: X troceó de verdad
++    events = _events(tmp_path)
++    # Por los envíos y no por el fin de los hilos: X suelta el turno antes de escribir su evento,
++    # así que Y puede acabar antes que el hilo de X sin que nadie haya cedido.
++    return _of_tool(events, "op_x"), _of_tool(events, "op_y"), y_starts[0] < max(x_ends)
++
++
++def test_long_local_operation_yields_to_a_waiting_one(with_topology, monkeypatch, tmp_path):
++    x_line, y_line, y_first = _long_op_with_one_waiting(monkeypatch, tmp_path, 0.3)
++    assert y_line.get("turn_wait_ms", 0) > 0  # guarda: Y esperó turno de verdad
++    assert x_line.get("turn_yields") == 1
++    assert x_line.get("turn_wait_ms", 0) > 0  # la espera tras ceder suma en la de X
++    assert y_first, "Y no llegó al backend antes del último trozo de X"
++
++
++def test_without_yield_nobody_yields(with_topology, monkeypatch, tmp_path):
++    x_line, y_line, y_first = _long_op_with_one_waiting(monkeypatch, tmp_path, 0.0)
++    assert y_line.get("turn_wait_ms", 0) > 0  # guarda
++    assert "turn_yields" not in x_line
++    assert not y_first, "Y llegó al backend antes del último trozo de X sin cesión"
++
++
++def test_operation_with_affinity_also_yields(with_topology, monkeypatch):
++    """La salida temprana de la afinidad no se salta la cesión.
++
++    El turno del daemon con reloj falso: X tiene el turno (con una afinidad puesta a mano), Y
++    espera sin hilo. Mutante: comprobar la cesión después de la salida de afinidad → X no cede.
++    """
++    clock = Clock()
++    server._reset_turn()
++    fake = Turn(lambda _a, _b: False, tick=0.02, clock=clock, yield_s=120.0)
++    monkeypatch.setattr(server, "_turn", fake)
++    op = server._OperationTurn(4242, LONG)
++    op.ensure(LONG)
++    assert fake.in_use() == (LONG,)  # guarda: X tiene el turno y la topología rige
++    op.affinity = "alternativo"  # los trozos siguientes saldrían por la salida de afinidad
++    fake.enqueue(PendingRequest("y", frozenset({CODE}), CODE))
++    clock.t = 120.0
++
++    th = _Thread("X-ensure", op.ensure, LONG)
++    th.start()
++    try:
++        granted_y = _until(lambda: isinstance(fake.poll("y"), Grant) or None)
++        assert granted_y, "X no cedió: Y sigue en la cola"
++        assert _until(lambda: fake.snapshot().queued(op.op_id))  # X, al final de la cola
++        fake.expire("y")
++        th.join(CAP_S)
++        assert not th.is_alive() and th.error is None
++    finally:
++        fake.expire("y")
++        th.join(CAP_S)
++        op.release_slot()
++    assert op.yields == 1
++    assert op.affinity is None
++    assert op.log_fields()["turn_yields"] == 1
++
++
++# --- Ceder con afinidad real: se decide de nuevo y no deja `affinity_dropped` ----------------
++
++
++@backend_mock.mock
++@pytest.mark.usefixtures("affinity")
++@pytest.mark.parametrize("still_loaded", [True, False])
++def test_yield_with_real_affinity_decides_it_again_and_logs_no_drop(monkeypatch, still_loaded):
++    """La afinidad la elige `ensure` + `pick` con la config y el llama-swap simulados (el 26B
++    cargado, la tarea es del rol mecánico). Llega Qwen, que choca; la operación cede y, al volver,
++    la afinidad se decide de nuevo: con el 26B aún cargado vuelve a él; si ya no lo está, va al
++    rol. En ningún caso la cesión cuenta como fallo del alternativo (`affinity_dropped`).
++
++    Mutante (código de la primera versión del lote): al volver pide solo el rol → `affinity` queda
++    en `None` y `log_fields` escribe `affinity_dropped` como si el alternativo hubiera fallado.
++    """
++    from test_affinity import CODE as A_CODE
++    from test_affinity import LONG as A_LONG
++    from test_affinity import MECH as A_MECH
++    from test_affinity import _Backend
++
++    from local_delegate import matrix
++
++    # Solo la celda del 26B: con la de Qwen, la operación entraría junto a Y en Qwen (E-1).
++    monkeypatch.setattr(matrix, "CELLS", tuple(c for c in matrix.CELLS if c.alternative == A_LONG))
++    _Backend().install(ready={A_LONG: 120}, ended_ago={A_LONG: 10})
++    clock = Clock()
++    server._reset_turn()
++    fake = Turn(lambda _a, _b: False, tick=0.02, clock=clock, yield_s=120.0)
++    monkeypatch.setattr(server, "_turn", fake)
++    op = server._OperationTurn(4343, A_MECH, "local_translate", role_name="mechanical")
++
++    op.ensure(A_MECH, size=10)
++    model, skip = op.pick()
++    assert (model, skip) == (A_LONG, False)  # guarda: la afinidad eligió el 26B de verdad
++    op.note_attempt(server.Attempt(A_LONG, True, None, None, 5))
++    assert op.affinity == A_LONG and op.affinity_tried == A_LONG
++
++    fake.enqueue(PendingRequest("y", frozenset({A_CODE}), A_CODE))
++    assert fake.snapshot().queued("y") is not None  # guarda: Qwen choca con el 26B en uso
++    clock.t = 120.0
++    assert fake.must_yield(op.op_id), (fake.snapshot(), op._turn is fake)
++
++    if not still_loaded:
++        backend_mock._routes.clear()  # la primera ruta que casa gana: fuera la del 26B cargado
++        _Backend().install(ready={A_CODE: 120}, ended_ago={A_CODE: 1})
++    th = _Thread("X-ensure", op.ensure, A_MECH, size=10)
++    th.start()
++    try:
++        assert _until(lambda: isinstance(fake.poll("y"), Grant) or None), "X no cedió"
++        assert _until(lambda: fake.snapshot().queued(op.op_id))
++        fake.expire("y")
++        th.join(CAP_S)
++        assert not th.is_alive() and th.error is None, th.error
++        model, skip = op.pick()
++    finally:
++        fake.expire("y")
++        th.join(CAP_S)
++        op.release_slot()
++    assert op.yields == 1
++    fields = op.log_fields()
++    assert "affinity_dropped" not in fields, fields
++    assert fields["turn_yields"] == 1
++    if still_loaded:
++        assert (model, skip) == (A_LONG, False), "tras ceder no volvió al alternativo cargado"
++        assert op.affinity == A_LONG and fields.get("routing") == "affinity"
++    else:
++        assert (model, skip) == (A_MECH, False)  # guarda: esta vez la decisión es otra
++        assert op.affinity is None and "routing" not in fields

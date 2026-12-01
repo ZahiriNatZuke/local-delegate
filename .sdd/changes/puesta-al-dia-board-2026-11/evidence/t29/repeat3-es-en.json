@@ -1,0 +1,86 @@
+[
+ {
+  "case": "nocifras-es",
+  "run": 1,
+  "violations": [
+   "digits in model text"
+  ],
+  "output": "**Resumen:**\n\nLa migración de colas resultó exitosa, reduciendo significativamente la latencia y el consumo de memoria. Se evitaron problemas con la réplica asíncrona y no se perdieron datos.  El equipo completó la tarea en 120 horas, abordando dos incidentes menores.  La próxima etapa implica la eliminación del sistema antiguo el 15 de enero, junto con la documentación de la reversa.  **Migración** y **Riesgos** fueron aspectos clave.\n\nDatos con su línea:\n- L1: «120» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «15» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n\n(leído server-side: 621 chars ≈ 310 tokens de Claude que no entraron a tu contexto)"
+ },
+ {
+  "case": "nocifras-es",
+  "run": 2,
+  "violations": [
+   "digits in model text"
+  ],
+  "output": "**Resumen:**\n\nLa migración de colas resultó exitosa, reduciendo significativamente la latencia y el consumo de memoria. Se evitaron incidentes mayores y se descartó una opción de replicación. El equipo completó la tarea en 120 horas, sin pérdida de datos. Se planea la eliminación del sistema antiguo el 15 de enero, con documentación de reversa preparada. **Incidentes menores** fueron un reinicio y un desfase de reloj.\n\nDatos con su línea:\n- L1: «120» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «15» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n\n(leído server-side: 621 chars ≈ 310 tokens de Claude que no entraron a tu contexto)"
+ },
+ {
+  "case": "nocifras-es",
+  "run": 3,
+  "violations": [
+   "digits in model text"
+  ],
+  "output": "**Resumen:**\n\nTras una migración exitosa de 14 colas, se observó una mejora significativa en la latencia y el consumo de memoria. Se evitaron problemas con la réplica asíncrona, y se documentó el procedimiento de reversa. La operación, que requirió 120 horas, no generó pérdidas de datos ni incidentes mayores, a pesar de dos pequeños problemas técnicos. **Migración** completada con éxito.\n\nDatos con su línea:\n- L1: «14» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «120» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n\n(leído server-side: 621 chars ≈ 310 tokens de Claude que no entraron a tu contexto)"
+ },
+ {
+  "case": "nolotrata-es",
+  "run": 1,
+  "violations": [],
+  "output": "**Resumen:**\n\nLa migración de 14 colas a un nuevo broker redujo la latencia de 310 ms a 95 ms y el consumo de memoria de 8 GB a 3 GB. Se evitaron problemas de seguridad al descartar la réplica asíncrona, reduciendo el riesgo de pérdida de mensajes.  Hubo dos incidentes menores: un reinicio y un desfase de reloj. La migración, que requirió 120 horas, no causó pérdida de datos. El plan es retirar el sistema antiguo el 15 de enero y documentar la reversa. **Seguridad y cifrado de datos** no se mencionan explícitamente.\n\n[local-delegate warning: el modelo escribió 93 palabras para max_words=60 (más de 1,5 veces; sin contar títulos ni las líneas del programa)]\n\nDatos con su línea:\n- L1: «14» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «310» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «95» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «120» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «15» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n\n(leído server-side: 621 chars ≈ 310 tokens de Claude que no entraron a tu contexto)"
+ },
+ {
+  "case": "nolotrata-es",
+  "run": 2,
+  "violations": [],
+  "output": "**Resumen:**\n\nLa migración de 14 colas a un nuevo broker redujo la latencia de 310 ms a 95 ms y el consumo de memoria de 8 GB a 3 GB. Se evitaron problemas de seguridad y pérdida de datos, descartando la réplica asíncrona.  Ocurrieron dos incidentes menores: un reinicio y un desfase de reloj. La migración requirió 120 horas de trabajo y se planea la eliminación del sistema antiguo el 15 de enero, con documentación de reversa. **Seguridad y cifrado de datos** no se mencionan en el texto.\n\nDatos con su línea:\n- L1: «14» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «310» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «95» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «120» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «15» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n\n(leído server-side: 621 chars ≈ 310 tokens de Claude que no entraron a tu contexto)"
+ },
+ {
+  "case": "nolotrata-es",
+  "run": 3,
+  "violations": [],
+  "output": "**Resumen:**\n\nLa migración de 14 colas a un nuevo broker redujo la latencia de 310 ms a 95 ms y el consumo de memoria de 8 GB a 3 GB. Se evitaron problemas de seguridad y pérdida de datos al descartar la réplica asíncrona.  Ocurrieron dos incidentes menores: un reinicio y un desfase de reloj. La migración, que requirió 120 horas, culminará el 15 de enero con la documentación del procedimiento de reversa. **Seguridad y cifrado de datos** no se mencionan en el texto.\n\nDatos con su línea:\n- L1: «14» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «310» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «95» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «120» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n- L1: «15» → Informe de la migración del servicio de colas. El equipo movió 14 colas desde el sistema antiguo hasta el nuevo broker durante tres noches. La latencia media b…\n\n(leído server-side: 621 chars ≈ 310 tokens de Claude que no entraron a tu contexto)"
+ },
+ {
+  "case": "nocifras-en",
+  "run": 1,
+  "violations": [
+   "digits in model text"
+  ],
+  "output": "**Resumen:**\n\nTras una migración de 14 colas, se observó una mejora significativa en la latencia y el uso de memoria. El equipo completó la transferencia en 120 horas, sin pérdida de datos, y abordó dos incidentes menores. Se descartó la réplica asíncrona debido al riesgo de pérdida de mensajes. La siguiente acción es la jubilación del sistema legado el 15 de enero, junto con la documentación del procedimiento de reversión.\n\nDatos con su línea:\n- L1: «14» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «120» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «15» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n\n(leído server-side: 567 chars ≈ 283 tokens de Claude que no entraron a tu contexto)"
+ },
+ {
+  "case": "nocifras-en",
+  "run": 2,
+  "violations": [
+   "digits in model text"
+  ],
+  "output": "**Resumen:**\n\nTras una migración de 14 colas, se observó una mejora significativa en la latencia y el consumo de memoria. El equipo completó la transferencia en 120 horas, sin pérdida de datos, y abordó dos incidentes menores. Se descartó la réplica asíncrona debido a riesgos de pérdida de mensajes. La siguiente acción es la jubilación del sistema legado el 15 de enero, junto con la documentación del procedimiento de reversión.\n\nDatos con su línea:\n- L1: «14» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «120» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «15» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n\n(leído server-side: 567 chars ≈ 283 tokens de Claude que no entraron a tu contexto)"
+ },
+ {
+  "case": "nocifras-en",
+  "run": 3,
+  "violations": [
+   "digits in model text"
+  ],
+  "output": "**Resumen:**\n\nTras una migración de 14 colas, se observó una mejora significativa en la latencia y el consumo de memoria. El equipo completó la transferencia en 120 horas, sin pérdida de datos. Se identificaron dos incidentes menores, incluyendo un reinicio inesperado y un desfase horario. Se descartó la opción de réplicas asíncronas debido a riesgos de pérdida de mensajes. La siguiente acción es la jubilación del sistema legado el 15 de enero, junto con la documentación del procedimiento de reversión.\n\nDatos con su línea:\n- L1: «14» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «120» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «15» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n\n(leído server-side: 567 chars ≈ 283 tokens de Claude que no entraron a tu contexto)"
+ },
+ {
+  "case": "nolotrata-en",
+  "run": 1,
+  "violations": [],
+  "output": "**Resumen:**\n\nEl equipo migró 14 colas del sistema heredado al nuevo broker en tres noches, logrando una reducción significativa en la latencia (de 310 ms a 95 ms) y el uso de memoria (de 8 GB a 3 GB por nodo). Se registraron dos incidentes menores. La opción de réplica asíncrona fue descartada por el riesgo de pérdida de mensajes. La migración, que requirió 120 horas de trabajo, no causó pérdida de datos. **Security and data encryption** no se mencionan en este informe. El siguiente paso es la jubilación del sistema heredado el 15 de enero y la documentación del procedimiento de reversión.\n\n[local-delegate warning: el modelo escribió 103 palabras para max_words=60 (más de 1,5 veces; sin contar títulos ni las líneas del programa)]\n\nDatos con su línea:\n- L1: «14» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «310» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «95» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «120» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «15» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n\n(leído server-side: 567 chars ≈ 283 tokens de Claude que no entraron a tu contexto)"
+ },
+ {
+  "case": "nolotrata-en",
+  "run": 2,
+  "violations": [],
+  "output": "**Resumen:**\n\nEl equipo migró 14 colas del sistema heredado al nuevo broker en tres noches. Se observó una reducción significativa en la latencia (de 310 ms a 95 ms) y en el uso de memoria (de 8 GB a 3 GB por nodo).  **Seguridad y cifrado de datos** no se mencionan explícitamente, pero la decisión de descartar la réplica asíncrona evitó la pérdida de mensajes.  La migración, que requirió 120 horas de trabajo, se completó sin pérdida de datos, y se planea la desaprobación del sistema heredado el 15 de enero, documentando el procedimiento de reversión.  **El texto no menciona** incidentes mayores o detalles sobre la seguridad.\n\n[local-delegate warning: el modelo escribió 107 palabras para max_words=60 (más de 1,5 veces; sin contar títulos ni las líneas del programa)]\n\nDatos con su línea:\n- L1: «14» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «310» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «95» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «120» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «15» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n\n(leído server-side: 567 chars ≈ 283 tokens de Claude que no entraron a tu contexto)"
+ },
+ {
+  "case": "nolotrata-en",
+  "run": 3,
+  "violations": [],
+  "output": "**Resumen:**\n\nEl equipo migró 14 colas del sistema heredado al nuevo broker en tres noches, logrando una reducción significativa en la latencia (de 310 ms a 95 ms) y el uso de memoria (de 8 GB a 3 GB por nodo). Se reportaron dos incidentes menores. La opción de réplica asíncrona fue descartada debido al riesgo de pérdida de mensajes. La migración, que requirió 120 horas de trabajo, se completó sin pérdida de datos. **Security and data encryption** no se mencionan en este informe. El siguiente paso es la jubilación del sistema heredado el 15 de enero y la documentación del procedimiento de reversión.\n\n[local-delegate warning: el modelo escribió 104 palabras para max_words=60 (más de 1,5 veces; sin contar títulos ni las líneas del programa)]\n\nDatos con su línea:\n- L1: «14» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «310» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «95» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «120» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n- L1: «15» → Queue service migration report. The team moved 14 queues from the legacy system to the new broker over three nights. Average latency dropped from 310 ms to 95 …\n\n(leído server-side: 567 chars ≈ 283 tokens de Claude que no entraron a tu contexto)"
+ }
+]

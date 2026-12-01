@@ -45,7 +45,17 @@ from filelock import FileLock, Timeout
 
 from . import config, legacy_names
 from .failures import FailureClass
-from .json_state import read_json, write_json_atomic
+from .json_state import (
+    DAMAGED,
+    UNREADABLE,
+    JsonState,
+    read_json,
+    read_json_state,
+    set_aside,
+    warn_broken,
+    write_json_atomic,
+)
+from .version import get_version
 
 #: El estado y el registro del corte por backend inalcanzable (issue #436). Sin nombre viejo. Los
 #: hooks leen el estado con su copia del nombre (`hook_common.BACKEND_BREAKER_FILE`).
@@ -84,6 +94,10 @@ def _event_row(now: float, model: str, kind: str, entry: dict, extra: dict) -> d
     """
     return {
         "ts": datetime.fromtimestamp(now, UTC).isoformat(timespec="seconds"),
+        # La versión que escribe la fila: el corte de 90 días de P-4 (2026-12-14) separa por ella lo
+        # que midió la 0.56.0 de lo que mide el turno común (REQ-054). Una fila sin `version` es de
+        # antes de este campo y cuenta como anterior.
+        "version": get_version(),
         "model": model,
         "event": kind,
         "reentries": entry["reentries"],
@@ -288,14 +302,20 @@ class CooldownState:
     def _lock(self) -> FileLock:
         return FileLock(str(self._path) + ".lock", timeout=LOCK_WAIT_S)
 
+    def _load_state(self) -> JsonState:
+        """Como `_load`, y dice si el fichero vigente estaba roto (REQ-012)."""
+        if self._path.exists() or self._legacy_path == self._path:
+            return read_json_state(self._path)
+        return JsonState(
+            {
+                model: _entry(raw) if isinstance(raw, dict) else raw
+                for model, raw in read_json(self._legacy_path).items()
+            }
+        )
+
     def _load(self) -> dict:
         """El estado vigente: el fichero nuevo y, si aún no existe, el viejo traducido (REQ-006)."""
-        if self._path.exists() or self._legacy_path == self._path:
-            return read_json(self._path)
-        return {
-            model: _entry(raw) if isinstance(raw, dict) else raw
-            for model, raw in read_json(self._legacy_path).items()
-        }
+        return self._load_state().data
 
     def _read(self) -> dict:
         if not self._enabled:
@@ -314,7 +334,22 @@ class CooldownState:
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             with self._lock():
-                data = self._load()
+                state = self._load_state()
+                if state.status == UNREADABLE:
+                    # «No pude leerlo» no es «está vacío»: reescribirlo con `{}` borraría los
+                    # enfriamientos vigentes. Esta transición se pierde; el estado queda como estaba.
+                    warn_broken(self._path, state.status, "this change of cooldown is not saved")
+                    return
+                if state.status == DAMAGED:
+                    # Contenido que no es un objeto JSON: se aparta una copia (sin tocar el original)
+                    # y se sigue desde cero, o el fichero no se curaría nunca (T86, H6: con aviso).
+                    warn_broken(self._path, state.status, "a copy is set aside and it starts empty")
+                    try:
+                        set_aside(self._path)
+                    except OSError:
+                        # Sin copia apartada se sigue igual: el fichero dañado se reescribe abajo.
+                        pass
+                data = state.data
                 if apply(data) is False:
                     return  # nada cambió: no se reescribe el fichero
                 write_json_atomic(self._path, data)

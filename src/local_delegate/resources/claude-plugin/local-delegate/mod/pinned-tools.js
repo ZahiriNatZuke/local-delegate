@@ -7,10 +7,15 @@
 // the four of the spec by default, and an empty list turns the piece off. Only
 // `mcp__local-delegate__*` tools are accepted: this piece never moves another server's tools.
 //
+// With delegation switched off (REQ-027: `local-delegate off`, or `/mcp` disabling our server in the
+// project), it pins nothing: the engine's own placement goes through untouched (T92, H4).
+//
 // A piece of the mod: `scripts/build_mod.py` pastes it into `register.js`, which calls its
-// `register` inside its own `try`. It needs nothing from `common.js` and only declares at load, so
-// loading it cannot throw. Its top-level names carry `pinned`, so they cannot clash with another
-// piece's.
+// `register` inside its own `try`. It takes only `delegationOff` from `common.js` and only declares
+// at load, so loading it cannot throw. Its top-level names carry `pinned`, so they cannot clash
+// with another piece's.
+
+import { delegationOff } from './common.js'
 
 export const PINNED_SWITCH = 'pinned_tools'
 export const PINNED_TOOL_PREFIX = 'mcp__local-delegate__'
@@ -51,6 +56,21 @@ export function pinnedTools(value) {
   return tools
 }
 
+/** Whether delegation is off for this session; any failure to tell counts as on (as before). */
+async function pinnedDelegationOff($) {
+  let cwd = null
+  try {
+    cwd = await $.session.cwd()
+  } catch {
+    cwd = null
+  }
+  try {
+    return Boolean(await delegationOff($, cwd))
+  } catch {
+    return false
+  }
+}
+
 /** Registers the `tool.describe` hook; nothing when the list is empty. */
 export function register(on, options) {
   const tools = pinnedTools(options[PINNED_SWITCH])
@@ -59,6 +79,9 @@ export function register(on, options) {
   }
   on('tool.describe', { tool: tools }, async ($, e, next) => {
     const described = await next(e)
+    if (await pinnedDelegationOff($)) {
+      return described
+    }
     return { ...described, isDeferred: false }
   })
 }

@@ -271,3 +271,16 @@ def test_the_structured_path_warns_too(monkeypatch, tmp_path):
     answer = "## Resultado del CI\n\n" + BAD_SUMMARY + "\n\n## Anexo\n\nRelleno."
     output = _summarize(monkeypatch, tmp_path, answer, path=str(path), max_words=300)
     assert "Sistema de Diagnóstico Dinámico" in output[output.index(server.WARNING_MARKER) :]
+
+
+def test_program_lines_are_not_judged_as_model_names() -> None:
+    """T42, REQ-003, #733: the receipt says «Claude»; grounding only judges the model's text."""
+    from local_delegate import grounding
+
+    receipt = "(leído server-side: 280 chars ≈ 140 tokens de Claude que no entraron a tu contexto)"
+    found = grounding.check(
+        f"El texto no menciona nada más.\n\n{receipt}",
+        "El texto habla del servidor.",
+        language="es",
+    )
+    assert not found

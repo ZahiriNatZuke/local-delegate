@@ -31,7 +31,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
-from . import config
+from . import autostart, config
 from .completion import ps_literal
 from .i18n import t
 from .simulated_home import is_simulated_home
@@ -204,7 +204,7 @@ def _executables(
 def _default_run(cmd: list[str], *, env: Mapping[str, str], timeout: float):
     """The real runner of the query. The suite replaces it with a double that fails."""
     return subprocess.run(
-        cmd,
+        autostart.resolve_argv(cmd),
         env=dict(env),
         timeout=timeout,
         stdin=subprocess.DEVNULL,

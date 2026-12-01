@@ -1,6 +1,6 @@
 # Research: local_extract: las líneas las calcula el programa y el esquema tiene tipos por campo (#692, #694, #696, #697, #698)
 
-Punto de partida: `.sdd/changes/text-tools-common-cause/research.md` (2026-11-23, código de `main`
+Punto de partida: `.sdd/reference/text-tools-common-cause/research.md` (2026-11-23, código de `main`
 en `a776da37`, v0.53.0). Aquí no se repite: se cita por sección (§N) y se añade lo que pide este
 cambio, que es el arreglo R1 (§7, «Localizar por programa») más R2 («Contrato tipado»). Las
 causas que ataca son C1, C2 (en extract), C3, C4 (llamada única de extract) y C6 (§6).

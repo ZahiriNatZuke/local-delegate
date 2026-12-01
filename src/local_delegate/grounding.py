@@ -20,6 +20,15 @@ Text in backticks is left out: it is copied code. Only a warning comes from this
 not changed, because a figure may be computed (a percentage) and an expansion may be right; the
 caller is told what to check against the source.
 
+REQ-003 (puesta al dia, #733, #739) widens it, in both directions, with two more kinds:
+
+- a proper name or technical term of the summary (a capital in the middle of a sentence, a mix of
+  lower and upper case such as `vLLM`, a dotted `llama.cpp`, a hyphenated `Qwen3-Coder`) that the
+  input does not hold. Pure acronyms are the acronym check's business, not this one;
+- a term that only came from the `focus` (a name the caller wrote there) that the summary states
+  as a fact and the input does not hold. A sentence that says the text does not treat it
+  («el texto no menciona X») is the right answer, not a finding.
+
 Pure functions over strings, linear in the length of the text: the input is not trusted, so no
 pattern here can backtrack on it.
 """
@@ -89,13 +98,51 @@ class Findings:
     acronyms: list[str] = field(default_factory=list)
     numbers: list[str] = field(default_factory=list)
     foreign_words: list[str] = field(default_factory=list)
+    names: list[str] = field(default_factory=list)
+    focus_only: list[str] = field(default_factory=list)
+    #: Figures the summary holds although the focus asked for none (#752).
+    excluded_figures: list[str] = field(default_factory=list)
 
     def __bool__(self) -> bool:
-        return bool(self.acronyms or self.numbers or self.foreign_words)
+        return bool(
+            self.acronyms
+            or self.numbers
+            or self.foreign_words
+            or self.names
+            or self.focus_only
+            or self.excluded_figures
+        )
 
 
-def check(summary: str, source: str, *, language: str, figures: bool = True) -> Findings:
-    """The acronym expansions, figures and foreign words of `summary` that `source` does not hold.
+#: The lines the program adds around the model's text: the warnings (`[local-delegate …]`) and the
+#: receipts (`(leído server-side: …)`, `(resumido de …)`). They are not the model's claims (T42,
+#: REQ-003, #733): a «Claude» in a receipt is not an invented name.
+# T86, H8: anchored to the exact shape of each receipt (`mcp.receipt.*`), not to any line in
+# parentheses that starts with «read»/«leído»: the model could write one and skip the check.
+_PROGRAM_LINE = re.compile(
+    r"^\[local-delegate "
+    r"|^\((?:le\u00eddo|read) server-side: [^\n()]*\)$"
+    r"|^\((?:procesado en \d+ trozos por|processed in \d+ chunks by) local-delegate\)$"
+    r"|^\((?:resumido de \d+ partes en \d+ pasadas por|"
+    r"summarized from \d+ parts in \d+ passes by) local-delegate\)$",
+    re.IGNORECASE,
+)
+
+
+def _model_text(text: str) -> str:
+    return "\n".join(ln for ln in text.splitlines() if not _PROGRAM_LINE.search(ln.strip()))
+
+
+def check(
+    summary: str,
+    source: str,
+    *,
+    language: str,
+    figures: bool = True,
+    focus: str | None = None,
+) -> Findings:
+    """What `summary` holds that `source` does not: acronym expansions, figures, foreign words,
+    proper names and technical terms, and the names that only the `focus` carries.
 
     `language` is the language the summary is written in (`es`, `en`); for another one the word
     check is skipped, since its alphabet is not known here. `figures=False` skips the figures: the
@@ -103,14 +150,52 @@ def check(summary: str, source: str, *, language: str, figures: bool = True) -> 
     """
     # #672: both sides in the same Unicode form, so an `é` written as `e` + combining accent in
     # one and as one character in the other is the same letter.
-    text = _CODE_SPAN.sub(" ", unicodedata.normalize("NFC", summary))
+    text = _CODE_SPAN.sub(" ", unicodedata.normalize("NFC", _model_text(summary)))
     source = unicodedata.normalize("NFC", source)
     source_words = [w.lower() for w in _WORD.findall(source)]
     return Findings(
         acronyms=_ungrounded_acronyms(text, " " + " ".join(source_words) + " "),
         numbers=_ungrounded_figures(text, source, source_words) if figures else [],
         foreign_words=_foreign_words(text, set(source_words), language),
+        excluded_figures=_excluded_figures(text, focus),
+        **_names_findings(text, source, source_words, focus),
     )
+
+
+#: A focus that asks for no figures (#752): a negator, up to two words (a verb of giving: «no des
+#: cifras», «do not give any numbers»), then the noun; or a verb of leaving out and the noun
+#: («omite las cifras», «avoid numbers»). A verb of leaving out after the negator turns it back into
+#: a request for them («no omitas las cifras»), so such a word is never skipped over.
+_FIGURES_NOUN = r"(?:cifras|n[u\u00fa]meros|figures|numbers|digits|numerals)"
+_OMIT_STEM = r"(?:omit|evit|exclu|dej|quit|suprim|elimin|skip|avoid|leave|drop)"
+_NO_FIGURES_REQUEST = re.compile(
+    r"(?<!dejes )(?<!dejar )(?<!leave )\b(?:sin|without|no|do not|don't|never|nunca)\s+"
+    r"(?:(?!" + _OMIT_STEM + r")\w+\s+){0,2}?"
+    r"(?:(?:las|los|ninguna|any|the)\s+)?" + _FIGURES_NOUN + r"\b"
+    r"|(?<!\bno )(?<!\bnot )(?<!n't )(?<!\bnunca )(?<!\bnever )\b" + _OMIT_STEM + r"\w*\s+"
+    r"(?:(?:todas|all|the|any|las|los)\s+)*" + _FIGURES_NOUN + r"\b",
+    re.IGNORECASE,
+)
+_HEADING_LINE_RE = re.compile(r"^ {0,3}#{1,6}[ \t].*$", re.MULTILINE)
+
+
+def focus_excludes_figures(focus: str | None) -> bool:
+    """Whether the `focus` asks the summary to leave the figures out («no des cifras», #752)."""
+    return bool(focus) and bool(_NO_FIGURES_REQUEST.search(unicodedata.normalize("NFC", focus)))
+
+
+def _excluded_figures(text: str, focus: str | None) -> list[str]:
+    """The figures of the summary, when the focus asked for none; headings are the source's."""
+    if not focus_excludes_figures(focus):
+        return []
+    body = _LIST_MARKER.sub(" ", _HEADING_LINE_RE.sub(" ", text))
+    found: list[str] = []
+    for pattern in (_GROUPED, _FIGURE):
+        for match in pattern.finditer(body):
+            raw = match.group()
+            if raw not in found and not any(raw in other for other in found):
+                found.append(raw)
+    return found
 
 
 def _spells(acronym: str, words: list[str]) -> bool:
@@ -195,3 +280,192 @@ def _foreign_words(text: str, source_words: set[str], language: str) -> list[str
         if word not in found:
             found.append(word)
     return found
+
+
+# --- Proper names and technical terms (REQ-003) ------------------------------------------------
+
+#: A name-like token: letters and digits, joined by single dots or hyphens (`llama.cpp`).
+_TOKEN = re.compile(r"[^\W_]+(?:[.\-][^\W_]+)*")
+#: A lower-case letter followed by an upper-case one inside the token: `vLLM`, `GitHub`, `iOS`.
+_MIXED = re.compile(r"[a-zñáéíóúü][A-ZÑÁÉÍÓÚÜ]")
+#: A dot between pieces that each hold a letter: `config.json`, `llama.cpp`, not a figure `2.5`.
+_DOTTED = re.compile(r"(?:[^\W\d_][^\W_]*)(?:\.[^\W_]*[^\W\d_][^\W_]*)+$")
+#: What may stand before a word that opens a sentence, a line, a list item or a table cell.
+_OPENING = re.compile(r"(?:^|[.!?:;|>\n…])[\s*_#>\-+\d.)(¿¡\"'«“]*$")
+#: Capitalized words that are no names (days, months, the English «I»), folded.
+_PLAIN_CAPITALIZED_TEXT = (
+    "lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio "
+    "julio agosto septiembre setiembre octubre noviembre diciembre monday tuesday wednesday "
+    "thursday friday saturday sunday january february march april june july august september "
+    "october november december i"
+)
+_PLAIN_CAPITALIZED = frozenset(_PLAIN_CAPITALIZED_TEXT.split())
+#: A sentence that says the text does not treat the term: the right answer to a foreign focus.
+_NEGATION = re.compile(
+    r"\b(?:no (?:se )?(?:menciona|mencionan|aparece|aparecen|habla|hablan|trata|tratan|figura|"
+    r"figuran|incluye|incluyen|contiene|contienen|dice|cita|cubre|cubren)"
+    r"|no (?:se )?(?:report[oó]|reportaron|registr[oó]|registraron|hubo|detect[oó]|detectaron"
+    r"|encontr[oó]|encontraron|observ[oó]|observaron)|no \w+ (?:\w+ )?ni \w+|sin \w+"
+    r"|(?:ning[uú]n|ninguna|ninguno)"
+    r"|(?:does|do) not (?:mention|cover|include|contain|discuss|treat)|not mentioned"
+    r"|(?:sin|ninguna) (?:menci[oó]n|referencia)|no (?:hay|existe|existen) (?:menci[oó]n|datos|"
+    r"informaci[oó]n))\b",
+    re.IGNORECASE,
+)
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def _fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+#: Spans where a capital is how a label is written, not a name: a heading line, a bold or
+#: underlined span (`**Resumen de Problemas:**`, `**Línea demasiado larga**`).
+_LABEL_SPAN = re.compile(r"^ {0,3}#{1,6}[ \t].*$|\*\*[^*\n]+\*\*|__[^_\n]+__", re.MULTILINE)
+
+
+def _name_kind(token: str, opens: bool, label: bool) -> bool:
+    """Whether `token` reads as a proper name or a technical term.
+
+    `opens`: it starts a sentence, a line or a cell. `label`: it sits in a heading, a bold span or
+    right before a colon, where Title Case is the style and a capital says nothing: only the shape
+    of the token (`vLLM`, `llama.cpp`, `gemma3-4b`) counts there.
+    """
+    letters = [c for c in token if c.isalpha()]
+    if not letters or all(c.isupper() for c in letters):
+        return False  # a pure acronym is the acronym check's business
+    if _MIXED.search(token) or _DOTTED.match(token):
+        return True
+    plain = token[0].isupper() and not opens and not label
+    if "-" in token:
+        # A compound is a term when it holds a digit, or a capital past its first part, or it is
+        # a capitalized name in the middle of a sentence.
+        parts = token.split("-")
+        return any(c.isdigit() for c in token) or any(p[:1].isupper() for p in parts[1:]) or plain
+    return plain
+
+
+#: How far ahead a colon still makes the words before it a label.
+_LABEL_REACH = 60
+
+
+def _before_colon(text: str, pos: int) -> bool:
+    """Whether a colon follows `pos` on the same line within a short reach, with no full stop
+    between: the word is part of a label (`Problemas de Importación: 2`)."""
+    window = text[pos : pos + _LABEL_REACH]
+    colon = window.find(":")
+    return colon >= 0 and not re.search(r"[.!?\n]", window[:colon])
+
+
+def _name_tokens(text: str) -> list[str]:
+    """The tokens of `text` that read as proper names or technical terms, once each."""
+    labels = [(m.start(), m.end()) for m in _LABEL_SPAN.finditer(text)]
+    starts = [start for start, _end in labels]
+    found: list[str] = []
+    for match in _TOKEN.finditer(text):
+        token = match.group()
+        # The sentence-opening test looks at the few characters before, never at the whole text.
+        before = text[max(0, match.start() - 12) : match.start()]
+        opens = match.start() == 0 or bool(_OPENING.search(before))
+        # What follows a bold label (`**ANN201** Falta…`) or an opening parenthesis with more words
+        # after it (`(Este miembro…`) starts a phrase; `(Ollama)` is a name.
+        stripped = before.rstrip()
+        opens = opens or stripped.endswith(("**", "__"))
+        opens = opens or (stripped.endswith("(") and text.startswith(" ", match.end()))
+        i = bisect.bisect_right(starts, match.start()) - 1
+        label = (i >= 0 and labels[i][1] > match.start()) or _before_colon(text, match.end())
+        if (
+            _name_kind(token, opens, label)
+            and _fold(token) not in _PLAIN_CAPITALIZED
+            and token not in found
+        ):
+            found.append(token)
+    return found
+
+
+def _held(token: str, source_folded: str, source_set: set[str]) -> bool:
+    """Whether the input holds `token`: as a word, or as the same dotted or hyphenated string."""
+    low = _fold(token)
+    if low in source_set or low in source_folded:
+        return True
+    # A plural (`Fixtures`/`fixture`) is the same name.
+    stem = low.rstrip("s") if len(low) > 4 else low
+    return stem in source_set
+
+
+#: A plain word of the focus this long names a topic (`seguridad`, `latencia`), not a connector.
+_SUBJECT_WORD_MIN = 6
+#: Letters that two forms of a word share (`seguridad`/`seguro`): a held stem is a held topic.
+_STEM = 5
+
+
+#: Function words that tell the language of a text apart: a few of them held by one language and
+#: not by the other. A text with fewer than `_LANGUAGE_MIN` of a language's words is not in it.
+_SPANISH_MARKERS_TEXT = "de la el los las que en y con por para una un se del es no su al lo"
+_ENGLISH_MARKERS_TEXT = "the of and to in is that for with was are on as be by at an it this"
+_LANGUAGE_MARKERS = {
+    "es": frozenset(_SPANISH_MARKERS_TEXT.split()),
+    "en": frozenset(_ENGLISH_MARKERS_TEXT.split()),
+}
+_LANGUAGE_MIN = 3
+
+
+def _language_of(words: list[str]) -> str | None:
+    """`es` or `en` when the words hold enough of that language's function words, else `None`."""
+    seen = {w.casefold() for w in words}
+    scores = {lang: len(seen & marks) for lang, marks in _LANGUAGE_MARKERS.items()}
+    best = max(scores, key=lambda lang: scores[lang])
+    return best if scores[best] >= _LANGUAGE_MIN and scores[best] > min(scores.values()) else None
+
+
+def _absent_subject_terms(text: str, source_words: list[str], focus: str) -> list[str]:
+    """#752 (#733): the topic words of a focus with no name in it that the input never treats and
+    the summary states without denying them («Se evitaron problemas de seguridad»).
+
+    Only when the input holds none of the topic's words (a focus the text does not treat at all);
+    a focus the input does treat is the model's to rephrase, and is left alone.
+    """
+    terms = [w for w in dict.fromkeys(_WORD.findall(focus)) if len(w) >= _SUBJECT_WORD_MIN]
+    source_stems = {_fold(w)[:_STEM] for w in source_words}
+    if not terms or any(_fold(t)[:_STEM] in source_stems for t in terms):
+        return []
+    # An input in another language than the summary (an English pytest log under a Spanish
+    # summary) treats the topic in words the focus does not share: nothing to judge.
+    source_language = _language_of(source_words)
+    if source_language is not None and source_language != _language_of(_WORD.findall(text)):
+        return []
+    found: list[str] = []
+    for sentence in _SENTENCE_END.split(text):
+        if _NEGATION.search(sentence):
+            continue
+        stems = {_fold(w)[:_STEM] for w in _WORD.findall(sentence)}
+        found.extend(t for t in terms if _fold(t)[:_STEM] in stems and t not in found)
+    return found
+
+
+def _names_findings(
+    text: str, source: str, source_words: list[str], focus: str | None
+) -> dict[str, list[str]]:
+    source_folded = _fold(source)
+    source_set = {_fold(w) for w in source_words}
+    focus_names = _name_tokens(focus) if focus else []
+    focus_keys = {_fold(n) for n in focus_names}
+    names = [
+        token
+        for token in _name_tokens(text)
+        if _fold(token) not in focus_keys and not _held(token, source_folded, source_set)
+    ]
+    focus_only: list[str] = []
+    if focus and not focus_names:
+        focus_only = _absent_subject_terms(text, source_words, focus)
+    for term in focus_names:
+        if _held(term, source_folded, source_set):
+            continue
+        low = _fold(term)
+        if any(
+            low in _fold(sentence) and not _NEGATION.search(sentence)
+            for sentence in _SENTENCE_END.split(text)
+        ):
+            focus_only.append(term)
+    return {"names": names, "focus_only": focus_only}

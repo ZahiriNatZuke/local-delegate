@@ -22,17 +22,24 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import i18n
 
 FILE_NAME = "claude_desktop_config.json"
+#: Carpeta de datos de las apps en macOS, bajo el HOME (nombre de sistema, no texto para personas).
+MACOS_APP_SUPPORT = ("Library", "Application Support")
 ENTRY_KEY = "local-delegate"
 BRIDGE_SUBCOMMAND = "desktop-bridge"
 EXECUTABLE_NAME = "local-delegate"
 MAX_BACKUPS = 3
 BACKUP_SUFFIX = ".local-delegate.bak"
+#: La copia del fichero con la entrada ajena que se reemplazó (puede llevar su token). Nombre
+#: fijo: la rotación de `BACKUP_SUFFIX` la movería a `.bak.1`, `.bak.2`… y el aviso que se dio y
+#: el estado guardado apuntarían a un fichero que ya no se llama así.
+FOREIGN_BACKUP_SUFFIX = ".local-delegate.foreign.bak"
 
 # `Bearer <algo>` donde <algo> no es una referencia `${…}`: un token escrito tal cual.
 _LITERAL_BEARER = re.compile(r"Bearer\s+(?!\$\{)\S+", re.IGNORECASE)
@@ -65,10 +72,25 @@ class EntryReport:
     literal_token: bool
 
 
-def config_path(base_dir: Path | str | None = None) -> Path:
-    """`%APPDATA%\\Claude\\claude_desktop_config.json`, o bajo la carpeta `base_dir` que se pase."""
-    base = Path(base_dir) if base_dir is not None else Path(os.environ.get("APPDATA", ""))
-    return base / "Claude" / FILE_NAME
+def config_path(
+    base_dir: Path | str | None = None,
+    *,
+    platform: str | None = None,
+    home: Path | str | None = None,
+) -> Path:
+    """La ruta de `claude_desktop_config.json` según el sistema.
+
+    Windows: `%APPDATA%/Claude/…`. macOS: `~/Library/Application Support/Claude/…` (REQ-038).
+    `base_dir` es la carpeta que contiene `Claude/` (`%APPDATA%` o `Application Support`) y manda
+    sobre todo lo demás; `home` sustituye a `~` en macOS; `platform` es `sys.platform` por defecto.
+    En Linux Desktop no existe: se usa la misma forma que en Windows para no inventar otra ruta.
+    """
+    if base_dir is not None:
+        return Path(base_dir) / "Claude" / FILE_NAME
+    if (platform or sys.platform) == "darwin":
+        root = Path(home) if home is not None else Path.home()
+        return root.joinpath(*MACOS_APP_SUPPORT, "Claude", FILE_NAME)
+    return Path(os.environ.get("APPDATA", "")) / "Claude" / FILE_NAME
 
 
 def bridge_entry(executable: Path | str) -> dict:
@@ -115,8 +137,29 @@ def _backup_names(path: Path) -> list[Path]:
 
 
 def backups(path: Path) -> list[Path]:
-    """Las copias que existen, de la más reciente a la más vieja."""
-    return [name for name in _backup_names(path) if name.exists()]
+    """Las copias que existen: primero la de la entrada ajena reemplazada, luego las rotadas."""
+    names = [*_foreign_backups(path), *_backup_names(path)]
+    return [name for name in names if name.exists()]
+
+
+def _foreign_backups(path: Path) -> list[Path]:
+    """Las copias de entradas ajenas reemplazadas: la primera sin sufijo, las demás con `.1`, `.2`…"""
+    first = path.with_name(path.name + FOREIGN_BACKUP_SUFFIX)
+    extra = sorted(
+        (p for p in path.parent.glob(first.name + ".*") if p.name[len(first.name) + 1 :].isdigit()),
+        key=lambda p: int(p.name[len(first.name) + 1 :]),
+    )
+    return [first, *extra]
+
+
+def _free_foreign_backup(path: Path) -> Path:
+    """Un nombre de copia ajena que no existe: una segunda sustitución no pisa la primera (S-4)."""
+    first = path.with_name(path.name + FOREIGN_BACKUP_SUFFIX)
+    candidate, n = first, 0
+    while candidate.exists():
+        n += 1
+        candidate = first.with_name(f"{first.name}.{n}")
+    return candidate
 
 
 def _backup(path: Path) -> Path:
@@ -168,6 +211,9 @@ def write_entry(
         raise ForeignEntryError(i18n.t("bridge.config.foreign_entry", path=path, key=ENTRY_KEY))
 
     backup = _backup(path)
+    if foreign:
+        backup = _free_foreign_backup(path)
+        backup.write_bytes(path.read_bytes())
     servers = dict(servers)
     servers[ENTRY_KEY] = wanted
     data["mcpServers"] = servers
@@ -177,11 +223,12 @@ def write_entry(
 
 def remove_entry(path: Path) -> WriteResult:
     """Quita `mcpServers.local-delegate` (sea cual sea), con copia previa. No toca nada más."""
-    data = _load(path)
-    servers = (data or {}).get("mcpServers") or {}
+    data = _load(path) or {}
+    servers = data.get("mcpServers") or {}
     if ENTRY_KEY not in servers:
         return WriteResult(changed=False)
     backup = _backup(path)
+
     data["mcpServers"] = {key: value for key, value in servers.items() if key != ENTRY_KEY}
     _save(path, data)
     return WriteResult(changed=True, backup=backup)

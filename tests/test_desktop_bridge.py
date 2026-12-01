@@ -65,6 +65,14 @@ def real_daemon(monkeypatch, token: str):
         assert thread.is_alive(), "uvicorn murió al arrancar"
         assert time.monotonic() < deadline, "uvicorn no arrancó"
         time.sleep(0.05)
+    # Ready = answers a real request (`server.started` only says the socket is bound).
+    while True:
+        try:
+            httpx2.get(f"http://127.0.0.1:{port}/", timeout=2, trust_env=False)
+            break
+        except httpx2.HTTPError:
+            assert time.monotonic() < deadline, "the daemon app never answered a request"
+            time.sleep(0.05)
     try:
         yield f"http://127.0.0.1:{port}{daemon.MCP_PATH}"
     finally:
@@ -72,13 +80,22 @@ def real_daemon(monkeypatch, token: str):
         thread.join(15)
 
 
-async def _run_session(bridge: desktop_bridge.Bridge, messages, out: list) -> None:
+async def _run_session(
+    bridge: desktop_bridge.Bridge, messages, out: list, await_ids: frozenset = frozenset()
+) -> None:
+    """Runs `messages` through the bridge; with `await_ids`, stdin closes only once those answers
+    are in `out` (condition wait with a cap): closing it earlier makes the bridge cut what is still
+    in flight after its EOF grace, and under load that lost answers (the flaky 1/2/3)."""
+
     async def lines():
         for message in messages:
             if callable(message):
                 await message()
                 continue
             yield (json.dumps(message) + "\n").encode("utf-8")
+        with anyio.move_on_after(30):
+            while not await_ids <= {m.get("id") for m in out}:
+                await anyio.sleep(0.02)
 
     async def write(data: bytes) -> None:
         out.append(json.loads(data))
@@ -87,7 +104,7 @@ async def _run_session(bridge: desktop_bridge.Bridge, messages, out: list) -> No
 
 
 def run_session(
-    url: str, token: str, messages, logs: list | None = None
+    url: str, token: str, messages, logs: list | None = None, await_ids: frozenset = frozenset()
 ) -> tuple[list, desktop_bridge.Bridge]:
     out: list = []
     bridge = desktop_bridge.Bridge(
@@ -95,7 +112,7 @@ def run_session(
         token_provider=lambda: token,
         log=(logs.append if logs is not None else lambda _m: None),
     )
-    anyio.run(_run_session, bridge, messages, out)
+    anyio.run(_run_session, bridge, messages, out, await_ids)
     return out, bridge
 
 
@@ -105,7 +122,9 @@ def _by_id(out: list) -> dict:
 
 def test_bridge_against_real_daemon_app(monkeypatch):
     with real_daemon(monkeypatch, TOKEN) as url:
-        out, bridge = run_session(url, TOKEN, [INIT, INITIALIZED, LIST, PING])
+        out, bridge = run_session(
+            url, TOKEN, [INIT, INITIALIZED, LIST, PING], await_ids=frozenset({1, 2, 3})
+        )
 
     responses = _by_id(out)
     assert set(responses) == {1, 2, 3}
@@ -127,7 +146,9 @@ def test_two_instances_in_parallel(monkeypatch):
                 bridge = desktop_bridge.Bridge(
                     url, token_provider=lambda: TOKEN, log=lambda _m: None
                 )
-                await _run_session(bridge, [INIT, INITIALIZED, LIST, PING], out)
+                await _run_session(
+                    bridge, [INIT, INITIALIZED, LIST, PING], out, frozenset({1, 2, 3})
+                )
                 results[slot] = (out, bridge.session_id)
 
             async with anyio.create_task_group() as group:
@@ -312,7 +333,7 @@ def test_never_logs_token(monkeypatch, capsys, caplog):
 # `inflight.json` seguiría ahí ~8 s.
 
 TODAY_TOPOLOGY = Path(__file__).parent / "fixtures" / "topology" / "today.yaml"
-LONG_MODEL = "gemma4-26b-a4b"
+LONG_MODEL = config.MODEL_LONG
 BACKEND_DELAY_S = 0.4
 SUMMARIZE = {
     "jsonrpc": "2.0",
@@ -380,7 +401,8 @@ async def _until(condition: Callable[[], object], cap: float) -> None:
 def slow_backend(tmp_path, monkeypatch):
     """Topología de hoy en una copia, backend en loopback, plazas 2 y un resumen en ~20 trozos."""
     copy = tmp_path / "llamaswap.yaml"
-    copy.write_bytes(TODAY_TOPOLOGY.read_bytes())
+    # The fixture names the 26B in the group the long role clashes in; follow the role's model.
+    copy.write_bytes(TODAY_TOPOLOGY.read_bytes().replace(b"gemma4-26b-a4b", LONG_MODEL.encode()))
     monkeypatch.setenv("LLAMASWAP_CONFIG", str(copy))
     monkeypatch.setattr(config, "BASE_URL", "http://127.0.0.1:9292/v1")
     monkeypatch.setattr(server, "_chat_slots", threading.BoundedSemaphore(2))

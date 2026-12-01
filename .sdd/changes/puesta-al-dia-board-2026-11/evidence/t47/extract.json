@@ -1,0 +1,10 @@
+{
+ "ab": {
+  "error": false,
+  "output": "{\n  \"a\": {\n    \"x\": 1,\n    \"y\": 10\n  },\n  \"b\": [\n    [\n      \"f1\",\n      285\n    ],\n    [\n      \"f2\",\n      73\n    ]\n  ],\n  \"_local_delegate\": {\n    \"prefilter\": {\n      \"format\": \"json\",\n      \"applied\": true,\n      \"by\": \"program\",\n      \"paths\": [\n        \"/a\",\n        \"/b\"\n      ],\n      \"kept\": 2,\n      \"chars\": 96,\n      \"source_chars\": 75558,\n      \"exact\": [\n        \"a\",\n        \"b\"\n      ],\n      \"notice\": \"prefiltro JSON: el modelo recibió solo 2 subárboles cuyas claves coinciden con los campos (96 de 75558 caracteres)\"\n    },\n    \"read_server_side\": {\n      \"chars\": 75558,\n      \"approx_tokens\": 40190\n    }\n  }\n}"
+ },
+ "nc": {
+  "error": false,
+  "output": "{\n  \"number_of_comments\": 20,\n  \"has_tags\": true,\n  \"_local_delegate\": {\n    \"prefilter\": {\n      \"format\": \"json\",\n      \"applied\": true,\n      \"by\": \"program\",\n      \"paths\": [\n        \"/issue/has_tags\",\n        \"/issue/number_of_comments\"\n      ],\n      \"kept\": 2,\n      \"chars\": 489,\n      \"source_chars\": 75808,\n      \"notice\": \"prefiltro JSON: el modelo recibió solo 2 subárboles cuyas claves coinciden con los campos (489 de 75808 caracteres)\"\n    },\n    \"read_server_side\": {\n      \"chars\": 75808,\n      \"approx_tokens\": 40323\n    }\n  }\n}"
+ }
+}

@@ -2,7 +2,7 @@
 
 ## Summary
 
-Issue #714, dentro de la causa común de `.sdd/changes/text-tools-common-cause/research.md`
+Issue #714, dentro de la causa común de `.sdd/reference/text-tools-common-cause/research.md`
 (comprobaciones por palabras que se equivocan y cifras que el programa conoce pero se le piden al
 modelo). Dos cambios visibles:
 

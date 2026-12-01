@@ -38,6 +38,7 @@ import fnmatch
 import os
 import re
 import sys
+import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -279,6 +280,37 @@ class _Context:
     llamaswap_config: str
 
 
+# Resolved forms of the anchored bases, kept for a short time: resolving ~35 bases with
+# `os.path.realpath` on every call cost several ms. The lifetime is short so that a link created
+# after the first call still shows up. The key holds every input `_absolute_rules` reads.
+RULES_CACHE_SECONDS = 15.0
+_RULES_CACHE: dict[tuple, tuple[float, list]] = {}
+
+
+def clear_rules_cache() -> None:
+    """Drop the cached resolved bases (tests, and anything that must see the disk again)."""
+    _RULES_CACHE.clear()
+
+
+def _resolved_rules(ctx: _Context) -> list:
+    key = (
+        str(ctx.home),
+        str(ctx.appdata),
+        str(ctx.programdata),
+        tuple(str(p) for p in ctx.deny_paths),
+        ctx.llamaswap_config,
+    )
+    now = time.monotonic()
+    hit = _RULES_CACHE.get(key)
+    if hit is not None and 0 <= now - hit[0] < RULES_CACHE_SECONDS:
+        return hit[1]
+    rules = [(_forms(base), kind, rule) for base, kind, rule in _absolute_rules(ctx)]
+    if len(_RULES_CACHE) >= 16:
+        _RULES_CACHE.clear()
+    _RULES_CACHE[key] = (now, rules)
+    return rules
+
+
 def _absolute_rules(ctx: _Context) -> Iterable[tuple[Path, str, str]]:
     """(path, kind, rule) for every rule anchored to a location."""
     for rel in HOME_CREDENTIALS:
@@ -402,7 +434,7 @@ def check(
         ).strip(),
     )
     forms = _forms(raw)
-    rules = [(_forms(base), kind, rule) for base, kind, rule in _absolute_rules(ctx)]
+    rules = _resolved_rules(ctx)
     for parts in forms:
         for bases, kind, rule in rules:
             if mode in MODES[kind] and any(_is_under(parts, base) for base in bases):

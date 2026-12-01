@@ -1,4 +1,4 @@
-"""Smoke tests: el paquete importa, registra sus 11 tools y su config está desacoplada."""
+"""Smoke tests: el paquete importa, registra sus 12 tools y su config está desacoplada."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ EXPECTED_TOOLS = {
     "local_explain_code",
     "local_status",
     "local_describe_image",
+    "local_job",
 }
 
 
@@ -25,7 +26,7 @@ def test_eleven_tools_registered():
     tools = asyncio.run(server.mcp.list_tools())
     names = {t.name for t in tools}
     assert names == EXPECTED_TOOLS
-    assert len(tools) == 11
+    assert len(tools) == 12
 
 
 def test_the_skill_table_cannot_lie_about_the_tools():

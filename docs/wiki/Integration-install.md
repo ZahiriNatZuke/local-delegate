@@ -1,3 +1,5 @@
+**Español** · [English](Integration-install.en.md)
+
 # Instalación de la integración (`install` / `uninstall`)
 
 Instalar el MCP nunca fue solo registrar el servidor: las tools se usan de verdad cuando el
@@ -134,6 +136,7 @@ opencode mcp list      # debe decir: ✓ local-delegate connected
 | `--target claude \| codex \| opencode \| all` | histórico, equivale a `--clients`; `all` fuerza los tres aunque no estén instalados. No se combina con `--clients` |
 | `--no-hooks` / `--no-skill` / `--no-memory` / `--no-mcp` | excluye ese componente |
 | `--agents` | actualiza tus subagentes de `~/.claude/agents/` (opt-in, ver abajo) |
+| `--agent NOMBRE` | con `--agents`: elige el subagente `NOMBRE` (el fichero sin `.md`): si declara `tools:` sin las `local_*`, las recibe; si ya delega, se pone al día; repetible. Solo se tocan los elegidos |
 | `--enable-read-hook` | registra **y enciende** los dos hooks de lectura: `PreToolUse`/`Read` y `PreToolUse`/`Bash|PowerShell`. Van juntos porque son una regla sola sobre dos caminos —cerrar `Read` y dejar `cat informe.md` abierto solo muda la conducta de sitio—. Registra además el mismo hook para las tools de lectura de otros MCP (`mcp__*__read_*`, `mcp__*__get_file_contents`), que solo dejan el evento (`camino: mcp`) y nunca bloquean. Antes solo registraba: el script exigía además `LD_HOOK_READ_ENABLED=1` y la bandera no encendía nada. El **bloqueo** viene aparte y apagado (`LD_HOOK_READ_BLOCK`, ver Configuration) |
 | `--mcp-mode stdio\|http` | proceso por sesión (`uvx`) o daemon compartido en `/mcp`. **Si tu backend exige API key, `http` suele ser la única opción que funciona**: el proceso `stdio` lo lanza el cliente y hereda *su* entorno, no el del lanzador del daemon, que es quien tiene el secreto. Lo avisa el check «credencial del backend» |
 | `--base-url URL` | fija `LOCAL_DELEGATE_BASE_URL` en la entrada MCP (backend remoto) |
@@ -156,8 +159,8 @@ los deja desactualizados: hay que añadirla a su `tools:` y refrescar el catálo
 prosa. `--agents` lo hace por ti.
 
 ```bash
-local-delegate install --agents --dry-run   # enseña qué agentes cambiarían
-local-delegate install --agents             # aplica
+local-delegate install --agents --dry-run                # enseña qué agentes cambiarían
+local-delegate install --agents --agent revisor          # aplica a revisor.md
 ```
 
 Es **opt-in a propósito**, y es el único componente que se pide en vez de excluirse: los
@@ -165,13 +168,34 @@ subagentes los escribiste tú, no son andamiaje nuestro.
 
 Cuatro reglas gobiernan lo que toca:
 
-1. **Solo los agentes que ya declaran nuestras tools** (los que tienen
-   `mcp__local-delegate__local_delegate` en su `tools:`). Un subagente ajeno ni se abre.
+1. **Solo se tocan los agentes que eliges.** Los que ya declaran nuestras tools (los que tienen
+   `mcp__local-delegate__local_delegate` en su `tools:`) y están atrasados salen en la lista
+   marcados «ya delega», y se ponen al día solo si los eliges; un subagente ajeno recibe las tools
+   solo si lo eliges (ver «Añadir las tools a otros subagentes»). A un agente se le añaden solo
+   las `local_*` que le faltan, así que `uninstall` no le quita una que ya tenía.
 2. **El catálogo se deriva de la tabla de la skill**, así que dice siempre las tools que hay de
    verdad. Un test del propio paquete falla si esa tabla y el servidor MCP se separan.
 3. **Fuera de los marcadores `<!-- local-delegate:catalog:begin/end -->` no se toca nada**, y si
    no se reconoce dónde va el bloque, no se inserta: no se adivina.
 4. **Cada fichero modificado deja su `.bak`** la primera vez que se toca, y no se pisa después.
+
+### Añadir las tools a otros subagentes
+
+La evidencia de una máquina real fue 78 de 84 subagentes con `tools:` explícito y ninguno con las
+`local_*`: un subagente con `tools:` no hereda las tools del MCP, así que no puede delegar. Con
+`--agents`, `install` lista esos agentes y deja elegir cuáles reciben las tools:
+
+```bash
+local-delegate install --agents --dry-run              # lista los candidatos, no escribe
+local-delegate install --agents --agent revisor        # añade las local_* a revisor.md
+```
+
+En una terminal, sin `--agent`, pregunta con una lista numerada (números separados por coma,
+«todos» o Enter para ninguno). Sin terminal y sin `--agent` solo lista y no toca nada. Un agente sin
+`tools:` hereda todas las tools y no es candidato; uno con `tools:` escrito como lista YAML de
+varias líneas tampoco, porque no se reescribe lo que no se entiende. Si `~/.claude/agents/` está
+dentro de un repositorio git, `install` avisa antes de empezar a escribir, también con `--agent`:
+el cambio quedará como modificación sin confirmar. `uninstall` devuelve esos agentes a como estaban.
 
 `update` hace una parte de esto sin `--agents`: si un subagente **ya** trae los marcadores de
 catálogo y su bloque no es el del paquete (por ejemplo, el de la 0.34.0, que nombraba la skill
@@ -317,6 +341,10 @@ El completado se engancha al comando `local-delegate` (o `local-delegate-mcp`) q
 PATH, es decir, al que deja `uv tool install local-delegate-mcp`. Con `uvx local-delegate-mcp …` el
 comando que tecleas es `uvx`, así que no hay nada que completar.
 
+Para decidir entre un backend local, una API de pago o una GPU alquilada, y qué sale de la máquina
+en cada caso, lee [Local, API o GPU alquilada](Cloud-or-local.md). Los comandos `install --provider`
+y `--backend-kind` que aparecen allí son los de esta página.
+
 ## Caso Mac → PC (backend remoto)
 
 En la Mac, con el MCP local y la inferencia en la PC:
@@ -341,7 +369,7 @@ legítimos (el CLI fuera del PATH si se instaló con `uvx`, o un cliente que no 
 
 Reinicia el cliente. Verifica con:
 
-- `local-delegate doctor` → comprueba de una vez las treinta y siete piezas (ver abajo), incluidos el
+- `local-delegate doctor` → comprueba de una vez las cuarenta y tres piezas (ver abajo), incluidos el
   daemon y el backend, que el reporte de `install` no mira a propósito.
 - `local_status` → backend, catálogo y si el cómputo es local o remoto.
 - Un prompt tipo "resume este archivo en cinco viñetas" → debe aparecer la sugerencia del hook.
@@ -657,15 +685,19 @@ local-delegate doctor --home /tmp/x  # diagnostica contra un HOME simulado (solo
 | Entorno | CLI local-delegate | que el comando exista en el PATH — con `uvx` **no queda instalado** |
 | Entorno | versión publicada | la instalada vs la última en PyPI, para que una instalación vieja no pase el diagnóstico en silencio |
 | Entorno | clientes | si existen `~/.claude`, `~/.codex` y `~/.config/opencode` |
-| Entorno | clientes MCP observados | con qué clientes se ha **hablado** de verdad: versión, revisión de protocolo negociada y si declaran `elicitation` (o sea, si las tools pueden preguntarles en vez de fallar). Sale de `clients.jsonl`, en `LOG_DIR`, y es **informativo**: nunca sube el exit code |
-| Entorno | nombres obsoletos | nombres del registro de obsoletos que siguen puestos: variables en la shell o en el `env` de `~/.claude/settings.json`, ficheros interruptor viejos en `~/.claude` y lo que la telemetría de los hooks dice que leyeron. El aviso dice el nombre por el que cambiarlo: sin él, quien lo tuviera puesto seguiría creyendo que configura algo. Es un aviso, no un fallo. Lo que solo ve el daemon lo dice `local_status`. Desde la 0.41.0 el registro está vacío: los siete nombres retirados en la 0.38.0 dejaron de avisarse (ver [Configuración](Configuration.md#nombres-retirados-en-la-0380)), así que hoy da siempre `OK` |
+| Entorno | avisos de configuración | si el panel escucha fuera de loopback (`LOCAL_DELEGATE_WEB_HOST`) sin token del panel, y si alguna variable numérica de `config` está mal escrita (`LOCAL_DELEGATE_TIMEOUT=30s`) y cayó en silencio al valor por defecto. Solo lee la configuración; da aviso con el nombre de la variable y el valor que se usa (nunca el valor escrito si el nombre lleva `KEY`, `TOKEN` o `PASSWORD`). `local_status` muestra los mismos avisos |
+| Entorno | clientes MCP observados | con qué clientes se ha **hablado** de verdad: versión, revisión de protocolo negociada y si declaran `elicitation` (o sea, si las tools pueden preguntarles en vez de fallar). Sale de `clients.jsonl`, en `LOG_DIR`, y es **informativo**: nunca sube el exit code. Las versiones de un mismo cliente salen en una sola entrada con cuántas versiones anteriores hubo (también las que `mcp-remote` escribe en el nombre, `… (via mcp-remote 0.8.2)`), y los clientes de prueba conocidos (`attribution.TEST_CLIENTS`: `mcp`, `probe`, `t`, `mcp-remote-fallback-test`, `local-delegate-cli`) van aparte, en una línea propia |
+| Entorno | nombres obsoletos | nombres del registro de obsoletos que siguen puestos: variables en la shell o en el `env` de `~/.claude/settings.json` y de `settings.local.json`, el `env` de nuestro MCP en `~/.claude.json` (usuario y proyectos), ficheros interruptor viejos en `~/.claude` y lo que la telemetría de los hooks dice que leyeron. El aviso dice el nombre por el que cambiarlo: sin él, quien lo tuviera puesto seguiría creyendo que configura algo. Es un aviso, no un fallo. Lo que solo ve el daemon lo dice `local_status`. Desde la 0.41.0 el registro está vacío: los siete nombres retirados en la 0.38.0 dejaron de avisarse (ver [Configuración](Configuration.md#nombres-retirados-en-la-0380)), así que hoy da siempre `OK` |
 | Entorno | settings.json de Claude Code | dos avisos sobre `~/.claude/settings.json`, que solo aparecen si hay algo que avisar. `warn` si el fichero **no es UTF-8 válido** aunque su contenido sea un JSON correcto, con la ruta y el byte que falla: los demás checks lo leen sustituyendo los caracteres que no entienden y no lo notarían (un UTF-8 con BOM sí es válido). Y `warn` si queda la **copia que deja la migración de nombres retirados** (`settings.json.retired-names.bak` o sus variantes con fecha, `….retired-names.<AAAAMMDDhhmmss>.bak`): da su ruta, avisa de que puede contener claves del `env` y sugiere borrarla cuando compruebes que la migración quedó bien; nunca muestra su contenido, y el aviso desaparece al borrarla. Sin `~/.claude`, `unknown` como los demás checks de Claude Code |
 | Entorno | cadenas de respaldo | que cada `LOCAL_DELEGATE_FALLBACK_<ROL>` nombre solo roles (`mechanical`, `long`, `code`), el paso `loaded` o modelos del catálogo de texto —lo que no, se ignora al delegar y un rol se queda sin el respaldo que creías—; `warn` también si una variable usa `residente` o `resident`, que siguen valiendo como sinónimos obsoletos de `loaded`. Con todo bien, dice «sin residente» o «residente: X» según la config de llama-swap tenga algún modelo con TTL efectivo 0 |
 | Entorno | coste y relleno | si la cifra de coste es de fiar y si se está perdiendo histórico. Lee `cost-aggregates.json` (o `coste-agregados.json` de una versión anterior, si aún no hay nuevo), el log de uso y los `attribution-AAAAMM.json` de `LOG_DIR` (o los `atribucion-AAAAMM.json` de una versión anterior, si de ese mes aún no hay nuevo), y `cleanupPeriodDays` de `~/.claude/settings.json`; **nunca** los transcripts. `warn` si hay delegaciones pendientes de relleno con más de `cleanupPeriodDays` − 10 días (30 si no está puesto: avisa a los 20), aunque `local-delegate recompute-cost` no se haya lanzado nunca, porque Claude Code borra los transcripts a ese plazo y con ellos el relleno; `warn` también si el último cotejo de la tabla de precios contra lo que cobra Claude Code falló, nombrando los modelos sin precio; `ok` si cuadró; `unknown` sin cotejo (máquina sin transcripts o comando nunca lanzado). Nunca `missing` |
+| Entorno | interruptor general de la delegación | si la delegación está apagada a propósito con `local-delegate off`. Solo lee `delegation-off.json` en la carpeta de datos por defecto, que no sigue a `LOCAL_DELEGATE_LOG_DIR` para que la CLI, el daemon, los hooks y el mod miren el mismo fichero; apagada da aviso con la hora y la pista `local-delegate on`. Con el fichero presente no delega nadie: ni los hooks, ni el mod, ni el servidor, en ningún cliente. Avisa también de una copia vieja en la carpeta del log, que ya no cuenta y que `local-delegate on` borra |
 | Entorno | ventanas de prueba | si `LOG_DIR/test-windows.json` (las ventanas que marca `local-delegate test-window`) se puede leer y si alguna ventana se quedó abierta. `warn` si el fichero es ilegible (con el motivo: entonces no se aparta ninguna prueba por ventana), si hay entradas ignoradas (cuántas) o si una ventana lleva abierta más de 12 h, con la orden `local-delegate test-window stop <id>` para cerrarla; `ok` sin ventanas o con todas cerradas. Nunca `missing`: una ventana mal puesta no rompe el MCP, solo aparta filas del panel |
+| Entorno | restos con nombres antiguos | ficheros de la carpeta de datos con nombre antiguo que ya tienen su fichero nuevo y nadie lee (`atribucion-AAAAMM.json`, `coste-agregados.json`, `enfriamiento.json` y su `.lock`, `enfriamiento-eventos.jsonl`), con su tamaño. `[WARN]`; `local-delegate doctor --archive-legacy` los mueve a `legacy-archive/<fecha>/` dentro de esa carpeta y **no borra nada**. Sin el fichero nuevo no avisa: la migración aún lee el viejo |
 | Andamiaje | hooks copiados | con la entrega por **plugin**, que esa carpeta esté vacía o no exista (un script ahí ya no lo ejecuta nadie: `[WARN]`, lo retira `update`). Con **settings**, los scripts en `~/.claude/hooks/local-delegate/`, y que sean **los del paquete instalado**, byte a byte. Actualizar el paquete no toca esa carpeta: con scripts de otra versión da `warn` y `update` los repone. Antes solo miraba los nombres, y unos hooks viejos pasaban por buenos |
 | Andamiaje | hooks huérfanos | scripts nuestros sueltos en `~/.claude/hooks/` que dejó una instalación anterior; `install` los retira |
 | Entorno | vía de entrega en Claude Code | cómo recibe Claude Code los hooks: `plugin` o `settings`, según `install-state.json` (en la carpeta de datos, junto a `language.json`). Sin ese fichero es una instalación anterior a la 0.40 y sale `[ -- ]`: `update` la pone al día. Dentro de WSL siempre es `settings` |
+| Entorno | sello de instalación | la versión y la fecha con que se selló `install-state.json` contra la versión instalada. Si no coinciden, `[WARN]` y `local-delegate update` (o `install`) lo vuelve a sellar; los dos lo sellan al terminar aunque no cambie nada. Sin ese fichero, `[ -- ]` |
 | Andamiaje | hooks registrados | entradas **nuestras** en `~/.claude/settings.json` (las ajenas no se cuentan). Con la entrega por **plugin** lo correcto es que **no** haya ninguna: los hooks vienen del plugin, y una nuestra en settings correría dos veces (`[WARN]`, lo arregla `update`) |
 | Andamiaje | intérprete de los hooks del plugin | solo con el plugin: que la opción `ld_bin` del plugin (`pluginConfigs` de `~/.claude/settings.json`) exista (`[FALT]` si no) y sea el intérprete del entorno de `uv tool` de **esta** versión (`[WARN]` si apunta a otro). Un `ld_bin` que no existe deja los hooks sin actuar y sin avisar, porque nunca bloquean |
 | Andamiaje | hooks duplicados | hooks nuestros en `~/.claude/settings.json` **y** el plugin habilitado a la vez (`enabledPlugins`): cada evento corre dos veces. Pasa si se baja a la 0.39 sin `uninstall` antes. `[WARN]`; `update` retira los de settings |
@@ -677,12 +709,14 @@ local-delegate doctor --home /tmp/x  # diagnostica contra un HOME simulado (solo
 | Andamiaje | MCP en Codex | la sección `[mcp_servers.local-delegate]` de `~/.codex/config.toml`, **también con sangría**: otros programas reescriben ese fichero a su manera (el plugin de JetBrains lo indenta entero y se come los comentarios). Con el marcador de apertura es nuestra y `[ OK ]`, aunque falte el de cierre; sin marcadores, `warn` y no se pisa |
 | Andamiaje | plugin de local-delegate en Codex | si el plugin de **Claude Code** se importó a mano en Codex (`codex plugin marketplace add` + `codex plugin add`): lee la caché `~/.codex/plugins/cache/<marketplace>/local-delegate/<versión>/hooks/hooks.json` y `[plugins."local-delegate@<marketplace>"]` de `~/.codex/config.toml`, sin lanzar `codex`. Codex 0.169.0 solo admite `description` y `hooks` arriba del todo: el `modules` del mod de Claude Code hace que **rechace el fichero entero** con un simple aviso al arrancar, aunque el proceso termine bien. Habilitado así, `warn` con `codex plugin remove local-delegate@<marketplace>` (quita el plugin y su caché y deja intacta la entrada MCP). Sin `modules` también es `warn`: Codex lo carga pero tira los `args` y no expande `${user_config.ld_bin}`. Deshabilitado (o solo en la caché, sin tabla en `config.toml`) o sin plugin, `[ OK ]`; sin `~/.codex`, `[ -- ]`. Una tabla sin `enabled` cuenta como habilitada, como en Codex. Con el formato de Codex, `[ OK ]`, pero eso no prueba que cargue ni que sus hooks estén aprobados: se mira en Codex con `/hooks`. `install` nunca pone este plugin en Codex: a Codex le da la entrada MCP y `AGENTS.md` (issue #668) |
 | Andamiaje | hooks de local-delegate en Codex | nuestros cuatro grupos en `~/.codex/hooks.json` (issues #669 y #670), sin lanzar `codex`. Dice por separado tres cosas: **configurados** (están en el fichero), **aprobados** (cuántos tienen `trusted_hash` bajo su clave en `[hooks.state]` de `~/.codex/config.toml`; eso no prueba que la aprobación siga valiendo, lo decide Codex al cargarlos) y **vistos despachar** (la hora del último despacho de cada uno, de `codex-hooks-seen.json` en el directorio de datos). Sin hooks nuestros, `[ OK ]` (son opcionales); si alguno falta, no es el de esta versión o su intérprete ya no existe, `warn` con `local-delegate update`, y tras reparar hay que aprobarlo otra vez en `/hooks`. Si Codex rechazaría el fichero entero (una clave que no conoce, o una marca BOM al principio), `warn`. Avisa también si `config.toml` tiene grupos de hooks en `[hooks]` (Codex dice al arrancar que carga los dos); `[hooks.state]` solo no cuenta. Sin `~/.codex`, `[ -- ]` |
+| Andamiaje | CLI de local-delegate en el sandbox de Codex | informativa, solo lee (issue #751): en Windows, la CLI `local-delegate` **no corre desde la herramienta de shell** del sandbox de Codex (`error: uv trampoline failed to canonicalize script path`, medido con `codex sandbox` en la 0.172.0): el sandbox no lee el entorno de `uv tool` en `%APPDATA%/uv` y la shell tampoco recibe el token del daemon, así que ni un lanzador fuera de `uv` serviría. Siempre `[ OK ]`, con la salida: usa las tools MCP `local_*`, que corren fuera del sandbox. Ampliar la lectura del sandbox no se recomienda. Sin `~/.codex`, `[ -- ]` |
 | Andamiaje | MCP en opencode | la clave `mcp.local-delegate` de `~/.config/opencode/opencode.json` **o** `opencode.jsonc` — opencode lee los dos y los fusiona |
 | Andamiaje | autocompletado del shell | el de `install --shell-completion`, si está: lee el manifiesto `installed.json` y compara cada fichero con el que genera la versión instalada **en el idioma del manifiesto** (así el veredicto no cambia con el idioma de la sesión), y mira que cada perfil listado siga teniendo el bloque que lo carga. No lanza ningún shell. Sin nada instalado, `[ OK ]` «no instalado (opcional)»; fichero de otra versión o distinto, `warn` con `local-delegate update`; fichero ausente, bloque borrado o ficheros sin manifiesto, `warn` con `local-delegate install --shell-completion`; manifiesto, fichero o perfil ilegible, `unknown` |
 | Servicios | daemon | `http://127.0.0.1:9393/api/daemon` (versión y pid), y si sirve una versión **distinta de la instalada** |
 | Servicios | backend | `BASE_URL/models` |
 | Servicios | modelo de cada rol | que el id de modelo de cada rol (`mechanical`, `long`, `code`, `vision`) esté en la lista de `BASE_URL/models`, sea llama-swap o un backend en la nube; un alias cuenta si `/models` lo lista (llama-swap solo los lista con `includeAliasesInList`) y un id de Ollama sin etiqueta cuenta si sale como `<id>:latest`. Los ids de los roles son los del daemon (los manda en `/api/backend`), porque las variables pueden estar solo en su lanzador; con un daemon anterior se usan los de la consola y el detalle lo dice. Si falta el de un rol de texto, `[WARN]` con el id y la variable `LOCAL_DELEGATE_MODEL_*` que lo cambia; si solo falta el de visión, `[OK]` con la nota (solo lo usa `local_describe_image`). Sin respuesta del backend o con un daemon que no manda la lista, `unknown`. Usa el mismo sondeo que `backend` (desde la 0.52.0) |
 | Servicios | credencial del backend | si el proceso MCP que arranca **tu cliente** podrá autenticarse. Pregunta al backend **sin** credencial: si lo rechaza y alguna entrada MCP está en modo `stdio`, ese proceso no la tendrá y sus tools `local_*` responderán `401` — aunque el daemon vea el backend perfectamente |
+| Servicios | clave del backend en el Llavero | solo en macOS: si la clave del backend está también en el servicio `local-delegate-api-key` del Llavero, que no lee nadie. `[WARN]` si sus valores no coinciden con los del servicio que lee el daemon (`local-delegate-remote@<origen>`, o el viejo `local-delegate-remote` atado a ese host) o si solo está ahí; compara sin enseñar los valores. Las entradas normales del esquema por host (la de otro host, la apartada `local-delegate-remote-unbound`) no avisan |
 | Servicios | token del puerto del daemon | la **otra** puerta del mismo camino: si el puerto del daemon exige token, si las entradas MCP en modo `http` lo llevan. Pregunta al puerto y compara con lo que llevan las entradas de los tres clientes; sin cabecera, `warn` nombrando al cliente. Existe porque `install` sin `--web-token-env` deja la entrada sin `Authorization` y el cliente en `401` sin que nada lo dijera |
 | Servicios | versión de Claude Code | `claude --version` contra la mínima del plugin (2.1.292); por debajo, `[WARN]` e `install` sigue por settings. Es la versión del **CLI**: la pestaña Code de Claude Desktop y la extensión de VS Code no se pueden medir desde aquí, y piden **2.1.286** y **2.1.299** respectivamente (límite documentado; lo de VS Code no se verificó en vivo). Dentro de WSL no aplica |
 | Servicios | plugin de Claude Code | solo con el plugin: `claude plugin list --json` lo lista **instalado** (`[FALT]` si no), **habilitado**, con la **versión del paquete** y con la opción `language` en el idioma vigente (`[WARN]` si no). Dentro de WSL no se espera |
@@ -705,7 +739,7 @@ Cuatro estados, y la diferencia entre los dos últimos importa:
 como «falta», un arreglo automático posterior sobrescribiría configuración que no es nuestra. El
 exit code es **0** sin avisos y **1** con al menos uno.
 
-De las treinta y siete comprobaciones, **«versión publicada» es la única que consulta PyPI**, con un timeout
+De las cuarenta y tres comprobaciones, **«versión publicada» es la única que consulta PyPI**, con un timeout
 de dos segundos y degradando a `[ -- ]` si no hay red. Y lo hace **solo en `doctor`**: ni el
 reporte de `install` ni el diagnóstico interno de `update` salen a internet por ella —el primero
 porque instalar unos hooks no es motivo para hacerlo, y el segundo porque ya pregunta la versión

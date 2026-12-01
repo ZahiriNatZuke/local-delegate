@@ -210,8 +210,8 @@ def test_read_hook_is_opt_in(tmp_path):
     settings = json.loads((tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8"))
     matchers = {g.get("matcher") for g in settings["hooks"].get("PreToolUse", [])}
     # Sin opt-in solo queda el de atribución (coste-api-y-cuota, REQ-002), que no avisa ni
-    # bloquea: ninguno de los de lectura.
-    assert matchers == {"mcp__local-delegate__.*"}
+    # bloquea: ninguno de los de lectura. Mas el empujon al subagente sobre `Agent` (T76).
+    assert matchers == {"mcp__local-delegate__.*", "Agent"}
 
     _install(tmp_path, enable_read_hook=True)
     settings = json.loads((tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8"))
@@ -224,6 +224,7 @@ def test_read_hook_is_opt_in(tmp_path):
         "Bash|PowerShell",
         inst._MCP_READ_HOOK[2],
         "mcp__local-delegate__.*",
+        "Agent",
     }
 
 
@@ -394,10 +395,11 @@ def test_install_is_idempotent_and_keeps_foreign_config(tmp_path):
     assert settings["permissions"] == {"allow": ["Skill"]}
     assert settings["hooks"]["Stop"][0]["hooks"][0]["command"] == "~/mio.sh"
     assert len(settings["hooks"]["UserPromptSubmit"]) == 1  # no se duplica al reinstalar
-    # Por defecto el único `PreToolUse` es el de atribución, y una sola vez aunque se reinstale:
-    # el de Read es opt-in y el de lint se retiró.
+    # Por defecto los `PreToolUse` son el de atribución y el empujon a `Agent` (T76), una sola vez
+    # aunque se reinstale: el de Read es opt-in y el de lint se retiró.
     assert [g.get("matcher") for g in settings["hooks"]["PreToolUse"]] == [
-        "mcp__local-delegate__.*"
+        "mcp__local-delegate__.*",
+        "Agent",
     ]
     text = memory.read_text(encoding="utf-8")
     assert text.count(inst.MD_BEGIN) == 1

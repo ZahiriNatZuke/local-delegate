@@ -1,6 +1,6 @@
 [project]
 name = "local-delegate-mcp"
-version = "0.56.0"
+version = "0.57.0"
 description = "Delegate mechanical text tasks to a local OpenAI-compatible LLM endpoint to conserve Claude subscription quota."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -102,10 +102,16 @@ path = "hatch_build.py"
 
 [tool.hatch.build.targets.sdist]
 exclude = [
+    "/.claude",
     "/.codex",
     "/.sdd",
     "/.venv",
     "/dist",
+    # Imágenes del README y material de lanzamiento: documentación del repositorio, no del paquete.
+    "/docs/assets",
+    "/docs/launch",
+    # Lo regenera el hook de la rueda desde `_build_mod.py`; que lo ignorado en un worktree no se cuele.
+    "/src/local_delegate/resources/claude-plugin/local-delegate/register.js",
     # `scripts/` es el taller del repositorio (release, bump de versión, canarios, handshake de
     # instalación): nada de ahí lo ejecuta quien instala el paquete, y publicarlo solo amplía la
     # superficie que un auditor de cadena de suministro tiene que mirar. Quien desarrolla clona el
@@ -209,3 +215,10 @@ markers = [
     "perf: mide el coste con tests/perf.py (crecimiento entre dos tamaños); job `perf` de ci.yml",
     "real_io: espera a procesos, sockets o relojes reales con un tope; paso propio en serie",
 ]
+
+# Type check (T70): not a dependency. Run once with `uvx basedpyright@1.40.2 src/`
+# and by .github/workflows/typecheck.yml (informational only, never blocks).
+[tool.basedpyright]
+include = ["src"]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"

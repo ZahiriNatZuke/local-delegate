@@ -21,8 +21,6 @@ from local_delegate import config, i18n, install, shell_profiles
 #: Idioma con el que corre la suite (REQ-043): los asserts en español valen en cualquier máquina.
 #: Los tests de inglés y los de detección lo sobrescriben con su `monkeypatch`.
 SUITE_LANGUAGE = "es"
-#: El modelo de `code` con el que corre la suite (code-role-inkling): el defecto anterior.
-SUITE_CODE_MODEL = "qwen36-35b-a3b"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -46,11 +44,6 @@ def env_without_package_variables():
         # La única que se fija en vez de quitarse: sin ella, el idioma saldría del sistema de quien
         # corre la suite (REQ-043).
         mp.setenv("LOCAL_DELEGATE_LANG", SUITE_LANGUAGE)
-        # code-role-inkling: the suite keeps the previous `code` model, which ~80 tests of chains,
-        # fallback, affinity, turn and per-role parameters name as the role's model. The new
-        # default (`inkling2-mini`, with its own values) has its tests in
-        # `tests/test_code_role_inkling.py`, which take this variable off.
-        mp.setenv("LOCAL_DELEGATE_MODEL_CODE", SUITE_CODE_MODEL)
         importlib.reload(config)
         yield
     importlib.reload(config)  # deja el proceso como estaba para lo que venga después
@@ -67,6 +60,12 @@ def isolate_runtime_logs(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LOG_DIR", tmp_path)
     monkeypatch.setattr(config, "USAGE_LOG", tmp_path / "usage.jsonl")
     monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(tmp_path))
+    # T92, H1: the general delegation switch lives in the DEFAULT data folder, which ignores
+    # `LOCAL_DELEGATE_LOG_DIR`; without these, a hook would read the real user's switch (and a
+    # suite run with delegation off would fail). macOS takes it from HOME, which the switch tests
+    # simulate themselves.
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "default-data"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "default-data"))
     # Concurrency PC+Mac, lot 4: the suite's backend (`http://test-backend/v1`) is remote, and no
     # daemon serves its turn. Off by default, so a test's event is what it was before the remote
     # turn client; the tests of the client set `TURN_URL` themselves.
@@ -126,6 +125,34 @@ def turn_and_topology_zeroed():
     clear()
 
 
+#: The clients' CLIs: missing on a runner they stay missing, so `install` takes its "no CLI" path.
+_CLIENT_COMMANDS = frozenset({"claude", "codex", "opencode"})
+
+
+@pytest.fixture(autouse=True)
+def system_programs_always_resolve(request, monkeypatch):
+    """A system program missing on this runner (`typeperf`, `nvidia-smi`, `claude` on Linux CI)
+    resolves to an absolute path that does not exist (T51).
+
+    Tests fake `subprocess` and only need the absolute path; a real launch still fails with
+    `FileNotFoundError`, and the conftest guard on the real `claude` still sees its name.
+    `tests/test_no_bare_executables.py` checks the real resolution and is left alone.
+    """
+    if request.node.module.__name__.endswith("test_no_bare_executables"):
+        return
+    from local_delegate import autostart
+
+    real = autostart.system_exe
+
+    def _resolve(name: str) -> str | None:
+        found = real(name)
+        if found is None and name not in _CLIENT_COMMANDS and not os.path.dirname(name):
+            return str(Path(os.sep, "nonexistent-ld-test-bin", name).resolve())
+        return found
+
+    monkeypatch.setattr(autostart, "system_exe", _resolve)
+
+
 @pytest.fixture(autouse=True)
 def real_keychain_unreachable(monkeypatch):
     """Ningún test lee el Llavero real de macOS (SDD claude-plugin-and-mods, macos-keychain).
@@ -144,6 +171,72 @@ def real_keychain_unreachable(monkeypatch):
     keychain._CACHE.clear()
     yield
     keychain._CACHE.clear()
+
+
+class MemoryCredentialStore:
+    """El almacén de credenciales de la suite (REQ-030): un dict, vacío en cada test."""
+
+    name = "memory"
+
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+
+    def read(self, service: str) -> str | None:
+        return self.values.get(service)
+
+    def write(self, service: str, value: str) -> None:
+        self.values[service] = value
+
+    def delete(self, service: str) -> bool:
+        return self.values.pop(service, None) is not None
+
+
+class _EmptyUserEnvironment:
+    """Un `winreg` sin variables de usuario: ningún test lee ni borra el `HKCU\\Environment` real."""
+
+    HKEY_CURRENT_USER = "HKCU"
+    KEY_SET_VALUE = 0x0002
+    REG_SZ = 1
+    REG_EXPAND_SZ = 2
+
+    @staticmethod
+    def OpenKey(*_args, **_kwargs):
+        raise FileNotFoundError("no such key")
+
+    @staticmethod
+    def ExpandEnvironmentStrings(value):
+        return value
+
+
+@pytest.fixture(autouse=True)
+def real_credential_store_unreachable(monkeypatch):
+    """Ningún test lee ni escribe el almacén real ni el registro real (REQ-030).
+
+    En Windows `keychain.read` llega al Administrador de credenciales y `install --web-token-env`
+    escribe en él: sin esto, la suite leería el token de esta máquina y guardaría uno generado.
+    Cada test tiene su almacén en memoria (`credential_store_memory`) y un registro vacío; los
+    tests del registro ponen su propio `winreg` encima.
+    """
+    from local_delegate import credential_store, token_source
+
+    store = MemoryCredentialStore()
+    monkeypatch.setattr(credential_store, "_override", store)
+    monkeypatch.setattr(token_source, "_winreg", lambda: _EmptyUserEnvironment)
+    yield store
+
+
+@pytest.fixture
+def credential_store_memory(real_credential_store_unreachable, monkeypatch):
+    """El almacén en memoria de este test, para sembrarlo o mirar lo que se escribió.
+
+    También en macOS: allí `keychain` leería el Llavero por `security`, que esta suite hace
+    inalcanzable, y el almacén sembrado no se vería nunca.
+    """
+    from local_delegate import keychain, token_source
+
+    monkeypatch.setattr(keychain, "is_macos", lambda: False)
+    monkeypatch.setattr(token_source, "is_macos", lambda: False)
+    return real_credential_store_unreachable
 
 
 # --- T11: la consulta del CLI al daemon nunca llega al daemon real -----------------------------
@@ -330,6 +423,18 @@ def new_page(browser_locale):
         return browser.new_page(**kwargs)
 
     return make
+
+
+@pytest.fixture
+def code_model_without_values(monkeypatch):
+    """The `code` role on a model that brings no values of its own (code-role-inkling).
+
+    The tests of the parameters mechanism (file, variable, `show`, `doctor`, `status`) count the
+    values of the role exactly. Inkling 2 Mini brings its own (`backend_params.MODEL_DEFAULTS`), so
+    they run the role on the previous default, which brings none; the model's own values have
+    their tests in `tests/test_code_role_inkling.py`.
+    """
+    monkeypatch.setattr(config, "MODEL_CODE", config.MODEL_CODE_PREVIOUS)
 
 
 @pytest.fixture

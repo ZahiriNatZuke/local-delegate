@@ -1,0 +1,1 @@
+La suite de pruebas se ejecutó por completo y todas las pruebas de todos los módulos pasaron sin ningún fallo ni error ni omisión. Se listan a continuación los módulos con sus recuentos y después el total y el tiempo empleado por la ejecución completa de la suite en esta máquina.

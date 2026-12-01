@@ -41,6 +41,7 @@ from importlib import (
 from pathlib import Path
 
 from . import (
+    autostart,
     checks_plugin,
     claude_plugin,
     completion,
@@ -94,7 +95,9 @@ def mechanism_label(mechanism: str) -> str:
 def _default_runner(argv: list[str]) -> subprocess.CompletedProcess:
     """Ejecuta y captura. Nunca lanza: un binario ausente es un returncode, no una excepción."""
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=30)
+        return subprocess.run(
+            autostart.resolve_argv(argv), capture_output=True, text=True, timeout=30
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         return subprocess.CompletedProcess(argv, returncode=127, stdout="", stderr=str(exc))
 
@@ -119,10 +122,13 @@ class Options:
     version: str | None = None
     restart_backend: bool = False
     no_restart: bool = False
-    runner: Runner | None = None
-    daemon_status: Callable[[str, int], dict | None] | None = None
-    sleep: Callable[[float], None] | None = None
-    clock: Callable[[], float] | None = None
+    # `runner`, `sleep` and `clock` are always filled in `__post_init__`, so they are typed as set.
+    runner: Runner = None  # pyright: ignore[reportAssignmentType]
+    daemon_status: Callable[[str, int], dict | None] = None  # pyright: ignore[reportAssignmentType]
+
+    sleep: Callable[[float], None] = None  # pyright: ignore[reportAssignmentType]
+    clock: Callable[[], float] = None  # pyright: ignore[reportAssignmentType]
+
     spawn: Callable[[list[str]], None] | None = None
     # Lo mismo que en `install.Options`: dónde va `language.json` y la regla del idioma (REQ-047).
     data_dir: Path | None = None
@@ -268,7 +274,7 @@ def install_options(opts: Options) -> install.Options:
         home=opts.home,
         components=set(),
         targets=set(),
-        python_exe=install.default_python(),
+        python_exe=install.installed_python(opts.home) or install.default_python(),
         data_dir=opts.data_dir,
         language_probe=opts.language_probe,
     )
@@ -403,7 +409,7 @@ def repair_install_options(
         "home": opts.home,
         "components": set(components),
         "targets": set(targets),
-        "python_exe": install.default_python(),
+        "python_exe": install.installed_python(opts.home) or install.default_python(),
         # Con un HOME simulado hay que escribir el fichero a mano: el camino por CLI (`claude mcp
         # add-json --scope user`) escribe SIEMPRE en el `~/.claude.json` del usuario real,
         # ignorando `home`. Se descubrió ejecutando `update --home <tmp>` dos veces: la segunda
@@ -646,6 +652,8 @@ def plan_desktop_bridge(opts: Options) -> list[install.Action]:
     if install_state.piece(state, "desktop_entry") is None:
         return []
     install_opts = repair_install_options(opts, components=(), targets=())
+    if install.desktop_unstable_reason(install_opts):
+        return []
     path = install.desktop_config_path(install_opts)
     try:
         data = desktop_config._load(path)
@@ -1025,7 +1033,9 @@ def _spawn_detached(opts: Options, argv: list[str]) -> None:
         )
     else:
         kwargs["start_new_session"] = True
-    subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+    subprocess.Popen(
+        autostart.resolve_argv(argv), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs
+    )
 
 
 def _serve_argv() -> list[str]:
@@ -1197,8 +1207,6 @@ def restart_backend(opts: Options, out=print) -> int:
             out(t("install.update.kill_failed", pid=pid, reason=exc))
             return 1
         opts.sleep(2.0)
-
-    from . import autostart
 
     if autostart.ensure_backend(wait=15.0):
         out(t("install.update.backend_up"))

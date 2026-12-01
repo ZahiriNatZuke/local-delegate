@@ -1,0 +1,52 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index fa75a597..18e74de2 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
+ 
+ ## [Unreleased]
+ 
++## [0.3.0] - 2026-07-09
++
+ ### Added
+ - Nueva tool `local_describe_image(path, question=None, max_words=200)` (F6): describe una
+   imagen o responde una pregunta sobre ella con un modelo local de visión. La imagen se lee
+diff --git a/docs/plans/plan-v0.2-mejoras.md b/docs/plans/plan-v0.2-mejoras.md
+index 6c2a4717..f7d6e406 100644
+--- a/docs/plans/plan-v0.2-mejoras.md
++++ b/docs/plans/plan-v0.2-mejoras.md
+@@ -232,7 +232,8 @@ Ya cubierta por F2.1/F4.4 (`local_status` con VRAM vía nvidia-smi + `/api/backe
+ - [x] F3 Awareness (docstrings, feedback, CLAUDE.md, skill, permisos, hooks, agentes) — hooks: recipe+scripts listos, instalación en settings.json pendiente (ver Discrepancias)
+ - [x] F4 Log por rango + rotación + inflight
+ - [x] F5 Seguridad + lock + release 0.2.0
+-- [ ] (aparte) F6 Visión
++- [x] (aparte) F6 Visión — Qwen3-VL-8B Q4_K_M + mmproj Q8_0, tool `local_describe_image`,
++  0.3.0. Ver detalle en `plan-f6-vision.md`.
+ - [ ] (aparte) F7 Groups llama-swap en el paquete (check/init + guardrails VRAM)
+ 
+ ## Discrepancias encontradas durante la ejecución
+diff --git a/pyproject.toml b/pyproject.toml
+index 23cc12b5..27bb9656 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,6 +1,6 @@
+ [project]
+ name = "local-delegate-mcp"
+-version = "0.2.1"
++version = "0.3.0"
+ description = "Delegate mechanical text tasks to a local OpenAI-compatible LLM endpoint to conserve Claude subscription quota."
+ readme = "README.md"
+ requires-python = ">=3.11"
+diff --git a/uv.lock b/uv.lock
+index 25a07089..255c9a2b 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -377,7 +377,7 @@ wheels = [
+ 
+ [[package]]
+ name = "local-delegate-mcp"
+-version = "0.2.1"
++version = "0.3.0"
+ source = { editable = "." }
+ dependencies = [
+     { name = "fastapi" },

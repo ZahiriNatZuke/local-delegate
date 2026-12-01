@@ -21,9 +21,11 @@ nada remoto.
 import argparse
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 from pathlib import Path
@@ -121,6 +123,80 @@ def _stale_generated(version: str, root: Path = ROOT) -> list[str]:
     return stale
 
 
+# Lo que nunca debe viajar en el sdist adjunto a la GitHub Release: ficheros ignorados por git o
+# que no son del paquete (`.claude/`, el `register.js` que genera la rueda, `docs/launch/` y
+# `docs/assets/`). `pyproject.toml` ya los excluye; esto es el cinturón por si un build en un
+# worktree o con ficheros ignorados los vuelve a meter.
+SDIST_FORBIDDEN = (
+    ".claude/",
+    "docs/launch/",
+    "docs/assets/",
+    "claude-plugin/local-delegate/register.js",
+)
+
+
+def _forbidden_in_sdist(sdist: Path) -> list[str]:
+    """Miembros del sdist que caen en `SDIST_FORBIDDEN`."""
+    with tarfile.open(sdist, "r:gz") as tar:
+        names = tar.getnames()
+    found = []
+    for name in names:
+        rest = name.split("/", 1)[-1]  # sin el directorio raíz `paquete-versión/`
+        if any(rest.startswith(f) or rest.endswith(f) for f in SDIST_FORBIDDEN):
+            found.append(name)
+    return sorted(found)
+
+
+def _ignored_in_package(root: Path = ROOT) -> list[str]:
+    """Ficheros ignorados por git dentro de `src/` que irían al paquete (S-1, T88).
+
+    Los `.pyc` y `register.js` (que genera el hook de la rueda) son ignorados esperados.
+    """
+    result = _run(
+        ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--", "src/"],
+        cwd=root,
+    )
+    if result.returncode != 0:
+        _failure(f"`git ls-files` falló:\n{result.stderr}")
+    expected = ("__pycache__/", ".pyc", "/register.js")
+    return sorted(
+        line
+        for line in result.stdout.splitlines()
+        if line.strip() and not any(e in line or line.endswith(e) for e in expected)
+    )
+
+
+def _bilingual_docs_failures(root: Path = ROOT) -> list[str]:
+    """Run the strict bilingual-docs check (README and wiki in Spanish and English, REQ-039)."""
+    spec = importlib.util.spec_from_file_location(
+        "check_bilingual_docs", root / "scripts" / "check_bilingual_docs.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.check(root)
+
+
+def _release_gate_failures(root: Path = ROOT) -> str | None:
+    """Corre la puerta de `profiles.json` (hashes reales y URLs verificadas); texto del fallo o None."""
+    env = {**os.environ, "LOCAL_DELEGATE_RELEASE_GATE": "1"}
+    result = _run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/test_setup_local.py::test_release_gate_no_pending_hashes_in_profiles",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=root,
+        env=env,
+    )
+    if result.returncode == 0:
+        return None
+    return (result.stdout + result.stderr).strip()[-1500:] or "la puerta no dio salida"
+
+
 def _checks(version: str) -> None:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         _failure(f"la versión '{version}' no tiene forma X.Y.Z")
@@ -141,6 +217,21 @@ def _checks(version: str) -> None:
             + "\n       ".join(stale)
             + "\n       Ejecuta antes, en el PR de release:  uv run python scripts/bump_version.py "
             f"{version}  (regenera huellas y capturas)"
+        )
+
+    doc_failures = _bilingual_docs_failures()
+    if doc_failures:
+        _failure(
+            "la documentación no está completa en español e inglés:\n       "
+            + "\n       ".join(doc_failures)
+            + "\n       Compruébalo con:  uv run python scripts/check_bilingual_docs.py"
+        )
+
+    gate = _release_gate_failures()
+    if gate is not None:
+        _failure(
+            "la puerta de `resources/setup/profiles.json` falla (hashes PENDING o URLs sin "
+            f"verificar):\n{gate}"
         )
 
     branch = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
@@ -187,6 +278,13 @@ def main() -> int:
         print("  3. el tag dispara publish.yml -> PyPI -> registro MCP")
         return 0
 
+    ignored = _ignored_in_package()
+    if ignored:
+        _failure(
+            "hay ficheros ignorados por git dentro de src/ que acabarían en el paquete; "
+            f"quítalos antes de construir: {', '.join(ignored[:10])}"
+        )
+
     print("\nConstruyendo wheel y sdist...")
     build = _run(["uv", "build"], cwd=ROOT)
     if build.returncode != 0:
@@ -196,6 +294,14 @@ def main() -> int:
     if not artifacts:
         _failure(f"`uv build` no dejó artefactos de {version} en dist/")
     print(f"Artefactos: {', '.join(Path(a).name for a in artifacts)}")
+
+    for sdist in (Path(a) for a in artifacts if a.endswith(".tar.gz")):
+        extra = _forbidden_in_sdist(sdist)
+        if extra:
+            _failure(
+                f"el sdist {sdist.name} lleva ficheros que no son del paquete "
+                f"(¿build con ficheros ignorados por git?): {', '.join(extra[:5])}"
+            )
 
     # Fichero temporal porque `gh` no lee las notas de stdin.
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:

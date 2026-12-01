@@ -1,0 +1,1 @@
+En este video presento el servidor local. Primero muestro la instalación en Windows y después la carga del modelo. Medimos la latencia de la primera respuesta y el consumo de memoria. Al final explico cómo se configura el puerto y la clave de acceso. No hablo de otros productos.

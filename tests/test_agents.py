@@ -83,7 +83,7 @@ def _install(home: Path, **kw) -> int:
 # --- El catálogo sale de la skill, no de una constante -------------------------
 def test_the_catalog_comes_from_the_skill_table():
     catalog = agents.tool_catalog(SKILL_MD)
-    assert len(catalog) == 11
+    assert len(catalog) == 12
     names = [n for n, _ in catalog]
     assert "local_describe_image" in names, "la tool que la receta vieja se dejaba fuera"
     assert all(what.strip() for _n, what in catalog), "toda tool necesita su descripción"
@@ -91,7 +91,7 @@ def test_the_catalog_comes_from_the_skill_table():
 
 def test_the_block_states_how_many_tools_there_really_are():
     block = agents.catalog_block(agents.tool_catalog(SKILL_MD))
-    assert "11 tools" in block
+    assert "12 tools" in block
     assert block.startswith(agents.CATALOG_BEGIN)
     assert block.rstrip().endswith(agents.CATALOG_END)
 
@@ -135,7 +135,7 @@ def test_an_agent_that_delegates_is_updated(tmp_path):
 
     text = (d / "delegador.md").read_text(encoding="utf-8")
     assert "mcp__local-delegate__local_describe_image" in text, "faltaba y debía añadirse"
-    assert agents.CATALOG_BEGIN in text and "11 tools" in text
+    assert agents.CATALOG_BEGIN in text and "12 tools" in text
     assert "Texto que no se toca." in text
     assert (d / "delegador.md.bak").is_file(), "toda escritura deja copia"
 
@@ -204,11 +204,11 @@ def test_the_block_is_replaced_and_not_duplicated(tmp_path):
     _install(tmp_path)
     first = (d / "delegador.md").read_text(encoding="utf-8")
     # Se ensucia el contenido del bloque para forzar un segundo reemplazo.
-    (d / "delegador.md").write_text(first.replace("11 tools", "3 tools"), encoding="utf-8")
+    (d / "delegador.md").write_text(first.replace("12 tools", "3 tools"), encoding="utf-8")
     _install(tmp_path)
     text = (d / "delegador.md").read_text(encoding="utf-8")
     assert text.count(agents.CATALOG_BEGIN) == 1
-    assert "11 tools" in text
+    assert "12 tools" in text
 
 
 # --- D12: `update` regenera el bloque de catálogo ya marcado ------------------------------------
@@ -237,3 +237,185 @@ def test_refresh_leaves_unmarked_and_current_blocks_alone():
     assert agents.refresh_catalog_block(crlf, block, (block,)) is None
     orphan = f"{agents.CATALOG_BEGIN}\nsin cierre\n"
     assert agents.refresh_catalog_block(orphan, block, (block,)) is None
+
+
+# --- REQ-025: elegir agentes con `tools:` explícito que aún no traen las `local_*` -----------
+def test_candidates_are_only_the_explicit_tools_agents_without_ours(tmp_path):
+    no_tools_text = "---\nname: sintools\n---\n\n# Hereda todas las tools\n"
+    d = _agents_dir(tmp_path, foreign=FOREIGN, delegador=DELEGATOR, no_tools=no_tools_text)
+    assert [p.stem for p in agents.candidates(d)] == ["foreign"]
+    assert agents.candidates(tmp_path / "missing-agent") == []
+
+
+def test_a_tools_line_in_the_body_does_not_make_a_candidate():
+    text = "---\nname: x\n---\n\ntools: Read, Write\n"
+    assert not agents.is_candidate(text)
+
+
+def test_without_a_pick_a_candidate_stays_byte_for_byte_identical(tmp_path):
+    d = _agents_dir(tmp_path, foreign=FOREIGN)
+    before = snapshot(d)
+    assert _install(tmp_path) == 0
+    assert snapshot(d) == before
+
+
+def test_a_picked_agent_gets_the_tools_and_the_others_do_not_change(tmp_path):
+    other = FOREIGN.replace("foreign", "second")
+    d = _agents_dir(tmp_path, foreign=FOREIGN, second=other)
+    untouched = (d / "second.md").read_bytes()
+    assert _install(tmp_path, agent_names=frozenset({"foreign.md"})) == 0
+
+    text = (d / "foreign.md").read_text(encoding="utf-8")
+    assert "tools: Read, Write, Bash, mcp__local-delegate__local_" in text
+    assert "mcp__local-delegate__local_describe_image" in text
+    assert (d / "foreign.md.bak").read_text(encoding="utf-8") == FOREIGN
+    assert (d / "second.md").read_bytes() == untouched
+    assert not (d / "second.md.bak").exists()
+
+
+def test_a_picked_agent_in_crlf_keeps_its_line_endings(tmp_path):
+    d = _agents_dir(tmp_path)
+    (d / "foreign.md").write_bytes(FOREIGN.replace("\n", "\r\n").encode("utf-8"))
+    assert _install(tmp_path, agent_names=frozenset({"foreign.md"})) == 0
+    data = (d / "foreign.md").read_bytes()
+    assert b"\n" not in data.replace(b"\r\n", b""), "ningún LF suelto"
+    assert b"Bash, mcp__local-delegate__local_" in data
+
+
+def test_a_name_that_is_not_a_candidate_is_ignored(tmp_path):
+    """T92, H3: with a choice made, an agent that already delegates and was not picked is not
+    touched either (before T92 it was rewritten anyway, and this test asserted it)."""
+    d = _agents_dir(tmp_path, delegador=DELEGATOR)
+    before = (d / "delegador.md").read_text(encoding="utf-8")
+    plan = inst.plan_install(_opts(tmp_path, agent_names=frozenset({"missing-agent.md"})))
+    assert [a for a in plan if a.kind == "agents"] == []
+    assert not (d / "missing-agent.md").exists()
+    assert (d / "delegador.md").read_text(encoding="utf-8") == before
+
+
+def test_a_delegator_left_out_of_the_pick_is_not_rewritten_and_a_picked_one_is(tmp_path):
+    """T92, H3: `install --agents` touches only what was picked, delegators included. The control
+    is the same run picking it: then it is brought up to date."""
+    d = _agents_dir(tmp_path, delegador=DELEGATOR, foreign=FOREIGN)
+    before = (d / "delegador.md").read_bytes()
+    assert _install(tmp_path, agent_names=frozenset({"foreign.md"})) == 0
+    assert (d / "delegador.md").read_bytes() == before
+    assert not (d / "delegador.md.bak").exists()
+    assert _install(tmp_path, agent_names=frozenset({"delegador.md"})) == 0
+    assert "mcp__local-delegate__local_describe_image" in (d / "delegador.md").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_an_empty_choice_touches_nothing(tmp_path):
+    """T92, H3: with nobody picked, not even the agents that already delegate change."""
+    d = _agents_dir(tmp_path, delegador=DELEGATOR, foreign=FOREIGN)
+    before = snapshot(d)
+    assert _install(tmp_path, agent_names=frozenset()) == 0
+    assert snapshot(d) == before
+
+
+def test_the_candidates_list_each_delegator_that_would_change(tmp_path):
+    """T92, H3: with the skill, a delegator that would change is a candidate (so it can be
+    picked); an up-to-date one is not."""
+    d = _agents_dir(tmp_path, foreign=FOREIGN, delegador=DELEGATOR)
+    assert [p.stem for p in agents.candidates(d, SKILL_MD)] == ["delegador", "foreign"]
+    _install(tmp_path, agent_names=frozenset({"delegador.md"}))
+    assert [p.stem for p in agents.candidates(d, SKILL_MD)] == ["foreign"]
+
+
+def test_only_the_missing_tools_are_added_and_uninstall_keeps_the_ones_already_there(tmp_path):
+    """T92, H11: a picked agent that already named one `local_*` keeps it after `uninstall`."""
+    own = FOREIGN.replace(
+        "tools: Read, Write, Bash", "tools: Read, Write, Bash, mcp__local-delegate__local_summarize"
+    )
+    d = _agents_dir(tmp_path, foreign=own)
+    assert _install(tmp_path, agent_names=frozenset({"foreign.md"})) == 0
+    text = (d / "foreign.md").read_text(encoding="utf-8")
+    assert text.count("mcp__local-delegate__local_summarize") == 1, "not added twice"
+    assert "mcp__local-delegate__local_describe_image" in text
+    inst.apply(inst.plan_uninstall(_opts(tmp_path)), dry_run=False, out=lambda *_a: None)
+    after = (d / "foreign.md").read_text(encoding="utf-8")
+    assert "tools: Read, Write, Bash, mcp__local-delegate__local_summarize\n" in after
+    assert "local_describe_image" not in after
+
+
+def test_uninstall_undoes_a_picked_agent(tmp_path):
+    d = _agents_dir(tmp_path, foreign=FOREIGN)
+    assert _install(tmp_path, agent_names=frozenset({"foreign.md"})) == 0
+    actions = inst.plan_uninstall(_opts(tmp_path))
+    inst.apply(actions, dry_run=False, out=lambda *_a: None)
+    text = (d / "foreign.md").read_text(encoding="utf-8")
+    assert "mcp__local-delegate__" not in text
+    assert "tools: Read, Write, Bash" in text
+
+
+def test_the_plan_warns_when_the_agents_live_in_a_git_repository(tmp_path):
+    d = _agents_dir(tmp_path, foreign=FOREIGN)
+    (tmp_path / ".git").mkdir()
+    assert agents.is_versioned(d / "foreign.md")
+    action = next(
+        a
+        for a in inst.plan_install(_opts(tmp_path, agent_names=frozenset({"foreign.md"})))
+        if a.kind == "agents"
+    )
+    assert "foreign.md" in action.detail and ".git" not in action.detail
+    assert "repositorio git" in action.detail
+
+
+def test_cli_install_agents_with_a_simulated_home_touches_only_the_picked(tmp_path, capsys):
+    """`install --agents --agent X` real, con HOME simulado: el resto de ~/.claude no cambia."""
+    from local_delegate import cli
+
+    home = tmp_path / "home"
+    d = _agents_dir(home, foreign=FOREIGN, second=FOREIGN.replace("foreign", "second"))
+    (home / ".claude.json").write_text('{"mcpServers": {}}', encoding="utf-8")
+    claude_json = (home / ".claude.json").read_bytes()
+    second = (d / "second.md").read_bytes()
+
+    code = cli.run(
+        ["install", "--home", str(home), "--agents", "--agent", "foreign", "--target", "claude",
+         "--no-hooks", "--no-skill", "--no-memory", "--no-mcp", "--no-client-cli"]
+    )  # fmt: skip
+    assert code == 0, capsys.readouterr()
+    assert "local_summarize" in (d / "foreign.md").read_text(encoding="utf-8")
+    assert (d / "second.md").read_bytes() == second
+    assert (home / ".claude.json").read_bytes() == claude_json
+
+
+def test_cli_without_terminal_lists_the_candidates_and_writes_nothing(tmp_path, capsys):
+    """T92, H3: the delegator that would change is listed (marked) and, unpicked, not touched."""
+    from local_delegate import cli
+
+    home = tmp_path / "home"
+    d = _agents_dir(home, foreign=FOREIGN, delegador=DELEGATOR)
+    before = snapshot(d)
+    code = cli.run(
+        ["install", "--home", str(home), "--agents", "--target", "claude", "--no-hooks",
+         "--no-skill", "--no-memory", "--no-mcp", "--no-client-cli"]
+    )  # fmt: skip
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "foreign" in out
+    assert "delegador (ya delega" in out
+    assert snapshot(d) == before
+
+
+def test_cli_with_agent_warns_about_a_versioned_file_before_writing(tmp_path, capsys):
+    """T92, H10: `--agent NAME` also warns that the file lives in a git repository."""
+    from local_delegate import cli
+
+    home = tmp_path / "home"
+    _agents_dir(home, foreign=FOREIGN, second=FOREIGN.replace("foreign", "second"))
+    (home / ".git").mkdir()
+    code = cli.run(
+        ["install", "--home", str(home), "--agents", "--agent", "foreign", "--target", "claude",
+         "--no-hooks", "--no-skill", "--no-memory", "--no-mcp", "--no-client-cli"]
+    )  # fmt: skip
+    out = capsys.readouterr().out
+    assert code == 0
+    warning = out.index("repositorio git")
+    assert "foreign.md" in out[: warning + 40]
+    # Before T92 the warning only went inside the action's own line, as it was being written.
+    assert warning < out.index("[agents]"), "warned before the plan starts writing"
+    assert "second.md" not in out, "only the picked file is named"

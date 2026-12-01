@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from pathlib import Path
 
 import read_classifier
 from hook_common import (
@@ -36,6 +37,7 @@ from hook_common import (
     context_of,
     cooled_model,
     deny,
+    emit,
     hook_text,
     local_tools_absent,
     mod_decision_fields,
@@ -54,6 +56,81 @@ from suggest_delegate_read import (
     is_enabled,
     step_aside_for_read_mod,
 )
+
+# --- Sugerencia para tests y lint (T22, REQ-023) ----------------------------------------------
+#
+# Solo comandos conocidos y solo una línea. Como el hook corre ANTES del comando, no sabe cuánto
+# sacará: lo que se decide aquí es si Claude Code ya guardaría en fichero una salida grande. Su
+# umbral es `bashOutputMaxChars` (por defecto 30000); con 8000 o menos ya la guarda y avisar sería
+# repetir. Un comando que redirige a fichero o pasa por `tee` ya hizo lo que se sugiere.
+#
+# T92, H8: la variable `BASH_MAX_OUTPUT_LENGTH` sigue vigente (doc de Claude Code, «Environment
+# variables», consultada el 2026-11-30): fija el mismo umbral, pero Claude Code la ignora si algún
+# fichero de settings pone `bashOutputMaxChars`. El hook hereda el entorno de Claude Code, así que
+# la lee de su propio entorno con esa misma precedencia.
+
+#: La variable de entorno de Claude Code con el mismo umbral; pierde ante `bashOutputMaxChars`.
+CLAUDE_OUTPUT_LENGTH_VARIABLE = "BASH_MAX_OUTPUT_LENGTH"
+
+#: Si Claude Code guarda la salida a partir de este umbral (o menos), la sugerencia sobra.
+CLAUDE_STORES_OUTPUT_AT = 8000
+DEFAULT_OUTPUT_MAX_CHARS = 30000
+
+# El reconocimiento del comando vive en `read_classifier`: el hook no trocea comandos por su cuenta.
+DUMP_HINT_TOOLS = read_classifier.DUMP_HINT_TOOLS
+DUMP_HINT_PAIRS = read_classifier.DUMP_HINT_PAIRS
+known_test_or_lint = read_classifier.known_test_or_lint
+already_to_a_file = read_classifier.already_to_a_file
+
+
+def _settings_files(cwd: str) -> list[Path]:
+    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    files = [Path(base) / "settings.json"]
+    if cwd:
+        folder = Path(cwd) / ".claude"
+        files += [folder / "settings.json", folder / "settings.local.json"]
+    return files
+
+
+def _from_environment() -> int | None:
+    """`BASH_MAX_OUTPUT_LENGTH` como entero positivo, o `None` si no está o no es un número."""
+    raw = os.environ.get(CLAUDE_OUTPUT_LENGTH_VARIABLE, "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def output_max_chars(cwd: str) -> int:
+    """`bashOutputMaxChars` vigente (el último fichero que lo fija gana); si ninguno lo fija,
+    `BASH_MAX_OUTPUT_LENGTH`; si tampoco, el de Claude Code."""
+    override = os.environ.get("LD_HOOK_BASH_OUTPUT_MAX_CHARS")
+    if override:
+        try:
+            return int(override)
+        except ValueError:
+            pass
+    value = _from_environment() or DEFAULT_OUTPUT_MAX_CHARS
+    for path in _settings_files(cwd):
+        try:
+            if path.stat().st_size > 1024 * 1024:
+                continue
+            found = json.loads(path.read_text(encoding="utf-8")).get("bashOutputMaxChars")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(found, int) and not isinstance(found, bool):
+            value = found
+    return value
+
+
+def dump_hint(command: str, cwd: str) -> str | None:
+    """La sugerencia de una línea para este comando, o None si no corresponde."""
+    if not known_test_or_lint(command) or already_to_a_file(command):
+        return None
+    if output_max_chars(cwd) <= CLAUDE_STORES_OUTPUT_AT:
+        return None
+    return hook_text("shell.dump_hint")
 
 
 def main() -> None:
@@ -87,6 +164,12 @@ def main() -> None:
 
     path = read_classifier.simple_whole_dump(found)
     if path is None:
+        hint = None
+        if not backend_down() and not local_tools_absent(payload):
+            hint = dump_hint(command, str(payload.get("cwd") or ""))
+        if hint:
+            emit("PreToolUse", hint, reason="dump_hint", **common)
+            return
         # Se cuenta igual: sin el denominador no se sabe cuánta lectura se va por aquí, y esa era
         # justo la pregunta que la cuarta medición no pudo responder.
         record("PreToolUse", suggested=False, reason="not_a_dump", **common)

@@ -1,0 +1,72 @@
+{
+ "role": "mechanical",
+ "control": "gemma3-4b",
+ "outcome": "se queda gemma3-4b",
+ "candidates": [
+  {
+   "role": "mechanical",
+   "candidate": "gemma4-e4b-mech",
+   "control": "gemma3-4b",
+   "wins": false,
+   "edge": {
+    "a_quality": false,
+    "b_blind": false,
+    "c_light": false
+   },
+   "latency_ratio": 1.121,
+   "blind": null,
+   "stats": {
+    "label": "gemma4-e4b-mech",
+    "calls": 15,
+    "errors": 0,
+    "ceiling_calls": 0,
+    "ceiling_failed": 0,
+    "auto_calls": 15,
+    "qa": 0.9667,
+    "forbidden": 0,
+    "english": 0,
+    "median_latency_ms": 324
+   },
+   "resources": {
+    "vram_peak_gb": 3.74,
+    "host_ram_peak_gb": 1.46
+   },
+   "reasons": [
+    "Q2: qa 0.9667 frente a 1.0 o más términos prohibidos (0 frente a 0)",
+    "Ventaja: ni +0,05 de qa, ni ventaja a ciegas, ni claramente más ligero (empate: se queda el control)"
+   ]
+  },
+  {
+   "role": "mechanical",
+   "candidate": "ministral3-8b-mech",
+   "control": "gemma3-4b",
+   "wins": false,
+   "edge": {
+    "a_quality": false,
+    "b_blind": false,
+    "c_light": false
+   },
+   "latency_ratio": 1.332,
+   "blind": null,
+   "stats": {
+    "label": "ministral3-8b-mech",
+    "calls": 15,
+    "errors": 0,
+    "ceiling_calls": 0,
+    "ceiling_failed": 0,
+    "auto_calls": 15,
+    "qa": 1.0,
+    "forbidden": 0,
+    "english": 0,
+    "median_latency_ms": 385
+   },
+   "resources": {
+    "vram_peak_gb": 6.24,
+    "host_ram_peak_gb": 1.21
+   },
+   "reasons": [
+    "Ventaja: ni +0,05 de qa, ni ventaja a ciegas, ni claramente más ligero (empate: se queda el control)"
+   ]
+  }
+ ]
+}

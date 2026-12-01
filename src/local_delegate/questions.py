@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 import anyio
 from pydantic import BaseModel, ConfigDict, Field
@@ -108,7 +108,7 @@ def ask(message: str, model: type[ModelT]) -> ModelT | None:
         # falso, y de paso queda explícito por qué la respuesta puede faltar.
         response = None
         with anyio.move_on_after(config.ASK_TIMEOUT) as scope:
-            response = await ctx.session.elicit_form(message, schema)
+            response = await cast(Any, ctx).session.elicit_form(message, schema)
         return None if scope.cancelled_caught else response
 
     try:

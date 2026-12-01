@@ -189,6 +189,7 @@ def test_api_backend_unavailable(monkeypatch):
         "available": False,
         "running": [],
         "running_ok": False,  # /running ni se pide con /models caído (REQ-013)
+        "backend_kind": "llama-swap",  # REQ-032: un host sin punto es un llama-swap
         "models": [],
         "models_stale": True,
         # Each role's model with the daemon's config, for `doctor` (`service.role_models`).
@@ -310,6 +311,7 @@ def test_api_status_backend_down(monkeypatch):
         "detail": "fallo de red con test-backend (ConnectError)",
         "origin": "remote",
         "host": "test-backend",
+        "kind": "llama-swap",  # REQ-032
     }
     assert data["catalog"]  # el catálogo local no depende del backend
 
@@ -421,6 +423,8 @@ def test_api_backend_stats_states_the_code_on_a_404(monkeypatch):
 def test_api_backend_stats_states_the_cause_on_a_name_that_does_not_resolve(monkeypatch):
     """Red real: un nombre `.invalid` no resuelve nunca (RFC 6761). Sin código HTTP."""
     monkeypatch.setattr(config, "BASE_URL", "http://missing.invalid:9292/v1")
+    # Un llama-swap en un nombre público se declara (REQ-032); si no, es una API de pago y no se sondea.
+    monkeypatch.setattr(config, "BACKEND_KIND_OVERRIDE", "llama-swap")
 
     j = TestClient(metrics.app).get("/api/backend/stats").json()
 
@@ -1250,6 +1254,8 @@ def test_acct_parity_between_python_and_the_dashboard_js(tmp_path):
             tokens_in=0,
             tokens_out=0,
         ),
+        # REQ-098: a call that joined an identical one in flight: no backend call, no saving.
+        _ev(path="C:/src/joined.md", coalesced=True, tokens_in=0, tokens_out=0),
     ]
     # Como en producción: las filas pasan antes por la fusión de Python (REQ-006, REQ-037). Sin
     # relleno en `tmp_path`, las que no traen `caller_model` toman el respaldo declarado.
@@ -1285,6 +1291,10 @@ def test_acct_parity_between_python_and_the_dashboard_js(tmp_path):
         c.get("program_only") and py["backend_calls"] == 0 and not py["failed"]
         for c, py in zip(cases, from_py, strict=True)
     ), "falta la fila resuelta por programa"
+    assert any(
+        c.get("coalesced") and py["backend_calls"] == 0 and py["saved"] == 0 and not py["failed"]
+        for c, py in zip(cases, from_py, strict=True)
+    ), "falta la fila unida (REQ-098)"
     # Guarda de REQ-037: un evento de cada origen de celda, de cada familia, y una imagen con
     # devuelto que da 0 en las dos copias.
     origins = {c["density"]["text"][1] for c in cases if c["density"]["text"]}
@@ -2048,7 +2058,7 @@ def test_api_status_roles_and_tool_summaries_come_from_the_catalog():
     assert [c["label"] for c in es["catalog"]] == ["mecánico", "largo", "código", "visión"]
     assert [c["label"] for c in en["catalog"]] == ["mechanical", "long", "code", "vision"]
     names = [t.name for t in server.mcp._tool_manager.list_tools()]
-    assert len(names) == 11 and [t["name"] for t in en["tools"]] == names
+    assert len(names) == 12 and [t["name"] for t in en["tools"]] == names
     for lang, data in (("es", es), ("en", en)):
         for tool in data["tools"]:
             assert tool["summary"] == i18n.t_lang(lang, "panel.tool." + tool["name"]), tool

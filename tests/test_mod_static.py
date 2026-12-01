@@ -132,7 +132,8 @@ def test_mod_never_logs_token():
     uses = [line.strip() for line in common.splitlines() if re.search(r"\bsecret\b", line)]
     assert uses == [
         "const secret = await token($)",
-        "if (secret) {",
+        # REQ-017: the header is added only once the daemon proved it holds the token.
+        "if (secret && (await daemonProven($, secret))) {",
         "headers.Authorization = `Bearer ${secret}`",
     ], uses
     calls = [
@@ -146,6 +147,20 @@ def test_mod_never_logs_token():
     # The heartbeat's fields are listed, and none of them is the token.
     beat = common[common.index("const beat = {") : common.index("await $.fs.write(path")]
     assert "token" not in beat.lower() and "secret" not in beat.lower()
+
+
+def test_pinned_tools_default_is_the_four_until_the_control_measurement():
+    """REQ-026: the list does not move to empty until the clean-install control is measured.
+
+    The manifest default and the mod's own `DEFAULT_PINNED` are two copies of the same decision;
+    a change to one without the other would make the plugin pin different tools than it declares.
+    """
+    manifest = json.loads((PLUGIN_DIR / ".claude-plugin" / "plugin.json").read_text("utf-8"))
+    default = manifest["userConfig"]["pinned_tools"]["default"]
+    source = (MOD_DIR / "pinned-tools.js").read_text(encoding="utf-8")
+    declared = re.search(r"DEFAULT_PINNED = \[(.*?)\]", source).group(1)
+    assert re.findall(r"'(local_\w+)'", declared) == default
+    assert len(default) == 4
 
 
 def test_every_piece_has_a_userconfig_switch():
@@ -211,7 +226,9 @@ def _fixture_plugin(tmp_path: Path) -> Path:
     shutil.copytree(
         PLUGIN_DIR,
         plugin,
-        ignore=shutil.ignore_patterns("register.js", "*.test.ts", "types", "read.js"),
+        ignore=shutil.ignore_patterns(
+            "register.js", "*.test.ts", "types", "read.js", "desktop-panel.js"
+        ),
     )
     (plugin / "mod" / "status.js").write_text(
         "export function register(on, options) {\n  throw new Error('status broke')\n}\n",
@@ -254,6 +271,7 @@ def test_register_loads_pieces_dynamically_inside_try(tmp_path):
         "pinned-tools": "on",
         "commands": "on",
         "status": "failed",
+        "desktop-panel": "absent",
         "read": "absent",
     }
     assert "tool.describe" in result["events"] and "command.run" in result["events"]
@@ -324,11 +342,14 @@ def test_read_piece_sends_exactly_the_record_variables():
     assert len(sent) == len(read) == len(set(read))
 
 
-def test_read_piece_notes_lost_lines_where_the_hooks_do():
-    """The failure log the read piece writes when a decision is lost is the hooks' own
-    (`hook_entry.FAILURE_LOG`), with the same cap (`FAILURE_LOG_MAX_BYTES`)."""
+def test_read_piece_asks_python_for_lost_lines_and_never_writes_the_log():
+    """REQ-065: the failure log is the hooks' own (`hook_entry.FAILURE_LOG`) and Python's: the read
+    piece asks for the `ModRecordLost` line (daemon route, then the `record-failure` subcommand)
+    and holds neither the file's name nor a way to write it."""
     code = _code(_sources()["read.js"])
-    assert f"const READ_FAILURE_LOG = '{hook_entry.FAILURE_LOG}'" in code
-    cap = re.search(r"const READ_FAILURE_LOG_MAX_BYTES = (\d+) \* (\d+)", code)
-    assert cap, "READ_FAILURE_LOG_MAX_BYTES not found"
-    assert int(cap.group(1)) * int(cap.group(2)) == hook_entry.FAILURE_LOG_MAX_BYTES
+    assert hook_entry.FAILURE_LOG not in code
+    assert "$.fs.write" not in code or "hook-failures" not in code
+    assert "'record-failure'" in code
+    assert "record-failure" in hook_entry.COMMANDS
+    assert "'/api/hook/record-failure'" in code
+    assert hook_entry.MOD_RECORD_LOST == "ModRecordLost"

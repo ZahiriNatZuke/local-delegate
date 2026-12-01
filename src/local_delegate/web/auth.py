@@ -36,8 +36,9 @@ import base64
 import binascii
 import hashlib
 import hmac
-import secrets
+import re
 import time
+import urllib.parse
 
 _REALM = 'Basic realm="local-delegate", charset="UTF-8"'
 
@@ -65,9 +66,89 @@ TURN_ROUTES: frozenset[tuple[str, str]] = frozenset(
 )
 
 
+#: The identity proof the mod asks for before it sends the token anywhere (REQ-017). Exact method
+#: and path: it answers with an HMAC of the caller's nonce, never with the token, so it needs no token.
+IDENTITY_PATH = "/api/identity"
+IDENTITY_ROUTE = ("GET", IDENTITY_PATH)
+_IDENTITY_DOMAIN = "ld-identity|v1|"
+#: The nonce is lower-case hex, 16 to 64 characters (the mod sends 32): nothing else is signed.
+_NONCE = re.compile(r"[0-9a-f]{16,64}")
+
+
 def is_exempt(method: object, path: object) -> bool:
-    """Does `PortToken` let this request through without its token? Only the three turn routes."""
-    return (method, path) in TURN_ROUTES
+    """Does `PortToken` let this request through without its token? The three turn routes and the
+    identity proof (`IDENTITY_ROUTE`, which reveals nothing the caller cannot compute from the token)."""
+    return (method, path) in TURN_ROUTES or (method, path) == IDENTITY_ROUTE
+
+
+def identity_proof(token: str, nonce: object) -> str | None:
+    """The proof that this daemon holds `token`: HMAC-SHA256 of `ld-identity|v1|<nonce>` keyed with
+    the token, in lower-case hex; ``None`` when `nonce` is not a valid nonce or there is no token.
+
+    A listener that does not know the token cannot compute it, and the token never travels: the mod
+    sends a fresh random nonce, checks the answer with the token it already has and only then adds
+    `Authorization` to its requests. The domain prefix keeps this MAC from being a valid session
+    signature (`_sign` signs `ld-session|v1|...`) or anything else keyed with the token.
+    """
+    if not token or not isinstance(nonce, str) or not _NONCE.fullmatch(nonce):
+        return None
+    message = f"{_IDENTITY_DOMAIN}{nonce}".encode("ascii")
+    return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def same_secret(presented: str, expected: str) -> bool:
+    """Constant-time comparison of two texts. Over UTF-8 bytes: `hmac.compare_digest` raises
+    `TypeError` on a `str` with a non-ASCII character, and a header or cookie an outsider controls
+    must end in a 401, never in a 500."""
+    return hmac.compare_digest(presented.encode("utf-8"), expected.encode("utf-8"))
+
+
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _host_port(host: str | None) -> int | None:
+    """Port of a `Host` header value, or ``None`` when it has none or is malformed."""
+    if not isinstance(host, str) or not host:
+        return None
+    try:
+        return urllib.parse.urlsplit("//" + host).port
+    except ValueError:
+        return None
+
+
+def is_panel_origin(
+    origin: str | None, host_header: str | None = None, panel_port: int | None = None
+) -> bool:
+    """Is `origin` one a page of the panel can have: `http://localhost`, `http://127.0.0.1` or
+    `http://[::1]` on any port, or `https://<name>.ts.net` (`tailscale serve`)? ``None`` (no
+    `Origin`, what a script or the CLI sends) is not judged here: the caller decides.
+
+    Not «the same as `Host`»: a DNS-rebinding page has an `Origin` equal to its own `Host`.
+
+    A local `http` origin must also be on the port of this request (`host_header`) or on
+    `panel_port` (where the panel listens): a page on `http://localhost:3000` carries the cookie too
+    (it is not isolated by port) but is not the panel. With neither given, the port is not judged.
+    """
+    if not isinstance(origin, str):
+        return False
+    try:
+        parts = urllib.parse.urlsplit(origin)
+        host = (parts.hostname or "").lower()
+        _ = parts.port  # raises ValueError on a bad port
+    except ValueError:
+        return False
+    if parts.username is not None or parts.password is not None:
+        return False
+    if parts.path not in ("", "/") or parts.query or parts.fragment:
+        return False
+    if parts.scheme == "http":
+        if host not in _LOCAL_HOSTS:
+            return False
+        allowed = {p for p in (_host_port(host_header), panel_port) if p is not None}
+        return not allowed or (parts.port or 80) in allowed
+    if parts.scheme == "https":
+        return host.endswith(".ts.net") and len(host) > len(".ts.net")
+    return False
 
 
 def _presented_token(header: str) -> str | None:
@@ -101,7 +182,7 @@ def _presented_token(header: str) -> str | None:
 def is_request_authorized(header: str | None, token: str) -> bool:
     """¿La cabecera `Authorization` presenta el token esperado?
 
-    Se compara con :func:`secrets.compare_digest` y no con ``==``: la comparación de cadenas de
+    Se compara con :func:`same_secret` (``hmac.compare_digest``) y no con ``==``: la comparación de cadenas de
     Python corta en el primer byte distinto, y ese tiempo distinto es lo que permite adivinar un
     secreto byte a byte. Es barato ponerlo y caro descubrir que faltaba.
     """
@@ -110,7 +191,7 @@ def is_request_authorized(header: str | None, token: str) -> bool:
     presented = _presented_token(header)
     if presented is None:
         return False
-    return secrets.compare_digest(presented, token)
+    return same_secret(presented, token)
 
 
 def is_basic(header: str | None) -> bool:
@@ -157,7 +238,7 @@ def valid_session(value: str | None, token: str, now: float | None = None) -> in
         expires = int(raw_expires)
     except ValueError:
         return None
-    if not secrets.compare_digest(signature, _sign(token, expires)):
+    if not same_secret(signature, _sign(token, expires)):
         return None
     if expires <= (now if now is not None else time.time()):
         return None
@@ -187,8 +268,11 @@ def _set_cookie(value: str, duration: int) -> bytes:
     `http://<ip>:9393`, que es un escenario que este proyecto soporta. En ese caso la cookie viaja
     en claro igual que viajaría el token en la cabecera Basic: no se pierde nada que se tuviera.
 
-    ``SameSite=Lax`` es lo que sustituye a un token CSRF: una página ajena no consigue que el
-    navegador adjunte esta cookie a un `fetch`, un XHR ni un POST hacia el puerto del daemon.
+    ``SameSite=Lax`` frena a una página de OTRO sitio: no consigue que el navegador adjunte esta
+    cookie a un `fetch`, un XHR ni un POST hacia el daemon. No frena a otra página del MISMO sitio:
+    una cookie no se aísla por puerto, así que vale igual para `localhost:9393` que para cualquier
+    otro puerto de `localhost`, y SameSite tampoco los distingue. Por eso las rutas que cambian
+    algo con la cookie además miran `Origin` (`is_panel_origin`, p. ej. `POST /api/llamaswap/watch`).
     """
     return (f"{COOKIE}={value}; Max-Age={int(duration)}; Path=/; HttpOnly; SameSite=Lax").encode(
         "latin-1"

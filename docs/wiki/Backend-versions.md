@@ -1,3 +1,5 @@
+**Español** · [English](Backend-versions.en.md)
+
 # Versiones del backend y workspace de referencia
 
 `local-delegate` es un **cliente genérico** de cualquier endpoint OpenAI-compatible: **no instala
@@ -99,7 +101,7 @@ versión probada de la tabla superior.
 
 Lo que `doctor` no puede decirte es si una versión nueva del backend **rinde** igual. Para eso está
 `benchmark`, que corre un corpus de **tareas reales** contra un backend candidato y escribe los
-resultados en JSONL, con las condiciones anotadas (cuantización, contexto, `--n-cpu-moe`, versiones
+resultados en JSONL, con las condiciones anotadas (cuantización, contexto, `--label-n-cpu-moe` (solo etiqueta, no cambia lo que se mide), versiones
 de llama-server/llama-swap), para que dos corridas sean comparables:
 
 ```bash

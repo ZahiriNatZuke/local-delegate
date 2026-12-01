@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import time
 from collections.abc import Callable, Iterable
@@ -49,8 +50,17 @@ NON_CLAUDE_CLIENTS = {
 #: `caller_src` of a Codex row whose hook note was found (#669).
 CODEX_HOOK_SRC = "codex-hook"
 
-#: El cliente `mcp` es el de los scripts del repo: lo que hace es una prueba (test-windows-out-of-metrics).
-TEST_CLIENTS = {"mcp": "tests"}
+#: Clientes que hacen pruebas y su motivo (REQ-074, REQ-075): `mcp` es el de los scripts del repo
+#: (test-windows-out-of-metrics); `probe`, `t` y `mcp-remote-fallback-test` son los de las pruebas a
+#: mano; `local-delegate-cli` firma lo que el propio CLI lanza por su cuenta (`doctor`, `benchmark`...).
+#: `test_reason` la lee y `doctor` aparta de ella a los clientes de prueba (REQ-070).
+TEST_CLIENTS = {
+    "mcp": "tests",
+    "probe": "tests",
+    "t": "tests",
+    "mcp-remote-fallback-test": "tests",
+    clients.CLI_CLIENT: "tests",
+}
 
 #: Clientes cuyas delegaciones no se valoran, con el rótulo del tramo `excluido` (REQ-007). Se
 #: conserva como unión de los dos de arriba; la regla vive en `exclusion_reason` y `test_reason`.
@@ -74,6 +84,10 @@ REAL_MATCHES = frozenset({"exact", "window", "window+path"})
 # The project rules live in `hook_common`, because the hooks cannot import this package.
 project_identity = hook_common.project_identity
 project_of_session = hook_common.project_of_session
+
+
+#: REQ-098: the `exclusion_reason` of a call that joined an identical one in flight (`coalesce`).
+COALESCED = "coalesced"
 
 
 # --- Al momento ---------------------------------------------------------------------------------
@@ -210,6 +224,76 @@ def _supports_effort(model: str) -> bool:
     return True if entry is None else bool(entry.get("supports_effort", True))
 
 
+# --- Instrucciones de delegación ajenas (REQ-045) -----------------------------------------------
+
+#: The managed block of `install` in a CLAUDE.md / AGENTS.md: what is inside is ours, not foreign.
+_MANAGED_MD = re.compile(r"<!-- local-delegate:begin -->.*?<!-- local-delegate:end -->", re.DOTALL)
+#: A mention of the delegation tools (the server name or one of the `local_*` tool names).
+_LOCAL_MENTION = re.compile(
+    r"local-delegate|mcp__local"
+    r"|\blocal_(?:summarize|classify|extract|boilerplate|delegate|lint_summary|commit_msg"
+    r"|translate|explain_code|status|describe_image|job)\b"
+)
+_INSTRUCTION_FILES = ("CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md")
+_INSTRUCTIONS_MAX_BYTES = 256 * 1024
+#: The two booleans of a row (REQ-045); neither the text nor a path is ever written.
+FOREIGN_FIELDS = ("foreign_instructions", "personal_agent_with_tools")
+
+
+def _mentions_outside_block(path: Path) -> bool:
+    try:
+        if not path.is_file() or path.stat().st_size > _INSTRUCTIONS_MAX_BYTES:
+            return False
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return _LOCAL_MENTION.search(_MANAGED_MD.sub("", text)) is not None
+
+
+def foreign_instruction_flags(note: dict, *, home: Path | None = None) -> dict:
+    """`foreign_instructions` and `personal_agent_with_tools` of a call (REQ-045), or `{}`.
+
+    The first is true when a CLAUDE.md or AGENTS.md of the project (its real path, from the head
+    of the transcript) or of the user's Claude folder mentions the `local_*` tools OUTSIDE the
+    block `install` manages. The second is true when the calling subagent has a personal
+    definition (`.claude/agents/<type>.md`) whose `tools:` list names the server. Only booleans:
+    no text and no path leaves this function. Observation: it never raises.
+    """
+    try:
+        config = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
+        base = Path(config) if config else (home or Path.home()) / ".claude"
+        transcript = note.get("transcript_path")
+        # Only a string: `open(5)` would open (and then close) the file descriptor 5.
+        cwd = hook_common.transcript_cwd(transcript) if isinstance(transcript, str) else None
+        roots = [Path(cwd)] if cwd else []
+        foreign = any(
+            _mentions_outside_block(root / name) for root in roots for name in _INSTRUCTION_FILES
+        ) or _mentions_outside_block(base / "CLAUDE.md")
+        flags = {"foreign_instructions": foreign}
+        agent_type = note.get("agent_type")
+        if note.get("agent_id") and isinstance(agent_type, str) and agent_type:
+            payload = {"agent_type": agent_type, "cwd": cwd}
+            tools = hook_common._agent_definition_tools(payload) or []
+            flags["personal_agent_with_tools"] = any("local-delegate" in t for t in tools)
+        return flags
+    except Exception:
+        # Observation: a failure here loses the two booleans, never the row or the call.
+        return {}
+
+
+#: The values of the `nudge` field of a subagent row (`hook_common.NUDGE_*`).
+NUDGE_MODES = ("prompt", "start_only", "off")
+
+
+def _hook_kind(tool_use_id: str, agent: object) -> str:
+    """The `caller_kind` the hook's note gives a Claude Code call (REQ-067): `subagent` with an
+    `agent_id`, `mod` when the plugin's mod asked (`toolu_plugin_…`) from the main thread, `main`
+    otherwise. A mod row is priced and counted on the main thread (`thread_of`)."""
+    if agent:
+        return "subagent"
+    return "mod" if tool_use_id.startswith(MOD_TOOL_USE_PREFIX) else "main"
+
+
 def resolve_call(
     tool_use_id: str | None,
     *,
@@ -235,13 +319,17 @@ def resolve_call(
         return {}
 
     agent = note.get("agent_id")
-    r: dict = {"caller_kind": "subagent" if agent else "main", "caller_src": "hook"}
+    r: dict = {"caller_kind": _hook_kind(tool_use_id, agent), "caller_src": "hook"}
     entry_type = note.get("agent_type")
     if agent and isinstance(entry_type, str) and entry_type:
         r["caller_agent_type"] = entry_type
     effort = note.get("effort")
     if isinstance(effort, str) and effort:
         r["caller_effort"] = effort
+    # T76 (REQ-100): how the subagent was nudged, from the note `hook_common.record_call` left.
+    nudge = note.get("nudge")
+    if agent and nudge in NUDGE_MODES:
+        r["nudge"] = nudge
     # The session as its one-way key (REQ-017 of claude-plugin-and-mods), never the id itself.
     key = _note_session_key(note)
     if key is not None:
@@ -254,6 +342,8 @@ def resolve_call(
     except Exception:
         # Silence on purpose: the project is observation, and observing never breaks a tool.
         pass
+
+    r.update(foreign_instruction_flags(note))
 
     path = _transcript_de(note, projects or _projects_root())
     model = _find_model(path, tool_use_id, clock=clock, opener=opener) if path is not None else None
@@ -611,15 +701,37 @@ def test_reason(row: dict, backfill_entry: dict | None = None) -> str | None:
 MOD_TOOL_USE_PREFIX = "toolu_plugin_"
 
 
+#: The two threads a call is priced and counted on (REQ-008). `cost.THREADS` is this one.
+THREADS = ("main", "subagent")
+
+#: `caller_kind` of a row the plugin's mod asked for (REQ-067). Older rows carry `main` and are
+#: told apart by the `tool_use_id` prefix only.
+MOD_KIND = "mod"
+
+
 def is_mod_call(row: dict) -> bool:
-    """`True` si la delegación la pidió el mod (`tool_use_id` `toolu_plugin_…`), no el modelo.
+    """`True` si la delegación la pidió el mod (`caller_kind: mod` o `tool_use_id`
+    `toolu_plugin_…`), no el modelo.
 
     Es la ÚNICA regla (REQ-015): la usan el panel (`web/metrics.py`) y el script de medición
     (`scripts/measure_plugin_adoption.py`). Una llamada del mod es uso: no se aparta del total,
-    se cuenta aparte.
+    se cuenta aparte. Una fila vieja sin `caller_kind: mod` se reconoce por el prefijo (REQ-067).
     """
+    if row.get("caller_kind") == MOD_KIND:
+        return True
     tool_use_id = row.get("tool_use_id")
     return isinstance(tool_use_id, str) and tool_use_id.startswith(MOD_TOOL_USE_PREFIX)
+
+
+def thread_of(row: dict) -> str | None:
+    """`main`, `subagent` or `None`: the ONE rule of the thread a row is priced and counted on
+    (REQ-067). A `mod` row is `main` (the mod runs in the main thread, and so it was priced while
+    it arrived as `main`); a value outside `THREADS` is `None`, and each reader keeps its own
+    answer for that (the valuation's fallback, the recompute skips it)."""
+    kind = row.get("caller_kind")
+    if kind == MOD_KIND:
+        return "main"
+    return kind if kind in THREADS else None
 
 
 def project_kind(row: dict) -> str:
@@ -634,8 +746,9 @@ def caller_column(row: dict) -> str:
     this order.
 
     `codex` first (#669): every row of Codex has its own column, whatever its thread, and a Codex
-    `callId` that happens to start with `toolu_plugin_` is still not the mod. Then `mod`, because a
-    mod row arrives with `caller_kind: main`. Then the row's `caller_kind` only if it is real data:
+    `callId` that happens to start with `toolu_plugin_` is still not the mod. Then `mod` (`is_mod_call`:
+    `caller_kind: mod` since REQ-067, the `toolu_plugin_` prefix for the older rows that arrived
+    with `caller_kind: main`). Then the row's `caller_kind` only if it is real data:
     the row carries `caller_src` (the hook's note), or its `match` is a real cross. The thread
     `cost.merge_row` fills in as a fallback is not data.
     """
@@ -644,7 +757,7 @@ def caller_column(row: dict) -> str:
     if is_mod_call(row):
         return "mod"
     kind = row.get("caller_kind")
-    if kind in ("main", "subagent") and (row.get("caller_src") or row.get("match") in REAL_MATCHES):
+    if kind in THREADS and (row.get("caller_src") or row.get("match") in REAL_MATCHES):
         return kind
     return "unknown"
 
@@ -653,9 +766,14 @@ def exclusion_reason(row: dict, backfill_entry: dict | None = None) -> str | Non
     """El motivo por el que la delegación no se valora (REQ-007), o `None` si cuenta.
 
     `not_claude` (Codex) o `tests` (`test_reason`). Las de Codex sí cuentan como uso en el
-    panel: solo el coste las deja fuera.
+    panel: solo el coste las deja fuera. REQ-098: `coalesced`, a call that joined an identical
+    one in flight; the row of the shared work is the one valued.
     """
-    return NON_CLAUDE_CLIENTS.get(str(row.get("client") or "")) or test_reason(row, backfill_entry)
+    return (
+        NON_CLAUDE_CLIENTS.get(str(row.get("client") or ""))
+        or test_reason(row, backfill_entry)
+        or (COALESCED if row.get("coalesced") else None)
+    )
 
 
 def cleanup_period_days(claude_dir: Path) -> int:

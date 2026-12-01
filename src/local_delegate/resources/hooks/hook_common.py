@@ -26,7 +26,7 @@ import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple, TypeGuard, cast
 
 # --- El entorno de quien pide la línea (F4-read-fixes) -------------------------------------------
 #
@@ -95,13 +95,15 @@ def enabled() -> bool:
     inerte, en silencio. Esa es la historia que hay detras de `is_enabled()` en
     `suggest_delegate_read.py`, y la razon de que ningun hook nuevo deba mirar aqui para saber
     si nacio encendido.
+
+    Tambien apaga el interruptor general de la delegacion (REQ-027, `delegation_off`) y el
+    `/mcp` → disable del proyecto de Claude Code (`claude_mcp_disabled`): con el servidor
+    apagado, avisar o bloquear hacia sus tools solo mandaria al agente a un error.
     """
-    return str(current_environ().get("LD_HOOK_ENABLED", "1")).strip().lower() not in {
-        "0",
-        "false",
-        "no",
-        "off",
-    }
+    env = current_environ()
+    if str(env.get("LD_HOOK_ENABLED", "1")).strip().lower() in {"0", "false", "no", "off"}:
+        return False
+    return not (delegation_off(env) or claude_mcp_disabled(env))
 
 
 def new_id() -> str:
@@ -352,6 +354,16 @@ def record_or_raise(function, *args):
         _RECORD_STRICT.reset(token)
 
 
+def month_telemetry_path(destination: str, when: datetime) -> Path:
+    """The month's file for the configured telemetry log: `telemetry.jsonl` -> `telemetry-202611.jsonl`.
+
+    The configured name is the base and the value of `LD_HOOK_TELEMETRY_LOG` itself never changes
+    (REQ-068). The readers (`config.hook_telemetry_files`) know the same shape; a test ties both.
+    """
+    path = Path(destination)
+    return path.with_name(f"{path.stem}-{when:%Y%m}{path.suffix}")
+
+
 def record(event: str, step_aside: str | None = None, **metadata: object) -> None:
     """Una linea de telemetria. Con ``step_aside`` (por que se aparto el hook, p. ej.
     ``STEP_ASIDE_READ_MOD``) la linea dice que el hook NO actuo y por que: ``reason`` pasa a
@@ -368,12 +380,13 @@ def record(event: str, step_aside: str | None = None, **metadata: object) -> Non
             "reason": "step_aside",
             "step_aside": step_aside,
         }
-    payload = {"ts": datetime.now(UTC).isoformat(), "event": event, **metadata}
+    now = datetime.now(UTC)
+    payload = {"ts": now.isoformat(), "event": event, **metadata}
     # On the mod's road the same decision can arrive by two roads at once (a late daemon and the
     # process fallback): the `id` check and the write are one locked step (`append_line(unless=)`).
     record_id = mod_record_id(payload) if _RECORD_STRICT.get() else None
     try:
-        path = Path(destination)
+        path = month_telemetry_path(destination, now)
         path.parent.mkdir(parents=True, exist_ok=True)
         append_line(
             path,
@@ -462,7 +475,7 @@ def already_recorded(record_id: str) -> bool:
         return False
     needle = _id_needle(record_id)
     try:
-        with Path(destination).open("rb") as stream:
+        with month_telemetry_path(destination, datetime.now(UTC)).open("rb") as stream:
             stream.seek(0, os.SEEK_END)
             size = stream.tell()
             stream.seek(max(0, size - RECORD_ID_TAIL_BYTES))
@@ -530,6 +543,10 @@ def read_mod_active(session_id: object, *, now: datetime | None = None) -> bool:
         return False
     if beat.get("read_mod_active") is not True or beat.get("process_run") not in (True, "ok"):
         return False
+    # The mod writes whether it is switched on. A beat from a mod that was switched off since (the
+    # option changed, the session kept its file) does not say the mod will act on this read.
+    if beat.get("read_mod_enabled") is False:
+        return False
     written = _parse_instant(beat.get("at"))
     if written is None:
         return False
@@ -565,7 +582,7 @@ def read_mod_covers(payload: dict, classified: dict) -> bool:
     return read_mod_active(payload.get("session_id"))
 
 
-def emit(event: str, context: str, **metadata: object) -> None:
+def emit(event: str, context: str, **metadata: Any) -> None:
     """Camino CONSULTIVO: le pasa un texto al modelo y el modelo hace lo que quiera con el."""
     if not enabled():
         return
@@ -583,7 +600,7 @@ def emit(event: str, context: str, **metadata: object) -> None:
     )
 
 
-def deny(event: str, message: str, **metadata: object) -> None:
+def deny(event: str, message: str, **metadata: Any) -> None:
     """Camino que BLOQUEA: la tool no llega a ejecutarse y el modelo lee ``message``.
 
     El contrato es el de ``PreToolUseHookSpecificOutput``: ``permissionDecision`` acepta
@@ -665,6 +682,65 @@ def _health_path() -> Path:
     return Path(tempfile.gettempdir()) / f"{FILE_NAMES['health_prefix'][1]}{digest}.json"
 
 
+# Plazo de la sonda según el origen del backend (REQ-033): el hook corre en cada lectura y no puede
+# esperar a un servidor lejano, pero con uno remoto sano 0,3 s lo daría por muerto (un VPS por la
+# tailnet o una API de pago tardan más que eso solo en el TLS) y apagaría el bloqueo en silencio.
+PROBE_TIMEOUT_LOCAL_S = 0.3
+PROBE_TIMEOUT_REMOTE_S = 1.5
+PROBE_TIMEOUT_PAID_S = 3.0
+_LOCAL_HOST_SUFFIXES = (".local", ".lan", ".ts.net", ".internal", ".home.arpa", ".localdomain")
+
+
+def _host_is_local(host: str) -> bool:
+    """Loopback, red privada o nombre de la red propia: lo mismo que `config.backend_is_llamaswap`.
+
+    Duplicado a propósito: el hook no importa `config` (cargaría el paquete entero en cada lectura).
+    """
+    import ipaddress
+
+    host = host.lower().rstrip(".")
+    if not host or host in {"localhost", "localhost.localdomain"}:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return "." not in host or host.endswith(_LOCAL_HOST_SUFFIXES)
+    return (
+        ip.is_loopback
+        or ip.is_private
+        or ip.is_link_local
+        or ip in ipaddress.ip_network("100.64.0.0/10")
+    )
+
+
+def probe_timeout_s(base_url: str | None = None) -> float:
+    """Plazo de la sonda: corto para un backend local, mayor para uno remoto o de pago.
+
+    `LOCAL_DELEGATE_BACKEND_ORIGIN=local|remote` (un túnel) y `LOCAL_DELEGATE_BACKEND_KIND=other`
+    (una API de pago en un host que parece local) mandan sobre lo que dice el host, igual que en
+    `config`.
+    """
+    from urllib.parse import urlsplit
+
+    url = base_url or os.environ.get("LOCAL_DELEGATE_BASE_URL", "http://127.0.0.1:9292/v1")
+    kind = os.environ.get("LOCAL_DELEGATE_BACKEND_KIND", "auto").strip().lower()
+    origin = os.environ.get("LOCAL_DELEGATE_BACKEND_ORIGIN", "auto").strip().lower()
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        host = ""
+    if kind in {"other", "paid", "api"}:
+        return PROBE_TIMEOUT_PAID_S
+    if origin == "local":
+        return PROBE_TIMEOUT_LOCAL_S
+    if origin == "remote":
+        return PROBE_TIMEOUT_REMOTE_S
+    if _host_is_local(host):
+        return PROBE_TIMEOUT_LOCAL_S
+    # Un host público sin declarar es una API de pago (como en `config.backend_is_llamaswap`).
+    return PROBE_TIMEOUT_REMOTE_S if kind in {"llama-swap", "llamaswap"} else PROBE_TIMEOUT_PAID_S
+
+
 def _probe(timeout_s: float) -> bool:
     """¿Contesta alguien en el endpoint? Un GET a /models con un plazo muy corto.
 
@@ -692,7 +768,9 @@ def _probe(timeout_s: float) -> bool:
         request = urllib.request.Request(f"{base}/models", method="GET")
         if api_key:
             request.add_header("Authorization", f"Bearer {api_key}")
-        with urllib.request.urlopen(request, timeout=timeout_s) as response:
+        # Sin proxy del entorno: la clave del backend no debe pasar por `HTTP_PROXY` (T87, H2).
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=timeout_s) as response:
             return response.status < 500
     except urllib.error.HTTPError:
         # 401, 403, 404... da igual cual: hubo respuesta, luego hay alguien escuchando.
@@ -703,7 +781,9 @@ def _probe(timeout_s: float) -> bool:
         return False
 
 
-def backend_available(*, ttl_s: float = 60.0, timeout_s: float = 0.3, marker: Path | None = None):
+def backend_available(
+    *, ttl_s: float = 60.0, timeout_s: float | None = None, marker: Path | None = None
+):
     """¿Hay a donde delegar ahora mismo? Ante la duda, **False**, que es lo que no bloquea.
 
     La respuesta se cachea ``ttl_s`` segundos en un fichero, asi que el sondeo se paga como mucho
@@ -719,7 +799,7 @@ def backend_available(*, ttl_s: float = 60.0, timeout_s: float = 0.3, marker: Pa
         if now - float(data["ts"]) < ttl_s:
             return bool(data["ok"])
 
-    available = _probe(timeout_s)
+    available = _probe(probe_timeout_s() if timeout_s is None else timeout_s)
     try:
         marker_file.write_text(json.dumps({"ts": now, "ok": available}), encoding="utf-8")
     except OSError:
@@ -775,6 +855,114 @@ def block_state(environ: Mapping[str, str] | None = None) -> str:
     return "off_variable"
 
 
+# --- El interruptor general de la delegacion (REQ-027, T25) --------------------------------------
+#
+# `local-delegate on|off` borra o escribe `delegation-off.json` en la carpeta de datos POR DEFECTO;
+# con el fichero puesto no delega nadie: ni los hooks (aqui), ni el mod (`common.js`), ni el
+# servidor (`switch.py`). La ruta no mira `LOCAL_DELEGATE_LOG_DIR` (T92, H1): esa variable puede
+# valer distinto en cada proceso, y el interruptor tiene que ser el mismo para todos
+# (`read_switch.delegation_off_path` lo explica). Este modulo es stdlib suelto y no puede importar
+# `read_switch`: lleva su espejo del nombre y de la carpeta, y `tests/test_switch.py` ata los tres.
+
+#: El fichero del interruptor general (`read_switch.DELEGATION_OFF_FILE`).
+DELEGATION_OFF_FILE = "delegation-off.json"
+
+#: El nombre del servidor en `~/.claude.json` (`install.SERVER_NAME`).
+MCP_SERVER_NAME = "local-delegate"
+
+#: Las listas donde `/mcp` → disable deja el servidor, por proyecto (`checks._CLAUDE_DISABLED_KEYS`).
+CLAUDE_DISABLED_KEYS = ("disabledMcpServers", "disabledMcpjsonServers")
+
+
+def _data_dir_of(environ: Mapping[str, str]) -> Path:
+    """La carpeta de datos por defecto segun `environ`, como `read_switch.data_dir`: sin mirar
+    `LOCAL_DELEGATE_LOG_DIR` (el daemon decide con el entorno que manda el mod, no con el suyo)."""
+    if sys.platform == "win32":
+        base = Path(environ.get("LOCALAPPDATA") or _home(environ) / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = _home(environ) / "Library" / "Application Support"
+    else:
+        xdg = str(environ.get("XDG_DATA_HOME") or "").strip()
+        base = Path(xdg) if xdg else _home(environ) / ".local" / "share"
+    return base / "local-delegate"
+
+
+def delegation_off_path(environ: Mapping[str, str] | None = None) -> Path:
+    """Donde vive el interruptor general."""
+    env = current_environ() if environ is None else environ
+    return _data_dir_of(env) / DELEGATION_OFF_FILE
+
+
+def delegation_off(environ: Mapping[str, str] | None = None) -> bool:
+    """¿Esta apagada la delegacion entera? Basta con que el fichero exista."""
+    try:
+        return delegation_off_path(environ).exists()
+    except OSError:
+        return False
+
+
+def _path_key(path: str) -> str:
+    return os.path.normcase(os.path.normpath(os.path.abspath(path)))
+
+
+#: `~/.claude.json` ya leido, por `(ruta, mtime, tamaño)`: un hook llama a `enabled` varias veces.
+_CLAUDE_JSON_CACHE: dict[tuple[str, int, int], dict] = {}
+
+#: T92, H9: tope de tamaño de `~/.claude.json` para leerlo en un hook. Cada hook es un proceso
+#: nuevo y lo parsearia entero; por encima (hoy pesa unos cientos de KB) no se lee y no se aplica
+#: la parte de `/mcp` del proyecto: el hook sigue como si el servidor estuviera habilitado. El mod
+#: lleva el mismo tope (`common.js`, `CLAUDE_JSON_MAX_BYTES`).
+CLAUDE_JSON_MAX_BYTES = 8 * 1024 * 1024
+
+
+def _claude_json(environ: Mapping[str, str]) -> dict:
+    target = _home(environ) / ".claude.json"
+    try:
+        info = target.stat()
+        if info.st_size > CLAUDE_JSON_MAX_BYTES:
+            return {}
+        key = (str(target), info.st_mtime_ns, info.st_size)
+        cached = _CLAUDE_JSON_CACHE.get(key)
+        if cached is None:
+            data = json.loads(target.read_text(encoding="utf-8-sig"))
+            cached = data if isinstance(data, dict) else {}
+            _CLAUDE_JSON_CACHE.clear()
+            _CLAUDE_JSON_CACHE[key] = cached
+        return cached
+    except (OSError, ValueError):
+        return {}
+
+
+def claude_mcp_disabled(environ: Mapping[str, str] | None = None) -> bool:
+    """¿Apago `/mcp` nuestro servidor en el proyecto de esta sesion de Claude Code?
+
+    Solo dentro de un hook de Claude Code, que es quien pone `CLAUDE_PROJECT_DIR`: Codex y el
+    daemon no lo tienen, y alli no aplica. El proyecto es la entrada de esa carpeta en
+    `~/.claude.json` o, sin ella, la de su antecesor mas cercano que tenga una (como `doctor`)."""
+    env = current_environ() if environ is None else environ
+    project = str(env.get("CLAUDE_PROJECT_DIR") or "").strip()
+    if not project:
+        return False
+    projects = _claude_json(env).get("projects")
+    if not isinstance(projects, dict):
+        return False
+    by_path = {
+        _path_key(key): value
+        for key, value in projects.items()
+        if isinstance(key, str) and isinstance(value, dict)
+    }
+    start = Path(_path_key(project))
+    for candidate in (start, *start.parents):
+        entry = by_path.get(_path_key(str(candidate)))
+        if entry is None:
+            continue
+        return any(
+            isinstance(entry.get(name), list) and MCP_SERVER_NAME in entry[name]
+            for name in CLAUDE_DISABLED_KEYS
+        )
+    return False
+
+
 # --- El modelo del resumen en enfriamiento (REQ-F1-10) -------------------------------------------
 #
 # Bloquear hacia un modelo que el servidor no va a llamar deja al agente peor que antes. El estado lo
@@ -783,7 +971,7 @@ def block_state(environ: Mapping[str, str] | None = None) -> str:
 # un `LOCAL_DELEGATE_MODEL_*` distinto en el lanzador del daemon y no en el cliente, el hook mira el
 # defecto: ante la duda no se entera del enfriamiento y sigue bloqueando, como antes de esta guarda.
 
-DEFAULT_MODELS = {"long": "gemma4-26b-a4b", "mechanical": "gemma3-4b"}
+DEFAULT_MODELS = {"long": "qwen38-27b", "mechanical": "gemma3-4b"}
 LONG_THRESHOLD_CHARS = 6000
 
 
@@ -1096,7 +1284,7 @@ _NAMES_SEEN: dict[str, set[str]] = {}
 _NAMES_LOCK = threading.Lock()
 
 
-def is_project_hash(value: object) -> bool:
+def is_project_hash(value: object) -> TypeGuard[str]:
     """Whether `value` has the shape of `caller_project` (16 lower-case hex characters)."""
     return isinstance(value, str) and _PROJECT_HASH_SHAPE.fullmatch(value) is not None
 
@@ -1115,7 +1303,7 @@ def _valid_project_name(name: object) -> bool:
     return _clean_text(name, PROJECT_NAME_MAX_CHARS)
 
 
-def _valid_project_path(path: object) -> bool:
+def _valid_project_path(path: object) -> TypeGuard[str]:
     return _clean_text(path, PROJECT_PATH_MAX_CHARS)
 
 
@@ -1145,7 +1333,7 @@ def _verified_path(name: str, path: object) -> str | None:
     return path if segments and _valid_project_name(segments[-1]) else None
 
 
-def transcript_cwd(transcript: object, *, max_bytes: int | None = None) -> str | None:
+def transcript_cwd(transcript: Any, *, max_bytes: int | None = None) -> str | None:
     """The `cwd` of the first line that carries one in the head of `transcript`, or `None`.
 
     It reads at most `max_bytes` (by default `PROJECT_CWD_MAX_BYTES`) and keeps nothing else of
@@ -1694,12 +1882,26 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "Ante un archivo grande, pide a `local_extract` o `local_explain_code` (con `path`) las "
             "lineas que necesitas y lee solo ese rango con `offset` y `limit`."
         ),
+        "subagent.stop.none": "El subagente termino sin llamar a ninguna tool `local_*`.",
+        "subagent.stop.one": "El subagente hizo 1 llamada `local_*` ({detail}).",
+        "subagent.stop.some": "El subagente hizo {n} llamadas `local_*` ({detail}).",
+        "shell.dump_hint": (
+            "Si la salida es larga, vuelca la salida a un fichero y pasalo a "
+            "`local_lint_summary` con `path`."
+        ),
         "shell.block": (
             "Este comando vuelca {size_kb} KB de prosa al contexto. Pasalo por una tool local "
             'con `path="{path}"`: `local_summarize` para el contenido, `local_extract` para '
             "campos concretos.\n\n"
             "Si necesitas el texto literal, pide solo el trozo que te hace falta (`sed -n`, "
             "`head -n`, `Get-Content -TotalCount`), que no se bloquean."
+        ),
+        "subagent.nudge": (
+            "Paso 1 (antes de leer ficheros grandes): carga las tools `local_*` del MCP "
+            '`local-delegate` con `ToolSearch("select:mcp__local-delegate__local_extract,'
+            'mcp__local-delegate__local_explain_code,mcp__local-delegate__local_summarize")` y '
+            "pasa por ellas, con `path`, lo que sea resumir, extraer campos o explicar un fichero "
+            "grande. {marker}"
         ),
     },
     "en": {
@@ -1799,12 +2001,26 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "For a large file, ask `local_extract` or `local_explain_code` (with `path`) for the "
             "lines you need and read only that range with `offset` and `limit`."
         ),
+        "subagent.stop.none": "The subagent finished without calling any `local_*` tool.",
+        "subagent.stop.one": "The subagent made 1 `local_*` call ({detail}).",
+        "subagent.stop.some": "The subagent made {n} `local_*` calls ({detail}).",
+        "shell.dump_hint": (
+            "If the output is long, dump the output to a file and pass it to "
+            "`local_lint_summary` with `path`."
+        ),
         "shell.block": (
             "This command dumps {size_kb} KB of prose into the context. Pass it to a local tool "
             'with `path="{path}"`: `local_summarize` for the content, `local_extract` for '
             "specific fields.\n\n"
             "If you need the literal text, ask only for the part you need (`sed -n`, "
             "`head -n`, `Get-Content -TotalCount`), which are not blocked."
+        ),
+        "subagent.nudge": (
+            "Step 1 (before reading large files): load the `local_*` tools of the MCP "
+            '`local-delegate` with `ToolSearch("select:mcp__local-delegate__local_extract,'
+            'mcp__local-delegate__local_explain_code,mcp__local-delegate__local_summarize")` and '
+            "route through them, with `path`, anything that is summarizing, extracting fields or "
+            "explaining a large file. {marker}"
         ),
     },
 }
@@ -2169,6 +2385,97 @@ def closed_agent_without_local_tools(payload: object) -> bool:
         return False
 
 
+# --- Subagent nudge (T76, REQ-099, REQ-100) -----------------------------------------------------
+# The `PreToolUse` hook on `Agent` appends one concrete step to the prompt of the subagent about to
+# start (`updatedInput`). The text ends with a fixed marker, so that a later hook (`record_call`)
+# can tell from the subagent's own transcript that the prompt was nudged: the row of the usage log
+# then carries the mode in `nudge`.
+
+#: Name of the switch (environment variable, read on every call): anything but `0/false/no/off`
+#: keeps the nudge on. The same name is declared in `config.HOOK_SUBAGENT_NUDGE`.
+NUDGE_ENV = "LD_HOOK_SUBAGENT_NUDGE"
+#: Last words of the appended step; also what `nudge_mode` looks for.
+NUDGE_MARKER = "[local-delegate:nudge]"
+#: The three modes of the `nudge` field of the usage log.
+NUDGE_PROMPT, NUDGE_START_ONLY, NUDGE_OFF = "prompt", "start_only", "off"
+#: How much of the start of a subagent transcript is searched for the marker.
+NUDGE_HEAD_BYTES = 256 * 1024
+#: A prompt that already names the tools: the MCP prefix or any `local_<tool>` of the catalog.
+_NAMES_LOCAL_TOOLS = re.compile(r"mcp__local-delegate__|\blocal_[a-z][a-z_]+\b")
+
+
+def nudge_enabled(environ: Mapping[str, str] | None = None) -> bool:
+    """¿Esta encendido el empujon al prompt del subagente? Por defecto si (decision 30 del SDD)."""
+    env = current_environ() if environ is None else environ
+    return str(env.get(NUDGE_ENV, "1")).strip().lower() not in {"0", "false", "no", "off"}
+
+
+def nudge_skip_reason(payload: object) -> str | None:
+    """Por que NO se empuja el prompt de este `Agent`, o `None` si se empuja.
+
+    `no_prompt`: no hay texto que ampliar; `auto_mode`: con `updatedInput` y sin
+    `permissionDecision`, el modo auto puede denegar la llamada cambiada (doc de hooks), y un
+    `allow` saltaria el permiso del usuario; `already_named`: el prompt ya nombra las tools;
+    `closed_agent`: el tipo de agente cierra su lista de tools sin las `local_*`."""
+    if not isinstance(payload, Mapping):
+        return "no_prompt"
+    tool_input = payload.get("tool_input")
+    prompt = tool_input.get("prompt") if isinstance(tool_input, Mapping) else None
+    if not isinstance(prompt, str) or not prompt.strip():
+        return "no_prompt"
+    if payload.get("permission_mode") == "auto":
+        return "auto_mode"
+    if _NAMES_LOCAL_TOOLS.search(prompt):
+        return "already_named"
+    subagent_type = cast(Mapping, tool_input).get("subagent_type")
+
+    if isinstance(subagent_type, str) and closed_agent_without_local_tools(
+        {**payload, "agent_type": subagent_type}
+    ):
+        return "closed_agent"
+    return None
+
+
+def nudged_input(tool_input: Mapping) -> dict:
+    """La entrada de `Agent` con el paso añadido al final del `prompt`; el resto, igual."""
+    step = hook_text("subagent.nudge", marker=NUDGE_MARKER)
+    return {**tool_input, "prompt": f"{str(tool_input['prompt']).rstrip()}\n\n{step}"}
+
+
+def _own_transcript(hook_input: Mapping) -> Path | None:
+    """El transcript del propio subagente (nunca el del hilo principal), si existe."""
+    raw = hook_input.get("agent_transcript_path")
+    if isinstance(raw, str) and raw.strip():
+        own = Path(raw.strip())
+        return own if own.is_file() else None
+    derived = _session_transcript(hook_input)
+    main = hook_input.get("transcript_path")
+    if derived is None or not isinstance(main, str) or derived == Path(main.strip()):
+        return None
+    return derived if derived.is_file() else None
+
+
+def nudge_mode(hook_input: Mapping) -> str | None:
+    """El modo del empujon de la llamada `local_*` de un SUBAGENTE (`None` en el hilo principal).
+
+    `off`: el interruptor esta apagado; `prompt`: el transcript propio del subagente lleva el
+    marcador; `start_only`: ni apagado ni marcado (solo el recordatorio de `SubagentStart`: tipo
+    cerrado, prompt que ya nombra las tools, modo auto, o un cliente sin `updatedInput`)."""
+    try:
+        if not _text(hook_input.get("agent_id")):
+            return None
+        if not nudge_enabled():
+            return NUDGE_OFF
+        own = _own_transcript(hook_input)
+        if own is None:
+            return NUDGE_START_ONLY
+        with own.open("rb") as handle:
+            head = handle.read(NUDGE_HEAD_BYTES)
+        return NUDGE_PROMPT if NUDGE_MARKER.encode() in head else NUDGE_START_ONLY
+    except Exception:
+        return None
+
+
 def _own_transcript_shows_local_tools(payload: Mapping) -> bool:
     """¿El transcript PROPIO de quien llama prueba que tiene las `local_*`? Un `tool_use` de una, o un
     `deferred_tools_delta` que las anade: la definicion hallada puede no ser la que cargo Claude Code.
@@ -2426,6 +2733,9 @@ def record_call(hook_input: dict, directory: Path | None = None) -> bool:
             "transcript_path": _text(hook_input.get("transcript_path")),
             "session_key": session_key(hook_input.get("session_id")),
         }
+        mode = nudge_mode(hook_input)
+        if mode is not None:
+            note["nudge"] = mode
         target.mkdir(parents=True, exist_ok=True)
         descriptor, tmp_name = tempfile.mkstemp(dir=target, prefix=".", suffix=".tmp")
         try:

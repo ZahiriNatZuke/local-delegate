@@ -1,0 +1,279 @@
+{
+  "schema_version": 1,
+  "sheet": 1,
+  "set": 1,
+  "sha256": "0621653988daf9f88632a65c26068c412be484b4cd7927bdb86dc33dcc4396e4",
+  "seed": 3742091180,
+  "label_26b": "gemma4-26b-a4b",
+  "label_qwen": "inkling2-mini",
+  "pairs": {
+    "01": {
+      "kind": "real",
+      "case": "commit-de3aa56",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "02": {
+      "kind": "real",
+      "case": "commit-0d786c7",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "03": {
+      "kind": "real",
+      "case": "commit-dd090e0",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "04": {
+      "kind": "trap",
+      "case": "commit-90be1c6",
+      "sides": {
+        "A": "trap",
+        "B": "inkling2-mini"
+      },
+      "trap_kind": "same-zone"
+    },
+    "05": {
+      "kind": "real",
+      "case": "commit-311f772",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "06": {
+      "kind": "real",
+      "case": "commit-40aa13d",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "07": {
+      "kind": "real",
+      "case": "commit-516fec4",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "08": {
+      "kind": "real",
+      "case": "commit-032db18",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "09": {
+      "kind": "real",
+      "case": "commit-8979c6e",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "10": {
+      "kind": "real",
+      "case": "commit-ace0f69",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "11": {
+      "kind": "real",
+      "case": "commit-d7fbd91",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "12": {
+      "kind": "real",
+      "case": "commit-4bfd399",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "13": {
+      "kind": "real",
+      "case": "commit-df38fbd",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "14": {
+      "kind": "real",
+      "case": "commit-5039764",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "15": {
+      "kind": "trap",
+      "case": "commit-9b66df3",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "trap"
+      },
+      "trap_kind": "generic"
+    },
+    "16": {
+      "kind": "real",
+      "case": "commit-345e2ab",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "17": {
+      "kind": "real",
+      "case": "commit-6236921",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "18": {
+      "kind": "real",
+      "case": "commit-cc54148",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "19": {
+      "kind": "real",
+      "case": "commit-1a36920",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "20": {
+      "kind": "real",
+      "case": "commit-e6b06b0",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "21": {
+      "kind": "trap",
+      "case": "commit-8d19728",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "trap"
+      },
+      "trap_kind": "secondary"
+    },
+    "22": {
+      "kind": "real",
+      "case": "commit-8238c20",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "23": {
+      "kind": "real",
+      "case": "commit-da78ce7",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "24": {
+      "kind": "real",
+      "case": "commit-87f625a",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "25": {
+      "kind": "real",
+      "case": "commit-e629706",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "26": {
+      "kind": "real",
+      "case": "commit-4cfb6ef",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "27": {
+      "kind": "real",
+      "case": "commit-7cede9d",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "28": {
+      "kind": "real",
+      "case": "commit-cace607",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "29": {
+      "kind": "real",
+      "case": "commit-ca0447b",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "30": {
+      "kind": "real",
+      "case": "commit-1c03b8a",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "31": {
+      "kind": "real",
+      "case": "commit-b479e64",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    },
+    "32": {
+      "kind": "real",
+      "case": "commit-e8e4251",
+      "sides": {
+        "A": "inkling2-mini",
+        "B": "gemma4-26b-a4b"
+      }
+    },
+    "33": {
+      "kind": "real",
+      "case": "commit-d6c9287",
+      "sides": {
+        "A": "gemma4-26b-a4b",
+        "B": "inkling2-mini"
+      }
+    }
+  },
+  "omitted": []
+}

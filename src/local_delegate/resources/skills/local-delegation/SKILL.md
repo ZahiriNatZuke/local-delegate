@@ -43,6 +43,7 @@ de delegarlo.
 | `local_translate` | Traducir texto o archivo | `target_lang`, `text` **o** `path` | Traducción |
 | `local_explain_code` | Explicar qué hace un código | `code` **o** `path`, `question?` | Explicación (prosa) |
 | `local_describe_image` | Describir una imagen o responder una pregunta sobre ella | `path`, `question?` | Descripción (prosa) |
+| `local_job` | Correr en segundo plano una tool de lectura con `path` larga | `action` (`start`/`status`/`cancel`), `tool`, `arguments`, `job_id`, `wait_s?` | Id del trabajo; al consultar, estado y progreso o el resultado |
 | `local_status` | Diagnóstico de solo lectura | — | Backend/catálogo/log/VRAM |
 
 Los ids de modelos del catálogo (mecánico/largo/código/visión) son configurables por
@@ -77,6 +78,9 @@ el conjunto (contar, elegir el máximo, un único resumen global) usa `local_sum
 - Traducir un texto o archivo → `local_translate`.
 - Explicar qué hace un archivo de código antes de tocarlo → `local_explain_code(path=…)`.
 - Describir una captura de pantalla o leer texto de una imagen → `local_describe_image(path=…)`.
+- Una lectura con `path` que va a tardar (un fichero enorme, muchos trozos) sin quedarte
+  esperando → `local_job(action="start", tool=…, arguments={…})` y luego
+  `local_job(action="status", job_id=…)` (espera hasta 20 s por consulta).
 - Verificar que el backend local está vivo antes de delegar en masa, o diagnosticar un
   fallo → `local_status`.
 - Primera pasada mecánica antes de tu revisión fina.

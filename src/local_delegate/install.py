@@ -41,7 +41,7 @@ from datetime import UTC, datetime
 from importlib import import_module
 from importlib.resources import files as _resource_files
 from pathlib import Path, PurePath
-from typing import TypeVar
+from typing import Any, TypeVar, cast
 
 from . import completion, config, deprecations, i18n, shell_profiles
 from .i18n import t
@@ -55,6 +55,8 @@ TOML_BEGIN = "# local-delegate:begin"
 TOML_END = "# local-delegate:end"
 
 SERVER_NAME = "local-delegate"
+# Where Claude Desktop exists, and so where `install --desktop` writes its entry (REQ-012, REQ-038).
+DESKTOP_PLATFORMS = ("win32", "darwin")
 HOOKS_SUBDIR = "local-delegate"  # ~/.claude/hooks/local-delegate/
 SKILL_NAME = "local-delegation"
 
@@ -80,6 +82,11 @@ _HOOK_EVENTS: tuple[tuple[str, str, str | None], ...] = (
     # Issue #443: las tools `local_*` son diferidas y un subagente no las carga sin motivo; este
     # hook le recuerda, al arrancar, que las cargue y que localice antes de leer. Solo aconseja.
     ("subagent_start.py", "SubagentStart", None),
+    # T22/T24: al terminar un subagente, cuántas `local_*` usó (también cuando son cero).
+    ("subagent_stop.py", "SubagentStop", None),
+    # T76: antes de arrancar un subagente, un paso para usar las `local_*` en su `prompt`
+    # (`updatedInput`); se apaga con `LD_HOOK_SUBAGENT_NUDGE=0`.
+    ("subagent_nudge.py", "PreToolUse", "Agent"),
 )
 _READ_HOOK = ("suggest_delegate_read.py", "PreToolUse", "Read")
 
@@ -218,6 +225,38 @@ def default_python() -> str:
     return "python" if sys.platform == "win32" else "python3"
 
 
+def installed_python(home: Path) -> str | None:
+    """The interpreter the installed hooks run with (``--python`` of the install), or ``None``.
+
+    Read from the hooks of ours in ``settings.json``, then from Codex's ``hooks.json``: what is on
+    disk is what runs, so ``update`` repairs with it instead of putting ``python`` back. ``None``
+    when no hook of ours is installed.
+    """
+    marker = f"hooks/{HOOKS_SUBDIR}/"
+    hooks = _read_json(home / ".claude" / "settings.json").get("hooks")
+    for groups in hooks.values() if isinstance(hooks, dict) else ():
+        for group in groups if isinstance(groups, list) else ():
+            for hook in group.get("hooks", []) if isinstance(group, dict) else ():
+                command = hook.get("command") if isinstance(hook, dict) else None
+                if not isinstance(command, str) or hook.get("args"):
+                    continue
+                text = command.replace("\\", "/")
+                at = text.find(marker)
+                quote = text.rfind('"', 0, at) if at > 0 else -1
+                exe = text[:quote].strip() if quote > 0 else ""
+                if len(exe) >= 2 and exe[0] == exe[-1] == '"':
+                    exe = exe[1:-1]
+                if exe:
+                    return exe
+    codex_hooks = _sibling("codex_hooks")
+    data = _read_json(home / ".codex" / codex_hooks.HOOKS_FILE_NAME).get("hooks")
+    for groups in data.values() if isinstance(data, dict) else ():
+        for group in groups if isinstance(groups, list) else ():
+            if codex_hooks.our_name(group) is not None:
+                return codex_hooks.python_of(group)
+    return None
+
+
 def _shell_exe(python_exe: str) -> str:
     """The interpreter as the first word of a hook command, safe for the shell that runs it.
 
@@ -251,6 +290,9 @@ class Action:
     # que revisar el plan antes de aplicarlo no habría avisado de nada. Un resumen dice cuántas
     # cosas se escriben; esto dice **qué** se escribe, que es lo único revisable.
     literal: str = ""
+    # Una copia de la que depende esta acción (la carpeta de los hooks, para su registro): si esa
+    # copia falló, `apply` no ejecuta esta, porque dejaría registrado lo que no existe.
+    needs: Path | None = None
 
     def describe(self) -> str:
         return f"[{self.kind}] {self.target} — {self.detail}"
@@ -1075,7 +1117,7 @@ def plan_completion_install(
         for path in profiles[shell]:
             edit = upsert_profile_block(path, block)
             if edit.reason:
-                plan.warnings.append(edit.skip_message())
+                plan.warnings.append(cast(str, edit.skip_message()))
                 continue
             previous = listed.get(str(path))
             if previous:
@@ -1230,7 +1272,7 @@ def plan_completion_uninstall(
     for path in paths:
         edit = remove_profile_block(path)
         if edit.reason:
-            plan.warnings.append(edit.skip_message())
+            plan.warnings.append(cast(str, edit.skip_message()))
             continue
         if not edit.changed:
             continue
@@ -1272,7 +1314,7 @@ def plan_completion_uninstall(
         plan.actions.append(_remove_owned_action("remove", directory, detail))
         # Only when no entry is left: the folders above `completion/` are shared by all shells.
         ancestors = (manifest or {}).get("created_ancestors", [])
-        if ancestors and completion.manifest_without(manifest, shells) is None:
+        if ancestors and completion.manifest_without(cast(dict, manifest), shells) is None:
             plan.actions.append(_remove_ancestors_action(ancestors))
     return plan
 
@@ -1332,6 +1374,8 @@ _SCRIPT_NAMES = (
     "suggest_delegate_shell.py",
     "record_call.py",
     "subagent_start.py",
+    "subagent_stop.py",
+    "subagent_nudge.py",
 )
 
 
@@ -1394,7 +1438,7 @@ def merge_hook_settings(
         settings["hooks"] = hooks
 
     for event, matcher, command in entries:
-        group = {"hooks": [{"type": "command", "command": command}]}
+        group: dict[str, Any] = {"hooks": [{"type": "command", "command": command}]}
         if matcher:
             group["matcher"] = matcher
         hooks.setdefault(event, []).append(group)
@@ -1459,7 +1503,12 @@ def uvx_command(version: str | None) -> list[str]:
     return ["uvx", "--from", package, "local-delegate-mcp"]
 
 
-def stdio_env(base_url: str | None, api_key_env: bool, key_ref: str) -> dict[str, str]:
+def stdio_env(
+    base_url: str | None,
+    api_key_env: bool,
+    key_ref: str,
+    extra_env: dict[str, str] | None = None,
+) -> dict[str, str]:
     """Variables de entorno del proceso stdio. ``key_ref`` es **cómo se referencia** la key.
 
     El único punto en el que los clientes difieren de verdad: Claude Code expande ``${VAR}`` y
@@ -1473,6 +1522,8 @@ def stdio_env(base_url: str | None, api_key_env: bool, key_ref: str) -> dict[str
     if api_key_env:
         # Nunca se escribe el secreto: se referencia la variable del entorno del cliente.
         env["LOCAL_DELEGATE_API_KEY"] = key_ref
+    # `install --provider`: tipo de backend y un modelo por rol (REQ-031). Nunca la clave.
+    env.update(extra_env or {})
     return env
 
 
@@ -1482,22 +1533,24 @@ def mcp_entry(
     api_key_env: bool,
     version: str | None,
     web_token_env: bool = False,
+    extra_env: dict[str, str] | None = None,
 ) -> dict:
     """Entrada de servidor MCP para Claude Code (stdio vía uvx, o HTTP contra el daemon)."""
     if mode == "http":
-        entry: dict = {"type": "http", "url": daemon_mcp_url()}
+        http_entry: dict = {"type": "http", "url": daemon_mcp_url()}
         if web_token_env:
             # Se referencia la variable, nunca su valor. Medido contra Claude Code 2.1.220: la
             # expansión de `${VAR}` dentro de `headers` funciona y llega al servidor ya resuelta.
-            entry["headers"] = {"Authorization": f"Bearer ${{{WEB_TOKEN_VAR}}}"}
-        return entry
+            http_entry["headers"] = {"Authorization": f"Bearer ${{{WEB_TOKEN_VAR}}}"}
+        return http_entry
+
     command = uvx_command(version)
     entry: dict = {
         "type": "stdio",
         "command": command[0],
         "args": command[1:],
     }
-    env = stdio_env(base_url, api_key_env, "${LOCAL_DELEGATE_API_KEY}")
+    env = stdio_env(base_url, api_key_env, "${LOCAL_DELEGATE_API_KEY}", extra_env)
     if env:
         entry["env"] = env
     return entry
@@ -1557,11 +1610,72 @@ def existing_header(home: Path, target: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def has_literal_token(entry: dict) -> bool:
+    """True when ``entry`` carries an ``Authorization`` value that is not a variable reference.
+
+    A literal token must never travel on a command line (``claude mcp add-json``, ``opencode mcp
+    add --header``): other users' ``ps`` and the shell history would see it. Such an entry is
+    written to the client's file instead.
+    """
+    value = (entry.get("headers") or {}).get("Authorization")
+    return isinstance(value, str) and bool(value) and _REFERENCE_RE.match(value) is None
+
+
 def _with_header(entry: dict, header: str | None) -> dict:
     """``entry`` con la cabecera conservada. Una entrada que no es HTTP se devuelve intacta."""
     if not header or entry.get("type") not in ("http", "remote"):
         return entry
     return {**entry, "headers": {"Authorization": header}}
+
+
+# --- El helper de cabeceras (REQ-030, T84) -------------------------------------
+# Claude Code admite `headersHelper` en una entrada HTTP: un comando que se ejecuta al conectar y
+# cuya salida estándar es un objeto JSON de cabeceras (el mismo formato que ya usa
+# `~/.claude/bin/mcp-secret-header.ps1` en esta máquina). Con él la cabecera sale del almacén del
+# sistema y la variable en claro deja de hacer falta. Codex (`bearer_token_env_var`,
+# `env_http_headers`) y opencode (`headers` con `{env:VAR}`) solo saben leer del entorno: para
+# ellos la variable se queda mientras estén registrados.
+HEADER_HELPER_ARGS = ("token", "--header")
+HEADER_HELPER_CLIENTS = ("claude",)
+
+
+def header_helper_command(executable: Path | str, platform: str | None = None) -> str | None:
+    """El `headersHelper` que ejecuta ``executable token --header``, o ``None`` si no se puede.
+
+    Claude Code lo pasa a un shell (cmd en Windows, sh en el resto): la ruta va entre comillas
+    dobles por si lleva espacios, y una ruta con caracteres que ese shell interpretaría dentro de
+    las comillas se rechaza antes que escribir un comando que haga otra cosa.
+    """
+    path = str(executable)
+    forbidden = '"%' if (platform or sys.platform) == "win32" else '"$`\\'
+    if not path or any(char in path for char in forbidden) or "\n" in path:
+        return None
+    return f'"{path}" ' + " ".join(HEADER_HELPER_ARGS)
+
+
+def is_header_helper(command: object) -> bool:
+    """¿Es ``command`` nuestro helper (`… token --header`)? Uno ajeno no se toca ni se cuenta."""
+    if not isinstance(command, str):
+        return False
+    return command.rstrip().endswith(" " + " ".join(HEADER_HELPER_ARGS))
+
+
+def existing_header_helper(home: Path) -> str | None:
+    """El `headersHelper` de la entrada HTTP de Claude Code ya instalada, o ``None``."""
+    servers = _read_json(home / ".claude.json").get("mcpServers")
+    entry = servers.get(SERVER_NAME) if isinstance(servers, dict) else None
+    if not isinstance(entry, dict) or entry.get("type") != "http":
+        return None
+    helper = entry.get("headersHelper")
+    return helper if isinstance(helper, str) and helper.strip() else None
+
+
+def _with_header_helper(entry: dict, helper: str | None) -> dict:
+    """``entry`` HTTP con ``helper`` en lugar de la cabecera; una entrada stdio queda intacta."""
+    if not helper or entry.get("type") != "http":
+        return entry
+    without = {key: value for key, value in entry.items() if key != "headers"}
+    return {**without, "headersHelper": helper}
 
 
 # --- Los plazos que ya tenía la entrada ---------------------------------------
@@ -1924,7 +2038,7 @@ def read_opencode_config(path: Path) -> tuple[dict | None, str | None]:
     try:
         data = json.loads(strip_jsonc(text))
     except ValueError as exc:
-        return None, t("install.opencode.invalid_json_path", path=path, reason=exc.msg)
+        return None, t("install.opencode.invalid_json_path", path=path, reason=_json_reason(exc))
     if isinstance(data, dict):
         return data, None
     return None, t("install.opencode.not_an_object_path", path=path)
@@ -1936,6 +2050,7 @@ def opencode_mcp_entry(
     api_key_env: bool,
     version: str | None,
     web_token_env: bool = False,
+    extra_env: dict[str, str] | None = None,
 ) -> dict:
     """Entrada de servidor MCP para opencode.
 
@@ -1960,7 +2075,7 @@ def opencode_mcp_entry(
             entry["headers"] = {"Authorization": f"Bearer {{env:{WEB_TOKEN_VAR}}}"}
         return entry
     entry = {"type": "local", "command": uvx_command(version)}
-    env = stdio_env(base_url, api_key_env, "{env:LOCAL_DELEGATE_API_KEY}")
+    env = stdio_env(base_url, api_key_env, "{env:LOCAL_DELEGATE_API_KEY}", extra_env)
     if env:
         entry["environment"] = env
     return entry
@@ -2025,8 +2140,16 @@ class Options:
     claude_delivery: str | None = None
     # `--disable-read-hook`: with `uninstall`, the only way to turn the active layer off.
     disable_read_hook: bool = False
+    # `--provider` (REQ-031): variables del perfil para la entrada stdio y la clave que va al
+    # almacén del sistema. La clave no se imprime (`repr=False`) ni se escribe en ningún fichero.
+    extra_env: dict[str, str] = field(default_factory=dict)
+    provider_key: str | None = field(default=None, repr=False)
     # `--desktop` (REQ-012): the Claude Desktop chat entry, pointing at `desktop-bridge`.
     desktop: bool = False
+    # `--agents` (REQ-025): the subagent files (`name.md`) the user picked: the ones without our
+    # tools receive them, the ones that already delegate are brought up to date, and no other is
+    # touched (T92, H3). `None` = nobody was asked (the API): every agent that already delegates.
+    agent_names: frozenset[str] | None = None
     # Injectable for the tests: the `claude` runner and lookup, and an `ld_bin` already resolved.
     # `None` means the real ones (`claude_plugin.run_subprocess`, `shutil.which`, the `uv tool`
     # environment that is running).
@@ -2332,6 +2455,7 @@ def _run_env_migration(path: Path, directory: Path | None) -> str:
     migrated, moved = _migrated_env(env) if isinstance(env, dict) else ({}, [])
     if not moved:
         return t("install.migrate.nothing")
+    data = cast(dict, data)  # `moved` is only filled from `data["env"]`
     data["env"] = migrated
     backup = _write_migrated_settings(path, raw, data)
     done = t("install.migrate.settings_done", names=_names(moved), backup=backup)
@@ -2341,7 +2465,7 @@ def _run_env_migration(path: Path, directory: Path | None) -> str:
 def _run_switch_migration(
     claude: Path, entry: deprecations.DeprecatedName, directory: Path | None
 ) -> str:
-    old, new = claude / entry.old, claude / entry.new
+    old, new = claude / cast(str, entry.old), claude / cast(str, entry.new)
     if not _switch_to_migrate(claude, entry):
         return t("install.migrate.nothing")
     if new.exists() or new.is_symlink():
@@ -2386,7 +2510,7 @@ def plan_retired_name_migration(home: Path, data_dir: Path | None = None) -> lis
     for entry in retired_names_with_successor("switch_file"):
         if not _switch_to_migrate(claude, entry):
             continue
-        new = claude / entry.new
+        new = claude / cast(str, entry.new)
         key = "switch_remove_plan" if new.exists() or new.is_symlink() else "switch_rename_plan"
 
         def _run_switch(entry=entry, directory=directory) -> str:
@@ -2543,6 +2667,12 @@ def _agents_action(agents_dir: Path, changes: list, opts: Options | None = None)
         return detail + _not_written(failed)
 
     plan = t("install.agents.update_plan", n=len(changes), summary=summary)
+    from . import agents as agents_mod
+
+    versioned = [path.name for path, *_rest in changes if agents_mod.is_versioned(path)]
+    if versioned:
+        # REQ-025: these files may be tracked in a repository; say so before writing them.
+        plan += " " + t("install.agents.versioned_warning", names=", ".join(versioned))
     return Action("agents", agents_dir, plan, _run)
 
 
@@ -2613,11 +2743,59 @@ def _revert_agents_action(opts: Options, agents_dir: Path, piece: dict) -> Actio
     return Action("agents", agents_dir, t("plugin_install.agents.revert_plan", n=len(files)), _run)
 
 
+def _swap_tree(
+    src: Path, dst: Path, *, ignore=None, finish=None, work_parent: Path | None = None
+) -> None:
+    """Copia ``src`` a ``dst`` sin dejar a ``dst`` a medias si algo falla.
+
+    Se copia a una carpeta de trabajo propia (única, oculta, en ``work_parent`` o junto a ``dst``), se
+    completa con ``finish(carpeta)`` y solo entonces se intercambian: lo viejo se aparta a esa
+    misma carpeta de trabajo y se borra al final. Si la copia falla, ``dst`` queda como estaba; si
+    falla el intercambio, se devuelve lo viejo a su sitio.
+
+    La carpeta de trabajo tiene nombre único: en Windows un resto que no se deja borrar (un fichero
+    abierto) no puede romper la instalación siguiente, y se avisa sin fallar (T87, H7). ``work_parent``
+    saca la copia de la carpeta que escanea un cliente (`skills/`), para que no se vea un
+    `SKILL.md` a medias.
+    """
+    for stale in (dst.with_name(dst.name + ".new"), dst.with_name(dst.name + ".old")):
+        # Restos de versiones anteriores, que dejaban estas carpetas junto a `dst`.
+        if stale.exists():
+            shutil.rmtree(stale, ignore_errors=True)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        work = Path(tempfile.mkdtemp(prefix=f".{dst.name}-", dir=work_parent or dst.parent))
+    except OSError:
+        work = Path(tempfile.mkdtemp(prefix=f".{dst.name}-", dir=dst.parent))
+    fresh = work / "new"
+    old = work / "old"
+    try:
+        shutil.copytree(src, fresh, ignore=ignore)
+        if finish is not None:
+            finish(fresh)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    moved = False
+    try:
+        if dst.exists():
+            dst.rename(old)
+            moved = True
+        fresh.rename(dst)
+    except BaseException:
+        if moved and not dst.exists():
+            old.rename(dst)
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+
+    shutil.rmtree(work, ignore_errors=True)
+    if work.exists():
+        print(t("install.swap.leftover", path=work), file=sys.stderr)
+
+
 def _copy_tree_action(src: Path, dst: Path, detail: str) -> Action:
     def _run() -> str:
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(src, dst)
+        _swap_tree(src, dst)
         return t("install.copied", path=dst)
 
     return Action("copy", dst, detail, _run)
@@ -2634,10 +2812,15 @@ def _copy_skill_action(dst: Path, lang: str, detail: str) -> Action:
     src = resources_dir() / "skills" / SKILL_NAME
 
     def _run() -> str:
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(src, dst, ignore=shutil.ignore_patterns(*_LOCALIZED_VARIANTS))
-        (dst / "SKILL.md").write_bytes(skill_source(lang).read_bytes())
+        _swap_tree(
+            src,
+            dst,
+            work_parent=dst.parent.parent,
+            ignore=shutil.ignore_patterns(*_LOCALIZED_VARIANTS),
+            finish=lambda folder: (folder / "SKILL.md").write_bytes(
+                skill_source(lang).read_bytes()
+            ),
+        )
         return t("install.copied", path=dst)
 
     return Action("copy", dst, detail, _run)
@@ -2725,6 +2908,7 @@ def _settings_hook_actions(opts: Options, claude: Path, warning: str | None) -> 
                 f"{e}{'/' + m if m else ''}: {json.dumps(c, ensure_ascii=False)}"
                 for e, m, c in entries
             ),
+            needs=hooks_dst,
         )
     )
     return actions
@@ -2775,9 +2959,7 @@ def _revert_to_settings_action(opts: Options, claude: Path) -> Action:
 
     def _restore(read_hook_enabled: bool) -> None:
         hooks_dst = claude / "hooks" / HOOKS_SUBDIR
-        if hooks_dst.exists():
-            shutil.rmtree(hooks_dst)
-        shutil.copytree(resources_dir() / "hooks", hooks_dst)
+        _swap_tree(resources_dir() / "hooks", hooks_dst)
         read_hook = (read_hook_enabled or opts.enable_read_hook) and not opts.disable_read_hook
         _register_settings_hooks(
             claude, _settings_hook_entries(hooks_dst, opts.python_exe, read_hook)
@@ -2839,7 +3021,7 @@ def _with_delivery_choice(opts: Options, action: Action) -> Action:
     def _run() -> str | None:
         result = inner() if callable(inner) else None
         _record_delivery_choice(opts)
-        return result
+        return cast(str | None, result)
 
     return replace(action, run=_run)
 
@@ -3039,12 +3221,31 @@ def desktop_executable(opts: Options) -> Path:
     return Path(sysconfig.get_path("scripts")) / name
 
 
+def desktop_unstable_reason(opts: Options) -> str | None:
+    """Why the running environment must not be written into the Desktop entry, or ``None``.
+
+    The entry outlives this process, so it cannot point into uv's cache (``uvx``), a checkout
+    (editable install) or a plain venv: the same rule as the plugin's hooks
+    (``claude_plugin.resolve_ld_bin``). An executable given in the options is the caller's choice.
+    """
+    if opts.desktop_executable is not None:
+        return None
+    return _sibling("claude_plugin").resolve_ld_bin().reason
+
+
 def desktop_config_path(opts: Options) -> Path:
-    """`claude_desktop_config.json`: `%APPDATA%`, or the simulated HOME's own `AppData/Roaming`."""
+    """`claude_desktop_config.json` of this system (REQ-038).
+
+    Windows: `%APPDATA%`, or the simulated HOME's own `AppData/Roaming`. macOS:
+    `~/Library/Application Support`, under the given HOME (simulated or real).
+    """
     from . import desktop_config
 
     if opts.desktop_dir is not None:
         return desktop_config.config_path(opts.desktop_dir)
+    platform = opts.platform or sys.platform
+    if platform == "darwin":
+        return desktop_config.config_path(platform="darwin", home=opts.home)
     if is_simulated_home(opts.home):
         return desktop_config.config_path(opts.home / "AppData" / "Roaming")
     return desktop_config.config_path()
@@ -3060,6 +3261,9 @@ def _desktop_action(opts: Options) -> Action:
     executable = desktop_executable(opts)
 
     def _run() -> str:
+        unstable = desktop_unstable_reason(opts)
+        if unstable:
+            return t("plugin_install.desktop.unstable_env", reason=unstable)
         state = install_state.load(opts.home, opts.data_dir)
         recorded = install_state.piece(state, "desktop_entry")
         result = desktop_config.write_entry(
@@ -3154,7 +3358,7 @@ def plan_install(opts: Options) -> list[Action]:
         # módulo (cerraría un ciclo que CodeQL marcó), así que la fuente del catálogo se le da.
         from . import agents as agents_mod
 
-        changes = agents_mod.pending(claude / "agents", skill_source(lang), lang)
+        changes = agents_mod.pending(claude / "agents", skill_source(lang), lang, opts.agent_names)
         if changes:
             actions.append(_agents_action(claude / "agents", changes, opts))
 
@@ -3193,6 +3397,7 @@ def plan_install(opts: Options) -> list[Action]:
             opts.api_key_env,
             opts.pin_version,
             requested,
+            opts.extra_env or None,
         )
         detail = t("install.mcp.register_plan", server=SERVER_NAME, mode=opts.mcp_mode)
 
@@ -3215,11 +3420,16 @@ def plan_install(opts: Options) -> list[Action]:
             kept = _kept("claude")
             timeouts = existing_timeouts(opts.home, "claude")
             claude_entry = {**_with_header(entry, kept), **timeouts}
+            claude_detail = _detail(kept, timeouts)
+            if opts.mcp_mode == "http":
+                helper, helper_note = _claude_header_helper(opts)
+                claude_entry = _with_header_helper(claude_entry, helper)
+                claude_detail += helper_note
             actions.append(
                 Action(
                     "mcp",
                     "claude",
-                    _detail(kept, timeouts),
+                    claude_detail,
                     lambda entry=claude_entry: _register_claude_mcp(opts, entry),
                     literal=json.dumps(_without_secrets(claude_entry), ensure_ascii=False),
                 )
@@ -3258,6 +3468,7 @@ def plan_install(opts: Options) -> list[Action]:
                         opts.api_key_env,
                         opts.pin_version,
                         requested,
+                        opts.extra_env or None,
                     ),
                     kept,
                 ),
@@ -3274,10 +3485,160 @@ def plan_install(opts: Options) -> list[Action]:
                     ),
                 )
             )
-    # REQ-012: only when asked, and only on Windows (the CLI refuses the flag elsewhere).
-    if opts.desktop and (opts.platform or sys.platform) == "win32":
+    # REQ-030: the port token goes to the system credential store. Only with `--web-token-env` and
+    # only against the real HOME: the store and the registry belong to the machine, and a simulated
+    # HOME must never write a real secret or delete a real variable.
+    if "mcp" in opts.components and opts.web_token_env is True and _touches_credentials(opts.home):
+        actions.append(_credential_action(opts))
+    if "mcp" in opts.components and opts.provider_key and _touches_credentials(opts.home):
+        actions.append(_provider_key_action(opts))
+    # REQ-012/REQ-038: only when asked, and only where Claude Desktop exists (the CLI refuses the
+    # flag elsewhere).
+    if opts.desktop and (opts.platform or sys.platform) in DESKTOP_PLATFORMS:
         actions.append(_desktop_action(opts))
     return actions
+
+
+def _claude_header_helper(opts: Options) -> tuple[str | None, str]:
+    """``(headersHelper, nota del plan)`` para la entrada HTTP de Claude Code (REQ-030, T84).
+
+    - `--web-token-env`: el helper del `local-delegate` que corre, si es un entorno estable (la
+      misma regla que la entrada de Desktop: ni la caché de `uvx` ni un checkout). Si no lo es,
+      se queda la cabecera con la variable y la nota lo dice.
+    - Sin flag: se conserva el helper que ya tuviera la entrada, como se conserva la cabecera.
+    - `--no-web-token-env`: nada.
+    """
+    if opts.web_token_env is None:
+        return existing_header_helper(opts.home), ""
+    if opts.web_token_env is False:
+        return None, ""
+    reason = desktop_unstable_reason(opts)
+    command = None if reason else header_helper_command(desktop_executable(opts), opts.platform)
+    if command is None:
+        note = t(
+            "install.mcp.header_helper_unavailable",
+            reason=reason or "path",
+            variable=WEB_TOKEN_VAR,
+        )
+        return None, note
+    return command, t("install.mcp.header_helper", variable=WEB_TOKEN_VAR)
+
+
+def _touches_credentials(home: Path) -> bool:
+    """The system store and the registry are only touched for the real HOME (REQ-030)."""
+    return not is_simulated_home(home)
+
+
+def clients_reading_variable(home: Path, variable: str) -> list[str]:
+    """The clients (`claude`, `codex`, `opencode`) whose HTTP entry expands ``variable`` in its
+    `Authorization` header. They read it from their own environment, so it cannot be deleted from
+    the user environment while any of them does."""
+    readers = []
+    for target in ("claude", "codex", "opencode"):
+        header = existing_header(home, target)
+        if header and re.search(rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])", header):
+            readers.append(target)
+    return readers
+
+
+def variable_reader_reasons(readers: list[str], prefix: str) -> str:
+    """Why each client in ``readers`` still needs the variable (T84), for `install` and `doctor`.
+
+    Clients with no header command keep it for good; Claude Code only until it switches to the
+    helper. ``prefix`` picks the catalogue (`install.credential` or `doctor.probe.daemon_auth`).
+    """
+    stuck = [client for client in readers if client not in HEADER_HELPER_CLIENTS]
+    text = ""
+    if stuck:
+        names = ", ".join(t(f"install.credential.client.{client}") for client in stuck)
+        key = "no_helper" if prefix == "install.credential" else "plaintext_no_helper"
+        text += t(f"{prefix}.{key}", clients=names)
+    if any(client in HEADER_HELPER_CLIENTS for client in readers):
+        key = "claude_can_switch" if prefix == "install.credential" else "plaintext_claude_helper"
+        text += t(f"{prefix}.{key}")
+    return text
+
+
+# Outcomes of `token_source.ensure_web_token` that mean the token is NOT safely in the store.
+_CREDENTIAL_FAILURES = ("write_failed", "verify_failed")
+
+
+def _credential_action(opts: Options) -> Action:
+    """REQ-030: generate the port token if missing and keep it in the system store.
+
+    What is in plain text in `HKCU\\Environment` is copied and verified; the variable is deleted
+    only when no client reads it in its header. The token itself is never printed.
+    """
+    from . import credential_store, keychain, token_source
+
+    service = keychain.WEB_TOKEN_SERVICE
+    store_name = credential_store.backend_name() or "none"
+
+    def _run() -> str:
+        readers = clients_reading_variable(opts.home, WEB_TOKEN_VAR)
+        outcome = token_source.ensure_web_token(remove_plaintext=not readers)
+        text = t(
+            f"install.credential.{outcome}",
+            service=service,
+            store=t(f"install.credential.store.{store_name}"),
+            variable=WEB_TOKEN_VAR,
+        )
+        if outcome in _CREDENTIAL_FAILURES:
+            raise RuntimeError(text)
+        if readers and outcome != "unavailable":
+            names = ", ".join(t(f"install.credential.client.{client}") for client in readers)
+            text += t(
+                "install.credential.clients_read_variable", clients=names, variable=WEB_TOKEN_VAR
+            )
+            text += variable_reader_reasons(readers, "install.credential")
+        return text
+
+    detail = t(
+        "install.credential.plan",
+        store=t(f"install.credential.store.{store_name}"),
+        service=service,
+    )
+    return Action("credential", service, detail, _run)
+
+
+def _provider_key_action(opts: Options) -> Action:
+    """REQ-031: the provider key goes to the system store and nowhere else, then is read back.
+
+    The MCP process reads it with `keychain.credential`, so no client file ever holds it.
+    """
+    from . import credential_store, keychain
+
+    # T91, H1: the key is bound to the provider's host; the old entry without a host is retired.
+    service = keychain.api_key_service(opts.base_url) or keychain.API_KEY_SERVICE
+    store_name = credential_store.backend_name() or "none"
+    store = t(f"install.credential.store.{store_name}")
+
+    def _run() -> str:
+        try:
+            credential_store.write(service, opts.provider_key or "")
+            keychain.forget(service)
+            if credential_store.read(service) != opts.provider_key:
+                raise RuntimeError(t("install.provider.key_verify_failed", store=store))
+        except credential_store.CredentialStoreError:
+            raise RuntimeError(t("install.provider.key_write_failed", store=store)) from None
+        done = t("install.provider.key_saved", store=store, service=service)
+        if service != keychain.API_KEY_SERVICE and keychain.retire_unbound_key():
+            done += " " + t("install.provider.key_unbound_retired")
+        return done
+
+    return Action(
+        "credential", service, t("install.provider.key_plan", store=store, service=service), _run
+    )
+
+
+def _cli_exe(name: str) -> str | None:
+    """Absolute path of a client CLI (``claude``, ``opencode``), or None.
+
+    ``shutil.which`` can answer with a relative path when the program sits in the current folder
+    (Windows searches it first); that one is never run, so a planted binary cannot start here.
+    """
+    found = shutil.which(name)
+    return found if found and PurePath(found).anchor else None
 
 
 def _register_claude_mcp(opts: Options, entry: dict) -> str:
@@ -3286,17 +3647,18 @@ def _register_claude_mcp(opts: Options, entry: dict) -> str:
     Se prefiere la CLI porque `~/.claude.json` es un archivo grande y vivo (estado de
     sesiones): que lo escriba el propio cliente evita pisar cambios concurrentes.
     """
-    if opts.use_cli and shutil.which("claude"):
+    claude_exe = _cli_exe("claude") if opts.use_cli and not has_literal_token(entry) else None
+    if claude_exe:
         try:
             subprocess.run(
-                ["claude", "mcp", "remove", "--scope", "user", SERVER_NAME],
+                [claude_exe, "mcp", "remove", "--scope", "user", SERVER_NAME],
                 capture_output=True,
                 text=True,
                 timeout=30,
             )
             done = subprocess.run(
                 [
-                    "claude",
+                    claude_exe,
                     "mcp",
                     "add-json",
                     "--scope",
@@ -3311,8 +3673,13 @@ def _register_claude_mcp(opts: Options, entry: dict) -> str:
             # Con un plazo conservado se comprueba que la CLI lo dejó escrito: si lo descartara,
             # el usuario lo perdería igual que antes del arreglo. Si no está, se escribe el fichero.
             timeouts = {k: entry[k] for k in TIMEOUT_KEYS["claude"] if k in entry}
-            if done.returncode == 0 and (
-                not timeouts or existing_timeouts(opts.home, "claude") == timeouts
+            # Lo mismo con el helper de cabeceras (T84): una CLI que lo descartara dejaría la
+            # entrada sin cabecera, y la variable ya podría estar borrada.
+            helper = entry.get("headersHelper")
+            if (
+                done.returncode == 0
+                and (not timeouts or existing_timeouts(opts.home, "claude") == timeouts)
+                and (not helper or existing_header_helper(opts.home) == helper)
             ):
                 return t("install.mcp.registered_with", command="claude mcp add-json --scope user")
         except (OSError, subprocess.SubprocessError):
@@ -3333,6 +3700,14 @@ def _register_claude_mcp(opts: Options, entry: dict) -> str:
 
 # Lo que se dice cuando la entrada de opencode NO se escribe (`install.opencode.untouched`). Es un
 # aviso, no un fallo: el resto de componentes sí se instala y el exit code no sube (ver `apply`).
+
+
+def _json_reason(exc: ValueError) -> str:
+    """El motivo de un JSON ilegible: `JSONDecodeError.msg`, o el texto de un `ValueError` genérico.
+
+    Un número de más de 4300 cifras no da `JSONDecodeError` sino un `ValueError` sin `.msg`.
+    """
+    return getattr(exc, "msg", None) or str(exc)
 
 
 def _read_opencode_config(path: Path) -> tuple[str, str | None]:
@@ -3373,7 +3748,7 @@ def _reason_not_to_write(text: str) -> str | None:
     try:
         data = json.loads(clean)
     except ValueError as exc:
-        return t("install.opencode.invalid_json", reason=exc.msg)
+        return t("install.opencode.invalid_json", reason=_json_reason(exc))
     if not isinstance(data, dict):
         return t("install.opencode.not_an_object")
     if not isinstance(data.get("mcp", {}), dict):
@@ -3427,10 +3802,15 @@ def _register_opencode_mcp(opts: Options, entry: dict) -> str:
     el fichero no se puede reescribir se avisa y la entrada anterior, con su plazo, queda intacta.
     """
     has_timeout = any(k in entry for k in TIMEOUT_KEYS["opencode"])
-    if opts.use_cli and not has_timeout and shutil.which("opencode"):
+    if (
+        opts.use_cli
+        and not has_timeout
+        and not has_literal_token(entry)
+        and (opencode_exe := _cli_exe("opencode"))
+    ):
         try:
             done = subprocess.run(
-                ["opencode", *opencode_mcp_add_args(entry)],
+                [opencode_exe, *opencode_mcp_add_args(entry)],
                 capture_output=True,
                 text=True,
                 timeout=60,
@@ -3450,8 +3830,9 @@ def _register_opencode_mcp(opts: Options, entry: dict) -> str:
     reason = failure or _reason_not_to_write(text)
     if reason:
         return t("install.opencode.untouched", path=path, reason=reason, server=SERVER_NAME)
-    data = json.loads(strip_jsonc(text)) if text.strip() else {"$schema": OPENCODE_SCHEMA}
+    data: dict = json.loads(strip_jsonc(text)) if text.strip() else {"$schema": OPENCODE_SCHEMA}
     servers = data.setdefault("mcp", {})
+
     servers[SERVER_NAME] = entry
     _write_json(path, data)
     return t("install.mcp.written_to", path=path)
@@ -3750,10 +4131,11 @@ def _remove_language_action(path: Path) -> Action:
 
 
 def _unregister_claude_mcp(opts: Options) -> str:
-    if opts.use_cli and shutil.which("claude"):
+    claude_exe = _cli_exe("claude") if opts.use_cli else None
+    if claude_exe:
         try:
             done = subprocess.run(
-                ["claude", "mcp", "remove", "--scope", "user", SERVER_NAME],
+                [claude_exe, "mcp", "remove", "--scope", "user", SERVER_NAME],
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -3781,7 +4163,13 @@ def _unregister_claude_mcp(opts: Options) -> str:
 def apply(actions: list[Action], *, dry_run: bool, out=print) -> int:
     """Ejecuta (o solo describe) las acciones. Devuelve el número de fallos."""
     failures = 0
+    failed_copies: set[Path] = set()
     for action in actions:
+        if action.needs is not None and action.needs in failed_copies:
+            failures += 1
+            out(action.describe())
+            out(t("install.action_skipped", path=action.needs))
+            continue
         if dry_run:
             out(f"[dry-run] {action.describe()}")
             # El literal SOLO aquí: al aplicar de verdad, la salida ya la escribe `action.run()`
@@ -3795,6 +4183,8 @@ def apply(actions: list[Action], *, dry_run: bool, out=print) -> int:
             result = action.run() if callable(action.run) else None
         except Exception as exc:  # una acción fallida no debe abortar el resto
             failures += 1
+            if action.kind == "copy" and isinstance(action.target, Path):
+                failed_copies.add(action.target)
             out(t("install.action_error", detail=exc))
             continue
         if result:

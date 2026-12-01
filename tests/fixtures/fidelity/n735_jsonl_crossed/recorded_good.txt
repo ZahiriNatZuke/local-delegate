@@ -1,0 +1,1 @@
+{"prefill_avg_ts": 1234.5, "decode_avg_ts": 88.2}

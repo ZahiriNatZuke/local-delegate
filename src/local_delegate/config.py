@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import unicodedata
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlsplit
@@ -55,10 +57,46 @@ def _env(name: str, default: str) -> str:
     return raw
 
 
+def _env_model(name: str, default: str) -> str:
+    """Like `_env`, for a model id: the spaces around it are dropped here, once, for everyone.
+
+    `backend_params._role_model` used to strip them and `_env` did not, so the same id was two
+    different strings depending on who read it (F-4 of the code role follow-ups).
+    """
+    return _env(name, default).strip()
+
+
+class IgnoredVariable(NamedTuple):
+    """A numeric variable whose value could not be read (REQ-063): the name, the kind it should
+    have been, what was written (`None` when the name says it may be a secret) and what is used."""
+
+    name: str
+    expected: str
+    written: str | None
+    used: str
+
+
+_IGNORED: list[IgnoredVariable] = []
+_SECRET_NAME = re.compile(r"KEY|TOKEN|PASSWORD", re.IGNORECASE)
+_WRITTEN_MAX = 40
+
+
+def _note_ignored(name: str, expected: str, default: object) -> None:
+    raw = (_read(name) or "").strip()
+    written = None if _SECRET_NAME.search(name) else raw[:_WRITTEN_MAX]
+    _IGNORED.append(IgnoredVariable(name, expected, written, str(default)))
+
+
+def ignored_variables() -> tuple[IgnoredVariable, ...]:
+    """Numeric variables that were written badly and fell back to their default, in read order."""
+    return tuple(_IGNORED)
+
+
 def _env_int(name: str, default: int) -> int:
     try:
         return int(_env(name, str(default)))
     except ValueError:
+        _note_ignored(name, "int", default)
         return default
 
 
@@ -73,6 +111,7 @@ def _env_float(name: str, default: float) -> float:
     try:
         return float(_env(name, str(default)))
     except ValueError:
+        _note_ignored(name, "float", default)
         return default
 
 
@@ -90,6 +129,11 @@ PROBE_READ_TIMEOUT = 2.0
 # modelo es de lectura y sigue en HTTP_TIMEOUT. Sin él, el kernel decidía (~21 s en Windows, ~75 s
 # en macOS) y cada fallo de la Mac con la VPN caída bloqueaba la tool más de un minuto.
 DELEGATION_CONNECT_TIMEOUT = 10.0
+# Contra una API de pago el plazo de conexión incluye DNS y TLS de un arranque en frío: algo más.
+PAID_CONNECT_TIMEOUT = 15.0
+# 429 de una API de pago: cuántas veces se reintenta y el tope de la espera de `Retry-After` (s).
+RATE_LIMIT_RETRIES = 2
+RATE_LIMIT_MAX_WAIT_S = 20.0
 # Backpressure del proceso MCP. En el daemon singleton este límite se comparte entre
 # todos los clientes HTTP; llama-swap sigue siendo la autoridad del routing/VRAM.
 MAX_CONCURRENT_REQUESTS = max(1, _env_int("LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS", 2))
@@ -98,10 +142,11 @@ MAX_CONCURRENT_REQUESTS = max(1, _env_int("LOCAL_DELEGATE_MAX_CONCURRENT_REQUEST
 def auth_headers() -> dict[str, str]:
     """Headers del backend sin registrar ni exponer el secreto configurado.
 
-    La clave sale de `keychain.credential`: la variable `API_KEY` y, si falta, en macOS el
-    Llavero (issue #409). `API_KEY` sigue siendo solo lo que trae el entorno del proceso.
+    La clave sale de `keychain.backend_credential`: la variable `API_KEY` y, si falta, la del
+    almacén del sistema atada al host de `BASE_URL` (T91, H1): la clave de otro backend nunca se
+    manda aquí. `API_KEY` sigue siendo solo lo que trae el entorno del proceso.
     """
-    key, _source = keychain.credential(API_KEY, keychain.API_KEY_SERVICE)
+    key, _source = keychain.backend_credential(API_KEY, BASE_URL)
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 
@@ -141,6 +186,10 @@ def backend_headers() -> dict[str, str]:
     `auth_headers()` stays as it was (credential only): the panel and the CLI use it for the
     daemon too, and the origin header is for the backend.
     """
+    if not backend_is_llamaswap():
+        # A paid API (OpenRouter, Scaleway...) gets the credential it was configured with and
+        # nothing about this machine: the origin header is only for llama-swap's `inflight`.
+        return auth_headers()
     return {**auth_headers(), HOST_HEADER: machine_name()}
 
 
@@ -164,6 +213,11 @@ def _split_host_port(url: str) -> tuple[str, str]:
     host = parts.hostname or ""
     port = f":{parts.port}" if parts.port else ""
     return host, port
+
+
+def web_host_open_without_token(token: str) -> bool:
+    """REQ-062: the panel listens beyond loopback and nothing asks for a token."""
+    return not _is_loopback_host(WEB_HOST) and not token
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -190,10 +244,78 @@ def backend_origin(url: str | None = None) -> str:
     return "local" if _is_loopback_host(host) else "remote"
 
 
+# --- Tipo de backend: llama-swap o una API de pago -----------------------------
+# `/running`, `/upstream` y el header de origen solo existen en llama-swap. Contra una API de
+# pago (OpenRouter, Scaleway…) sondearlos es una petición inútil que, además, lleva la clave y el
+# nombre de esta máquina a un tercero. Se decide por el host, sin hacer ninguna petición:
+# loopback, red privada, nombre sin punto y `.local`/`.lan`/`.ts.net`/`.internal` son llama-swap
+# (el caso de siempre: la PC, la tailnet); un nombre o IP públicos son una API de pago. Quien
+# tenga un llama-swap en un host público lo declara con LOCAL_DELEGATE_BACKEND_KIND=llama-swap.
+BACKEND_KIND_OVERRIDE = _env("LOCAL_DELEGATE_BACKEND_KIND", "auto").strip().lower()
+_CGNAT = ipaddress.ip_network("100.64.0.0/10")  # Tailscale
+_LOCAL_SUFFIXES = (".local", ".lan", ".ts.net", ".internal", ".home.arpa", ".localdomain")
+
+
+def backend_is_llamaswap(url: str | None = None) -> bool:
+    """True si el backend es (o se asume) un llama-swap; False para una API de pago.
+
+    `LOCAL_DELEGATE_BACKEND_KIND=llama-swap|other` fuerza el valor; un valor inválido es `auto`.
+    """
+    if BACKEND_KIND_OVERRIDE in {"llama-swap", "llamaswap"}:
+        return True
+    if BACKEND_KIND_OVERRIDE in {"other", "paid", "api"}:
+        return False
+    host, _port = _split_host_port(url if url is not None else BASE_URL)
+    host = host.lower().rstrip(".")
+    if not host or _is_loopback_host(host):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return "." not in host or host.endswith(_LOCAL_SUFFIXES)
+    return ip.is_private or ip.is_link_local or ip in _CGNAT
+
+
+# Retención cero por defecto en OpenRouter: solo proveedores con ZDR, sin guardar el contenido para
+# entrenar y sin ignorar parámetros que el modelo no soporte. LOCAL_DELEGATE_PROVIDER_PREFS=off lo quita.
+PROVIDER_PREFS_MODE = _env("LOCAL_DELEGATE_PROVIDER_PREFS", "default").strip().lower()
+
+
+def provider_preferences(url: str | None = None) -> dict[str, object] | None:
+    """El bloque `provider` del cuerpo para OpenRouter, o None si el backend es otro."""
+    if PROVIDER_PREFS_MODE == "off":
+        return None
+    host, _port = _split_host_port(url if url is not None else BASE_URL)
+    host = host.lower().rstrip(".")
+    if host != "openrouter.ai" and not host.endswith(".openrouter.ai"):
+        return None
+    return {"zdr": True, "data_collection": "deny", "require_parameters": True}
+
+
 def backend_host(url: str | None = None) -> str:
     """host[:puerto] del endpoint, sin esquema, ruta ni credenciales (apto para el log)."""
     host, port = _split_host_port(url if url is not None else BASE_URL)
     return f"{host}{port}" if host else ""
+
+
+def display_url(url: str | None = None) -> str:
+    """The endpoint as safe text: no credentials (user:pass@), no query and no fragment.
+
+    A URL typed by the user can carry a secret in any of those parts, and texts reach logs,
+    the panel and bug reports. Use this wherever the URL is shown, never the raw value.
+    """
+    target = url if url is not None else BASE_URL
+    try:
+        parts = urlsplit(target)
+        host = parts.hostname or ""
+        port = f":{parts.port}" if parts.port else ""
+    except ValueError:
+        return ""
+    if not host:
+        return ""
+    if ":" in host:  # IPv6: urlsplit strips the brackets
+        host = f"[{host}]"
+    return f"{parts.scheme + '://' if parts.scheme else ''}{host}{port}{parts.path}"
 
 
 def remote_panel_url(url: str | None = None) -> str:
@@ -205,6 +327,9 @@ def remote_panel_url(url: str | None = None) -> str:
     """
     target = url if url is not None else BASE_URL
     if backend_origin(target) != "remote":
+        return ""
+    if not backend_is_llamaswap(target):
+        # Una API de pago no corre este paquete: inventar `https://openrouter.ai:9393/` no lleva a nada.
         return ""
     parts = urlsplit(target)
     host = parts.hostname or ""
@@ -227,9 +352,22 @@ def _default_log() -> Path:
     return _default_log_dir() / "usage.jsonl"
 
 
-_log_env = _read("LOCAL_DELEGATE_LOG")
+# Empty or whitespace-only counts as unset: a client entry with "${LOCAL_DELEGATE_LOG}" that expands to
+# nothing must not turn rotation off and point the log at the working directory.
+_log_env = (_read("LOCAL_DELEGATE_LOG") or "").strip() or None
 USAGE_LOG: Path = Path(_log_env) if _log_env else _default_log()  # legado (sin rotación) o default
 LOG_ROTATION_ENABLED: bool = _log_env is None
+
+
+def usage_log() -> Path:
+    """The fixed usage log (`USAGE_LOG`), read at call time so tests can patch the module attribute."""
+    return USAGE_LOG
+
+
+def log_rotation_enabled() -> bool:
+    """Whether the log rotates by month (`LOG_ROTATION_ENABLED`), read at call time."""
+    return LOG_ROTATION_ENABLED
+
 
 _log_dir_env = _read("LOCAL_DELEGATE_LOG_DIR")
 LOG_DIR: Path = Path(_log_dir_env) if _log_dir_env else _default_log_dir()
@@ -246,12 +384,49 @@ LOG_DIR: Path = Path(_log_dir_env) if _log_dir_env else _default_log_dir()
 _hook_log_env = _env("LD_HOOK_TELEMETRY_LOG", "").strip()
 HOOK_TELEMETRY_LOG: Path | None = Path(_hook_log_env) if _hook_log_env else None
 
+
+def hook_telemetry_files(
+    base: Path | None, start: datetime | None = None, end: datetime | None = None
+) -> list[Path]:
+    """Files holding the hook telemetry for `base` (the configured `LD_HOOK_TELEMETRY_LOG`).
+
+    The hooks write `<stem>-AAAAMM<suffix>` (REQ-068); the old single file `base` is still read
+    (its rows carry no month, so it is always a candidate). With `start`/`end` (aware datetimes,
+    either may be `None`) a month file that does not overlap the interval is left out, so the
+    caller never opens it; with neither, every month. Only existing files, old one first.
+    """
+    if base is None:
+        return []
+    files: list[Path] = [base] if base.is_file() else []
+    pattern = re.compile(rf"^{re.escape(base.stem)}-(\d{{4}})(\d{{2}}){re.escape(base.suffix)}$")
+    try:
+        candidates = sorted(base.parent.glob(f"{base.stem}-*{base.suffix}"))
+    except OSError:
+        return files
+    for path in candidates:
+        match = pattern.match(path.name)
+        if not match or not path.is_file():
+            continue
+        year, month = int(match.group(1)), int(match.group(2))
+        if not 1 <= month <= 12:
+            continue
+        month_start = datetime(year, month, 1, tzinfo=UTC)
+        month_end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=UTC)
+        if (end is not None and month_start > end) or (start is not None and month_end <= start):
+            continue
+        files.append(path)
+    return files
+
+
 # Las otras cuatro que ya leían los hooks y no constaban aquí. Las destapó el guardián nuevo de
 # `tests/test_environment_isolation.py`, que escanea los scripts en vez de fiarse de una lista a
 # mano: el mismo agujero que describe REQ-022 llevaba abierto desde que existe el hook de lectura.
 # El valor no se usa desde el paquete; lo que importa es que el nombre entre en el inventario.
 HOOK_ENABLED: bool = _env_flag("LD_HOOK_ENABLED", True)
 HOOK_READ_ENABLED: bool = _env_flag("LD_HOOK_READ_ENABLED", False)
+#: T76: whether the `PreToolUse` hook on `Agent` appends a step to the subagent prompt. The hook reads
+#: the variable by itself on every call; this declares the name in the inventory.
+HOOK_SUBAGENT_NUDGE: bool = _env_flag("LD_HOOK_SUBAGENT_NUDGE", True)
 #: Bajado de 32 a 8 el 2026-09-08 y **medido**, no estimado: sobre las 96 lecturas registradas
 #: desde que la telemetría guarda la extensión, el hook callaba por tamaño 24 veces y **las 24 eran
 #: `.md`, `.json` o `.txt`** —ni una de código—, 17 de ellas entre 8 y 16 KB. Con 32 KB la franja
@@ -260,6 +435,9 @@ HOOK_READ_ENABLED: bool = _env_flag("LD_HOOK_READ_ENABLED", False)
 #: `test_el_umbral_del_hook_de_lectura_no_tiene_dos_valores`.
 HOOK_READ_SUGGEST_KB: float = _env_float("LD_HOOK_READ_SUGGEST_KB", 8.0)
 HOOK_READ_STRONG_KB: float = _env_float("LD_HOOK_READ_STRONG_KB", 100.0)
+#: Umbral de salida de Bash que el hook de shell usa para decidir si sugiere volcar a fichero; si falta,
+#: lee `bashOutputMaxChars` de la config del cliente (REQ-023). El hook la lee por su cuenta.
+HOOK_BASH_OUTPUT_MAX_CHARS: int = _env_int("LD_HOOK_BASH_OUTPUT_MAX_CHARS", 0)
 #: Si la regla puede RECHAZAR una lectura en vez de solo sugerir. Nace apagada: se enciende cuando
 #: este escrito el criterio de la quinta medicion, incluido el resultado que la retira. El hook la
 #: consulta en cada invocacion —no al arrancar— porque una sesion abierta hereda el entorno del
@@ -292,28 +470,38 @@ DENY_PATHS: list[Path] = [
 
 
 # --- Catálogo de modelos (roles configurables, defaults documentados) -------
-MODEL_MECHANICAL = _env(
+MODEL_MECHANICAL = _env_model(
     "LOCAL_DELEGATE_MODEL_MECHANICAL", "gemma3-4b"
 )  # clasificar, extraer, resumen corto
 # Defectos de largo, código y visión: los ganadores de la medición de F2 (P-16, 2026-09-15).
-MODEL_LONG = _env("LOCAL_DELEGATE_MODEL_LONG", "gemma4-26b-a4b")  # documentos largos (ctx amplio)
+# El largo pasó a Qwen3.8 27B (UD-IQ3_XXS) en la 0.57.0: ganó a ciegas el laboratorio del
+# 2026-11-30 (`benchmarks/modelos-2026-11/verdict.md`); el 26B anterior queda de respaldo.
+MODEL_LONG = _env_model("LOCAL_DELEGATE_MODEL_LONG", "qwen38-27b")  # documentos largos (ctx amplio)
+#: El defecto anterior del rol `long`: segundo paso de su cadena de respaldo (`chains.py`).
+MODEL_LONG_PREVIOUS = "gemma4-26b-a4b"
 # Código / boilerplate. Por defecto Inkling 2 Mini (SDD code-role-inkling, 2026-11-29, llama.cpp
 # b12845): explicar código 10 de 11 frente a 3 de 11 de Qwen3.6 35B-A3B. Razona siempre: sus
 # valores de razonamiento viajan con el modelo (`backend_params.MODEL_DEFAULTS`).
-MODEL_CODE = _env("LOCAL_DELEGATE_MODEL_CODE", "inkling2-mini")
+MODEL_CODE = _env_model("LOCAL_DELEGATE_MODEL_CODE", "inkling2-mini")
 #: El defecto anterior del rol `code`: `doctor` lo propone si el backend lo sirve y no el nuevo.
 MODEL_CODE_PREVIOUS = "qwen36-35b-a3b"
 # Rol de visión (imagen->texto). Fuera de ALLOWED_MODELS a propósito: ese set es para el
 # escape genérico local_delegate (texto->texto puro), que no arma payload multimodal.
 # Por defecto Qwen3.6 35B-A3B con `--mmproj` (#699, 2026-11-23: inventó 0 de 9 defectos de layout
 # ante una pregunta sugerente, gemma4-12b 5 de 9; cuesta ~14 GB de RAM y ~11 GB de VRAM).
-MODEL_VISION = _env("LOCAL_DELEGATE_MODEL_VISION", "qwen36-35b-a3b-vision")
+MODEL_VISION = _env_model("LOCAL_DELEGATE_MODEL_VISION", "qwen36-35b-a3b-vision")
 #: La alternativa ligera documentada (~10 GB de RAM y ~9 GB de VRAM) para máquinas con menos VRAM
 #: o catálogos sin la entrada nueva: `doctor` la propone si el backend la sirve y no el defecto.
 MODEL_VISION_LIGHT = "gemma4-12b"
 # The previous `code` default stays allowed (code-role-inkling): `local_delegate(model=...)`, the
 # affinity of `local_translate` and a fallback chain that name it keep working after the change.
-ALLOWED_MODELS: set[str] = {MODEL_MECHANICAL, MODEL_LONG, MODEL_CODE, MODEL_CODE_PREVIOUS}
+ALLOWED_MODELS: set[str] = {
+    MODEL_MECHANICAL,
+    MODEL_LONG,
+    MODEL_LONG_PREVIOUS,
+    MODEL_CODE,
+    MODEL_CODE_PREVIOUS,
+}
 
 # --- Variables con nombre obsoleto ------------------------------------------
 # Se leen por la puerta registrada (constan en el inventario y la suite las aísla) para que el
@@ -455,6 +643,15 @@ TURN_MAX_S = _env_float("LOCAL_DELEGATE_TURN_MAX_S", 600.0)
 # goes back to the end of the queue. Bounds how long a long operation keeps a clashing one waiting
 # (REQ-031). `0` disables yielding (the wait then depends on the longest operation, as before).
 TURN_YIELD_S = max(0.0, _env_float("LOCAL_DELEGATE_TURN_YIELD_S", 120.0))
+# Common turn (REQ-028), on by default: a call for the model that is already loaded may go ahead of
+# an earlier one that would force a model switch. Fairness cap: a waiting call is overtaken at most
+# `TURN_OVERTAKE_MAX` times, and no new overtake happens once `TURN_OVERTAKE_EXTRA_S` seconds have
+# passed since its first one. `TURN_OVERTAKE_EXTRA_S` also caps the ADDED wait (T92): an overtake
+# whose estimated length (recent median of its tool) would take the delayed call past it does not
+# happen, nor one without history. `off` (or either cap at 0) gives back the 0.56.0 order exactly.
+TURN_OVERTAKE = _env_flag("LOCAL_DELEGATE_TURN_OVERTAKE", True)
+TURN_OVERTAKE_MAX = max(0, _env_int("LOCAL_DELEGATE_TURN_OVERTAKE_MAX", 2))
+TURN_OVERTAKE_EXTRA_S = max(0.0, _env_float("LOCAL_DELEGATE_TURN_OVERTAKE_EXTRA_S", 30.0))
 # Concurrency PC+Mac, lot 3 (REQ-010..017): the daemon's turn endpoint (`/api/turn/*`), through
 # which a process whose backend is THIS machine's (the Mac) joins the same turn. A lease expires
 # after this many seconds without an `acquire` or a `heartbeat` (REQ-012).
@@ -635,6 +832,11 @@ JSON_SCHEMA_MODE = _json_schema_raw if _json_schema_raw in {"auto", "on", "off"}
 
 # --- Tope de tamaño de imagen para local_describe_image (F6) -----------------
 MAX_IMAGE_MB = _env_int("LOCAL_DELEGATE_MAX_IMAGE_MB", 8)
+
+# --- Size cap for a text file read through `path` ----------------------------
+# Large legitimate inputs (logs, dumps) are read whole and then chunked, so the default is high; the
+# cap only stops a file that would exhaust the memory of the daemon. 0 or less turns it off.
+MAX_INPUT_MB = _env_int("LOCAL_DELEGATE_MAX_INPUT_MB", 200)
 
 
 # --- Web de métricas embebida -----------------------------------------------

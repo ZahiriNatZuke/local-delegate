@@ -69,6 +69,7 @@ from hook_common import (
     block_state,
     context_of,
     cooled_model,
+    current_environ,
     deny,
     emit,
     hook_text,
@@ -484,7 +485,7 @@ def record_decision(entry: dict) -> None:
             fields["size_kb"] = round(size_kb, 1)
             if not via.startswith("mcp_"):
                 try:
-                    strong_kb = float(os.environ.get("LD_HOOK_READ_STRONG_KB", "100"))
+                    strong_kb = float(current_environ().get("LD_HOOK_READ_STRONG_KB", "100"))
                 except ValueError:
                     strong_kb = 100.0
                 fields["band"] = "strong" if size_kb > strong_kb else "suggest"

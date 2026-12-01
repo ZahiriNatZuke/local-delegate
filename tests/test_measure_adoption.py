@@ -354,3 +354,47 @@ def test_a_file_the_hook_could_not_size_is_not_a_read(scenario):
     assert {k: v for k, v in after.items() if k != "not_reads"} == {
         k: v for k, v in before.items() if k != "not_reads"
     }
+
+
+def _road_scenario(tmp_path, monkeypatch, hooks, usages):
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(measure_adoption, "hook_telemetry", lambda: tmp_path / "telemetry.jsonl")
+    _write(tmp_path / "telemetry.jsonl", hooks)
+    _write(tmp_path / "usage-202609.jsonl", usages)
+    return measure_adoption.measure(None, include_tests=True, include_self=True)
+
+
+def test_the_table_by_road_counts_offered_accepted_and_rejected(tmp_path, monkeypatch):
+    ts = "2026-09-12T10:00:00Z"
+    hooks = [
+        {"ts": ts, "category": "read", "suggested": True, "blocked": True, "id": "r1"},
+        {"ts": ts, "category": "read", "suggested": True, "blocked": True, "id": "r2"},
+        {"ts": ts, "category": "read", "suggested": True, "blocked": True, "id": "r3"},
+        {"ts": ts, "category": "shell", "suggested": True, "id": "s1", "reason": "big"},
+        {"ts": ts, "category": "shell", "suggested": False, "reason": "small"},
+        {"ts": ts, "event": "UserPromptSubmit", "suggested": True, "id": "p1"},
+    ]
+    usages = [
+        {"ts": ts, "tool": "local_summarize", "block_id": "r1"},
+        {"ts": ts, "tool": "local_extract", "block_id": "p1"},
+        {"ts": ts, "tool": "local_extract", "caller_kind": "subagent", "caller_src": "hook"},
+    ]
+    roads = _road_scenario(tmp_path, monkeypatch, hooks, usages)["by_road"]
+    assert roads["read"]["offered"] == 3
+    assert roads["read"]["accepted"] == 1
+    assert roads["read"]["rejected"] == 2
+    assert roads["read"]["rejected_by_reason"] == {"no_response": 2}
+    assert roads["shell"]["offered"] == 1  # the not-suggested event is not an offer
+    assert roads["shell"]["rejected_by_reason"] == {"big": 1}
+    assert roads["prompt"]["accepted"] == 1
+    assert roads["prompt"]["rejected"] == 0
+
+
+def test_the_roads_without_an_offer_only_carry_delegations(tmp_path, monkeypatch):
+    row = {"tool": "local_extract", "caller_kind": "subagent", "caller_src": "hook"}
+    usages = [{"ts": "2026-09-12T10:00:00Z", **row}, {"ts": "2026-09-12T10:00:01Z", **row}]
+    roads = _road_scenario(tmp_path, monkeypatch, [], usages)["by_road"]
+    assert roads["subagent"]["delegations"] == 2
+    assert roads["subagent"]["offered"] is None
+    assert roads["mod"]["delegations"] == 0
+    assert roads["read"]["delegations"] is None

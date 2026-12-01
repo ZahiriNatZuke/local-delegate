@@ -24,7 +24,7 @@ import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 from filelock import FileLock, Timeout
 
@@ -360,7 +360,8 @@ def to_body(
     thinking_on = wants_thinking and thinking_allowed
 
     temperature = role_values.get("temperature", tool_temperature)
-    max_tokens = tool_max_tokens + budget if thinking_on else tool_max_tokens
+    max_tokens = tool_max_tokens + cast(int, budget) if thinking_on else tool_max_tokens
+
     overrides: dict[str, object] = {"temperature": temperature, "max_tokens": max_tokens}
 
     extra: dict[str, object] = {}

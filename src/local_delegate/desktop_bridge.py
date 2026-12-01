@@ -135,7 +135,7 @@ class Bridge:
     async def run(self, lines: AsyncIterator[bytes], write: Write) -> None:
         """Lee mensajes de `lines` hasta agotarlas y escribe las respuestas con `write`."""
         self._write = write
-        async with httpx2.AsyncClient(timeout=_TIMEOUT) as client:
+        async with httpx2.AsyncClient(timeout=_TIMEOUT, trust_env=False) as client:
             self._client = client
             try:
                 async with anyio.create_task_group() as group:

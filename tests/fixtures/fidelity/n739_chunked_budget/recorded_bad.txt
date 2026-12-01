@@ -1,0 +1,18 @@
+# Resumen
+
+## [0.1.0]
+Abre sesión. Ejecuta comando. Si lees logs. Puerto host.
+## [0.2.0]
+No se ha proporcionado ningún fragmento de texto para resumir.
+## [0.3.0]
+Abre sesión. Ejecuta comando. Si lees logs. Puerto host.
+## [0.4.0]
+No se ha proporcionado ningún fragmento de texto para resumir.
+## [0.5.0]
+Abre sesión. Ejecuta comando. Si lees logs. Puerto host.
+## [0.6.0]
+No se ha proporcionado ningún fragmento de texto para resumir.
+## [0.7.0]
+Abre sesión. Ejecuta comando. Si lees logs. Puerto host.
+## [0.8.0]
+No se ha proporcionado ningún fragmento de texto para resumir.

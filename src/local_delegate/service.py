@@ -1,0 +1,277 @@
+"""`local-delegate service install|uninstall|status`: el daemon al iniciar sesión (REQ-034).
+
+Registra el daemon en el gestor de servicios **del usuario** de cada sistema, con los nombres
+canónicos que busca `update` (`update.TASK_NAME`, `LAUNCH_LABEL`, `SYSTEMD_UNIT`), así que el
+reinicio de `update` lo encuentra sin más:
+
+- **Windows**: tarea programada al iniciar sesión (`LogonTrigger`, `InteractiveToken`), con el
+  `pythonw.exe` del entorno directo, sin consola ni ventana. No es S4U ni «ejecutar aunque el
+  usuario no haya iniciado sesión»: el token del puerto y la clave del backend viven en el
+  Administrador de credenciales (REQ-030) y solo se leen con la sesión del usuario abierta.
+- **macOS**: LaunchAgent en `~/Library/LaunchAgents`.
+- **Linux**: unidad `systemd --user` en `~/.config/systemd/user`.
+
+El daemon corre en primer plano dentro del gestor. Los comandos externos pasan por un `runner`
+inyectable (el mismo contrato que `update`), así macOS y Linux se prueban desde cualquier sistema.
+
+Para probar en una máquina real sin tocar el servicio verdadero, `LOCAL_DELEGATE_SERVICE_TEST_NAME`
+sustituye el nombre del servicio (tarea, label o unidad) y solo cuenta si empieza por
+`local-delegate-test-`.
+"""
+
+from __future__ import annotations
+
+import getpass
+import os
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+from . import update
+from .i18n import t
+
+Runner = Callable[[list[str]], subprocess.CompletedProcess]
+
+TEST_NAME_ENV = "LOCAL_DELEGATE_SERVICE_TEST_NAME"
+TEST_NAME_PREFIX = "local-delegate-test-"
+SERVE_ARGS = ["-m", "local_delegate", "serve", "--log-level", "warning"]
+
+
+@dataclass
+class Names:
+    task: str
+    label: str
+    unit: str
+
+
+def names(env: Mapping[str, str] | None = None) -> Names:
+    """Nombres canónicos, o los de prueba si la variable lo pide y es un nombre de prueba."""
+    env = os.environ if env is None else env
+    test = env.get(TEST_NAME_ENV, "")
+    if test.startswith(TEST_NAME_PREFIX) and test.replace("-", "").isalnum():
+        return Names(task=test, label=f"com.{test}", unit=f"{test}.service")
+    return Names(update.TASK_NAME, update.LAUNCH_LABEL, update.SYSTEMD_UNIT)
+
+
+def serve_executable(platform: str | None = None, python: str | None = None) -> str:
+    """El intérprete del entorno; en Windows su `pythonw.exe` hermano, que no crea consola."""
+    platform = platform or sys.platform
+    python = python or sys.executable
+    if platform == "win32":
+        sibling = Path(python).with_name("pythonw.exe")
+        if sibling.exists():
+            return str(sibling)
+    return python
+
+
+def _plist_path(home: Path, n: Names) -> Path:
+    return home / "Library" / "LaunchAgents" / f"{n.label}.plist"
+
+
+def launch_agent_log_dir(home: Path) -> Path:
+    """Where the LaunchAgent writes the daemon's stdout and stderr (REQ-073)."""
+    return home / "Library/Logs/local-delegate"
+
+
+def _unit_path(home: Path, n: Names) -> Path:
+    return home / ".config" / "systemd" / "user" / n.unit
+
+
+def render_task_xml(exe: str, workdir: str, user: str, name: str) -> str:
+    """Definición de la tarea: al iniciar sesión, sin límite de tiempo, una sola instancia."""
+    return f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>local-delegate MCP HTTP daemon ({escape(name)})</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>{escape(user)}</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>{escape(user)}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Hidden>true</Hidden>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{escape(exe)}</Command>
+      <Arguments>{escape(" ".join(SERVE_ARGS))}</Arguments>
+      <WorkingDirectory>{escape(workdir)}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"""
+
+
+def render_plist(label: str, exe: str, log_dir: str) -> str:
+    args = "\n".join(f"    <string>{escape(a)}</string>" for a in [exe, *SERVE_ARGS])
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{escape(label)}</string>
+  <key>ProgramArguments</key>
+  <array>
+{args}
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>{escape(log_dir)}/local-delegate.log</string>
+  <key>StandardErrorPath</key>
+  <string>{escape(log_dir)}/local-delegate.err</string>
+</dict>
+</plist>
+"""
+
+
+def render_unit(exe: str) -> str:
+    quoted = " ".join(f'"{a}"' for a in [exe, *SERVE_ARGS])
+    return f"""[Unit]
+Description=local-delegate
+
+[Service]
+ExecStart={quoted}
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+"""
+
+
+def _uid() -> int:
+    return getattr(os, "getuid", lambda: 0)()
+
+
+def _launch_target(label: str) -> str:
+    return f"gui/{_uid()}/{label}"
+
+
+def _fail(done: subprocess.CompletedProcess) -> str:
+    return ((done.stderr or "") + (done.stdout or "")).strip()[:300]
+
+
+def _what(platform: str, n: Names) -> str:
+    return n.task if platform == "win32" else n.label if platform == "darwin" else n.unit
+
+
+def _installed(runner: Runner, platform: str, n: Names) -> bool:
+    if platform == "win32":
+        return runner(["schtasks", "/Query", "/TN", n.task]).returncode == 0
+    if platform == "darwin":
+        return runner(["launchctl", "print", _launch_target(n.label)]).returncode == 0
+    return runner(["systemctl", "--user", "cat", n.unit]).returncode == 0
+
+
+def install(
+    *,
+    runner: Runner | None = None,
+    platform: str | None = None,
+    home: Path | None = None,
+    python: str | None = None,
+    env: dict[str, str] | None = None,
+) -> int:
+    runner = runner or update._default_runner
+    platform = platform or sys.platform
+    home = home or Path.home()
+    n = names(env)
+    exe = serve_executable(platform, python)
+    if platform == "win32":
+        user = f"{os.environ.get('USERDOMAIN', '')}\\{getpass.getuser()}".lstrip("\\")
+        xml = render_task_xml(exe, str(home), user, n.task)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "task.xml"
+            path.write_bytes(b"\xff\xfe" + xml.encode("utf-16-le"))
+            done = runner(["schtasks", "/Create", "/TN", n.task, "/XML", str(path), "/F"])
+    elif platform == "darwin":
+        plist = _plist_path(home, n)
+        plist.parent.mkdir(parents=True, exist_ok=True)
+        # REQ-073: stdout and stderr in their own folder of `~/Library/Logs`, never in `/tmp`.
+        # launchd does not create the folder, and without it the job cannot start.
+        logs = launch_agent_log_dir(home)
+        logs.mkdir(parents=True, exist_ok=True)
+        plist.write_text(render_plist(n.label, exe, str(logs)), "utf-8")
+        runner(["launchctl", "bootout", _launch_target(n.label)])  # idempotente: puede no estar
+        done = runner(["launchctl", "bootstrap", f"gui/{_uid()}", str(plist)])
+    else:
+        unit = _unit_path(home, n)
+        unit.parent.mkdir(parents=True, exist_ok=True)
+        unit.write_text(render_unit(exe), "utf-8")
+        runner(["systemctl", "--user", "daemon-reload"])
+        done = runner(["systemctl", "--user", "enable", "--now", n.unit])
+    what = _what(platform, n)
+    if done.returncode != 0:
+        print(t("cli.service.install.failed", name=what, reason=_fail(done)))
+        return 1
+    print(t("cli.service.install.ok", name=what, exe=exe))
+    return 0
+
+
+def uninstall(
+    *,
+    runner: Runner | None = None,
+    platform: str | None = None,
+    home: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> int:
+    runner = runner or update._default_runner
+    platform = platform or sys.platform
+    home = home or Path.home()
+    n = names(env)
+    what = _what(platform, n)
+    if not _installed(runner, platform, n):
+        print(t("cli.service.uninstall.absent", name=what))
+        return 0
+    if platform == "win32":
+        done = runner(["schtasks", "/Delete", "/TN", n.task, "/F"])
+    elif platform == "darwin":
+        done = runner(["launchctl", "bootout", _launch_target(n.label)])
+        _plist_path(home, n).unlink(missing_ok=True)
+    else:
+        done = runner(["systemctl", "--user", "disable", "--now", n.unit])
+        _unit_path(home, n).unlink(missing_ok=True)
+        runner(["systemctl", "--user", "daemon-reload"])
+    if done.returncode != 0:
+        print(t("cli.service.uninstall.failed", name=what, reason=_fail(done)))
+        return 1
+    print(t("cli.service.uninstall.ok", name=what))
+    return 0
+
+
+def status(
+    *,
+    runner: Runner | None = None,
+    platform: str | None = None,
+    env: dict[str, str] | None = None,
+) -> int:
+    runner = runner or update._default_runner
+    platform = platform or sys.platform
+    n = names(env)
+    what = _what(platform, n)
+    if _installed(runner, platform, n):
+        print(t("cli.service.status.installed", name=what))
+        return 0
+    print(t("cli.service.status.absent", name=what))
+    return 1

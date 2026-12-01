@@ -33,6 +33,7 @@ de VRAM por un fallo que a lo mejor era de la petición.
 from __future__ import annotations
 
 import errno
+import re
 import socket
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -124,6 +125,24 @@ def is_backend_missing(event: BaseException | BackendResponse) -> bool:
     ejecución: hoy un plazo de conexión agotado no ofrece arrancar nada.
     """
     return isinstance(event, (httpx2.ConnectError, httpx2.ConnectTimeout))
+
+
+#: Trozos del cuerpo de un 400/404 con que un backend dice que no sirve el modelo pedido
+#: (llama-swap: `could not find real modelID for X`; OpenAI: `model_not_found`).
+_UNKNOWN_MODEL = re.compile(
+    r"unknown[ ]model|could[ ]not[ ]find[ ]real[ ]modelid|model_not_found|no[ ]such[ ]model"
+    r"|model[ ]not[ ]found|invalid[ ]model"
+)
+
+
+def is_unknown_model(error: str | None, body: str | None) -> bool:
+    """T37: a 400/404 that says the backend does not serve the model, not that the request is bad.
+
+    Changing the model does fix this one, unlike the rest of the `request` class.
+    """
+    if error not in {"http_400", "http_404"} or not body:
+        return False
+    return _UNKNOWN_MODEL.search(body.lower()) is not None
 
 
 def _classify_exception(exc: BaseException, *, model_loaded: bool | None) -> FailureClass:

@@ -22,12 +22,13 @@ import re
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from . import attribution, clients, config, pricing, test_windows
 
 # El respaldo declarado (REQ-008): el grupo más frecuente medido (135 de 149 atribuidas).
 DECLARED_FALLBACK = {"model": "claude-opus-5-5", "thread": "subagent"}
-THREADS = ("main", "subagent")
+THREADS = attribution.THREADS
 
 MARK_ASSUMED_FAMILY = "assumed_family"
 MARK_FAMILY_DENSITY = "family_density"
@@ -114,7 +115,8 @@ def fallback() -> dict:
     sobre el declarado. Un valor vacío usa el declarado; uno que no se entiende o cuyo modelo no
     está en la tabla de precios, también, pero con `fallback_invalid: True` para que se diga.
     """
-    declared = dict(DECLARED_FALLBACK, fallback_invalid=False)
+    declared: dict[str, Any] = dict(DECLARED_FALLBACK, fallback_invalid=False)
+
     value = str(config.COST_FALLBACK or "").strip()
     if value:
         model, sep, thread = value.partition(":")

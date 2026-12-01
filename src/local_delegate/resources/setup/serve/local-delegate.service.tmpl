@@ -1,0 +1,14 @@
+[Unit]
+Description=local-delegate backend (llama-swap in Docker)
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Restart=always
+RestartSec=5
+ExecStartPre=-/usr/bin/docker rm -f local-delegate
+ExecStart=/usr/bin/docker run --rm --name local-delegate --gpus all -p 127.0.0.1:@@PORT@@:8080 -v /etc/local-delegate/config.yaml:/app/config.yaml:ro -v /var/lib/local-delegate/models:/models:ro @@IMAGE@@ -config /app/config.yaml -listen 0.0.0.0:8080
+ExecStop=/usr/bin/docker stop local-delegate
+
+[Install]
+WantedBy=multi-user.target

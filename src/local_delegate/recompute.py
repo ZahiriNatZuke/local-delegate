@@ -32,7 +32,7 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
-from . import attribution, cost, i18n, json_state, legacy_names, pricing, quota, transcripts
+from . import attribution, config, cost, i18n, json_state, legacy_names, pricing, quota, transcripts
 
 OLD_FILE_NAME, FILE_NAME = legacy_names.COST_AGGREGATES_FILE_NAMES
 VERSION = 1
@@ -126,13 +126,25 @@ def write_aggregates(log_dir: Path, aggregates: dict) -> None:
 # --- El log de uso --------------------------------------------------------------------------
 
 
-def _log_files(log_dir: Path) -> list[tuple[Path, str]]:
-    out = []
+def _log_files(log_dir: Path) -> list[tuple[Path, str | None]]:
+    """Los `usage-AAAAMM.jsonl` de `log_dir` y, como el panel, el log legado sin rotación
+    (`LOCAL_DELEGATE_LOG` fijo), con mes `None`. El legado solo se añade si `log_dir` es el del
+    producto: con otro directorio (un test, un `--log-dir` ajeno) no se mezcla el log real."""
+    out: list[tuple[Path, str | None]] = []
     if Path(log_dir).is_dir():
         for p in sorted(Path(log_dir).glob("usage-*.jsonl")):
             m = _MONTH_FILE.match(p.name)
             if m:
                 out.append((p, m.group(1)))
+    legacy = config.usage_log()
+    try:
+        same_dir = Path(log_dir).resolve() == config.LOG_DIR.resolve()
+        known = {p.resolve() for p, _ in out}
+        if same_dir and legacy.is_file() and legacy.resolve() not in known:
+            out.append((legacy, None))
+    except OSError:
+        # Sin poder resolver las rutas no se suma el log legado: solo los ficheros mensuales.
+        pass
     return out
 
 
@@ -183,8 +195,8 @@ def _n_of_file(merged: list[dict]) -> dict[str, dict[str, list[int]]]:
         if attribution.exclusion_reason(f, {"bench": f.get("bench")}):
             continue
         month = _month(f.get("ts"))
-        model, thread = f.get("caller_model"), f.get("caller_kind")
-        if not month or not model or thread not in cost.THREADS:
+        model, thread = f.get("caller_model"), attribution.thread_of(f)
+        if not month or not model or thread is None:
             continue
         by_month.setdefault(month, {}).setdefault(f"{model}|{thread}", []).append(n)
     return by_month
@@ -229,7 +241,7 @@ def _check(index: transcripts.Index, *, now: datetime) -> dict | None:
         "outside_by_model": dict(sorted(outside_by_model.items())),
         "unpriced": unpriced,
         "unpriced_rows": sum(1 for r in results if r == "unpriced"),
-        "verdict": pricing.priced_verdict(results),
+        "verdict": pricing.check_verdict(results),
     }
 
 
@@ -367,7 +379,9 @@ def _run(claude_dir: Path, log_dir: Path, *, now: datetime, reset: str | None) -
             target = fresh_n.setdefault(month, {})
             for group, values in groups.items():
                 target.setdefault(group, []).extend(values)
-    previous_n = previous.get("n_by_month") if isinstance(previous.get("n_by_month"), dict) else {}
+    raw_previous_n = previous.get("n_by_month")
+    previous_n = raw_previous_n if isinstance(raw_previous_n, dict) else {}
+
     n_by_month = _merge_n_by_month(fresh_n, previous_n, now=now)
 
     # 3. Cotejo real; sin filas `cost-state`, se conserva el último.
@@ -376,9 +390,11 @@ def _run(claude_dir: Path, log_dir: Path, *, now: datetime, reset: str | None) -
         check = previous["check"]
 
     # 4. Puntos de cuota y reinicios.
-    previous_points = previous.get("points") if isinstance(previous.get("points"), list) else []
+    raw_points = previous.get("points")
+    previous_points = raw_points if isinstance(raw_points, list) else []
     points, discards, has_statusline = _points(claude_dir, index, previous_points, now=now)
-    resets = {kind: None for kind in quota.TYPES}
+    resets: dict[str, str | None] = {kind: None for kind in quota.TYPES}
+
     if isinstance(previous.get("resets"), dict):
         resets.update({t: previous["resets"].get(t) for t in quota.TYPES})
     if reset:
@@ -425,6 +441,7 @@ _STATUS_LABEL = {
 _VERDICT_LABEL = {
     "pass": "cli.recompute_cost.verdict.pass",
     "fail": "cli.recompute_cost.verdict.fail",
+    "no_data": "cli.recompute_cost.verdict.no_data",
 }
 #: Cruces de las líneas del log rellenadas (los rótulos de la 0.34.0).
 _MATCH_LABEL = {

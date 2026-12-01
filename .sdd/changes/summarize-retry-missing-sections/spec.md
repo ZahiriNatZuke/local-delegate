@@ -1,7 +1,7 @@
 # Specification: local_summarize troceado: reintentar una vez las secciones que faltan y nombrarlas en el aviso (#691)
 
 Nivel `lite`: toca el camino troceado de `local_summarize` (una llamada más al backend, riesgo
-medio según el arreglo R5 de `.sdd/changes/text-tools-common-cause/research.md`).
+medio según el arreglo R5 de `.sdd/reference/text-tools-common-cause/research.md`).
 
 ## Summary
 

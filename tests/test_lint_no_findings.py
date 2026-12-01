@@ -205,7 +205,9 @@ def test_an_input_with_content_still_goes_to_the_model(captured, log):
     """Control: the short-circuit does not take what the model has to summarize."""
     out = server.local_lint_summary(text=log)
     assert len(captured) == 1
-    assert out.startswith("- nota")
+    # #738: the lines of the program, when the log has figures, go first.
+    head, _sep, rest = out.partition("\n\n")
+    assert out.startswith("- nota") or ("leídos por programa" in head and rest.startswith("- nota"))
 
 
 # --- the net for what reaches the model ------------------------------------------------------
@@ -240,7 +242,7 @@ def test_the_mechanical_call_warns_of_invented_files(captured):
     captured.answer = INVENTED
     out = server.local_lint_summary(text="src/a.py:1:1: E501 Line too long\n")
     assert len(captured) == 1  # guard: the model ran, in a single call
-    assert out.startswith(INVENTED)
+    assert out.partition("\n\n")[2].startswith(INVENTED)  # #738: the lines of the program go first
     assert out.endswith(WARNING_ES)
 
 

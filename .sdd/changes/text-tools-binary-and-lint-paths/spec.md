@@ -2,7 +2,7 @@
 
 ## Summary
 
-Arreglos R3 y R4 de `.sdd/changes/text-tools-common-cause/research.md`.
+Arreglos R3 y R4 de `.sdd/reference/text-tools-common-cause/research.md`.
 
 - **R3 (#693):** una tool de texto que recibe por `path` un fichero binario (imagen, PDF, archivo
   comprimido, ejecutable) lo rechaza con un error claro **antes** de llamar al modelo; para una

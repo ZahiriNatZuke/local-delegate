@@ -142,11 +142,96 @@ def _update_tools_line(text: str, catalog: list[tuple[str, str]]) -> tuple[str, 
         ]
         if not missing:
             return text, []
-        newline = "\n" if line.endswith("\n") else ""
-        body = line[: len(line) - len(newline)] if newline else line
+        newline = _line_ending(line)
+        body = line[: len(line) - len(newline)]
         lines[i] = body + ", " + ", ".join(missing) + newline
         return "".join(lines), missing
     return text, []
+
+
+def _line_ending(line: str) -> str:
+    """The terminator of ``line`` (CRLF, LF or none), so a CRLF file keeps its endings."""
+    if line.endswith("\r\n"):
+        return "\r\n"
+    return "\n" if line.endswith("\n") else ""
+
+
+def _explicit_tools_index(lines: list[str]) -> int | None:
+    """Index of the frontmatter ``tools:`` line with an inline, non-empty list, or ``None``.
+
+    Only the frontmatter counts (between the first two ``---``), so a ``tools:`` that appears in
+    the body is never taken. A ``tools:`` with no value, or written as a YAML block list, is not
+    added: appending to it would need a rewrite of lines this module does not understand.
+    """
+    if not lines or lines[0].strip() != "---":
+        return None
+    for i, line in enumerate(lines[1:60], start=1):
+        if line.strip() == "---":
+            return None
+        if line.startswith("tools:") and line.partition(":")[2].strip():
+            return i
+    return None
+
+
+def is_candidate(text: str) -> bool:
+    """True si el agente declara `tools:` explícito y todavía no trae nuestras tools (REQ-025).
+
+    Un agente sin `tools:` hereda todas las del hilo principal, MCP incluido: no hay nada que
+    añadirle. Uno que ya trae el ancla es un delegador y lo cubre :func:`process`.
+    """
+    lines = text.splitlines(keepends=True)
+    return _explicit_tools_index(lines) is not None and not is_delegator(text)
+
+
+def add_tools(text: str, catalog: list[tuple[str, str]]) -> tuple[str, list[str]]:
+    """Adds our tools to the ``tools:`` of an explicit-tools agent. Nothing else is touched.
+
+    T92, H11: only the ones the line does not name yet. What it returns is what goes to the
+    installation state, and `uninstall` removes exactly that: a `local_*` the agent already had
+    must not be in it, or uninstalling would take away a tool the user wrote."""
+    lines = text.splitlines(keepends=True)
+    index = _explicit_tools_index(lines)
+    if index is None or not catalog or is_delegator(text):
+        return text, []
+    line = lines[index]
+    present = {part.strip() for part in line.partition(":")[2].split(",")}
+    added = [f"{TOOL_PREFIX}{name}" for name, _ in catalog if f"{TOOL_PREFIX}{name}" not in present]
+    if not added:
+        return text, []
+    newline = _line_ending(line)
+    lines[index] = line[: len(line) - len(newline)].rstrip() + ", " + ", ".join(added) + newline
+    return "".join(lines), added
+
+
+def is_versioned(path: Path) -> bool:
+    """True si el fichero vive dentro de un repositorio git (un `.git` en algún ancestro)."""
+    try:
+        return any((parent / ".git").exists() for parent in path.resolve().parents)
+    except OSError:
+        return False
+
+
+def candidates(
+    agents_dir: Path, skill_md: Path | None = None, lang: str | None = None
+) -> list[Path]:
+    """Agentes que `install --agents` puede tocar si el usuario los elige. Solo lectura.
+
+    Los de `tools:` explícito a los que se podrían añadir las `local_*` y, con ``skill_md``, los
+    que ya delegan y cambiarían (tools o catálogo atrasados). T92, H3: estos últimos también se
+    eligen; antes se reescribían siempre, aunque nadie los eligiera.
+    """
+    if not agents_dir.is_dir():
+        return []
+    catalog = tool_catalog(skill_md) if skill_md is not None else []
+    out = []
+    for path in sorted(agents_dir.glob("*.md")):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if is_candidate(text) or (catalog and process(text, catalog, lang)[0] != text):
+            out.append(path)
+    return out
 
 
 def _update_catalog_block(text: str, block: str) -> tuple[str, str | None]:
@@ -226,11 +311,18 @@ def revert(text: str, added: list[str], *, remove_block: bool) -> str:
 
 
 def pending(
-    agents_dir: Path, skill_md: Path, lang: str | None = None
+    agents_dir: Path,
+    skill_md: Path,
+    lang: str | None = None,
+    pick_names: frozenset[str] | None = None,
 ) -> list[tuple[Path, str, list[str], str | None]]:
     """Agentes que cambiarían: (ruta, texto nuevo, tools añadidas, acción del bloque).
 
-    ``skill_md`` es la skill del idioma ``lang``, el del bloque que se escribe.
+    ``skill_md`` es la skill del idioma ``lang``, el del bloque que se escribe. ``pick_names`` son
+    los ficheros (``nombre.md``) que el usuario eligió (REQ-025). Con una elección (también vacía)
+    solo se tocan esos: los de `tools:` explícito reciben las tools y los que ya delegan se ponen
+    al día; ninguno más (T92, H3). ``None`` es «no se preguntó» (la API, sin CLI): se ponen al día
+    todos los que ya delegan y ningún otro.
 
     Solo lectura. Un fichero ilegible se salta en vez de tumbar el recorrido: el instalador es
     best-effort sobre ficheros que no escribió él.
@@ -242,9 +334,16 @@ def pending(
     for path in sorted(agents_dir.glob("*.md")):
         try:
             original = path.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
-        updated, added, action = process(original, catalog, lang)
+        if pick_names is not None and path.name not in pick_names:
+            continue
+        picked_tools: list[str] = []
+        base = original
+        if pick_names is not None:
+            base, picked_tools = add_tools(original, catalog)
+        updated, added, action = process(base, catalog, lang)
+        added = picked_tools + added
         if updated != original:
             out.append((path, updated, added, action))
     return out

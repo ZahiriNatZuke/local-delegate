@@ -1,3 +1,5 @@
+**Español** · [English](Codex-capabilities.en.md)
+
 # Codex: qué tiene y qué no del mod de Claude Code
 
 El plugin de Claude Code trae un **mod**: código JavaScript que corre dentro de Claude Code y deja

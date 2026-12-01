@@ -1,0 +1,1 @@
+Resumen: las ocho versiones mejoran el servidor local y la herramienta de resumen con ajustes menores.

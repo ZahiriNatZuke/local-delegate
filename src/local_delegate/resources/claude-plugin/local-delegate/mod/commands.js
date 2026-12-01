@@ -198,6 +198,9 @@ async function commandsCallTool($, common, tool, args) {
 // The temporary file may hold secrets (a staged `.env`, a token in a log): it is emptied first,
 // which needs nothing but `$.fs`, and then deleted. Neither step may throw out of a `finally`.
 async function commandsDiscard($, common, path) {
+  // No path (the data folder could not be found) is nothing to discard: writing or removing `null`
+  // would touch a file called `null` in the current folder.
+  if (typeof path !== 'string' || path.trim() === '') return
   try {
     await $.fs.write(path, '')
   } catch {
@@ -272,6 +275,10 @@ async function commandsViaTempFile($, common, name, text, tool, folder) {
     await commandsDiscard($, common, inRepo)
   }
   const path = await common.dataPath(`tmp/${stamp}-${name}`)
+  if (typeof path !== 'string' || path.trim() === '') {
+    // Without the plugin's data folder there is nowhere safe to put the file: say so, write nothing.
+    return { text: common.t('commands.error.no_data_folder'), exitCode: 1 }
+  }
   try {
     await $.fs.write(path, text)
     return await commandsCallTool($, common, tool, { path })

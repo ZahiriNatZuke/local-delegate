@@ -28,8 +28,8 @@ from local_delegate.failures import FailureClass
 
 URL = "http://test-backend/v1/chat/completions"
 MECHANICAL = "gemma3-4b"
-LONG = "gemma4-26b-a4b"
-CODE = "qwen36-35b-a3b"
+LONG = "qwen38-27b"
+CODE = config.MODEL_CODE
 VISION = "qwen36-35b-a3b-vision"
 CAPACITY_ERROR = '{"error":{"message":"unspecific error: upstream command exited prematurely"}}'
 
@@ -100,7 +100,8 @@ def _text(chars: int) -> str:
 
 @backend_mock.mock
 def test_long_fails_and_code_answers(reload_config, tmp_path):
-    reload_config()
+    # The default chain of `long` goes through the old 26B first (0.57.0); this one pins `code`.
+    reload_config(LOCAL_DELEGATE_FALLBACK_LONG="loaded,code")
     requested = _backend(
         {LONG: _failure(500), CODE: _ok("resumen del respaldo"), MECHANICAL: _ok("del 4B")}
     )
@@ -112,6 +113,18 @@ def test_long_fails_and_code_answers(reload_config, tmp_path):
     warning = output.split("resumen del respaldo", 1)[1]
     assert CODE in warning and LONG in warning and "http_500" in warning
     assert _last_event(tmp_path)["model"] == CODE
+
+
+@backend_mock.mock
+def test_long_fails_and_the_previous_26b_answers_first(reload_config, tmp_path):
+    reload_config()
+    previous = config.MODEL_LONG_PREVIOUS
+    requested = _backend({LONG: _failure(500), previous: _ok("del 26B"), CODE: _ok("de codigo")})
+
+    output = server.local_summarize(text=_text(10_000))
+
+    assert requested == [LONG, previous]
+    assert "del 26B" in output and "de codigo" not in output
 
 
 # --- Escenario: la entrada no cabe en el respaldo ---------------------------------------------
@@ -247,7 +260,7 @@ def test_cooldown_expires_and_the_failing_probe_doubles_the_wait(reload_config, 
 
 @backend_mock.mock
 def test_translation_in_four_chunks_switches_model_only_once(reload_config, tmp_path):
-    reload_config()
+    reload_config(LOCAL_DELEGATE_FALLBACK_LONG="loaded,code")
     requested = _backend({LONG: [_ok("uno"), _failure(500), _ok("NO")], CODE: _ok("otro")})
 
     output = server.local_translate(target_lang="inglés", text=_text(12_000))

@@ -11,9 +11,9 @@
     "Lo comprueba `tests/test_capture.py`. Procedimiento: docs/wiki/Publishing.md."
   ],
   "file": "dashboard-light.png",
-  "version": "0.56.0",
+  "version": "0.57.0",
   "lang": "es",
   "theme": "light",
-  "sha256": "b707a20926574f886ea29cfc61ecee84fb58a5a08496cf2d5ffd5c27d4030b9c",
-  "bytes": 881888
+  "sha256": "f0072e87e11c81d09f925f8ce21693a938af96e170f0379391a2e1639b1cde0f",
+  "bytes": 870733
 }

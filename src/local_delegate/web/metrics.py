@@ -48,6 +48,7 @@ from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files as _resource_files
 from pathlib import Path
+from typing import cast
 
 import httpx2
 import uvicorn
@@ -114,7 +115,7 @@ def _log_files() -> list[tuple]:
             if m:
                 files.append((p, m.group(1)))
                 seen.add(p.resolve())
-    legacy = config.USAGE_LOG
+    legacy = config.usage_log()
     if legacy.is_file() and legacy.resolve() not in seen:
         files.append((legacy, None))
     return files
@@ -147,7 +148,9 @@ def _read_file_cached(path) -> list[dict]:
                         rows.append(legacy_names.normalize("usage", row))
                 except json.JSONDecodeError:
                     continue
-    except OSError:
+    except OSError as error:
+        # Un fichero ilegible se salta con aviso y no tumba el panel (REQ-069).
+        logger.warning("unreadable log file %s: %s", path, error)
         return []
     _FILE_CACHE[key] = (st.st_mtime, st.st_size, rows)
     return rows
@@ -191,7 +194,7 @@ def _resolve_range(from_: str | None, to_: str | None) -> tuple[datetime, dateti
         range_to = datetime.now(UTC)
     elif range_from is None:
         range_from = datetime(2000, 1, 1, tzinfo=UTC)
-    return range_from, range_to
+    return cast(datetime, range_from), range_to  # a missing end was filled in above
 
 
 def _load(range_from: datetime, range_to: datetime) -> tuple[list[dict], list[str]]:
@@ -749,6 +752,12 @@ def stats(
     cost_rows = _of_project(rows, chosen)
     data["cost"] = valuation.cost_block(cost_rows, aggregates, now=now, language=language)
     data["images"] = valuation.images_block(usage)
+    # REQ-032: with a paid API the cost of the backend (real `usage.cost`, table price when missing)
+    # goes beside the value in Claude. With llama-swap there is nothing to pay: no block.
+    data["backend_kind"] = server.backend_kind()
+    data["backend_spend"] = (
+        valuation.backend_spend_block(cost_rows) if data["backend_kind"] == "paid" else None
+    )
     # El contenido es `density.json` tal cual (sin las claves `_`): sus claves cambian con su lector.
     data["density_table"] = {
         k: v for k, v in pricing.load_density().items() if not k.startswith("_")
@@ -910,9 +919,11 @@ def hooks(
         )
 
     range_from, range_to = _resolve_range(from_, to)
+    # El fichero único viejo y solo los meses que toca el rango (REQ-068, REQ-069).
     rows = [
         row
-        for row in _read_file_cached(path)
+        for file in config.hook_telemetry_files(path, range_from, range_to)
+        for row in _read_file_cached(file)
         if (ts := _parse_ts(row.get("ts"))) is not None and range_from <= ts <= range_to
     ]
     # La telemetría no lleva `client`: de la regla de pruebas solo le aplican las ventanas (REQ-013).
@@ -1004,6 +1015,7 @@ def backend(lang: str | None = Query(None)):
             "available": probe.available,
             "running": running,
             "running_ok": running_ok,
+            "backend_kind": server.backend_kind(),
             "models": probe.models,
             "models_stale": probe.models_stale,
             # The model of each role with the daemon's config, for `doctor`'s `service.role_models`:
@@ -1063,7 +1075,7 @@ def _probe_detail(probe: server.BackendState, language: str) -> str | None:
         probe.cause,
         host=config.backend_host(),
         status=probe.status_http if by_status else None,
-        endpoint=None if by_status else f"{config.BASE_URL}/models",
+        endpoint=None if by_status else f"{config.display_url()}/models",
         exception=exception,
         language=language,
     )
@@ -1075,10 +1087,14 @@ def _running() -> tuple[list, bool]:
     Nunca lanza, como `server.probe_backend`: desde el issue #628 también se pide tras un sondeo de
     `/v1/models` fallido, y una sorpresa aquí no puede convertir en un 500 la respuesta que dice
     por qué falló.
+
+    Con una API de pago (no llama-swap) no hay petición: no tiene `/running`.
     """
+    if not config.backend_is_llamaswap():
+        return [], False
     base = config.BASE_URL.removesuffix("/v1")
     try:
-        with httpx2.Client(timeout=server._probe_timeout()) as c:
+        with httpx2.Client(timeout=server._probe_timeout(), trust_env=False) as c:
             r = c.get(f"{base}/running", headers=config.backend_headers())
         if not r.is_success:
             return [], False
@@ -1106,11 +1122,14 @@ def backend_stats(lang: str | None = Query(None)):
     solo con una respuesta HTTP). El panel solo culpa a la versión de llama-swap con un 404.
     """
     language = _lang(lang)
+    if not config.backend_is_llamaswap():
+        # REQ-032: a paid API has no `/api/metrics/stats`, and the request would carry its key.
+        return JSONResponse({"available": False, "backend_kind": "paid", "stats": None})
     base = config.BASE_URL.removesuffix("/v1")
     endpoint = f"{base}/api/metrics/stats"
     loopback = server._backend_on_loopback()
     try:
-        with httpx2.Client(timeout=server._probe_timeout()) as c:
+        with httpx2.Client(timeout=server._probe_timeout(), trust_env=False) as c:
             r = c.get(endpoint, headers=config.backend_headers())
         if not r.is_success:
             cause = failures.connection_cause(r.status_code, loopback=loopback)
@@ -1152,6 +1171,22 @@ def _tool_summary(name: str, description: str | None, language: str) -> str:
     return lines[0][:160] if lines else ""
 
 
+def _served_names(model: str) -> list[str]:
+    """Every id the backend may list for the entry a role's `model` names.
+
+    The role says `model` (an id or an alias of llama-swap); `/models` may list the real id and
+    each alias (`includeAliasesInList`), so the panel pairs a row with its role by any of them.
+    Without topology (remote backend, no config) the role's own name is all there is.
+    """
+    names = [model]
+    snapshot = topology.snapshot()
+    if model and isinstance(snapshot, topology.Snapshot):
+        real = snapshot.resolve(model)
+        if real:
+            names += [real, *(a for a, target in snapshot.alias.items() if target == real)]
+    return list(dict.fromkeys(names))
+
+
 @app.get("/api/status")
 def status(lang: str | None = Query(None)):
     """Identidad y disponibilidad: versión del MCP, modelos reales del backend, catálogo, tools.
@@ -1168,6 +1203,7 @@ def status(lang: str | None = Query(None)):
             "role": role,
             "label": i18n.t_lang(language, f"panel.role.{role}"),
             "model": getattr(config, variable),
+            "names": _served_names(getattr(config, variable)),
         }
         for role, variable in _ROLES
     ]
@@ -1182,7 +1218,7 @@ def status(lang: str | None = Query(None)):
     return JSONResponse(
         {
             "version": server._get_version(),
-            "base_url": config.BASE_URL,
+            "base_url": config.display_url(),
             "backend": {
                 "available": probe.available,
                 "models": probe.models,
@@ -1191,6 +1227,7 @@ def status(lang: str | None = Query(None)):
                 # dónde corre la inferencia de ESTE proceso MCP: loopback = local, si no remoto
                 "origin": config.backend_origin(),
                 "host": config.backend_host(),
+                "kind": server.backend_kind(),
             },
             "catalog": catalog,
             "tools": tools,
@@ -1210,11 +1247,14 @@ def system():
     `platform`, `origin` y `host` (REQ-025) le dicen al panel por qué puede no haber procesos:
     el cómputo corre en otra máquina, o esta plataforma no los lista todavía.
     """
+    # REQ-032: the VRAM and the processes of this machine say nothing of a paid API.
+    llamaswap = config.backend_is_llamaswap()
     return JSONResponse(
         {
             "ram": sysinfo.ram_stats(),
-            "vram": sysinfo.vram_stats(),
-            "processes": sysinfo.interesting_processes(),
+            "vram": sysinfo.vram_stats() if llamaswap else None,
+            "processes": sysinfo.interesting_processes() if llamaswap else [],
+            "backend_kind": server.backend_kind(),
             "platform": sys.platform,
             "origin": config.backend_origin(),
             "host": config.backend_host(),
@@ -1245,6 +1285,36 @@ def _require_web_token(request: Request) -> None:
 _WITH_WEB_TOKEN = [Depends(_require_web_token)]
 
 
+def _require_panel_origin(request: Request) -> None:
+    """A browser page must come from the panel itself: `http://localhost|127.0.0.1|[::1]:<port>` or
+    `https://<name>.ts.net`. The session cookie is not isolated by port (`auth._set_cookie`), so a
+    page on another local port, or a DNS-rebinding page, would otherwise act with it. A request with
+    no `Origin` (the CLI, a script) is not a browser page and passes: it still needs the token."""
+    origin = request.headers.get("origin")
+    if origin is not None and not auth.is_panel_origin(
+        origin, request.headers.get("host"), config.WEB_PORT
+    ):
+        raise HTTPException(status_code=403)
+
+
+_WITH_WEB_TOKEN_AND_ORIGIN = [Depends(_require_web_token), Depends(_require_panel_origin)]
+
+
+@app.get("/api/identity")
+def daemon_identity(nonce: str = ""):
+    """The identity proof of this daemon (REQ-017): HMAC-SHA256 of the caller's nonce keyed with the
+    port token, never the token. `PortToken` lets it through without the token (`auth.IDENTITY_ROUTE`)
+    because the answer is what only a holder of the token can compute. 404 with no token configured
+    (nothing to prove), 400 with a nonce that is not 16 to 64 lower-case hex characters. Never cached."""
+    token = token_source.daemon_token().strip()
+    if not token:
+        return JSONResponse({"error": "no_token"}, status_code=404)
+    proof = auth.identity_proof(token, nonce)
+    if proof is None:
+        return JSONResponse({"error": "bad_nonce"}, status_code=400)
+    return JSONResponse({"proof": proof}, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/llamaswap/status", dependencies=_WITH_WEB_TOKEN)
 def llamaswap_status():
     """Estado de llama-swap para la comprobación previa: modelos con su estado y TTL, peticiones
@@ -1266,7 +1336,7 @@ def llamaswap_status():
     return JSONResponse(status.to_json())
 
 
-@app.post("/api/llamaswap/watch", dependencies=_WITH_WEB_TOKEN)
+@app.post("/api/llamaswap/watch", dependencies=_WITH_WEB_TOKEN_AND_ORIGIN)
 def llamaswap_watch_open():
     """Abre una vigía de recarga con la key del daemon. Responde con su id cuando ya se tragó la
     carga inicial de `/api/events`: lo que se escriba después, la vigía lo ve."""
@@ -1340,7 +1410,7 @@ _HOOK_CHECKS = [
 
 async def _hook_body(
     request: Request, names: tuple[str, ...] | None = None
-) -> tuple[object, dict[str, str]]:
+) -> tuple[dict, dict[str, str]]:
     """(`payload`, entorno) de la petición: `{"payload": {...}, "env": {NOMBRE: valor}}`.
 
     Del entorno solo pasan las variables de `names` (por defecto `CLASSIFY_ENV`) con valor de texto;
@@ -1444,6 +1514,26 @@ async def hook_record_read(request: Request):
     except Exception as exc:
         # Como el CLI: solo el tipo, en `hook-failures.jsonl`; el mod prueba entonces el proceso.
         hook_entry._log_failure("record-read", exc, payload)
+        raise HTTPException(status_code=500) from None
+    return Response(status_code=204)
+
+
+@app.post("/api/hook/record-failure", dependencies=_HOOK_CHECKS)
+async def hook_record_failure(request: Request):
+    """The `ModRecordLost` line of `hook-failures.jsonl` for a decision the mod could not record
+    (REQ-065): the mod does not rewrite that file, it asks here. 204 when written (or the file is
+    at its cap); 500 when it could not be, so the mod tries the process. Only the decision's name
+    is taken from `payload`; no environment is read from the request."""
+    from starlette.concurrency import run_in_threadpool
+
+    from .. import hook_entry
+
+    payload, _env = await _hook_body(request, ())
+    if not _record_entry_ok(payload):
+        raise HTTPException(status_code=400)
+    try:
+        await run_in_threadpool(hook_entry.record_failure, payload)
+    except Exception:
         raise HTTPException(status_code=500) from None
     return Response(status_code=204)
 
@@ -1707,7 +1797,7 @@ a{color:var(--blue);text-decoration:none}
 ::-webkit-scrollbar-thumb{background:var(--bd2);border-radius:8px;border:3px solid transparent;background-clip:content-box}
 ::-webkit-scrollbar-thumb:hover{background:var(--mut);background-clip:content-box}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
-.wrap{max-width:1280px;margin:0 auto;padding:0 22px 40px}
+.wrap{max-width:1760px;margin:0 auto;padding:0 22px 40px}
 
 /* ---------- top bar / marca ---------- */
 .topbar{position:sticky;top:0;z-index:40;margin:0 -22px 24px;padding:16px 22px;
@@ -1962,20 +2052,20 @@ td.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .tchip{font-family:var(--mono);font-size:10.5px;color:var(--mut);border:1px solid var(--bd);border-radius:7px;padding:3px 8px;cursor:default;transition:.13s}
 .tchip:hover{color:var(--acc);border-color:color-mix(in srgb,var(--acc) 40%,transparent)}
 .tchip.busy{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 50%,transparent);background:color-mix(in srgb,var(--amber) 12%,transparent)}
-.ifrow{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;padding:6px 2px;font-size:12.5px;color:var(--tx2);font-family:var(--mono)}
-.ifchips{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;flex:1 1 0;min-width:0;overflow:hidden}
-.ifchips>*{flex:0 0 auto;white-space:nowrap}
+.ifrow{display:flex;flex-wrap:nowrap;align-items:flex-start;gap:6px;padding:6px 2px;font-size:12.5px;color:var(--tx2);font-family:var(--mono)}
+.ifchips{display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 0;min-width:0}
+.ifchips>*{flex:0 1 auto;max-width:100%;white-space:nowrap}
 .ifchips .chunkchip{margin-left:0}
 .ifchips>.badge{padding:3px 7px}.ifchips>.org{padding:2px 6px}
-/* The model chip has ONE width for every row: the catalogue's longest name (14 characters,
-   `gemma4-26b-a4b`, `qwen36-35b-a3b`) whole. A longer custom name ends in «…», the same in every
-   row. When the card cannot hold that and the longest row (a queued «Espera 1/4 · 1 min 53 s») on
-   one line, every row goes to the same two lines (the container query on #inflightBody). */
-.ifchips>.badge.model{width:calc(14ch + 14px);overflow:hidden;text-overflow:ellipsis}
-.ifmeta{flex:0 0 auto;margin-left:auto;white-space:nowrap;color:var(--mut-tx);font-size:11.5px}
+/* REQ-103: a model name is never cut to fit a column. The chip is as wide as its name (no less than
+   the catalogue's 14 characters, so the short ones line up) and the chips of a row wrap to a second
+   line when they do not fit, the time staying on the right of the first line. Only a name wider than
+   the whole row ends in «…», with its full name in the title. */
+.ifchips>.badge.model{min-width:calc(14ch + 14px);overflow:hidden;text-overflow:ellipsis}
+.ifrow>.queue-dot,.ifrow>.wait-dot,.ifrow>.spin{margin-top:5px}
+.ifmeta{flex:0 0 auto;margin-left:auto;padding-top:3px;white-space:nowrap;color:var(--mut-tx);font-size:11.5px}
 #inflightBody{container-type:inline-size}
 @container (max-width:609px){.ifrow{flex-wrap:wrap;row-gap:2px}.ifmeta{flex-basis:100%;margin-left:18px;text-align:left}}
-@media (max-width:560px){.ifchips{flex-wrap:wrap}}
 .spin{width:12px;height:12px;border-radius:50%;flex:0 0 auto;
   border:2px solid color-mix(in srgb,var(--amber) 28%,transparent);border-top-color:var(--amber);animation:rot .8s linear infinite}
 .queue-dot{width:12px;height:12px;border-radius:50%;flex:0 0 auto;border:2px dashed var(--faint)}
@@ -2172,7 +2262,7 @@ footer{color:var(--faint);font-size:11.5px;margin-top:26px;padding-top:18px;bord
         <span id="originPill" class="pill org local" style="display:none" data-i18n="backend.origin_local"></span>
         <span id="backendPill" class="pill down" data-i18n="backend.no_data"></span></span></div>
       <div id="modelsBody"><div class="empty" style="padding:16px" data-i18n="backend.querying"></div></div>
-      <div class="subh"><span data-i18n="backend.stats_head"></span> <span class="mut" id="bstatsHead"></span></div>
+      <div class="subh" id="bstatsSub"><span data-i18n="backend.stats_head"></span> <span class="mut" id="bstatsHead"></span></div>
       <div id="backendStats"><div class="empty" style="padding:12px" data-i18n="stats.no_data"></div></div>
       <div class="subh" id="inflightHead" data-i18n="backend.inflight"></div>
       <div id="inflightBody"></div>
@@ -2202,6 +2292,16 @@ footer{color:var(--faint);font-size:11.5px;margin-top:26px;padding-top:18px;bord
         <button class="ibtn" id="costInfo" data-group="cost" data-section="dlgCost" aria-haspopup="dialog"
           data-i18n-title="cost.info_title" data-i18n-aria="cost.info_aria"></button></span></div>
     <div id="costBody"></div>
+  </div>
+
+  <!-- REQ-032: gasto del backend con una API de pago. Solo se pinta si /api/stats trae
+       `backend_spend`; con llama-swap la tarjeta no existe. -->
+  <div class="card tablecard" id="spendCard" style="--hc:var(--cyan);display:none">
+    <div class="panel-h"><h2 data-i18n="spend.title"></h2>
+      <span class="ph-r"><span class="mut" id="spendHead"></span>
+        <button class="ibtn" id="spendInfo" data-group="cost" data-section="dlgSpend" aria-haspopup="dialog"
+          data-i18n-title="spend.info_title" data-i18n-aria="spend.info_aria"></button></span></div>
+    <div id="spendBody"></div>
   </div>
 
   <div class="grid cols2" id="quotaImgRow" style="display:none">
@@ -2315,6 +2415,7 @@ footer{color:var(--faint);font-size:11.5px;margin-top:26px;padding-top:18px;bord
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
     <section id="dlgCost" data-group="cost" style="--hc:var(--amber)"><h4 data-i18n="cost.title"></h4><div id="dlgCostBody"></div></section>
+    <section id="dlgSpend" data-group="cost" style="--hc:var(--cyan)"><h4 data-i18n="spend.title"></h4><div id="dlgSpendBody"></div></section>
     <section id="dlgQuota" data-group="cost" style="--hc:var(--violet)"><h4 data-i18n="quota.title"></h4><div id="dlgQuotaBody"></div></section>
     <section id="dlgImages" data-group="cost" style="--hc:var(--cyan)"><h4 data-i18n="images.title"></h4><div id="dlgImagesBody"></div></section>
     <section id="dlgTests" data-group="tests" style="--hc:var(--amber)"><h4 data-i18n="dialog.tests.title"></h4><div id="dlgTestsBody"></div></section>
@@ -2420,7 +2521,7 @@ function fmtCompact(n){
 function plural(n, key){ return fmtNum(n, 0) + ' ' + T(key + (n === 1 ? '.one' : '.other')); }
 const state = {events:[], stats:null, hooks:null, system:null, range:'today', auto:true, tests:false, project:'', projectNames:{}, charts:{},
   page:0, status:null, running:{}, backendUp:undefined, inflight:[],
-  activity:null, lastEvent:null, backendOrigin:null, backendHost:null};
+  activity:null, lastEvent:null, backendOrigin:null, backendHost:null, backendKind:null};
 const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 // floor, no round: `_accounting` en Python usa `// CHARS_PER_TOKEN`, y con redondeo las series
 // del gráfico se irían un token respecto a la tarjeta que tienen encima.
@@ -2916,7 +3017,58 @@ function quotaMeter(e, name){
     + '<div class="qscale"><span>0 %</span><span>100 %</span></div>';
 }
 
+// REQ-032: spend of a paid backend. `b` is `stats.backend_spend` (null with llama-swap).
+function spendSource(g){
+  if(g.reported && g.estimated) return T('spend.source.mixed');
+  if(g.reported) return T('spend.source.reported');
+  if(g.estimated) return T('spend.source.table');
+  return T('spend.source.none');
+}
+function spendText(j){
+  const b = j && j.backend_spend;
+  if(!b) return [];
+  const L = [T('spend.line.what'), T('spend.line.reported', {reported: F.format(b.n_reported||0)})];
+  if(b.n_estimated) L.push(T('spend.line.estimated', {estimated: F.format(b.n_estimated)}));
+  const u = b.unpriced || {};
+  if(u.n) L.push(T('spend.line.unpriced', {unpriced: F.format(u.n), ids: (u.ids||[]).join(', ')}));
+  const p = b.prices || {};
+  L.push(Object.keys(p.models||{}).length ? T('spend.line.prices', {consulted: p.consulted||'–'}) : T('spend.line.no_prices'));
+  return L;
+}
+function usd(x){ return '$' + fmtNum(x, x && Math.abs(x) < 1 ? 4 : 2); }
+function renderSpend(s){
+  const card = document.getElementById('spendCard'); if(!card) return;
+  const b = s && s.backend_spend;
+  card.style.display = b ? '' : 'none';
+  const dlg = document.getElementById('dlgSpendBody');
+  if(!b){ if(dlg) dlg.innerHTML = '<p>' + T('spend.dialog_empty') + '</p>'; return; }
+  document.getElementById('spendHead').textContent = F.format(b.events||0) + ' ' + T('spend.col.calls').toLowerCase();
+  const u = b.unpriced || {};
+  const rows = (b.by_model||[]).map(g => '<tr><td class="mono">' + escHooks(g.model) + '</td>'
+    + '<td class="num">' + F.format(g.calls) + '</td>'
+    + '<td class="num">' + (g.reported || g.estimated ? usd(g.cost) : '–') + '</td>'
+    + '<td class="mono">' + escHooks(spendSource(g)) + '</td></tr>').join('');
+  document.getElementById('spendBody').innerHTML = '<div class="kstats">'
+    + kstat(T('spend.total'), usd(b.total), T('spend.total_hint'), 'var(--cyan)')
+    + kstat(T('spend.reported'), usd(b.reported), T('spend.reported_hint'))
+    + kstat(T('spend.estimated'), usd(b.estimated), T('spend.estimated_hint'))
+    + (u.n ? kstat(T('spend.unpriced'), F.format(u.n), T('spend.unpriced_hint'), 'var(--amber)') : '')
+    + '</div>'
+    + (rows ? '<div style="overflow-x:auto"><table><thead><tr><th>' + T('spend.col.model') + '</th><th>'
+      + T('spend.col.calls') + '</th><th>' + T('spend.col.cost') + '</th><th>' + T('spend.col.source')
+      + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '');
+  const pm = (b.prices||{}).models || {};
+  const priceRows = Object.keys(pm).map(id => '<tr><td class="mono">' + escHooks(id) + '</td><td class="num">'
+    + usd(pm[id].input) + '</td><td class="num">' + usd(pm[id].output) + '</td></tr>').join('');
+  if(dlg) dlg.innerHTML = paragraphsHtml(spendText(s), true)
+    + (priceRows ? '<div style="overflow-x:auto"><table><thead><tr><th>' + T('spend.col.model') + '</th><th>'
+      + T('spend.col.input') + '</th><th>' + T('spend.col.output') + '</th></tr></thead><tbody>' + priceRows
+      + '</tbody></table></div>' : '');
+  fitFigures(); watchFigures();
+}
+
 function renderCost(s){
+  renderSpend(s);
   const cc = document.getElementById('costCard'), qc = document.getElementById('quotaCard');
   const ic = document.getElementById('imagesCard'), row = document.getElementById('quotaImgRow');
   const c = s && s.cost;
@@ -3030,6 +3182,7 @@ async function fetchStatus(){
   try{
     const r = await fetch('/api/status?' + langQuery()); const j = await r.json();
     state.status = j;
+    if(j && j.backend && j.backend.kind) state.backendKind = j.backend.kind;
     if(j.version){ const v=document.getElementById('ver'); v.textContent='v'+j.version; v.style.display=''; }
     renderBackend(); renderTools();
   }catch(e){ /* el panel de backend es opcional: si falla, la web sigue funcionando */ }
@@ -3040,10 +3193,18 @@ async function fetchStatus(){
   renderBackendStats(state.backendStats);
 }
 
-// Ollama lista `gemma3-4b:latest` para el id `gemma3-4b`: cuenta como el mismo (como `_is_served`).
+// Todos los ids con que el backend puede listar la entrada de un rol: el del rol, el id real y sus
+// alias (`names`, que arma el daemon con la topología). Sin `names`, solo el id del rol.
+function catalogNames(c){
+  return (c && Array.isArray(c.names) && c.names.length) ? c.names : (c && c.model ? [c.model] : []);
+}
+// ¿La fila `model` es la entrada del rol `c`? Ollama lista `gemma3-4b:latest` para el id `gemma3-4b`:
+// cuenta como el mismo (como `_is_served`).
+function servesModel(c, model){
+  return catalogNames(c).some(n=>n===model || (!n.includes(':') && model===n+':latest'));
+}
 function roleLabels(model){
-  return ((state.status||{}).catalog||[]).filter(c=>c.model===model
-    || (c.model && !c.model.includes(':') && model===c.model+':latest')).map(c=>c.label);
+  return ((state.status||{}).catalog||[]).filter(c=>servesModel(c, model)).map(c=>c.label);
 }
 
 // Las etiquetas de rol de una fila de «Backend». Un modelo que no sirve a ningún rol lleva una
@@ -3098,8 +3259,11 @@ function statusChip(status){
 function sortModels(ids, catalog){
   const cat = catalog || [], merged = [];
   (ids||[]).forEach(id=>{ if(id && !merged.includes(id)) merged.push(id); });
-  cat.forEach(c=>{ if(c && c.model && !merged.includes(c.model)) merged.push(c.model); });
-  const pos = id => { const k = cat.findIndex(c=>c && c.model===id); return k<0 ? cat.length : k; };
+  // Un rol cuyo id es un alias de una fila ya listada no añade fila propia.
+  cat.forEach(c=>{
+    if(c && c.model && !merged.some(id=>servesModel(c, id))) merged.push(c.model);
+  });
+  const pos = id => { const k = cat.findIndex(c=>c && servesModel(c, id)); return k<0 ? cat.length : k; };
   return merged.sort((a,b)=> (pos(a)-pos(b)) || (a<b ? -1 : a>b ? 1 : 0));
 }
 
@@ -3166,7 +3330,8 @@ function renderBackend(){
   if(oPill){
     if(origin){
       oPill.className = ['pill', 'org', origin].join(' ');
-      oPill.textContent = T(origin==='remote' ? 'backend.origin_remote' : 'backend.origin_local');
+      oPill.textContent = state.backendKind==='paid' ? T('backend.kind_paid')
+        : T(origin==='remote' ? 'backend.origin_remote' : 'backend.origin_local');
       oPill.title = T(origin==='remote' ? 'backend.origin_remote_title' : 'backend.origin_local_title',
         {host: host||st.base_url||''});
       oPill.style.display='';
@@ -3213,6 +3378,11 @@ function statsText(j){
 function renderBackendStats(j){
   const el = document.getElementById('backendStats'); if(!el) return;
   const head = document.getElementById('bstatsHead');
+  // REQ-032: the activity stats are llama-swap's; with a paid API there is nothing to wait for.
+  const paid = !!(j && j.backend_kind==='paid');
+  el.hidden = paid;
+  const sub = document.getElementById('bstatsSub'); if(sub) sub.hidden = paid;
+  if(paid){ if(head) head.textContent=''; return; }
   if(!j || !j.available || !j.stats){
     el.innerHTML = '<div class="empty" style="padding:12px" title="'+escHooks((j&&j.detail)||'')+'">'
       + escHooks(statsText(j))+'</div>';
@@ -3285,6 +3455,9 @@ function applyBackend(bj){
   state.view = visibleState(prev, bj);
   if(bj && bj.origin) state.backendOrigin = bj.origin;
   if(bj && bj.host) state.backendHost = bj.host;
+  if(bj && bj.backend_kind){
+    state.backendKind = bj.backend_kind;
+  }
   if(prev && !prev.available && state.view.available) fetchStatus();
   renderBackend();
 }
@@ -3356,9 +3529,12 @@ function renderInflight(){
       // (as in the mod's band) and the model gives way with an ellipsis when room runs out; both
       // carry their full name in the title. Time and characters never leave the line.
       const toolName = String(it.tool==null ? '' : it.tool);
+      // REQ-086: an operation run by a background job (`local_job`) carries a chip with its id.
+      const jobChip = typeof it.job==='string' && it.job
+        ? `<span class="chunkchip" title="${escHooks(T('backend.job_title', {job: it.job}))}">${escHooks(T('backend.job_chip'))}</span>` : '';
       const toolShort = toolName.startsWith('local_') ? toolName.slice(6) : toolName;
       return `<div class="ifrow${queued || waitBackend ? ' queued' : ''}"${rowTitle ? ` title="${escHooks(rowTitle)}"` : ''}><span class="${dot}"></span><span class="ifchips"><span class="badge" title="${escHooks(toolName)}">${escHooks(toolShort)}</span>
-        <span class="badge model" title="${escHooks(it.model)}">${escHooks(it.model)}</span>${chunk}${loadedChip}${org}${host}</span>
+        <span class="badge model" title="${escHooks(it.model)}">${escHooks(it.model)}</span>${chunk}${loadedChip}${org}${host}${jobChip}</span>
         <span class="num ifmeta">${escHooks(fmtSec((it.elapsed_s||0)*1000))} · ${F.format(it.chars_in||0)} ${T('unit.chars_short')}</span></div>`;
     };
     // Issue #477: with `state` (daemons from 0.45 on), «Processing (n)» and «Queued (m)» apart; a
@@ -3597,15 +3773,26 @@ function claudeTokens(amount,kind,e){
 // (`ok` exactamente false) no ahorra, no devuelve, no se estima y no genera; el neto es bruto menos
 // devuelto y puede ser negativo; lo ahorrado y lo devuelto pasan SOLO por `claudeTokens`.
 function acct(e){
+  // Un campo numérico que llega como texto («abc», «12 KB») no se suma como texto: cuenta 0, igual que
+  // la `_accounting` tolerante de Python; un número escrito como texto («12») vale 12.
+  const num = v => {
+    if(typeof v==='number') return isFinite(v) ? v : 0;
+    if(typeof v==='string' && /^\s*-?\d+\s*$/.test(v)) return Number(v);
+    return 0;
+  };
   const failed = e.ok===false;
-  const ci = e.chars_in||0, co = e.chars_out||0;
+  const ci = num(e.chars_in), co = num(e.chars_out);
   // `chunks` son LLAMADAS al backend; se omite cuando es 1. Un fallo de conexión no llegó al
   // backend (issue #436): solo cuentan las que `chunks` diga que se hicieron antes, si las hubo.
   const connectionFailed = failed && !!e.connection_failure;
   // #687: a row the program answered alone (`program_only`) made no backend call.
-  const calls = e.program_only ? 0 : (connectionFailed ? (e.chunks || 0) : (e.chunks || 1));
-  const tIn = e.tokens_in, tOut = e.tokens_out;
-  const tInRep = tIn!==undefined&&tIn!==null, tOutRep = tOut!==undefined&&tOut!==null;
+  const chunks = num(e.chunks);
+  // REQ-098: a call that joined an identical one in flight (`coalesced`) did no backend work and
+  // claims no saving: the row of the work counts both once.
+  const joined = !!e.coalesced;
+  const calls = (e.program_only || joined) ? 0 : (connectionFailed ? chunks : (chunks || 1));
+  const tIn = num(e.tokens_in), tOut = num(e.tokens_out);
+  const tInRep = e.tokens_in!==undefined&&e.tokens_in!==null, tOutRep = e.tokens_out!==undefined&&e.tokens_out!==null;
   // chars_in no siempre son caracteres: en local_describe_image son BYTES de la imagen
   const unit = e.input_unit || (e.tool==='local_describe_image' ? 'bytes' : 'chars');
   const estimable = unit==='chars';
@@ -3616,7 +3803,7 @@ function acct(e){
   const viaPath = e.source==='path', toFile = !!e.output_to_file;
   let charsSavedText = 0, bytesSavedImage = 0, charsSavedOutput = 0, charsReturned = 0;
   let saved = 0, returned = 0;
-  if(!failed){
+  if(!failed && !joined){
     if(viaPath && estimable) charsSavedText = ci;
     if(viaPath && !estimable) bytesSavedImage = ci;   // la imagen, en BYTES
     // La salida escrita a archivo no entró al contexto; el recibo no se registra (devuelto 0).
@@ -4132,6 +4319,9 @@ HTML = HTML.replace("__BACKEND_VIEW__", _backend_view_js())
 if __name__ == "__main__":
     _port = int(os.environ.get("PORT") or os.environ.get("METRICS_PORT") or str(config.WEB_PORT))
     _reload = os.environ.get("METRICS_RELOAD") == "1"
+    if config.web_host_open_without_token(token_source.daemon_token()):
+        # REQ-062: this entry point is for development; beyond loopback it needs a token.
+        raise SystemExit(i18n.t("panel.dev.refuse_open_host", host=config.WEB_HOST))
     print(f"local-delegate metrics -> http://{config.WEB_HOST}:{_port}  (reload={_reload})")
     if _reload:
         uvicorn.run(

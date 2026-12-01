@@ -19,7 +19,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from .. import config
+from .. import autostart, config
 
 # Procesos "interesantes" para el dashboard: los backends locales típicos que corren por
 # debajo del MCP. El propio proceso (el MCP que sirve esta web) se añade siempre por pid.
@@ -79,11 +79,13 @@ def vram_stats() -> dict | None:
     """VRAM de la primera GPU vía nvidia-smi: {used_mb, total_mb, pct, gpu_util_pct}."""
     try:
         out = subprocess.run(
-            [
-                "nvidia-smi",
-                "--query-gpu=memory.used,memory.total,utilization.gpu",
-                "--format=csv,noheader,nounits",
-            ],
+            autostart.resolve_argv(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=memory.used,memory.total,utilization.gpu",
+                    "--format=csv,noheader,nounits",
+                ]
+            ),
             capture_output=True,
             text=True,
             timeout=3,
@@ -114,7 +116,7 @@ _TASKLIST_ROW_RE = re.compile(r'^"(?P<name>[^"]+)","(?P<pid>\d+)",".*?",".*?","(
 
 def _windows_processes() -> list[dict]:
     out = subprocess.run(
-        ["tasklist", "/FO", "CSV", "/NH"],
+        autostart.resolve_argv(["tasklist", "/FO", "CSV", "/NH"]),
         capture_output=True,
         text=True,
         timeout=5,
@@ -205,7 +207,7 @@ def _windows_llamaswap_command_lines() -> dict[int, str] | None:
         'ForEach-Object { "$($_.ProcessId)`t$($_.CommandLine)" }'
     )
     out = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", order],
+        autostart.resolve_argv(["powershell", "-NoProfile", "-NonInteractive", "-Command", order]),
         capture_output=True,
         text=True,
         timeout=10,
@@ -319,7 +321,13 @@ _vram_refreshing = False
 def _nvidia_smi_proc_vram() -> dict[int, int] | None:
     """pid -> MiB vía nvidia-smi compute-apps. None si no da números (WDDM en Windows)."""
     out = subprocess.run(
-        ["nvidia-smi", "--query-compute-apps=pid,used_gpu_memory", "--format=csv,noheader,nounits"],
+        autostart.resolve_argv(
+            [
+                "nvidia-smi",
+                "--query-compute-apps=pid,used_gpu_memory",
+                "--format=csv,noheader,nounits",
+            ]
+        ),
         capture_output=True,
         text=True,
         timeout=3,
@@ -352,7 +360,7 @@ def _windows_perfcounter_proc_vram() -> dict[int, int]:
         "{ '{0} {1}' -f $_.InstanceName, $_.CookedValue }"
     )
     out = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+        autostart.resolve_argv(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd]),
         capture_output=True,
         text=True,
         timeout=10,

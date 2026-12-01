@@ -1,0 +1,20 @@
+test_case_0 (tests.test_alpha.AlphaTest.test_case_0) ... ok
+test_case_1 (tests.test_alpha.AlphaTest.test_case_1) ... ok
+test_case_2 (tests.test_alpha.AlphaTest.test_case_2) ... ok
+test_case_3 (tests.test_alpha.AlphaTest.test_case_3) ... ok
+test_case_4 (tests.test_alpha.AlphaTest.test_case_4) ... ok
+test_case_0 (tests.test_beta.BetaTest.test_case_0) ... ok
+test_case_1 (tests.test_beta.BetaTest.test_case_1) ... ok
+test_case_2 (tests.test_beta.BetaTest.test_case_2) ... ok
+test_case_0 (tests.test_gamma.GammaTest.test_case_0) ... ok
+test_case_1 (tests.test_gamma.GammaTest.test_case_1) ... ok
+test_case_2 (tests.test_gamma.GammaTest.test_case_2) ... ok
+test_case_3 (tests.test_gamma.GammaTest.test_case_3) ... ok
+test_case_4 (tests.test_gamma.GammaTest.test_case_4) ... ok
+test_case_5 (tests.test_gamma.GammaTest.test_case_5) ... ok
+test_case_6 (tests.test_gamma.GammaTest.test_case_6) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.321s
+
+OK

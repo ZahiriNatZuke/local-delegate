@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "source_corpus": "../catalogo-2026-09/cases.json",
+  "note": "Corpus congelado del catálogo de 2026-09 (textos de este repo público; cada fuente se verifica por SHA-256 al correr). Aquí solo se dice, por rol, qué casos corre cada candidato y con qué llamada de producción.",
+  "roles": {
+    "mechanical": {
+      "incumbent": "gemma3-4b",
+      "cases": [
+        {"id": "resumen-md-2k", "call": {"tool": "local_summarize", "input": "path"}, "expect_lang": "es"},
+        {"id": "extraer-toml-2k", "call": {"tool": "local_extract", "input": "path", "kwargs": {"fields_from_case": "expected_json_fields"}}},
+        {"id": "clasificar-53", "call": {"tool": "local_classify", "input": "text", "text_kwarg": "text", "kwargs": {"labels": ["bug", "feature", "docs", "pregunta"]}}},
+        {"id": "traducir-42", "call": {"tool": "local_translate", "input": "text", "text_kwarg": "text", "kwargs": {"target_lang": "inglés"}}},
+        {"id": "delegar-56", "call": {"tool": "local_delegate", "input": "text", "text_kwarg": "input", "kwargs": {"task": "Convierte esta enumeración en una lista con una viñeta por elemento.", "output_format": "lista Markdown con una viñeta '- ' por elemento"}}}
+      ]
+    },
+    "long": {
+      "incumbent": "gemma4-26b-a4b",
+      "cases": [
+        {"id": "resumen-md-10k", "call": {"tool": "local_summarize", "input": "path"}, "human": true, "expect_lang": "es"},
+        {"id": "resumen-changelog-7k", "call": {"tool": "local_summarize", "input": "path"}, "human": true, "expect_lang": "es"},
+        {"id": "extraer-uvlock-48k", "call": {"tool": "local_extract", "input": "path", "kwargs": {"fields_from_case": "expected_json_fields"}}},
+        {"id": "lint-9k", "call": {"tool": "local_lint_summary", "input": "path"}, "human": true, "expect_lang": "es"},
+        {"id": "techo-resumen-103k", "call": {"tool": "local_summarize", "input": "path"}, "ceiling": true}
+      ]
+    },
+    "code": {
+      "incumbent": "inkling2-mini",
+      "cases": [
+        {"id": "commit-diff-19k", "call": {"tool": "local_commit_msg", "input": "path"}, "human": true},
+        {"id": "explicar-metrics-15k", "call": {"tool": "local_explain_code", "input": "path"}, "human": true, "expect_lang": "es"},
+        {"id": "explicar-install-20k", "call": {"tool": "local_explain_code", "input": "path"}, "human": true, "expect_lang": "es"},
+        {"id": "boilerplate-156", "call": {"tool": "local_boilerplate", "input": "text", "text_kwarg": "spec", "kwargs": {"language": "python"}}},
+        {"id": "techo-commit-156k", "call": {"tool": "local_commit_msg", "input": "path"}, "ceiling": true}
+      ]
+    },
+    "vision": {
+      "incumbent": "qwen36-35b-a3b-vision",
+      "cases": [
+        {"id": "describir-dashboard", "call": {"tool": "local_describe_image", "input": "path"}, "expect_lang": "es"},
+        {"id": "leer-cifras-dashboard", "call": {"tool": "local_describe_image", "input": "path", "kwargs": {"question_from_case": true}}}
+      ]
+    }
+  }
+}

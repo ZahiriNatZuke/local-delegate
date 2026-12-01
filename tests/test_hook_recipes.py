@@ -9,6 +9,8 @@ import re
 import sys
 from pathlib import Path
 
+import hook_telemetry_view as view
+
 HOOKS = Path(__file__).parents[1] / "src" / "local_delegate" / "resources" / "hooks"
 sys.path.insert(0, str(HOOKS))
 
@@ -65,7 +67,7 @@ def test_prompt_hook_ignores_system_events(tmp_path, monkeypatch, capsys):
         prompt.main()
 
     assert capsys.readouterr().out == ""
-    assert not log.exists()  # tampoco cuentan como prompts en la telemetría
+    assert not view.exists(log)  # tampoco cuentan como prompts en la telemetría
 
 
 def test_prompt_hook_matches_every_system_prefix():
@@ -89,7 +91,7 @@ def test_prompt_hook_still_warns_on_real_prompt_end_to_end(tmp_path, monkeypatch
 
     output = json.loads(capsys.readouterr().out)
     assert "local_*" in output["hookSpecificOutput"]["additionalContext"]
-    event = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+    event = json.loads(view.read_text(log).splitlines()[-1])
     assert event["suggested"] is True
     assert event["category"] == "summarize"
 
@@ -105,7 +107,7 @@ def test_hook_telemetry_contains_no_prompt_command_or_path(tmp_path, monkeypatch
     log = tmp_path / "hooks.jsonl"
     monkeypatch.setenv("LD_HOOK_TELEMETRY_LOG", str(log))
     common.record("PreToolUse", category="read", size_kb=40)
-    text = log.read_text(encoding="utf-8")
+    text = view.read_text(log)
     assert "category" in text
     assert "prompt" not in text
     assert "command" not in text
@@ -121,7 +123,7 @@ def test_disabled_hook_emits_nothing(tmp_path, monkeypatch, capsys):
     common.emit("UserPromptSubmit", "context", category="summarize")
 
     assert capsys.readouterr().out == ""
-    assert not log.exists()
+    assert not view.exists(log)
 
 
 def test_read_hook_is_disabled_by_default(tmp_path, monkeypatch, capsys):
@@ -250,7 +252,7 @@ def test_read_hook_records_the_discards_to_measure_aim(tmp_path, monkeypatch):
 
     read_hook.main()
 
-    event = json.loads(log.read_text(encoding="utf-8").strip())
+    event = json.loads(view.read_text(log).strip())
     assert event["suggested"] is False
     assert event["ext"] == ".tsx"
     assert event["reason"] == "code"
@@ -274,7 +276,7 @@ def test_read_hook_does_not_leak_the_file_name_through_the_extension(tmp_path, m
 
     read_hook.main()
 
-    text = log.read_text(encoding="utf-8")
+    text = view.read_text(log)
     assert '"ext": ".md"' in text
     assert "confidencial" not in text
     assert "secreto" not in text
@@ -470,7 +472,7 @@ def test_each_event_says_which_script_ran_and_in_which_session(tmp_path, monkeyp
 
     read_hook.main()
 
-    event = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+    event = json.loads(view.read_text(log).splitlines()[-1])
     assert event["session_id"] == "s-42"
     assert len(event["version"]) == 8, "la huella del script que corrio"
     assert event["blocked"] is True
@@ -495,11 +497,11 @@ def test_the_fingerprint_groups_by_file_without_saying_which(tmp_path, monkeypat
     _run_hook(monkeypatch, capsys, {"file_path": str(document), "limit": 20})
     _run_hook(monkeypatch, capsys, {"file_path": str(document)})
 
-    events = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    events = [json.loads(x) for x in view.read_text(log).splitlines()]
     assert [e["reason"] for e in events[:1]] == ["bounded"]
     assert events[0]["path_sha"] == events[1]["path_sha"], "el mismo fichero, la misma huella"
 
-    raw = log.read_text(encoding="utf-8")
+    raw = view.read_text(log)
     assert "the-client-report" not in raw
     assert str(tmp_path) not in raw
 
@@ -513,7 +515,7 @@ def test_two_distinct_files_are_not_confused(tmp_path, monkeypatch, capsys):
         file.write_text("x" * 40 * 1024, encoding="utf-8")
         _run_hook(monkeypatch, capsys, {"file_path": str(file)})
 
-    events = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    events = [json.loads(x) for x in view.read_text(log).splitlines()]
     assert events[0]["path_sha"] != events[1]["path_sha"]
 
 
@@ -529,7 +531,7 @@ def _prompt_event(tmp_path, monkeypatch, text: str, **env: str) -> dict:
         sys, "stdin", io.StringIO(json.dumps({"prompt": text, "session_id": "s-123"}))
     )
     prompt.main()
-    return json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+    return json.loads(view.read_text(log).splitlines()[-1])
 
 
 def test_every_prompt_event_carries_session_version_and_block(tmp_path, monkeypatch):

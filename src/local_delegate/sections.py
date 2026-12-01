@@ -838,6 +838,8 @@ class Section:
     synthetic: bool = False  # la «Introducción»: no es un título del documento
     # Characters of the section WITHOUT its own heading line (B2d-2); None: not measured, `size`.
     body_size: int | None = None
+    # REQ-002: how many sections of the document this one stands for (`merge_sections`).
+    merged: int = 1
 
     @property
     def size(self) -> int:
@@ -929,6 +931,81 @@ def allocate_by_size(sizes: list[int], total: int, *, minimum: int) -> list[int]
     return [max(1, base + (remainder * t) // size_sum) if t > 0 else 0 for t in sizes]
 
 
+#: REQ-002: what joins the first and the last heading of a group of neighbouring sections.
+GROUP_JOINER = " … "
+
+
+def merge_sections(sections_: list[Section], groups) -> list[Section]:
+    """One section per group of neighbouring sections (`budget.group_units`), in order.
+
+    A group of one is its section as it was. A bigger one spans from its first section to its
+    last, is titled «first … last», adds up their bodies and drops the subheadings (with ~20
+    sections per group, listing them would be the summary the budget cannot pay for).
+    """
+    merged: list[Section] = []
+    for group in groups:
+        members = [sections_[i] for i in group]
+        if len(members) == 1:
+            merged.append(members[0])
+            continue
+        first, last = members[0], members[-1]
+        merged.append(
+            Section(
+                f"{first.heading}{GROUP_JOINER}{last.heading}",
+                first.start,
+                last.end,
+                body_size=sum(s.content_size for s in members),
+                merged=len(members),
+            )
+        )
+    return merged
+
+
+def _overlap(start: int, end: int, section: Section) -> int:
+    return max(0, min(end, section.end) - max(start, section.start))
+
+
+def section_words_in(
+    chunk_start: int, chunk_end: int, sections_: list[Section], words: list[int], *, minimum: int
+) -> dict[int, int]:
+    """REQ-002: the words of each section that starts in `[chunk_start, chunk_end)`, by its start.
+
+    A section that goes on into the next chunks gets the share of its words its characters in this
+    chunk carry, never under `min(minimum, its words)`: the plan already met the minimum per
+    section, and a split must not bring back «unas 1 palabras».
+    """
+    out: dict[int, int] = {}
+    for section, count in zip(sections_, words, strict=True):
+        if not chunk_start <= section.start < chunk_end:
+            continue
+        share = count * _overlap(chunk_start, chunk_end, section) / max(1, section.size)
+        out[section.start] = max(min(minimum, count), round(share))
+    return out
+
+
+def words_by_sections(
+    chunks: list[Chunk], sections_: list[Section], words: list[int], *, minimum: int
+) -> list[Chunk]:
+    """REQ-002: each chunk's words, from the words the plan gave its sections (not by chunk size).
+
+    The sections that start in the chunk bring theirs (`section_words_in`); a chunk that continues
+    a section brings the share of that section its characters carry, at least 1. Before, the
+    chunks shared `max_words` by size with a minimum of 40 each, and with 14 chunks for 40 words
+    every chunk and every section of it got 1-3 words (#739).
+    """
+    out: list[Chunk] = []
+    for chunk in chunks:
+        end = chunk.start + len(chunk.text)
+        own = sum(section_words_in(chunk.start, end, sections_, words, minimum=minimum).values())
+        lead = 0.0
+        for section, count in zip(sections_, words, strict=True):
+            if section.start < chunk.start < section.end:
+                lead = count * _overlap(chunk.start, end, section) / max(1, section.size)
+        total = max(1, own + (max(1, round(lead)) if chunk.continues_from else 0))
+        out.append(Chunk(chunk.text, chunk.start, chunk.sections, chunk.continues_from, total))
+    return out
+
+
 # --- Troceado por secciones ----------------------------------------------------------------------
 
 
@@ -1001,7 +1078,9 @@ def chunks_by_sections(
             current = (start, segment_text)
     if current is not None:
         chunks.append(_chunk(*current))
-    return chunks
+    # REQ-003 (#739): a chunk of only blanks is no text; sent to the model it answers with a
+    # complaint that the concatenation carried into the result.
+    return [c for c in chunks if c.text.strip()]
 
 
 def allocate_words(chunks: list[Chunk], max_words: int, *, minimum: int = 40) -> list[Chunk]:
@@ -1152,3 +1231,185 @@ def focus_sections(text: str, terms: list[str]) -> list[str]:
         if focus_terms_in(text[heading.start : end], terms):
             found.append(heading.text)
     return found if len(found) <= FOCUS_MAX_SECTIONS else []
+
+
+# --- Answers that are no content (REQ-003, #739) ---------------------------------------------------
+
+#: A paragraph of the model that says it was given no text: «No se ha proporcionado ningún
+#: fragmento», «No text was provided», «El fragmento está vacío». The model writes it when a chunk
+#: reaches it empty, and the concatenation of the partials used to carry it into the result.
+_NO_TEXT_REPLY = re.compile(
+    r"^\W*(?:"
+    r"no\s+(?:se\s+(?:ha\s+|han\s+)?(?:proporcion|facilit|recibi|entreg|adjunt|incluy)\w*"
+    r"|(?:hay|he\s+recibido|recibí|veo|encuentro)\b)[^.\n]{0,60}"
+    r"(?:fragmento|texto|contenido|documento|secci[oó]n)"
+    r"|(?:el|este)\s+(?:fragmento|texto|contenido)\s+(?:est[aá]|viene|llega)\s+vac[ií]o"
+    r"|no\s+(?:text|fragment|content|document)\b[^.\n]{0,40}\b(?:was|were|has been|have been)?"
+    r"\s*(?:provided|given|supplied|received|included)"
+    r"|(?:there\s+is|i\s+(?:see|received))\s+no\s+(?:text|fragment|content)"
+    r")",
+    re.IGNORECASE,
+)
+#: A reply longer than this is content that happens to start like a complaint.
+_NO_TEXT_MAX_WORDS = 40
+
+
+def strip_no_text_replies(partial: str) -> tuple[str, int]:
+    """`partial` without the paragraphs where the model says it got no text, and how many.
+
+    A paragraph is dropped only when it is short and starts like the complaint, so a summary that
+    quotes the phrase inside a longer sentence stays. Headings and what they head are kept.
+    """
+    kept: list[str] = []
+    dropped = 0
+    for paragraph in re.split(r"\n\s*\n", partial):
+        if (
+            len(paragraph.split()) <= _NO_TEXT_MAX_WORDS
+            and not paragraph.lstrip().startswith("#")
+            and _NO_TEXT_REPLY.match(paragraph.strip().lstrip("*_>- "))
+        ):
+            dropped += 1
+            continue
+        kept.append(paragraph)
+    return "\n\n".join(kept).strip(), dropped
+
+
+#: A section body of this many words or fewer, made of pieces of two words or fewer, is a degraded
+#: one (#739: «**Instalación** y.» in place of a summary).
+_DEGRADED_MAX_WORDS = 12
+_DEGRADED_MIN_PIECES = 2
+_DEGRADED_PIECE_WORDS = 3
+_HEADING_LINE = re.compile(r"^ {0,3}#{1,6}[ \t].*$", re.MULTILINE)
+
+
+def degraded_sections(summary: str) -> list[str]:
+    """The headings of `summary` whose body is only a few loose fragments (REQ-003, #739).
+
+    The body is what stands under the heading to the next one; it is degraded when it has at least
+    two sentences, none longer than three words, and twelve words in all (a list of short items
+    without full stops is no sentence and is left alone).
+    """
+    matches = list(_HEADING_LINE.finditer(summary))
+    found: list[str] = []
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(summary)
+        body = summary[match.end() : end].replace("*", " ")
+        if WARNING_MARKER in body:
+            body = body[: body.index(WARNING_MARKER)]
+        pieces = [p for p in re.split(r"[.!?]+", body) if re.search(r"\w", p)]
+        words = sum(len(p.split()) for p in pieces)
+        if (
+            len(pieces) >= _DEGRADED_MIN_PIECES
+            and words <= _DEGRADED_MAX_WORDS
+            and all(len(p.split()) <= _DEGRADED_PIECE_WORDS for p in pieces)
+        ):
+            found.append(match.group().strip().lstrip("#").strip())
+    return found
+
+
+#: A token of the source that carries data: a number, a path or identifier (`a_b`, `a.b`, `a/b`,
+#: `--flag`, `camelCase`), an ALL-CAPS name, or what stands between backticks.
+_DATA_TOKEN = re.compile(
+    r"`[^`\n]{2,60}`|(?<!\w)--?[A-Za-z][\w-]*|[\w.-]*\d[\w.-]*|\w+(?:[_./:]\w+)+|[a-z]+[A-Z]\w*|\b[A-Z]{2,}\b"
+)
+
+
+def _data_tokens(text: str) -> set[str]:
+    stripped = (t.strip("`.-_:/").casefold() for t in _DATA_TOKEN.findall(text))
+    return {t for t in stripped if len(t) >= 2}
+
+
+def _token_words(token: str) -> list[str]:
+    """The words of three letters or more inside a data token (`uv tool install` of a command)."""
+    return re.findall(r"[^\W\d_]{3,}", token)
+
+
+def sections_without_data(summary: str, content: str, plan: list[Section]) -> list[str]:
+    """The headings of `summary` whose body keeps no datum of its source section (#739, T29).
+
+    Computed by the program, not asked of the model: the source section of each heading (`plan`,
+    matched by its normalized title) has its data tokens (numbers, paths, identifiers, flags) apart
+    from those of its own title; a summary body that holds none of them says nothing of the section
+    («Cambios realizados.»). A source with no data token is left alone: nothing can be checked.
+    """
+    by_title = {normalize_heading(sec.heading): sec for sec in plan if not sec.synthetic}
+    ranges = _source_ranges(content)
+    matches = list(_HEADING_LINE.finditer(summary))
+    found: list[str] = []
+    for i, match in enumerate(matches):
+        title = match.group().strip().lstrip("#").strip()
+        sec = by_title.get(normalize_heading(title))
+        # A heading the plan does not hold as it is (a member of a group the model wrote apart, a
+        # group's own title) is read against the span of the document its title names (#739).
+        span = (sec.start, sec.end) if sec is not None else _source_span(title, ranges)
+        if span is None:
+            continue
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(summary)
+        body = summary[match.end() : end]
+        if WARNING_MARKER in body:
+            body = body[: body.index(WARNING_MARKER)]
+        if not re.search(r"\w", body) or body.strip() in NOT_SUMMARIZED_FORMS:
+            continue
+        source = content[span[0] : span[1]]
+        source = source[source.find("\n") + 1 :] if "\n" in source else ""
+        wanted = _data_tokens(source) - _data_tokens(title)
+        folded = body.casefold()
+        words = set(re.findall(r"\w+", folded))
+        if wanted and not any(
+            token in folded or any(part in words for part in _token_words(token))
+            for token in wanted
+        ):
+            found.append(title)
+    return found
+
+
+def _source_ranges(content: str) -> dict[str, tuple[int, int, int]]:
+    """`{title: (start, end, level)}` of the headings that stand once in `content`.
+
+    The section runs to the next heading of its level or a higher one. A title that stands twice
+    (`### Added` of every release) is left out: no span can be told from it.
+    """
+    headings = markdown_headings(content)
+    counts: dict[str, int] = {}
+    for heading in headings:
+        counts[heading.text] = counts.get(heading.text, 0) + 1
+    ranges: dict[str, tuple[int, int, int]] = {}
+    for i, heading in enumerate(headings):
+        if counts[heading.text] == 1:
+            end = next(
+                (h.start for h in headings[i + 1 :] if h.level <= heading.level), len(content)
+            )
+            ranges[heading.text] = (heading.start, end, heading.level)
+    return ranges
+
+
+def _source_span(title: str, ranges: dict[str, tuple[int, int, int]]) -> tuple[int, int] | None:
+    """The span of the source a summary heading names: one title, or a group «first … last»."""
+    first, _sep, last = title.partition(GROUP_JOINER)
+    begin, finish = ranges.get(first), ranges.get(last if _sep else first)
+    if begin is None or finish is None or finish[1] < begin[1]:
+        return None
+    return begin[0], finish[1]
+
+
+def overlapping_sections(summary: str, content: str) -> list[str]:
+    """The headings of `summary` that give a part of the source already given by another (#739).
+
+    By program, from the spans of the source the titles name: the same title twice, or a title and
+    a group «first … last» that holds it, as `## 0.48.0` beside `## 0.48.0 … 0.47.1`. Only
+    headings of the same level count, so a section and its own subheadings are no overlap.
+    """
+    ranges = _source_ranges(content)
+    seen: list[tuple[int, int, int]] = []
+    found: list[str] = []
+    for match in _HEADING_LINE.finditer(summary):
+        title = match.group().strip().lstrip("#").strip()
+        level = len(match.group().strip()) - len(match.group().strip().lstrip("#"))
+        span = _source_span(title, ranges)
+        if span is None:
+            continue
+        clash = any(lv == level and span[0] < end and start < span[1] for start, end, lv in seen)
+        if clash and title not in found:
+            found.append(title)
+        seen.append((span[0], span[1], level))
+    return found

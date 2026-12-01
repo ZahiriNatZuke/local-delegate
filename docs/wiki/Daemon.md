@@ -1,3 +1,5 @@
+**Español** · [English](Daemon.en.md)
+
 # Daemon compartido
 
 ## Por qué existe
@@ -252,7 +254,43 @@ el del daemon (en macOS el daemon puede sacarla del Llavero, pero la cabecera `$
 el cliente con **su** entorno). Es el punto donde esto se rompe en silencio: si el cliente no la ve, manda un token
 vacío y se lleva un `401` sin más explicación.
 
-El CLI se autentica solo si la variable está en su entorno. Si no la encuentra, `local-delegate
+### El token en el almacén del sistema
+
+`install --web-token-env` también deja el token en el almacén de credenciales del sistema, sin
+dependencias nuevas y sin mostrarlo nunca:
+
+| Sistema | Almacén | Nombre |
+| --- | --- | --- |
+| Windows | Administrador de credenciales (credencial genérica, cifrada con DPAPI del usuario, solo en esta máquina) | `local-delegate-web-token` |
+| macOS | Llavero (`security`) | servicio `local-delegate-web-token`, cuenta `$USER` |
+| Linux | llavero de la sesión por `secret-tool` (libsecret) | atributos `service local-delegate-web-token` y `account $USER` |
+
+Qué hace, en este orden:
+
+- si ya está en el almacén, no lo toca;
+- si está en claro en `HKCU\Environment` (Windows), lo copia al almacén, lo vuelve a leer y lo
+  compara, y **solo entonces** borra la variable; si algo falla, la variable se queda como estaba y
+  la salida lo dice;
+- si solo está en el entorno del proceso (un `export` en el perfil del shell), lo copia;
+- si no está en ningún sitio, genera uno (`secrets.token_urlsafe`, 43 caracteres) y lo guarda.
+
+El daemon, el puente de Claude Desktop, el CLI y `doctor` lo leen del almacén cuando la variable
+no está. La clave del backend (`local-delegate-remote`) se lee igual, del Llavero, del
+Administrador de credenciales o de `secret-tool`.
+
+**La variable en claro no se borra mientras algún cliente la lea en su cabecera.** Claude Code,
+Codex y opencode expanden `LOCAL_DELEGATE_WEB_TOKEN` con **su** entorno: si se borrara, les llegaría
+vacía y el puerto les respondería `401`. `install` mira las tres entradas y, si alguna la usa,
+copia el token al almacén pero deja la variable, y dice qué cliente la lee. Con entradas `stdio`
+(o sin cabecera) sí la borra. `doctor` avisa, dentro de «autenticación del daemon», mientras el
+token siga en claro en el registro, y dice si ya está también en el almacén.
+
+Si el almacén ya tiene **otro** token, no se toca ninguno de los dos: borra el que sobre en el
+Administrador de credenciales (o con `secret-tool clear` / `security delete-generic-password`) y
+repite. En Linux sin `secret-tool` no hay almacén: el token no se genera y hay que ponerlo en la
+variable a mano.
+
+El CLI se autentica con la variable de su entorno o, si falta, con el almacén. Si no lo encuentra, `local-delegate
 doctor` lo dice con todas las letras —«nuestro daemon escucha en … pero este entorno no tiene su
 token»— en vez de acusar al puerto de estar ocupado por otro proceso.
 
@@ -271,6 +309,18 @@ Si el nombre no coincide, `update` no encuentra el servicio y cae al fallback (t
 y relanzar `serve` desacoplado), que funciona pero deja el arranque automático sin usar. El comando
 debe ejecutarse en **primer plano** dentro del gestor; no hace falta que `local-delegate` se
 daemonice a sí mismo.
+
+### El comando `service`
+
+No hace falta escribir las plantillas a mano: `local-delegate service install` registra el daemon
+al iniciar sesión con los nombres de la tabla, `service status` dice si está registrado (salida 0
+o 1) y `service uninstall` lo quita. En Windows crea la tarea con el `pythonw.exe` del entorno,
+directo y sin ventana, con `InteractiveToken` (nunca S4U ni «ejecutar aunque el usuario no haya
+iniciado sesión»): el token del puerto y la clave del backend se leen del Administrador de
+credenciales, y eso solo funciona con la sesión del usuario abierta. En macOS escribe el LaunchAgent
+y en Linux la unidad `systemd --user`. Es idempotente: repetir `install` reemplaza lo registrado, y
+`local-delegate update` lo encuentra por los mismos nombres. Las secciones siguientes explican lo
+que el comando hace por dentro, para quien prefiera registrarlo a mano.
 
 ### Windows sin ventana visible
 

@@ -13,7 +13,7 @@ import json
 import re
 from array import array
 from collections import Counter
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 _EXTENSIONS = (
     r"\.(?:py|pyi|ts|tsx|js|jsx|mjs|cjs|json|jsonl|md|txt|toml|ya?ml|"
@@ -45,7 +45,7 @@ def _run_spans(text: str, start: int, end: int) -> list[tuple[int, int]]:
         last_dot = text.rfind(".", start, last_dot)
     if last_dot == -1:
         return []
-    end = _EXT.match(text, last_dot, end).end()
+    end = cast(re.Match[str], _EXT.match(text, last_dot, end)).end()
     # Match end from each position of the run, -1 if none: 8 bytes per character.
     best = array("q", [-1]) * (end - start + 1)
     f_end = -1  # where `F` ends from left of here in the current `[\w.-]` stretch, -1 if none
@@ -371,6 +371,18 @@ _PER_FILE_FORMATS = (
 )
 
 
+#: #738: the name of each format of `_PER_FILE_FORMATS`, in the same order (`facts.read`).
+PER_FILE_FORMAT_NAMES = ("ruff/flake8", "ruff", "tsc")
+
+
+def per_file_format(log: str) -> str | None:
+    """The name of the first format of `_PER_FILE_FORMATS` that `log` carries, or `None`."""
+    for name, pattern in zip(PER_FILE_FORMAT_NAMES, _PER_FILE_FORMATS, strict=True):
+        if pattern.search(log):
+            return name
+    return None
+
+
 def per_file_code_counts(log: str) -> dict[str, Counter[str]] | None:
     """How many diagnostics of each rule code each file has, or `None` if the format does not say.
 
@@ -522,7 +534,10 @@ def count_mismatches(answer: str, per_file: dict[str, Counter[str]]) -> list[Cou
                 entry
                 and first is not None
                 # `2 errores de E501` is the figure of a code (checked below), not the total.
-                and RULE.match(line, _TOTAL_TO_CODE.match(line, first.end()).end()) is None
+                and RULE.match(
+                    line, cast(re.Match[str], _TOTAL_TO_CODE.match(line, first.end())).end()
+                )
+                is None
                 # `core.py y util.py: 4 avisos` is a total of both, not of this file.
                 and not _names_other(line, entry, per_file)
                 and int(first.group(1)) != sum(per_file[entry].values())
@@ -797,6 +812,30 @@ def _json_is_clean(text: str) -> bool:
     return False
 
 
+#: T86, H3: what a run says when it died or was cut, which no figure line would show. The one list
+#: of the program's two "clean log" decisions (`clean_verdict` here and `facts.is_clean_run`).
+_CRASH_WORD = re.compile(
+    r"\b(?:segmentation fault|killed|timed out|assertionerror)\b|\bnpm err!", re.IGNORECASE
+)
+
+#: A line of a run that is not a plain passing test: a word of trouble. Fixed words, bounded.
+_PROBLEM_WORD = re.compile(
+    r"\b(?:warn[a-z]{0,10}|error[a-z]{0,10}|fail[a-z]{0,10}|traceback|exception|deprecat[a-z]{0,10}"
+    r"|skip[a-z]{0,10}|fatal|panic)\b",
+    re.IGNORECASE,
+)
+
+
+def has_crash_word(text: str) -> bool:
+    """Whether `text` says the run crashed, was killed or timed out (T86, H3)."""
+    return _CRASH_WORD.search(text) is not None
+
+
+def line_has_trouble(line: str) -> bool:
+    """Whether a line of a log carries a word of trouble (T86, H3: shared by both clean checks)."""
+    return _PROBLEM_WORD.search(line) is not None or _CRASH_WORD.search(line) is not None
+
+
 def clean_verdict(log: str) -> str | None:
     """Whether `log` carries nothing to summarize, decided by the program (issue #525).
 
@@ -809,6 +848,8 @@ def clean_verdict(log: str) -> str | None:
     text = _ANSI.sub("", log).strip()
     if not text:
         return ""
+    if has_crash_word(text):
+        return None
     if text[0] in "[{" or text == "null":
         return "" if _json_is_clean(text) else None
     lines = [line.strip() for line in text.splitlines() if line.strip()]

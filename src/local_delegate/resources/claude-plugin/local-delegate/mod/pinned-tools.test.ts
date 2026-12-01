@@ -2,6 +2,7 @@
 // Run with `claude plugin test <plugin>` after `scripts/build_mod.py` (it builds register.js).
 import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
+import { register } from './pinned-tools.js'
 
 const LD_BIN = 'C:/tools/local-delegate/python.exe'
 const PROVIDER = { plugin: 'mcp:local-delegate', tier: 'user' } as const
@@ -50,3 +51,41 @@ test(
     expect(summarize.isDeferred).toBe(true)
   },
 )
+
+// T92, H4: with delegation switched off the piece pins nothing. Driven by hand, as read.test.ts does,
+// so the switch file and the variables are this test's own.
+const SWITCH_VARS: Record<string, string> = { USERPROFILE: 'C:/Users/u', LOCALAPPDATA: 'C:/Users/u/AppData/Local' }
+const SWITCH_FILE = 'C:/Users/u/AppData/Local/local-delegate/delegation-off.json'
+
+async function describeByHand(files: Map<string, string>, name: string) {
+  const hooks: any[] = []
+  register((event: string, matcher: any, hook: any) => hooks.push({ event, matcher, hook }), {})
+  const entry = hooks.find(h => h.event === 'tool.describe')
+  const $ = {
+    session: { cwd: async () => 'C:/work' },
+    env: { get: async (key: string) => SWITCH_VARS[key] },
+    fs: {
+      exists: async (p: string) => files.has(p),
+      stat: async (p: string) => {
+        if (!files.has(p)) throw new Error('ENOENT')
+        return { kind: 'file', size: files.get(p)!.length, mtimeMs: 0, isLink: false }
+      },
+      read: async (p: string) => files.get(p),
+    },
+  }
+  return entry.hook($, describeAs(name), async (e: any) => ({ description: e.description, isDeferred: true }))
+}
+
+test('with the switch off nothing is pinned', async () => {
+  const off = await describeByHand(new Map([[SWITCH_FILE, '{}']]), 'mcp__local-delegate__local_summarize')
+  expect(off.isDeferred).toBe(true)
+  // Control: the same call with the switch on is pinned, so the file is what decided.
+  const on = await describeByHand(new Map(), 'mcp__local-delegate__local_summarize')
+  expect(on.isDeferred).toBe(false)
+})
+
+test('with /mcp disabling our server in the project nothing is pinned', async () => {
+  const claude = JSON.stringify({ projects: { 'C:/work': { disabledMcpServers: ['local-delegate'] } } })
+  const off = await describeByHand(new Map([['C:/Users/u/.claude.json', claude]]), 'mcp__local-delegate__local_extract')
+  expect(off.isDeferred).toBe(true)
+})

@@ -1,3 +1,5 @@
+**Español** · [English](Repo-hardening.en.md)
+
 # Configuración del repositorio
 
 `local-delegate` es un paquete público que se instala con `uvx` y publica en PyPI: quien lo

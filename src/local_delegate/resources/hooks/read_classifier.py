@@ -25,6 +25,7 @@ Sin dependencias (stdlib únicamente): corre dentro de los hooks de la entrega p
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from collections.abc import Sequence
@@ -670,11 +671,7 @@ def summarizable(path: str | None, size: int | None, environ=None) -> bool:
     bajo. Es lo único que el mod de lectura resume; el código, la config y los datos pasan."""
     if not path or size is None or _extension(path) not in PROSE_EXTENSIONS:
         return False
-    try:
-        env = os.environ if environ is None else environ
-        threshold_kb = float(env.get(SUGGEST_KB_VARIABLE, str(SUGGEST_KB_DEFAULT)))
-    except ValueError:
-        return False
+    threshold_kb = _suggest_kb(os.environ if environ is None else environ)
     # A protected file is refused by `local_summarize`: blocking `Read` and sending the agent
     # there would leave it no way to read the file at all.
     return size / 1024 > threshold_kb and not protected(path, environ)
@@ -750,13 +747,22 @@ def list_tools() -> list[str]:
     return sorted({*READ_TOOLS, *SHELL_TOOLS, *WRITE_TOOLS}) + [MCP_PREFIX + "*"]
 
 
-def _suggest_bytes(environ) -> int:
-    """El umbral bajo en bytes, con la misma variable que `summarizable` (mal escrita: el defecto)."""
+def _suggest_kb(environ) -> float:
+    """El umbral bajo en KB. Mal escrito, `nan`, `inf` o negativo: el defecto (S-8, T88)."""
     try:
         kb = float(environ.get(SUGGEST_KB_VARIABLE, str(SUGGEST_KB_DEFAULT)))
     except ValueError:
-        kb = SUGGEST_KB_DEFAULT
-    return int(kb * 1024)
+        return SUGGEST_KB_DEFAULT
+    return kb if math.isfinite(kb) and kb >= 0 else SUGGEST_KB_DEFAULT
+
+
+def _suggest_bytes(environ) -> int:
+    """El umbral bajo en bytes, con la misma variable que `summarizable`.
+
+    Se trunca (`int`): con la comparación estricta `bytes > umbral` que usan Python y el mod JS,
+    truncar da el mismo veredicto que comparar `bytes / 1024 > kb` sin redondear.
+    """
+    return int(_suggest_kb(environ) * 1024)
 
 
 def prefilter_config(environ=None) -> dict:
@@ -773,4 +779,184 @@ def prefilter_config(environ=None) -> dict:
         "prose_extensions": sorted(PROSE_EXTENSIONS),
         "min_bytes": _suggest_bytes(env),
         "harmless_first": list(HARMLESS_FIRST),
+        "text_keep_verbs": sorted(TEXT_KEEP_VERBS),
+        "text_drop_flags": sorted(TEXT_DROP_FLAGS),
     }
+
+
+# --- El prefiltro del mod: qué palabras de un comando pueden nombrar un fichero (REQ-066) -----------
+
+#: Verbos que ejecutan código: el texto de sus argumentos entrecomillados y de sus heredocs es
+#: lo que leen (`python -c "open('a.md')"`, `python - <<'EOF'`), así que el prefiltro no los ignora.
+TEXT_KEEP_VERBS = frozenset(
+    {
+        "python", "python3", "py", "node", "deno", "bun", "perl", "ruby", "php",
+        "pwsh", "powershell", "bash", "sh", "zsh", "cmd", "awk", "eval",
+    }
+)  # fmt: skip
+#: Opciones de texto libre: su valor entrecomillado con espacios es un mensaje, no una ruta
+#: (`git commit -m "…"`, `gh pr create --body "…"`). Solo detrás de estas se descarta; detrás de
+#: cualquier otra opción (`cat -n "My Docs/big.md"`, `Get-Content -Raw "a b.md"`) el argumento se mantiene.
+TEXT_DROP_FLAGS = frozenset(
+    {
+        "-m", "-b", "-t", "--message", "--msg", "--body", "--title", "--description", "--notes",
+        "--subject", "--comment", "--text", "--reason", "--grep",
+    }
+)  # fmt: skip
+
+_WORD_SPLIT = re.compile(r"[\s|;&<>()]+")
+_WORD_EDGE_START = re.compile(r"^['\"`]+")
+_WORD_EDGE_END = re.compile(r"['\"`,]+$")
+#: Cuántas palabras del comienzo de un segmento se miran para hallar su verbo (`sudo env X=1 python`).
+_VERB_WINDOW = 5
+
+
+def _plain_words(text: str) -> list[str]:
+    """Las palabras de `text` que pueden nombrar un fichero: sin opciones (`-x`) ni comillas de los extremos."""
+    out = []
+    for word in _WORD_SPLIT.split(text):
+        word = _WORD_EDGE_END.sub("", _WORD_EDGE_START.sub("", word))
+        if word and not word.startswith("-"):
+            out.append(word)
+    return out
+
+
+_BOUNDARY = "|;&()<>"
+
+
+def _closing(command: str, start: int) -> int:
+    """Where the string that opens at `start` ends: past its closing quote, or the end if it has none."""
+    quote = command[start]
+    n = len(command)
+    i = start + 1
+    while i < n and command[i] != quote:
+        i += 2 if quote == '"' and command[i] == "\\" else 1
+    return min(i + 1, n)
+
+
+def _shell_items(command: str) -> list[list[tuple[str, bool]]]:
+    """El comando en segmentos (corta en `| ; & ( )` y salto de línea) de (texto, entrecomillado).
+
+    Un elemento entrecomillado es una palabra que ES una cadena entera, `"…"` o `'…'`; cualquier
+    otra palabra (también `--body="x y"` o `it's`) va entera, sin quitar comillas. Un solo
+    recorrido, sin retroceso: una comilla sin cierre llega hasta el final.
+    """
+    segments: list[list[tuple[str, bool]]] = [[]]
+    n = len(command)
+    i = 0
+    while i < n:
+        ch = command[i]
+        if ch in "|;&()\n\r":
+            if segments[-1]:
+                segments.append([])
+            i += 1
+            continue
+        if ch.isspace() or ch in "<>":
+            i += 1
+            continue
+        start = i
+        if ch in "'\"":
+            end = _closing(command, i)
+            if end >= n or command[end].isspace() or command[end] in _BOUNDARY:
+                closed = end - start >= 2 and command[end - 1] == ch
+                segments[-1].append(
+                    (command[start + 1 : end - 1] if closed else command[start + 1 : end], True)
+                )
+                i = end
+                continue
+        while i < n and not (command[i].isspace() or command[i] in _BOUNDARY):
+            i = _closing(command, i) if command[i] in "'\"" else i + 1
+        segments[-1].append((command[start:i], False))
+    return segments
+
+
+def _verb_of(word: str) -> str:
+    return re.sub(r"\.exe$", "", re.sub(r"^.*[\\/]", "", word.lower()))
+
+
+def prefilter_words(
+    command: str,
+    keep_verbs: Sequence[str] | None = None,
+    drop_flags: Sequence[str] | None = None,
+) -> list[str]:
+    """Las palabras de un comando de shell que el prefiltro del mod mira (REQ-066).
+
+    Sin el texto de los heredocs (`strip_heredocs`) y sin los argumentos entrecomillados que son
+    el valor de una opción y llevan espacios (`-m "…"`, `--body "…"`): un mensaje de commit o el
+    cuerpo de un PR que cita `CHANGELOG.md` no nombra un fichero que se lea. Se mantienen un
+    argumento entrecomillado que es una ruta (`cat "a.md"`), el valor de una opción de ruta
+    (`keep_flags`) y todo el comando si algún segmento ejecuta código (`keep_verbs`): ahí el texto
+    ES lo que se lee. El JS (`readShellWords`) hace lo mismo; `tests/test_read_prefilter_heredoc.py`
+    ata las dos con el corpus.
+    """
+    verbs = TEXT_KEEP_VERBS if keep_verbs is None else frozenset(keep_verbs)
+    flags = TEXT_DROP_FLAGS if drop_flags is None else frozenset(drop_flags)
+    stripped, _bodies = strip_heredocs(command)
+    segments = _shell_items(stripped)
+    for segment in segments:
+        if any(_verb_of(text) in verbs for text, _q in segment[:_VERB_WINDOW]):
+            return _plain_words(command)
+    words: list[str] = []
+    for segment in segments:
+        previous = ""
+        for text, quoted in segment:
+            if quoted:
+                after_flag = len(previous) > 1 and previous[0] == "-" and previous != "--"
+                if after_flag and previous.lower() in flags and any(c.isspace() for c in text):
+                    previous = '"'
+                    continue
+                words += _plain_words(text)
+                previous = '"'
+            else:
+                # An option, with its value attached or not (`--body="x y"`), names no file.
+                words += [] if text.startswith("-") else _plain_words(text)
+                previous = text
+    return words
+
+
+# --- Comandos de tests y lint para la sugerencia de volcar a fichero (REQ-023) ----------------
+
+#: Un comando de tests o de lint que se sugiere volcar a fichero.
+DUMP_HINT_TOOLS = frozenset({"pytest", "jest", "ruff", "eslint", "tsc"})
+DUMP_HINT_PAIRS = frozenset({("cargo", "test"), ("go", "test")})
+
+_DUMP_SEPARATORS = re.compile(r"&&|\|\||;|\||\r?\n")
+#: Envoltorios que no cambian cuál es el comando: se saltan para ver el de verdad.
+_DUMP_WRAPPERS = frozenset(
+    {"uv", "run", "npx", "pnpm", "exec", "dlx", "poetry", "time", "env", "bun", "bunx", "yarn"}
+)
+
+
+def _dump_command_words(segment: str) -> list[str]:
+    words: list[str] = []
+    for raw in segment.split():
+        word = raw.strip("\"'")
+        base = os.path.basename(word.replace("\\", "/")).lower()
+        for suffix in (".exe", ".cmd", ".ps1"):
+            base = base.removesuffix(suffix)
+        words.append(base)
+    return words
+
+
+def known_test_or_lint(command: str) -> bool:
+    """¿Algún tramo del comando arranca (tras envoltorios) con un comando de tests o lint conocido?"""
+    for segment in _DUMP_SEPARATORS.split(command):
+        words = [w for w in _dump_command_words(segment) if w and not _ASSIGNMENT.match(w)]
+        index = 0
+        while index < len(words):
+            word = words[index]
+            if word in _DUMP_WRAPPERS or word in {"-m", "bash", "sh"} or word.endswith(".sh"):
+                index += 1
+            elif word in {"python", "python3", "py"} and words[index + 1 : index + 2] == ["-m"]:
+                index += 2
+            else:
+                break
+        head = words[index : index + 2]
+        if head and (head[0] in DUMP_HINT_TOOLS or tuple(head) in DUMP_HINT_PAIRS):
+            return True
+    return False
+
+
+def already_to_a_file(command: str) -> bool:
+    """El comando ya manda la salida a un fichero (redirección o `tee`): no hay nada que sugerir."""
+    return ">" in command or bool(re.search(r"(^|[\s|])tee(\s|$)", command))

@@ -1,0 +1,112 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index dcd6368d..97ee2f2a 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -16,6 +16,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
+ - `check-llamaswap` e `init-llamaswap` rechazan por defecto modelos fuera de todos los `groups`,
+   porque quedarían fuera del presupuesto de VRAM/RAM. `--allow-ungrouped` permite la exclusión
+   deliberada con un aviso explícito.
++- El autoarranque acepta `LLAMASWAP_WATCH_CONFIG=1` para añadir `-watch-config` cuando existe
++  `LLAMASWAP_CONFIG`, evitando reinicios manuales en cambios futuros del catálogo o los grupos.
+ 
+ ## [0.8.1] - 2026-07-11
+ 
+diff --git a/README.md b/README.md
+index de016809..22261fd9 100644
+--- a/README.md
++++ b/README.md
+@@ -119,6 +119,7 @@ cámbialos por los de tu backend.
+ | `LOCAL_DELEGATE_WEB_HOST` / `_PORT` | `127.0.0.1` / `9393` | Host/puerto de la web o del daemon |
+ | `LOCAL_DELEGATE_AUTOSTART` | `0` | Auto-arranque de llama-swap (opt-in) |
+ | `LLAMASWAP_EXE` / `LLAMASWAP_CONFIG` / `LLAMASWAP_LISTEN` | — | Solo si `AUTOSTART=1` |
++| `LLAMASWAP_WATCH_CONFIG` | `0` | `1` añade `-watch-config` al backend autoarrancado |
+ 
+ ## La métrica de ahorro
+ 
+diff --git a/docs/wiki/Configuration.md b/docs/wiki/Configuration.md
+index bdbdbfb3..47d509fb 100644
+--- a/docs/wiki/Configuration.md
++++ b/docs/wiki/Configuration.md
+@@ -75,3 +75,4 @@ Solo se usa si `LOCAL_DELEGATE_AUTOSTART=1`. Específico de llama-swap.
+ | `LLAMASWAP_EXE` | *(busca `llama-swap` en PATH)* | Ruta al ejecutable |
+ | `LLAMASWAP_CONFIG` | *(vacío)* | Ruta al `config.yaml` de llama-swap |
+ | `LLAMASWAP_LISTEN` | `127.0.0.1:9292` | host:puerto de llama-swap |
++| `LLAMASWAP_WATCH_CONFIG` | `0` | `1` añade `-watch-config` cuando hay `LLAMASWAP_CONFIG` |
+diff --git a/docs/wiki/Daemon.md b/docs/wiki/Daemon.md
+index f319f9a6..b83f6105 100644
+--- a/docs/wiki/Daemon.md
++++ b/docs/wiki/Daemon.md
+@@ -39,6 +39,7 @@ cliente. Por ejemplo, para autoarrancar llama-swap:
+ $env:LOCAL_DELEGATE_AUTOSTART='1'
+ $env:LLAMASWAP_EXE='D:\ruta\llama-swap.exe'
+ $env:LLAMASWAP_CONFIG='D:\ruta\config.yaml'
++$env:LLAMASWAP_WATCH_CONFIG='1'
+ uvx local-delegate-mcp serve
+ ```
+ 
+diff --git a/src/local_delegate/autostart.py b/src/local_delegate/autostart.py
+index 896bc96c..38451dfe 100644
+--- a/src/local_delegate/autostart.py
++++ b/src/local_delegate/autostart.py
+@@ -9,6 +9,7 @@ Config por entorno:
+   LLAMASWAP_EXE     ruta al ejecutable (si no, se busca ``llama-swap`` en el PATH)
+   LLAMASWAP_CONFIG  ruta al config.yaml de llama-swap (opcional)
+   LLAMASWAP_LISTEN  host:puerto en que escucha llama-swap (default 127.0.0.1:9292)
++  LLAMASWAP_WATCH_CONFIG  1 añade -watch-config si hay config (default 0)
+ """
+ 
+ from __future__ import annotations
+@@ -56,6 +57,9 @@ def ensure_backend(wait: float = 0.0) -> bool:
+         args = [exe]
+         if cfg:
+             args += ["--config", cfg]
++            watch = os.environ.get("LLAMASWAP_WATCH_CONFIG", "0").strip().lower()
++            if watch not in {"0", "false", "no", "off", ""}:
++                args += ["-watch-config"]
+         args += ["--listen", listen]
+         flags = 0
+         if sys.platform == "win32":
+diff --git a/tests/test_autostart.py b/tests/test_autostart.py
+new file mode 100644
+index 00000000..b287cbe4
+--- /dev/null
++++ b/tests/test_autostart.py
+@@ -0,0 +1,38 @@
++"""Tests del autoarranque opcional de llama-swap."""
++
++from __future__ import annotations
++
++from local_delegate import autostart
++
++
++def _capture_spawn(monkeypatch, watch: str | None) -> list[str]:
++    calls = []
++    monkeypatch.setattr(autostart, "_backend_up", lambda: False)
++    monkeypatch.setattr(autostart, "_find_exe", lambda: "llama-swap")
++    monkeypatch.setenv("LLAMASWAP_CONFIG", "C:\\models\\config.yaml")
++    if watch is None:
++        monkeypatch.delenv("LLAMASWAP_WATCH_CONFIG", raising=False)
++    else:
++        monkeypatch.setenv("LLAMASWAP_WATCH_CONFIG", watch)
++    monkeypatch.setattr(
++        autostart.subprocess,
++        "Popen",
++        lambda args, **_kwargs: calls.append(args),
++    )
++
++    assert autostart.ensure_backend(wait=0) is False
++    return calls[0]
++
++
++def test_autostart_watch_config_is_opt_in(monkeypatch):
++    args = _capture_spawn(monkeypatch, None)
++
++    assert "--config" in args
++    assert "-watch-config" not in args
++
++
++def test_autostart_can_watch_config(monkeypatch):
++    args = _capture_spawn(monkeypatch, "1")
++
++    assert args[args.index("--config") + 1] == "C:\\models\\config.yaml"
++    assert "-watch-config" in args

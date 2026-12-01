@@ -2,7 +2,7 @@
 
 Antes de este módulo cada subcomando sabía un pedazo del sistema: ``doctor`` solo miraba el
 backend, ``install`` escribía sin verificar y nadie miraba el daemon. Aquí vive **una sola
-definición de «estar a punto»**: los treinta y siete elementos del andamiaje, cada uno con un
+definición de «estar a punto»**: los cuarenta y tres elementos del andamiaje, cada uno con un
 ``probe`` que responde en qué estado está. Los cinco de la entrega por plugin de Claude Code
 viven en ``checks_plugin``, pero se registran aquí como los demás.
 
@@ -13,7 +13,7 @@ Tres reglas ordenan el módulo:
 2. **Lo que no se pudo comprobar es ``unknown``, nunca ``missing``.** Un cliente que no está
    instalado o un fichero ilegible por permisos no significan «falta»: si se reportaran así,
    un ``fix`` posterior sobrescribiría configuración ajena.
-3. **Es una lista, no un framework.** Treinta y siete checks son una tupla de objetos con una
+3. **Es una lista, no un framework.** Cuarenta y tres checks son una tupla de objetos con una
    función; no hay registro dinámico, ni entry points, ni herencia. Si hiciera falta algo de eso,
    el diseño se revisa antes de seguir.
 
@@ -52,9 +52,11 @@ from . import (
     i18n,
     install,
     install_state,
+    keychain,
     legacy_names,
     probes,
     recompute,
+    switch,
     test_windows,
     token_source,
 )
@@ -436,6 +438,22 @@ def _default_bridge_token() -> str:
     return token_source.web_token()
 
 
+def _default_plaintext_web_token() -> str | None:
+    """REQ-030: is the port token in plain text in `HKCU\\Environment`? Never the value.
+
+    `None` when it is not (or outside Windows); `"stored"` when the system store already has it
+    too, `"not_stored"` when the plain variable is the only copy.
+    """
+    if not token_source.registry_has(TOKEN_VAR):
+        return None
+    return "stored" if token_source.stored(TOKEN_VAR) else "not_stored"
+
+
+def _default_stored_web_token() -> bool:
+    """T84: is the port token in the system store? Only a yes or no, never the value."""
+    return token_source.stored(TOKEN_VAR) is not None
+
+
 def _port_taken(host: str, port: int) -> bool:
     """True si alguien escucha en el puerto (sea o no nuestro daemon)."""
     try:
@@ -526,6 +544,15 @@ class Context:
     # The token the Desktop bridge would read (user variable in the registry, then the process).
     # Never printed: it only goes to `daemon_accepts_token`.
     bridge_token: Callable[[], str] = field(default_factory=lambda f=_default_bridge_token: f)
+    # REQ-030: whether the port token sits in plain text in the registry. Reads the registry and
+    # the credential store, never the network; the suite gives both an empty fake.
+    plaintext_web_token: Callable[[], str | None] = field(
+        default_factory=lambda f=_default_plaintext_web_token: f
+    )
+    # T84: whether the store has the port token (what `token --header` hands out). Never the value.
+    stored_web_token: Callable[[], bool] = field(
+        default_factory=lambda f=_default_stored_web_token: f
+    )
     # The remote turn (PC+Mac, REQ-027): `(url, with_credential) -> verdict` of
     # `remote_turn.probe`. It asks this machine's daemon (with the port the suite points at its
     # rejecting server) or, with a backend on another machine, that machine's daemon.
@@ -615,7 +642,9 @@ def read_json(path: Path) -> tuple[dict | None, str | None]:
     try:
         data = json.loads(text.removeprefix("\ufeff"))
     except ValueError as exc:
-        return None, i18n.t("doctor.common.bad_json", path=path, error=exc.msg)
+        return None, i18n.t(
+            "doctor.common.bad_json", path=path, error=getattr(exc, "msg", None) or str(exc)
+        )
     if isinstance(data, dict):
         return data, None
     return None, i18n.t("doctor.common.not_json_object", path=path)
@@ -760,18 +789,56 @@ def _probe_clients_observed(ctx: Context) -> Result:
     if not observations:
         return Result(UNKNOWN, i18n.t("doctor.probe.clients_observed.none"))
 
-    latest: dict[str, dict] = {}
+    # REQ-070: a family is a client with the versions taken out of its name, so the six
+    # `claude-ai (via mcp-remote 0.8.2)`, `(… 0.15.2)`… that `mcp-remote` leaves are one entry.
+    latest: dict[str, tuple[str, dict]] = {}
+    versions: dict[str, set[tuple[str, str]]] = {}
+    tests: set[str] = set()
     for obs in observations:
         name = obs.get("client")
         # El `client_info` es opcional desde la revisión 2026-07-28: puede haber capabilities sin
         # identidad. Esas observaciones se agrupan aparte, pero no se pierden.
         if not isinstance(name, str) or not name:
             name = _UNNAMED
-        previous = latest.get(name)
-        if previous is None or _instant(obs) >= _instant(previous):
-            latest[name] = obs
+        if name in attribution.TEST_CLIENTS:
+            # The single list of «this is a test» (REQ-074): its clients go on a line apart.
+            tests.add(name)
+            continue
+        family = _client_family(name)
+        version = obs.get("version")
+        versions.setdefault(family, set()).add((name, version if isinstance(version, str) else ""))
+        previous = latest.get(family)
+        if previous is None or _instant(obs) >= _instant(previous[1]):
+            latest[family] = (name, obs)
 
-    return Result(OK, "; ".join(_describe(name, latest[name]) for name in sorted(latest)))
+    parts = []
+    for family in sorted(latest):
+        name, obs = latest[family]
+        line = _describe(name, obs)
+        older = len(versions[family]) - 1
+        if older:
+            line += " " + i18n.t(
+                "doctor.probe.clients_observed.older_versions", n=i18n.format_number(older)
+            )
+        parts.append(line)
+    if tests:
+        parts.append(
+            i18n.t(
+                "doctor.probe.clients_observed.test_clients",
+                names=_cp1252(", ".join(sorted(tests))),
+            )
+        )
+    return Result(OK, "; ".join(parts))
+
+
+#: A version written inside a client's name (`… (via mcp-remote 0.8.2)`). Bounded and linear: the
+#: name is foreign text, so the pattern cannot backtrack on it.
+_NAME_VERSION = re.compile(r"\s+v?\d+\.\d[\w.+-]*")
+
+
+def _client_family(name: str) -> str:
+    """The client's name without the versions written in it, to count them as one client."""
+    return _NAME_VERSION.sub("", name) if name != _UNNAMED else name
 
 
 def _installed_version() -> str | None:
@@ -1350,7 +1417,8 @@ def _codex_plugin_result(plugin) -> Result:
     }
     # The marketplace name comes from a folder name: only a plain id goes into the command.
     fix = f"codex plugin remove {plugin.plugin_id}" if _safe_plugin_id(plugin.plugin_id) else ""
-    findings = list(plugin.findings or ())
+    findings: list[codex_plugin.Finding] = list(plugin.findings or ())
+
     if plugin.enabled is not True:
         # Disabled, or only in the cache: Codex does not load it, so nothing breaks. Still said,
         # so an `enable` later does not come as a surprise.
@@ -1412,6 +1480,27 @@ def _probe_codex_plugin(ctx: Context) -> Result:
     chosen = [result for result in results if result.status == worst]
     fixes = list(dict.fromkeys(result.fix_hint for result in chosen if result.fix_hint))
     return Result(worst, "; ".join(result.detail for result in chosen), " && ".join(fixes))
+
+
+def _probe_codex_cli_sandbox(ctx: Context) -> Result:
+    """The CLI cannot run from the shell tool of Codex's Windows sandbox; the MCP can (#751).
+
+    Measured with `codex sandbox` (0.172.0, `[windows] sandbox = "elevated"`): the restricted
+    token cannot read the `uv` directory under %APPDATA% (`local-delegate` dies with ``uv
+    trampoline failed to canonicalize script path``) and the shell does not get the daemon's
+    port token either, so even a launcher outside `uv` would get a 401. Neither is ours to
+    widen: it would give the agent read access to a user-wide directory. The MCP tools run
+    outside the sandbox, so they work. Informational (`ok`), never a failure; only reads, never
+    launches `codex`.
+    """
+    if not ctx.codex_dir.is_dir():
+        return Result(
+            UNKNOWN,
+            i18n.t("doctor.common.client_absent", client=_client_name("codex"), path=ctx.codex_dir),
+        )
+    if sys.platform != "win32":
+        return Result(OK, i18n.t("doctor.probe.codex_cli_sandbox.not_windows"))
+    return Result(OK, i18n.t("doctor.probe.codex_cli_sandbox.windows"))
 
 
 def _codex_hooks_stale(ctx: Context, found: list) -> tuple[list[str], list[str], str | None]:
@@ -1585,9 +1674,11 @@ def _probe_mcp_credential(ctx: Context) -> Result:
         # En macOS el entorno de este proceso NO es testigo del de los clientes: `doctor` corre en
         # un shell, y Claude Desktop abierto desde el Dock (o una sesión de Code cuyo entorno de
         # login no se resolvió) solo tiene el de launchd (issue #409). El Llavero sí lo ven todos.
-        service = token_source.KEYCHAIN_SERVICES[token_source.API_KEY_VARIABLE]
-        in_keychain = token_source.read_keychain(service) is not None
-        if in_keychain:
+        # T91, H1: the key that counts is the one bound to this backend's host (or the old one
+        # without a host, which the MCP adopts for it); another host's key is not this one.
+        stored = keychain.stored_backend_service(config.BASE_URL)
+        service = stored or token_source.KEYCHAIN_SERVICES[token_source.API_KEY_VARIABLE]
+        if stored:
             key = (
                 "doctor.probe.credential.in_env_and_keychain"
                 if in_env
@@ -1600,6 +1691,10 @@ def _probe_mcp_credential(ctx: Context) -> Result:
             )
     elif in_env:
         return Result(OK, i18n.t("doctor.probe.credential.in_env"))
+    elif keychain.stored_backend_service(config.BASE_URL):
+        # REQ-030: fuera de macOS la clave también puede salir del almacén del sistema
+        # (Administrador de credenciales, `secret-tool`), que ven todos los procesos del usuario.
+        return Result(OK, i18n.t("doctor.probe.credential.in_store"))
 
     entries: list[tuple[str, str]] = []
     entry = _claude_mcp_entry(ctx)
@@ -1676,6 +1771,30 @@ def _entry_auth(client: str, mode: str, credential: str | None) -> tuple:
 
 
 def _probe_mcp_daemon_auth(ctx: Context) -> Result:
+    """La puerta del daemon (abajo) y, encima, si su token está en claro en el registro (REQ-030).
+
+    El aviso del token en claro va aquí y no en un check propio: habla del mismo token, y se suma al
+    veredicto de la puerta sin taparlo. Un `ok` pasa a `warn`; un aviso existente lo conserva y
+    añade el texto.
+    """
+    result = _daemon_auth_verdict(ctx)
+    plaintext = ctx.plaintext_web_token()
+    if plaintext is None:
+        return result
+    note = i18n.t(f"doctor.probe.daemon_auth.plaintext_{plaintext}", variable=TOKEN_VAR)
+    readers = install.clients_reading_variable(ctx.home, TOKEN_VAR)
+    if readers:
+        clients = f" {i18n.t('doctor.and')} ".join(_client_name(client) for client in readers)
+        note += i18n.t("doctor.probe.daemon_auth.plaintext_readers", clients=clients)
+        # T84: why each one still needs it (no header command, or not switched to the helper).
+        note += install.variable_reader_reasons(readers, "doctor.probe.daemon_auth")
+    hint = i18n.t("doctor.hint.plaintext_token")
+    status = WARN if result.status in (OK, UNKNOWN) else result.status
+    fix_hint = f"{result.fix_hint}; {hint}" if result.fix_hint else hint
+    return Result(status, f"{result.detail}; {note}", fix_hint)
+
+
+def _daemon_auth_verdict(ctx: Context) -> Result:
     """¿Podrán los clientes ENTRAR al puerto del daemon, si ese puerto exige token?
 
     Hermano de :func:`_probe_mcp_credential` un piso más arriba, y no un solapamiento: aquel mira
@@ -1703,8 +1822,26 @@ def _probe_mcp_daemon_auth(ctx: Context) -> Result:
     entries: list[tuple] = []
     entry = _claude_mcp_entry(ctx)
     if entry is not None:
-        header = (entry.get("headers") or {}).get("Authorization")
-        entries.append(_entry_auth(_client_name("claude"), _entry_mode(entry), header))
+        helper = entry.get("headersHelper") if _entry_mode(entry) == "http" else None
+        if install.is_header_helper(helper):
+            # T84: the header comes from `token --header`, which reads only the store. With the
+            # store empty the helper prints nothing and the port answers 401.
+            if not ctx.stored_web_token():
+                return Result(
+                    WARN,
+                    i18n.t(
+                        "doctor.probe.daemon_auth.helper_without_token",
+                        client=_client_name("claude"),
+                    ),
+                    i18n.t("doctor.hint.helper_without_token"),
+                )
+            entries.append((_client_name("claude"), "ok"))
+        elif isinstance(helper, str) and helper.strip():
+            # Someone else's helper: it sets the header its own way; this check cannot see it.
+            entries.append((_client_name("claude"), "ok"))
+        else:
+            header = (entry.get("headers") or {}).get("Authorization")
+            entries.append(_entry_auth(_client_name("claude"), _entry_mode(entry), header))
     section = _codex_mcp_section(ctx)
     if section is not None:
         var = install.codex_bearer_variable(section)
@@ -2128,7 +2265,7 @@ def _probe_role_models(ctx: Context) -> Result:
     if required:
         variables = ", ".join(variable for _role, _model, variable in required)
         fixes.append(
-            i18n.t("doctor.probe.role_models.fix", variables=variables, url=config.BASE_URL)
+            i18n.t("doctor.probe.role_models.fix", variables=variables, url=config.display_url())
         )
     # code-role-inkling (REQ-006): the `code` default moved to `inkling2-mini`. A backend that
     # still serves the previous default is a catalog from before the update: name the way back.
@@ -2149,7 +2286,7 @@ def _probe_role_models(ctx: Context) -> Result:
 def _probe_backend_models(ctx: Context) -> Result:
     view = ctx.backend_view()
     if view.healthy:
-        return Result(OK, i18n.t("doctor.probe.backend.answers", url=config.BASE_URL))
+        return Result(OK, i18n.t("doctor.probe.backend.answers", url=config.display_url()))
     # REQ-016: la severidad sale de la causa y de quién la vio, no de un prefijo del texto.
     hint = failures.hint(
         view.cause,
@@ -2157,7 +2294,9 @@ def _probe_backend_models(ctx: Context) -> Result:
         source=view.source,
         host=config.backend_host(),
     )
-    detail = f"{config.BASE_URL}/models: {view.detail or i18n.t('doctor.probe.backend.no_answer')}"
+    detail = (
+        f"{config.display_url()}/models: {view.detail or i18n.t('doctor.probe.backend.no_answer')}"
+    )
     if view.cause == failures.ConnectionCause.CREDENTIAL.value and view.source == "direct":
         # El backend está vivo; lo que falta es la credencial en **esta** consola. Decir «caído»
         # mandaría a arrancar un servicio que ya corre. Si el 401 lo vio el daemon, que sí tiene
@@ -2387,7 +2526,59 @@ def _probe_topology(ctx: Context) -> Result:
     """
     status, why = ctx.llamaswap_daemon()
     result, config_path = _local_turn(ctx, status, why)
-    return _with_remote_turn(ctx, result, config_path, daemon_silent=status is None)
+    result = _with_remote_turn(ctx, result, config_path, daemon_silent=status is None)
+    return _with_content_leaves_machine(result, ctx)
+
+
+_PAID_KINDS = {"other", "paid", "api"}
+_CODEX_ENV_RE = re.compile(r'(?<![A-Za-z0-9_"])"?(LOCAL_DELEGATE_[A-Z_]+)"?\s*=\s*"([^"]*)"')
+
+
+def _installed_backend_env(ctx: Context | None) -> dict[str, str]:
+    """T91, H2: el `env` de la entrada instalada (Claude Code y, si no, Codex), o vacío.
+
+    `doctor` corre en un shell sin las variables que `install --provider` puso en la entrada: el
+    tipo de backend y la URL que usa el cliente están ahí, no en el entorno de este proceso.
+    """
+    if ctx is None:
+        return {}
+    entry = _claude_mcp_entry(ctx)
+    env = entry.get("env") if isinstance(entry, dict) else None
+    if isinstance(env, dict) and env.get("LOCAL_DELEGATE_BACKEND_KIND"):
+        return {str(k): str(v) for k, v in env.items()}
+    section = _codex_mcp_section(ctx)
+    if section:
+        return dict(_CODEX_ENV_RE.findall(section))
+    return {}
+
+
+def _with_content_leaves_machine(result: Result, ctx: Context | None = None) -> Result:
+    """REQ-031: con una API de pago el contenido sale de la máquina, y el diagnóstico lo dice.
+
+    Con retención cero activa (OpenRouter con las preferencias por defecto) es una nota y el
+    veredicto no cambia; sin esa garantía es `warn`, porque quien instaló con `--provider` aceptó
+    el aviso pero un cambio posterior (`LOCAL_DELEGATE_PROVIDER_PREFS=off`) no lo avisa.
+    """
+    # Solo con el tipo declarado (`install --provider` lo escribe): un host público sin declarar
+    # sigue diciendo exactamente lo que decía antes. Se mira el entorno de este proceso y, si no
+    # lo declara, la entrada instalada del cliente (T91, H2).
+    url = None
+    if config.BACKEND_KIND_OVERRIDE not in _PAID_KINDS:
+        installed = _installed_backend_env(ctx)
+        if installed.get("LOCAL_DELEGATE_BACKEND_KIND", "").strip().lower() not in _PAID_KINDS:
+            return result
+        url = installed.get("LOCAL_DELEGATE_BASE_URL") or config.BASE_URL
+        prefs_off = installed.get("LOCAL_DELEGATE_PROVIDER_PREFS", "").strip().lower() == "off"
+    elif config.backend_is_llamaswap():
+        return result
+    else:
+        prefs_off = False
+    host = config.backend_host(url)
+    if not prefs_off and config.provider_preferences(url) is not None:
+        return _appended(
+            result, result.status, i18n.t("doctor.probe.privacy.zero_retention", host=host)
+        )
+    return _appended(result, WARN, i18n.t("doctor.probe.privacy.no_guarantee", host=host))
 
 
 def _local_turn(ctx: Context, status, why: str) -> tuple[Result, Path | None]:
@@ -2662,7 +2853,21 @@ def deprecated_names_in_hook_telemetry(
     """
     if path is None:
         return set()
-    cutoff = (now or datetime.now(UTC)) - timedelta(days=days)
+    from . import config as config_module
+
+    until = now or datetime.now(UTC)
+    cutoff = until - timedelta(days=days)
+    found: set[str] = set()
+    # El fichero único viejo y los meses que tocan los últimos `days` días (REQ-068, REQ-069).
+    for candidate in config_module.hook_telemetry_files(path, cutoff, until):
+        found |= _deprecated_names_in_file(candidate, cutoff, migrated)
+    return found
+
+
+def _deprecated_names_in_file(
+    path: Path, cutoff: datetime, migrated: Mapping[str, datetime] | None
+) -> set[str]:
+    """Lo de `deprecated_names_in_hook_telemetry` para UN fichero; ilegible, no hay nada."""
     found: set[str] = set()
     try:
         with path.open("rb") as stream:
@@ -2703,6 +2908,44 @@ def deprecated_names_in_hook_telemetry(
     except OSError:
         return set()
     return found
+
+
+def _retired_name_surfaces(ctx: Context) -> list[tuple[str, Path, list[dict]]]:
+    """(texto, ruta, bloques `env`) de `settings.local.json` y `~/.claude.json` (REQ-019).
+
+    En `~/.claude.json` se miran solo las entradas MCP cuyo nombre empieza por `local-delegate`,
+    la de usuario y las de cada proyecto: el `env` de un servidor ajeno no es asunto nuestro. Un
+    fichero que no existe no dice nada; uno ilegible se queda sin mirar, porque el aviso de
+    ilegible ya lo da su propio check.
+    """
+    out: list[tuple[str, Path, list[dict]]] = []
+    local_path = ctx.claude_dir / "settings.local.json"
+    local, _reason = read_json(local_path)
+    env = local.get("env") if local else None
+    if isinstance(env, dict):
+        out.append(("doctor.probe.deprecated_names.in_settings_local_env", local_path, [env]))
+
+    claude_path = ctx.home / ".claude.json"
+    config_data, _reason = read_json(claude_path)
+    if config_data:
+        servers = [config_data.get("mcpServers")]
+        projects = config_data.get("projects")
+        if isinstance(projects, dict):
+            servers += [p.get("mcpServers") for p in projects.values() if isinstance(p, dict)]
+        blocks = [
+            entry["env"]
+            for group in servers
+            if isinstance(group, dict)
+            for name, entry in group.items()
+            if str(name).startswith("local-delegate")
+            and isinstance(entry, dict)
+            and isinstance(entry.get("env"), dict)
+        ]
+        if blocks:
+            out.append(
+                ("doctor.probe.deprecated_names.in_claude_json_mcp_env", claude_path, blocks)
+            )
+    return out
 
 
 def _probe_deprecated_names(ctx: Context) -> Result:
@@ -2750,6 +2993,13 @@ def _probe_deprecated_names(ctx: Context) -> Result:
         for entry in deprecations.env_vars():
             if entry.old in env:
                 _note(i18n.t("doctor.probe.deprecated_names.in_settings_env"), entry)
+
+    # REQ-019: los mismos nombres también pueden estar en `settings.local.json` (el `env` de la
+    # máquina, que no se versiona) y en el `env` de nuestro MCP dentro de `~/.claude.json`.
+    for where_key, _path, blocks in _retired_name_surfaces(ctx):
+        for entry in deprecations.env_vars():
+            if any(entry.old in block for block in blocks):
+                _note(i18n.t(where_key), entry)
 
     for entry in deprecations.switch_files():
         if (ctx.claude_dir / entry.old).exists():
@@ -2870,7 +3120,8 @@ def _oldest_pending(log_dir: Path, *, now: datetime, period_days: int) -> tuple[
     threshold = timedelta(days=period_days) - _BACKFILL_MARGIN
     count, oldest = 0, timedelta(0)
     for path, month in recompute._log_files(log_dir):
-        if month < first_month:
+        # El log sin rotar (`usage.jsonl`, mes `None`) puede tener filas de cualquier fecha: se lee entero.
+        if month is not None and month < first_month:
             continue
         for row in cost.merge(recompute._read_log(path), log_dir=log_dir):
             if cost.segment(row, now=now, cleanup_days=period_days) != "pending":
@@ -3172,6 +3423,124 @@ def _probe_delivery(ctx):
     return Result(UNKNOWN, i18n.t("doctor.probe.claude_delivery.no_state", path=path or "-"))
 
 
+def _probe_install_stamp(ctx: Context) -> Result:
+    """REQ-071: the version and date `install-state.json` was last stamped with, against the installed.
+
+    A stamp older than the package means the scaffolding was last written by another version:
+    `install` or `update` stamp it again. No state is not a warning: an install that never
+    recorded one has nothing to compare.
+    """
+    from .version import get_version
+
+    path = install_state.path(ctx.home, ctx.log_dir)
+    state = install_state.load(ctx.home, ctx.log_dir)
+    if state is None:
+        return Result(UNKNOWN, i18n.t("doctor.probe.install_stamp.none", path=path or "-"))
+    installed = get_version()
+    stamped = state.get("version") if isinstance(state.get("version"), str) else ""
+    when = state.get("updated_at") if isinstance(state.get("updated_at"), str) else "?"
+    if installed == "0.0.0":
+        return Result(UNKNOWN, i18n.t("doctor.probe.install_stamp.no_installed", stamped=stamped))
+    if stamped != installed:
+        return Result(
+            WARN,
+            i18n.t(
+                "doctor.probe.install_stamp.stale",
+                stamped=stamped or "?",
+                at=when,
+                installed=installed,
+            ),
+            i18n.t("doctor.hint.install_stamp"),
+        )
+    return Result(OK, i18n.t("doctor.probe.install_stamp.ok", stamped=stamped, at=when))
+
+
+def _size(n: int) -> str:
+    """Bytes for a person: B under a kilobyte, KB under a megabyte, MB above (one decimal)."""
+    if n < 1024:
+        return f"{i18n.format_number(max(n, 0))} B"
+    if n >= 1024 * 1024:
+        return f"{i18n.format_number(n / (1024 * 1024), 1)} MB"
+    return f"{i18n.format_number(n / 1024, 1)} KB"
+
+
+def _probe_legacy_files(ctx: Context) -> Result:
+    """REQ-072: old-named files in the data folder whose new file already exists.
+
+    They are no longer read (`legacy_names`), so they only take room and confuse whoever looks.
+    Without the new file nothing is reported: the migration is still reading the old one.
+    """
+    log_dir = ctx.log_dir if ctx.log_dir is not None else config.LOG_DIR
+    try:
+        found = legacy_names.leftovers(Path(log_dir))
+    except OSError as exc:
+        return Result(
+            UNKNOWN, i18n.t("doctor.probe.legacy_files.unreadable", path=log_dir, detail=exc)
+        )
+    if not found:
+        return Result(OK, i18n.t("doctor.probe.legacy_files.none"))
+    names = ", ".join(f"{path.name} ({_size(size)})" for path, size in found)
+    return Result(
+        WARN,
+        i18n.t(
+            "doctor.probe.legacy_files.found",
+            size=_size(sum(size for _path, size in found)),
+            names=_cp1252(names),
+        ),
+        i18n.t(
+            "doctor.hint.legacy_files",
+            folder=Path(log_dir) / legacy_names.LEGACY_ARCHIVE_DIR,
+        ),
+    )
+
+
+#: A Keychain service some hand-made setups used for the backend key. Nothing in the product
+#: reads it (the MCP and the daemon read `keychain.api_key_service`, REQ-073).
+STRAY_API_KEY_SERVICE = "local-delegate-api-key"
+
+
+def _probe_keychain_services(ctx: Context) -> Result:
+    """REQ-073: on macOS, the backend key in a Keychain service the daemon does not read.
+
+    The host-bound entries of T91 are the normal shape and are not reported: the key of this
+    backend (`local-delegate-remote@<origin>`, or the old one bound to it), the old one bound to
+    another host and the one put aside without a host. Only `local-delegate-api-key` is looked at,
+    against the one the daemon reads, comparing values without ever showing them.
+    """
+    if not token_source.is_macos():
+        return Result(OK, i18n.t("doctor.probe.keychain_services.not_macos"))
+    stray = keychain.read(STRAY_API_KEY_SERVICE)
+    if not stray:
+        return Result(OK, i18n.t("doctor.probe.keychain_services.single"))
+    service = keychain.stored_backend_service(config.BASE_URL)
+    used = keychain.read(service) if service else None
+    target = service or keychain.api_key_service(config.BASE_URL) or keychain.API_KEY_SERVICE
+    if not used:
+        return Result(
+            WARN,
+            i18n.t("doctor.probe.keychain_services.only_stray", stray=STRAY_API_KEY_SERVICE),
+            i18n.t(
+                "doctor.hint.keychain_services.move",
+                service=target,
+                stray=STRAY_API_KEY_SERVICE,
+            ),
+        )
+    if used != stray:
+        return Result(
+            WARN,
+            i18n.t(
+                "doctor.probe.keychain_services.differ",
+                service=service,
+                stray=STRAY_API_KEY_SERVICE,
+            ),
+            i18n.t("doctor.hint.keychain_services.delete", stray=STRAY_API_KEY_SERVICE),
+        )
+    return Result(
+        OK,
+        i18n.t("doctor.probe.keychain_services.same", service=service, stray=STRAY_API_KEY_SERVICE),
+    )
+
+
 def _probe_claude_version(ctx):
     if checks_plugin.in_wsl(ctx):
         return Result(OK, i18n.t("doctor.probe.plugin.wsl"))
@@ -3333,7 +3702,9 @@ def _probe_mod_loaded(ctx):
     if age_days > checks_plugin.HEARTBEAT_MAX_AGE_DAYS:
         days = i18n.format_number(int(age_days))
         return Result(WARN, i18n.t("doctor.probe.mod_loaded.stale", days=days, path=path), hint)
-    pieces = beat.get("pieces") if isinstance(beat.get("pieces"), dict) else {}
+    raw_pieces = beat.get("pieces")
+    pieces = raw_pieces if isinstance(raw_pieces, dict) else {}
+
     where = {"session": beat.get("session_id") or path.stem, "at": beat.get("at") or "?"}
     failed = sorted(name for name, state in pieces.items() if state == "failed")
     if failed:
@@ -3374,8 +3745,59 @@ def _probe_read_overlap(ctx):
     return Result(OK, i18n.t("doctor.probe.read_overlap.ok"))
 
 
+def _probe_delegation_switch(ctx: Context) -> Result:
+    """REQ-027 (T25): the general delegation switch, `delegation-off.json` in the default data
+    folder (`switch.path`, never `LOCAL_DELEGATE_LOG_DIR`: T92, H1). With it in place no client
+    delegates: hooks, mod and server read it. Also warns about a copy left in a `LOG_DIR` that is
+    not the default folder: it no longer counts, and it would only mislead. Only reads files."""
+    target = switch.path()
+    if not target.exists():
+        log_dir = ctx.log_dir if ctx.log_dir is not None else config.LOG_DIR
+        old = log_dir / switch.FILE_NAME
+        if old != target and old.exists():
+            return Result(
+                WARN,
+                i18n.t("doctor.probe.delegation_switch.legacy", path=old, canonical=target),
+                i18n.t("doctor.hint.delegation_switch_legacy"),
+            )
+        return Result(OK, i18n.t("doctor.probe.delegation_switch.on"))
+    since = switch.read_since(target) or "?"
+    return Result(
+        WARN,
+        i18n.t("doctor.probe.delegation_switch.off", since=since, path=target),
+        i18n.t("doctor.hint.delegation_switch_on"),
+    )
+
+
+def _probe_config_warnings(ctx: Context) -> Result:
+    """REQ-062, REQ-063 (T53): a panel open beyond loopback without a token, and numeric variables
+    written badly that silently fell back to their default. Warns, never blocks; never prints a
+    value whose variable name says it may be a secret."""
+    notes: list[str] = []
+    hints: list[str] = []
+    if config.web_host_open_without_token(ctx.bridge_token()):
+        notes.append(i18n.t("doctor.probe.config_warnings.host", host=config.WEB_HOST))
+        hints.append(i18n.t("doctor.hint.config_warnings.host"))
+    for item in config.ignored_variables():
+        key = "written" if item.written is not None else "hidden"
+        notes.append(
+            i18n.t(
+                f"doctor.probe.config_warnings.number_{key}",
+                name=item.name,
+                expected=item.expected,
+                written=item.written,
+                used=item.used,
+            )
+        )
+    if not notes:
+        return Result(OK, i18n.t("doctor.probe.config_warnings.ok"))
+    if config.ignored_variables():
+        hints.append(i18n.t("doctor.hint.config_warnings.number"))
+    return Result(WARN, "; ".join(notes), "; ".join(hints))
+
+
 # --- El registro --------------------------------------------------------------
-# Treinta y siete elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
+# Cuarenta y tres elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
 # solo, el problema no sería el registro sino el diseño.
 #
 # El número se dice en cinco sitios de este módulo y llegó a decir «once» con doce checks ya
@@ -3406,11 +3828,32 @@ CHECKS: tuple[Check, ...] = (
     ),
     # En `environment`: lee ficheros locales del log y de `~/.claude`, no sale a la red.
     Check("config.cost", "environment", "doctor.check.config.cost", _probe_cost),
+    # REQ-027: only reads the switch file (`switch.path`) and its old copy in `LOG_DIR`.
+    Check(
+        "config.delegation_switch",
+        "environment",
+        "doctor.check.config.delegation_switch",
+        _probe_delegation_switch,
+    ),
+    # REQ-062, REQ-063: reads config only.
+    Check(
+        "config.warnings",
+        "environment",
+        "doctor.check.config.warnings",
+        _probe_config_warnings,
+    ),
     Check(
         "metrics.test_windows",
         "environment",
         "doctor.check.metrics.test_windows",
         _probe_test_windows,
+    ),
+    # REQ-072: only lists the data folder; archiving is `doctor --archive-legacy`.
+    Check(
+        "metrics.legacy_files",
+        "environment",
+        "doctor.check.metrics.legacy_files",
+        _probe_legacy_files,
     ),
     # REQ-009: reads `install-state.json` only, so `install` shows it too.
     Check(
@@ -3419,6 +3862,8 @@ CHECKS: tuple[Check, ...] = (
         "doctor.check.claude.delivery",
         _probe_delivery,
     ),
+    # REQ-071: reads `install-state.json` only.
+    Check("install.stamp", "environment", "doctor.check.install.stamp", _probe_install_stamp),
     Check("scaffold.hook_files", "scaffold", "doctor.check.scaffold.hook_files", _probe_hook_files),
     Check(
         "scaffold.hook_orphans",
@@ -3440,6 +3885,10 @@ CHECKS: tuple[Check, ...] = (
     Check("codex.plugin", "scaffold", "doctor.check.codex.plugin", _probe_codex_plugin),
     # Issue #669: our user hooks in `~/.codex/hooks.json`; only reads, like `codex.plugin`.
     Check("codex.hooks", "scaffold", "doctor.check.codex.hooks", _probe_codex_hooks),
+    # Issue #751: informational; the CLI does not run in the Windows sandbox, the MCP does.
+    Check(
+        "codex.cli_sandbox", "scaffold", "doctor.check.codex.cli_sandbox", _probe_codex_cli_sandbox
+    ),
     Check(
         "scaffold.mcp_opencode",
         "scaffold",
@@ -3477,6 +3926,13 @@ CHECKS: tuple[Check, ...] = (
     Check(
         "service.credential", "service", "doctor.check.service.credential", _probe_mcp_credential
     ),
+    # REQ-073: macOS only; compares Keychain values without showing them.
+    Check(
+        "service.keychain_services",
+        "service",
+        "doctor.check.service.keychain_services",
+        _probe_keychain_services,
+    ),
     # Misma razón que el de arriba para estar en `service`: pregunta al puerto. Y no es el
     # mismo check con otro nombre — aquel mira la puerta del backend y este la del daemon, que
     # se cierran por separado.
@@ -3512,7 +3968,7 @@ CHECKS: tuple[Check, ...] = (
 
 
 def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tuple[Check, Result]]:
-    """Corre los treinta y siete probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
+    """Corre los cuarenta y tres probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
 
     Con ``groups`` se corren solo los de esos grupos, en el mismo orden del registro. Lo pide
     ``install``: su reporte final habla del andamiaje que acaba de escribir, y correr también
@@ -3526,7 +3982,7 @@ def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tupl
             continue
         try:
             result = check.probe(ctx)
-        except Exception as exc:  # un check roto no debe impedir ver los otros treinta y seis
+        except Exception as exc:  # un check roto no debe impedir ver los otros cuarenta y dos
             result = Result(UNKNOWN, i18n.t("doctor.probe.failed", error=exc))
         results.append((check, result))
     return results

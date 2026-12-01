@@ -221,6 +221,47 @@ def _delimited_rows(lines: list[str]) -> tuple[list[dict], str] | None:
     return None
 
 
+def records(source: str) -> list[dict] | None:
+    """The records of a JSONL source (every non-empty line an object) or of a JSON array of
+    objects, two or more; `None` for anything else (#735)."""
+    stripped = source.strip()
+    data: Any = None
+    if stripped.startswith("["):
+        try:
+            data = json.loads(stripped)
+        except ValueError:
+            return None
+    elif stripped.startswith("{") and "\n" in stripped:
+        data = []
+        for line in stripped.splitlines():
+            if not line.strip():
+                continue
+            try:
+                data.append(json.loads(line))
+            except ValueError:
+                return None
+    if isinstance(data, list) and len(data) >= 2 and all(isinstance(r, dict) for r in data):
+        return data
+    return None
+
+
+def _flat(value: Any, path: str) -> list[tuple[str, str]]:
+    """`(path, text)` of every scalar of a record; `a.b` for a nested object, `a[0]` for a list."""
+    if isinstance(value, dict):
+        return [
+            leaf
+            for key, item in value.items()
+            for leaf in _flat(item, f"{path}.{key}" if path else str(key))
+        ]
+    if isinstance(value, list):
+        return [leaf for i, item in enumerate(value) for leaf in _flat(item, f"{path}[{i}]")]
+    if value is None or isinstance(value, bool):
+        return []
+    if isinstance(value, float) and value.is_integer():
+        return [(path, str(int(value)))]
+    return [(path, str(value))]
+
+
 def labelled_rows(source: str) -> tuple[list[dict], str]:
     """Every labelled row or line of the source, `{"label", "cells": [(text, column)]}`, and the
     source's text (an HTML page without its tags) to count occurrences in."""
@@ -236,6 +277,15 @@ def labelled_rows(source: str) -> tuple[list[dict], str]:
                 text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
                 rows.append({"label": str(key), "cells": [(text, "")]})
             return rows, source
+    found = records(source)
+    if found is not None:
+        # #735: one row per field of every record, labelled with the record's number
+        # (`record 2.avg_ts`), so a value is known by the record it sits in.
+        return [
+            {"label": f"record {i}.{path}", "cells": [(text, "")]}
+            for i, record in enumerate(found, 1)
+            for path, text in _flat(record, "")
+        ], source
     rows: list[dict] = []
     plain = source
     if "<tr" in source.lower() or "<td" in source.lower():
@@ -477,4 +527,115 @@ def cross_filled(
         return _scan(source, fields, data, frozenset(skip))
     except Exception:
         # The boundary: whatever the source or the answer, a warning never breaks the answer.
+        return {}
+
+
+#: Values of one shape that a source may hold several of: a Hugging Face id (`org/name`) and a GGUF
+#: file name. A field that asks for one of them and does not say which is a coin toss (#736).
+_SHAPES = (
+    re.compile(r"(?<![\w./:@-])[A-Za-z0-9][\w.-]{0,80}/[A-Za-z0-9][\w.-]{0,80}(?![\w/-])"),
+    re.compile(r"(?<![\w/-])[\w.-]{1,120}\.gguf(?![\w-])", re.IGNORECASE),
+)
+_URL_HOST = re.compile(r"https?://[^/\s`)>\]]+/")
+_MAX_CANDIDATES = 8
+
+
+def _shape_values(shape: re.Pattern[str], text: str) -> list[str]:
+    seen: dict[str, str] = {}
+    for match in shape.finditer(text):
+        value = match.group(0).rstrip(".-")
+        if "/" in value and not all(re.search(r"[A-Za-z]", part) for part in value.split("/")):
+            continue
+        seen.setdefault(value.lower(), value)
+    return list(seen.values())
+
+
+def _line_fit(key: frozenset[str], source: str, candidate: str) -> int:
+    """The most words of `key` that one line holding `candidate` shares."""
+    best = 0
+    for line in source.split("\n"):
+        if candidate.lower() in line.lower():
+            best = max(best, len(key & _label_words(line)))
+    return best
+
+
+def _record_ambiguity(
+    found: list[dict], names: list[str], data: dict, skip: frozenset[str]
+) -> dict[str, dict]:
+    labels: dict[str, list[tuple[int, str]]] = {}
+    for i, record in enumerate(found, 1):
+        for path, text in _flat(record, ""):
+            labels.setdefault(path, []).append((i, text))
+    flagged: dict[str, dict] = {}
+    for name in names:
+        if name in skip:
+            continue
+        for leaf in _leaves(data.get(name)):
+            wanted = _norm(leaf)
+            hit = next(
+                (
+                    path
+                    for path, cells in labels.items()
+                    if len({i for i, _t in cells}) >= 2
+                    and any(_norm(text) == wanted for _i, text in cells)
+                    and any(_norm(text) != wanted for _i, text in cells)
+                ),
+                None,
+            )
+            if hit is not None:
+                # T86, H8: same contract as the text path: the candidates are the OTHERS, never
+                # the value the model chose.
+                cells = [(i, t) for i, t in labels[hit] if _norm(t) != wanted][:_MAX_CANDIDATES]
+                flagged[name] = {
+                    "value": leaf,
+                    "candidates": [f"record {i}.{hit}: {text}" for i, text in cells],
+                }
+                break
+    return flagged
+
+
+def _scan_ambiguity(
+    source: str, fields: list[str], data: dict, skip: frozenset[str]
+) -> dict[str, dict]:
+    names = list(dict.fromkeys(name for name in fields if isinstance(name, str)))
+    found = records(source)
+    if found is not None:
+        return _record_ambiguity(found, names, data, skip)
+    text = _URL_HOST.sub("", source)
+    flagged: dict[str, dict] = {}
+    for name in names:
+        value = data.get(name)
+        if name in skip or not isinstance(value, str) or not value.strip():
+            continue
+        chosen = value.strip().strip("`*\"' ")
+        for shape in _SHAPES:
+            if not shape.fullmatch(chosen):
+                continue
+            values = _shape_values(shape, text)
+            others = [v for v in values if v.lower() != chosen.lower()]
+            if not others or len(others) == len(values):
+                break
+            key = _label_words(name)
+            mine = _line_fit(key, text, chosen)
+            if mine > max(_line_fit(key, text, other) for other in others):
+                break
+            flagged[name] = {"value": value, "candidates": others[:_MAX_CANDIDATES]}
+            break
+    return flagged
+
+
+def ambiguous(
+    source: str, fields: list[str], data: dict, skip: list[str] | tuple[str, ...] = ()
+) -> dict[str, dict]:
+    """`{key: {"value", "candidates"}}` for each requested key whose value the source does not
+    settle (#735, #736): it comes from a label that two or more records of a JSONL or JSON array
+    share (`candidates` are `record N.label: value`), or the source holds another value of the
+    same shape (`org/name`, `x.gguf`) and the key's words say nothing of which one. A warning
+    only; empty when the source is too big or cannot be read."""
+    if not source or len(source) > MAX_SOURCE_CHARS or not fields:
+        return {}
+    try:
+        return _scan_ambiguity(source, fields, data, frozenset(skip))
+    except Exception:
+        # The boundary: a warning never breaks the answer.
         return {}

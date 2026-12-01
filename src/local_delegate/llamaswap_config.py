@@ -19,13 +19,18 @@ import struct
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from . import config, footprint, i18n
 
 try:
-    import yaml
+    import yaml as _yaml
 except ImportError:  # pragma: no cover - depende del entorno de instalación
-    yaml = None  # type: ignore[assignment]
+    _yaml = None
+
+#: PyYAML o `None` si falta el extra; `Any` porque cada función lo comprueba antes de usarlo.
+yaml: Any = _yaml
+
 
 #: El paquete con el extra que trae PyYAML; lo cita `extra_missing()` (y `residency`, `topology`).
 EXTRA_PACKAGE = "local-delegate-mcp[llamaswap]"
@@ -125,8 +130,9 @@ def read_gguf_arch_info(gguf_path: Path) -> dict[str, int] | None:
                 return None
             f.read(8)  # tensor_count, no lo necesitamos
             (kv_count,) = struct.unpack("<Q", f.read(8))
-            found: dict[str, object] = {}
+            found: dict[str, Any] = {}
             arch: str | None = None
+
             for _ in range(kv_count):
                 key = _read_gguf_string(f)
                 (vtype,) = struct.unpack("<I", f.read(4))
@@ -357,7 +363,7 @@ def estimate_model_vram(
     size_gb = (gguf_path.stat().st_size - experts) / 1024**3
     ctx = int(flags["ctx_size"]) if flags.get("ctx_size", "").isdigit() else None
     arch_info = read_gguf_arch_info(gguf_path) if ctx else None
-    extra = {"cpu_expert_bytes": experts, "mmproj_bytes": mmproj_bytes}
+    extra: dict[str, Any] = {"cpu_expert_bytes": experts, "mmproj_bytes": mmproj_bytes}
 
     if arch_info and ctx:
         bytes_k = _CACHE_TYPE_BYTES.get(flags.get("cache_type_k", ""), _DEFAULT_CACHE_BYTES)

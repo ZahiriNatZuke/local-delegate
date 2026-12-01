@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "slug": "puesta-al-dia-board-2026-11",
+  "title": "Puesta al día: board, issues y versión nueva en un solo PR",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "implementing",
+  "createdAt": "2026-11-30T01:34:16.553Z",
+  "updatedAt": "2026-11-30T02:31:06.776Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-11-30T02:31:01.054Z",
+      "evidence": "spec.md 54 REQ; revisión adversarial evidence/plan-review.md aplicada; aprobado por el usuario el 2026-11-29",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-11-30T02:31:01.498Z",
+      "evidence": "plan.md 48 T en 24 olas; plan-review.md sin bloqueantes abiertos; 22 decisiones en evidence/decisiones.md; aprobado por el usuario el 2026-11-29",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-11-30T01:34:16.553Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-11-30T02:31:00.580Z",
+      "reason": "Inventario e investigación con tres agentes (evidence/research-*.md)"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-11-30T02:31:00.803Z",
+      "reason": "research.md consolidado"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-11-30T02:31:01.054Z",
+      "evidence": "spec.md 54 REQ; revisión adversarial evidence/plan-review.md aplicada; aprobado por el usuario el 2026-11-29",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-11-30T02:31:01.273Z",
+      "reason": "spec aprobada"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-11-30T02:31:01.498Z",
+      "evidence": "plan.md 48 T en 24 olas; plan-review.md sin bloqueantes abiertos; 22 decisiones en evidence/decisiones.md; aprobado por el usuario el 2026-11-29",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-11-30T02:31:06.547Z",
+      "reason": "revisión adversarial hecha (evidence/plan-review.md)"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-11-30T02:31:06.776Z",
+      "reason": "plan aprobado por el usuario el 2026-11-29"
+    }
+  ]
+}

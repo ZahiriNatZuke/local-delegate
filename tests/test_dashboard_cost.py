@@ -25,9 +25,32 @@ import pytest
 from fastapi.testclient import TestClient
 from test_dashboard_js import i18n_prelude
 
-from local_delegate import attribution, cost, quota, recompute, server
+from local_delegate import attribution, cost, pricing, quota, recompute, server
 from local_delegate import config as cfg
 from local_delegate.web import metrics
+
+FROZEN_PRICES = Path(__file__).parent / "fixtures" / "frozen_prices.json"
+
+
+@pytest.fixture(autouse=True)
+def _frozen_prices(request, monkeypatch):
+    """Las cifras de estos tests salen de una copia congelada, no del `prices.json` del paquete.
+
+    Así una actualización de la tabla (que es dato, no código) no rompe tests que fijan importes.
+    """
+    real = pricing._read_table
+
+    def read(name):
+        if name == "prices.json" and request.node.name not in ():
+            return json.loads(FROZEN_PRICES.read_text(encoding="utf-8"))
+        return real(name)
+
+    monkeypatch.setattr(pricing, "_read_table", read)
+    pricing.load_prices.cache_clear()
+    yield
+    monkeypatch.undo()
+    pricing.load_prices.cache_clear()
+
 
 FORBIDDEN_PHRASES = (
     "ahorraste $",

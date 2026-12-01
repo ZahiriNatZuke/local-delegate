@@ -2,7 +2,7 @@
 
 Nivel `lite`: cambia la salida de `local_lint_summary` (una línea añadida y un aviso nuevo) en
 los dos caminos (llamada única y troceado), sin llamadas nuevas al backend. Regla del análisis
-`.sdd/changes/text-tools-common-cause/research.md`: lo que el programa sabe calcular no se le pide
+`.sdd/reference/text-tools-common-cause/research.md`: lo que el programa sabe calcular no se le pide
 al modelo.
 
 ## Summary

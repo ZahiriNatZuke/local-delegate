@@ -364,10 +364,30 @@ def stop(
     window_id: str | None = None,
     *,
     now: datetime | None = None,
+    at: object = None,
     lock_timeout: float = LOCK_TIMEOUT_S,
 ) -> Window:
-    """Cierra la ventana `window_id`, o la única abierta si no se da id (REQ-007)."""
+    """Cierra la ventana `window_id`, o la única abierta si no se da id (REQ-007).
+
+    Con `at` (un instante ISO 8601; sin zona = UTC) cierra en ese instante y no ahora: sirve para
+    una ventana que se olvidó cerrar, que de otro modo se llevaría por delante todo el uso real
+    posterior. Un `at` anterior al inicio de la ventana se rechaza.
+    """
     now = _floor_ms(now if now is not None else _now())
+    if at is not None:
+        try:
+            at_instant = _floor_ms(parse_instant(at))
+        except (ValueError, TypeError) as exc:
+            raise TestWindowError(i18n.t("cli.test_window.error.bad_date", value=exc)) from exc
+        if at_instant > now:
+            raise TestWindowError(
+                i18n.t(
+                    "cli.test_window.error.at_in_future",
+                    at=format_instant(at_instant),
+                    now=format_instant(now),
+                )
+            )
+        now = at_instant
     with _Locked(log_dir, lock_timeout) as f:
         if window_id is None:
             open_windows = [w for w in f.windows() if w.is_open]
@@ -389,6 +409,15 @@ def stop(
                         i18n.t("cli.test_window.error.already_closed", id=window_id)
                     )
                 if now < w.start:
+                    if at is not None:
+                        raise TestWindowError(
+                            i18n.t(
+                                "cli.test_window.error.end_before_start",
+                                id=window_id,
+                                start=format_instant(w.start),
+                                end=format_instant(now),
+                            )
+                        )
                     raise TestWindowError(
                         i18n.t("cli.test_window.error.starts_later", id=window_id)
                     )
@@ -428,3 +457,27 @@ def add(
         f.entries.append(w.to_json())
         _write(f.path, f.entries)
     return w, True
+
+
+def remove(
+    log_dir: Path,
+    window_id: str,
+    *,
+    lock_timeout: float = LOCK_TIMEOUT_S,
+) -> Window:
+    """Borra la ventana `window_id` (una mal marcada) y la devuelve. No toca el log de uso: las
+    filas que caían dentro vuelven a contar. Un id que no existe es un error, no un no-hacer-nada."""
+    with _Locked(log_dir, lock_timeout) as f:
+        for i, entry in enumerate(f.entries):
+            if isinstance(entry, dict) and entry.get("id") == window_id:
+                w = _window_from(entry)
+                if w is None:
+                    # Una entrada mal formada (fecha rota, fin anterior al inicio) se puede borrar
+                    # por su id; no hay otro modo de quitarla (S-3, T88).
+                    w = Window(
+                        id=window_id, start=datetime.fromtimestamp(0, UTC), end=None, label=""
+                    )
+                del f.entries[i]
+                _write(f.path, f.entries)
+                return w
+        raise TestWindowError(i18n.t("cli.test_window.error.not_found", id=window_id))

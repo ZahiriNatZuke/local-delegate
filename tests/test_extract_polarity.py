@@ -313,7 +313,8 @@ def _load(name: str) -> dict:
 
 
 def _read(path: Path) -> str:
-    return path.read_bytes().decode("utf-8")
+    # A Windows clone with core.autocrlf=true has CRLF on disk; the test splits on blank lines.
+    return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 
 def _gate_answers():
@@ -343,7 +344,10 @@ def test_no_answer_of_the_gate_is_flagged():
 
 
 ROOT = Path(__file__).parent.parent
-SELF_COPY_FILES = sorted((ROOT / "docs" / "wiki").glob("*.md")) + [ROOT / "CHANGELOG.md"]
+# `_Sidebar.md` (and its English twin) is a menu of links, not prose.
+SELF_COPY_FILES = [
+    p for p in sorted((ROOT / "docs" / "wiki").glob("*.md")) if not p.name.startswith("_Sidebar")
+] + [ROOT / "CHANGELOG.md"]
 
 
 @pytest.mark.parametrize("doc", SELF_COPY_FILES, ids=lambda p: p.name)

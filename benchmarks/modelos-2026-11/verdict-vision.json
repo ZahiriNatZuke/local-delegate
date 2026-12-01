@@ -1,0 +1,41 @@
+{
+ "role": "vision",
+ "control": "qwen36-35b-a3b-vision",
+ "outcome": "se queda qwen36-35b-a3b-vision",
+ "candidates": [
+  {
+   "role": "vision",
+   "candidate": "gemma4-12b-vision",
+   "control": "qwen36-35b-a3b-vision",
+   "wins": false,
+   "edge": {
+    "a_quality": false,
+    "b_blind": false,
+    "c_light": false
+   },
+   "latency_ratio": 0.342,
+   "blind": null,
+   "stats": {
+    "label": "gemma4-12b-vision",
+    "calls": 6,
+    "errors": 0,
+    "ceiling_calls": 0,
+    "ceiling_failed": 0,
+    "auto_calls": 6,
+    "qa": 0.5833,
+    "forbidden": 0,
+    "english": 0,
+    "median_latency_ms": 1974
+   },
+   "resources": {
+    "vram_peak_gb": 8.78,
+    "host_ram_peak_gb": 2.79
+   },
+   "reasons": [
+    "Q1: qa 0.5833 < suelo 0.75",
+    "Q2: qa 0.5833 frente a 0.7639 o más términos prohibidos (0 frente a 0)",
+    "Ventaja: ni +0,05 de qa, ni ventaja a ciegas, ni claramente más ligero (empate: se queda el control)"
+   ]
+  }
+ ]
+}

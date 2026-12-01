@@ -1,3 +1,5 @@
+**Español** · [English](Troubleshooting.en.md)
+
 # Troubleshooting
 
 ## `MCP error -32000: Connection closed` — el cliente no ve nada más

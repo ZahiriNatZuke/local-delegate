@@ -179,6 +179,71 @@ def title_coverage(response: str, headings: list[str]) -> float:
 # --- Plan de corridas y veredicto (puro: se prueba sin lanzar nada) --------------------------------
 
 
+#: Variante «con citas»: v0 = sin citas (`LOCAL_DELEGATE_CITATIONS=0`), v1 = con citas.
+CITATION_VARIANTS = ("v0", "v1")
+
+
+def citations_env(offer: str, citations: bool) -> dict[str, str]:
+    """Extra env of a run: only the citations variant sets the switch (v0 off, v1 on)."""
+    if not citations:
+        return {}
+    return {"LOCAL_DELEGATE_CITATIONS": "1" if offer == "v1" else "0"}
+
+
+def _local_delegate_entries(home: Path, bench_dir: Path) -> list[dict]:
+    """The `local-delegate` MCP entries `claude -p` would see from `bench_dir` (user and project)."""
+    entries: list[dict] = []
+
+    def take(servers: object) -> None:
+        if isinstance(servers, dict) and isinstance(servers.get("local-delegate"), dict):
+            entries.append(servers["local-delegate"])
+
+    try:
+        data = json.loads((home / ".claude.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if isinstance(data, dict):
+        take(data.get("mcpServers"))
+        projects = data.get("projects")
+        if isinstance(projects, dict):
+            for key, value in projects.items():
+                if isinstance(value, dict) and Path(key).resolve() == bench_dir.resolve():
+                    take(value.get("mcpServers"))
+    try:
+        project = json.loads((bench_dir / ".mcp.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        project = {}
+    if isinstance(project, dict):
+        take(project.get("mcpServers"))
+    return entries
+
+
+def citations_blocked_reason(home: Path, bench_dir: Path) -> str | None:
+    """Why the citations pilot cannot tell its two arms apart, or None if it can.
+
+    The switch travels in the `env` of `claude -p`. With the MCP over HTTP the server is the
+    daemon, which never inherits that `env`: both arms would be the same and the paid comparison
+    would say «no difference». The tools take no per-call switch, so the script refuses.
+    """
+    for entry in _local_delegate_entries(home, bench_dir):
+        if entry.get("type") in {"http", "sse"} or "url" in entry:
+            return (
+                "la entrada MCP `local-delegate` va por HTTP: el daemon no hereda el `env` de "
+                "`claude -p`, así que v0 y v1 serían iguales. Usa un MCP stdio propio para el "
+                "banco (--mcp-config + --strict-mcp-config) antes de gastar cuota."
+            )
+    return None
+
+
+def estimate(pending: int, cost_per_run: float) -> dict[str, float]:
+    """Estimated spend before running anything (list price, per run)."""
+    return {
+        "runs": pending,
+        "cost_per_run_usd": cost_per_run,
+        "total_usd": round(pending * cost_per_run, 2),
+    }
+
+
 def run_plan(
     ids: list[str], repetitions: int, seed: int, variants: tuple[str, ...] = VARIANTS
 ) -> list[tuple[str, str, int]]:
@@ -271,6 +336,14 @@ def execute(args: argparse.Namespace) -> int:
             row = legacy_names.normalize("adoption_runs", json.loads(line))
             done.add((row["task"], row["offer"], row["rep"]))
     pending = [c for c in runs if c not in done]
+    if args.dry_run:
+        print(json.dumps(estimate(len(pending), args.cost_per_run), indent=2))
+        return 0
+    if args.citations:
+        reason = citations_blocked_reason(Path.home(), args.bench)
+        if reason:
+            print(f"ABORTA: {reason}")
+            return 2
     if not bench.confirm(len(pending), args.cost_per_run, yes=args.yes):
         print("Cancelado.")
         return 1
@@ -302,7 +375,8 @@ def execute(args: argparse.Namespace) -> int:
             file.write_text(text, encoding="utf-8")
             telemetry = run_dir / "telemetry.jsonl"
             settings = bench.write_settings(
-                run_dir / "settings.json", bench.batch_env(telemetry, switch)
+                run_dir / "settings.json",
+                {**bench.batch_env(telemetry, switch), **citations_env(offer, args.citations)},
             )
             prompt = pilot_question(file) if args.pilot else question(file, task["style"])
             run = bench.run(prompt, args.bench, settings)
@@ -385,18 +459,32 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="carpeta de copias fijas (con MANIFEST.json al lado) en vez de los ficheros vivos",
     )
+    parser.add_argument(
+        "--citations",
+        action="store_true",
+        help="variante con citas: v0 sin citas contra v1 con citas (fija --variants=v0,v1)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="muestra el coste estimado y sale sin lanzar nada ni gastar cuota",
+    )
     parser.add_argument("--yes", action="store_true", help="no preguntar antes de gastar cuota")
     parser.add_argument(
         "--report-only", type=Path, help="recalcula el veredicto de un results.jsonl"
     )
     args = parser.parse_args(argv)
+    if args.citations:
+        args.variants = CITATION_VARIANTS
     if set(args.variants) - set(VARIANTS):
         parser.error(f"--variants solo admite {', '.join(VARIANTS)}")
     if args.report_only:
         return report(args.report_only)
+    if not args.bench and args.dry_run:
+        args.bench = Path(".")  # solo cuenta; no escribe ni lanza nada
     if not args.bench:
         parser.error("--bench es obligatorio para correr")
-    if ROOT in args.bench.resolve().parents or args.bench.resolve() == ROOT:
+    if not args.dry_run and (ROOT in args.bench.resolve().parents or args.bench.resolve() == ROOT):
         parser.error("--bench tiene que estar fuera del repo (sin memoria de proyecto)")
     return execute(args)
 

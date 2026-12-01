@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 import backend_mock
+import hook_telemetry_view as view
 import httpx2
 import pytest
 
@@ -348,7 +349,7 @@ def _load_hook(name: str):
 
 
 def _telemetry(log: Path) -> list[dict]:
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line]
+    return [json.loads(line) for line in view.read_text(log).splitlines() if line]
 
 
 @pytest.mark.parametrize("down", [True, False], ids=["cut", "control"])

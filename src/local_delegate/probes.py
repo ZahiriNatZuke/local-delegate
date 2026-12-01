@@ -106,8 +106,33 @@ def _llamaserver_exe_from_config(config_path: Path) -> str | None:
         raw = config_path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    m = re.search(r"""[^\s'"]*llama-server(?:\.exe)?""", raw)
-    return m.group(0) if m else None
+    for cmd in _cmd_texts(raw):
+        m = re.search(r"""[^\s'"]*llama-server(?:\.exe)?""", cmd)
+        if m:
+            return m.group(0)
+    return None
+
+
+def _cmd_texts(raw: str) -> list[str]:
+    """Text of each ``cmd:`` value (inline or block scalar), in file order.
+
+    Looking only inside ``cmd`` keeps a mention in a comment, a name or ``cmdStop`` from being
+    taken as the binary.
+    """
+    lines = raw.splitlines()
+    texts: list[str] = []
+    for i, line in enumerate(lines):
+        m = re.match(r"^(\s*)(?:-\s+)?cmd:\s*(.*)$", line)
+        if not m:
+            continue
+        indent = len(m.group(1))
+        parts = [m.group(2)]
+        for nxt in lines[i + 1 :]:
+            if nxt.strip() and len(nxt) - len(nxt.lstrip()) <= indent:
+                break
+            parts.append(nxt)
+        texts.append("\n".join(parts))
+    return texts
 
 
 def detect_llamaserver_version(config_path: Path | None) -> tuple[str | None, str | None]:
@@ -143,7 +168,7 @@ def latest_github_info(component: str) -> dict[str, str] | None:
     try:
         import httpx2
 
-        with httpx2.Client(timeout=5.0) as c:
+        with httpx2.Client(timeout=5.0, trust_env=False) as c:
             r = c.get(f"https://api.github.com/repos/{repo}/releases/latest")
             r.raise_for_status()
             data = r.json()
@@ -196,7 +221,7 @@ def recent_relevant_issues(component: str) -> list[dict[str, str | int]]:
     try:
         import httpx2
 
-        with httpx2.Client(timeout=5.0) as client:
+        with httpx2.Client(timeout=5.0, trust_env=False) as client:
             response = client.get(
                 f"https://api.github.com/repos/{repo}/issues",
                 params={"state": "open", "sort": "updated", "direction": "desc", "per_page": 30},
@@ -289,7 +314,7 @@ def backend_probe() -> failures.BackendView:
         import httpx2
 
         timeout = httpx2.Timeout(config.PROBE_READ_TIMEOUT, connect=config.PROBE_CONNECT_TIMEOUT)
-        with httpx2.Client(timeout=timeout) as c:
+        with httpx2.Client(timeout=timeout, trust_env=False) as c:
             response = c.get(endpoint, headers=config.backend_headers())
     except Exception as exc:
         cause = failures.connection_cause(exc, loopback=loopback)
@@ -324,7 +349,7 @@ def backend_requires_key() -> tuple[bool | None, str]:
     try:
         import httpx2
 
-        with httpx2.Client(timeout=2.0) as c:
+        with httpx2.Client(timeout=2.0, trust_env=False) as c:
             response = c.get(f"{config.BASE_URL}/models")
     except Exception as exc:
         return None, i18n.t("doctor.probe.backend_key.cannot_ask", error=type(exc).__name__)

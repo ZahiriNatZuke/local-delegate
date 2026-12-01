@@ -163,9 +163,9 @@ def test_the_path_list_covers_every_branch():
     """
     import inspect
 
-    source = inspect.getsource(server._post_chat)
+    source = inspect.getsource(server._post_chat_once)
     exits = source.count("return ChatResult(") + source.count("return _body_failure(")
     assert exits == 7, (
-        f"`_post_chat` tiene {exits} salidas y esta lista se escribio para 7. Si has anadido "
+        f"`_post_chat_once` tiene {exits} salidas y esta lista se escribio para 7. Si has anadido "
         "una, enumera aqui el camino que la produce; si has quitado otra, baja el numero."
     )

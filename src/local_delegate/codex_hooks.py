@@ -48,6 +48,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
+from typing import cast
 
 from . import codex_reads
 
@@ -237,7 +238,8 @@ def our_name(candidate: object) -> str | None:
 def python_of(candidate: dict) -> str:
     """The interpreter of a group of ours, unquoted (what `command` put in front)."""
     text = candidate["hooks"][0]["command"]
-    head = _OURS.fullmatch(text).group("python")
+    head = cast(re.Match[str], _OURS.fullmatch(text)).group("python")
+
     if len(head) >= 2 and head[0] == head[-1] and head[0] in "\"'":
         quote, head = head[0], head[1:-1]
         if quote == "'":

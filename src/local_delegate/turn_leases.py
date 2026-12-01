@@ -32,7 +32,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from . import config, topology, turn
 
@@ -226,7 +226,12 @@ class LeaseTable:
             self._by_op[op_id] = lease.id
             result = turn_state.enqueue(
                 turn.PendingRequest(
-                    op_id, frozenset({real}), real, chain_order=chain, direct=frozenset({real})
+                    op_id,
+                    frozenset({real}),
+                    real,
+                    chain_order=chain,
+                    direct=frozenset({real}),
+                    tool=request.tool,
                 )
             )
             self._take(lease, result)
@@ -251,7 +256,7 @@ class LeaseTable:
             # A beat without them says the split is over (or the client predates them). Written
             # only when it changes: most beats carry none and touch nothing.
             valid = beat.part is not None and beat.parts is not None and beat.part <= beat.parts
-            shown = (int(beat.part), int(beat.parts)) if valid else None
+            shown = (int(cast(int, beat.part)), int(cast(int, beat.parts))) if valid else None
             if shown != lease.parts:
                 lease.parts = shown
                 changes["part"], changes["parts"] = shown or (None, None)

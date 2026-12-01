@@ -13,7 +13,7 @@ import pytest
 from local_delegate import desktop_config
 
 EXE = Path(r"C:\Users\someone\.local\bin\local-delegate.exe")
-SECRET = "s3cr3t-port-token-value"
+SENTINEL = "sentinel-port-value-0451"
 
 
 def _write(path: Path, data: dict) -> None:
@@ -108,7 +108,7 @@ def test_foreign_existing_key_needs_explicit_replace(cfg):
             "mcp-remote",
             "http://127.0.0.1:9393/mcp",
             "--header",
-            f"Authorization: Bearer {SECRET}",
+            f"Authorization: Bearer {SENTINEL}",
         ],
     }
     _write(cfg, {"mcpServers": {"local-delegate": foreign}})
@@ -116,7 +116,7 @@ def test_foreign_existing_key_needs_explicit_replace(cfg):
 
     with pytest.raises(desktop_config.ForeignEntryError) as raised:
         desktop_config.write_entry(cfg, EXE)
-    assert SECRET not in str(raised.value)
+    assert SENTINEL not in str(raised.value)
     assert cfg.read_bytes() == before
     assert desktop_config.backups(cfg) == []
 
@@ -184,20 +184,20 @@ def test_detects_literal_token_without_printing(cfg, capsys):
             "mcp-remote",
             "http://127.0.0.1:9393/mcp",
             "--header",
-            f"Authorization: Bearer {SECRET}",
+            f"Authorization: Bearer {SENTINEL}",
         ],
     }
     _write(cfg, {"mcpServers": {"local-delegate": entry}})
 
-    report = desktop_config.check_entry(cfg, token=SECRET)
+    report = desktop_config.check_entry(cfg, token=SENTINEL)
 
     assert report.present is True
     assert report.is_bridge is False
     assert report.literal_token is True
     assert report.unexpanded_variable is False
-    assert SECRET not in repr(report)
+    assert SENTINEL not in repr(report)
     out = capsys.readouterr()
-    assert SECRET not in out.out + out.err
+    assert SENTINEL not in out.out + out.err
 
 
 def test_detects_literal_bearer_even_without_knowing_the_token(cfg):
@@ -208,7 +208,7 @@ def test_detects_literal_bearer_even_without_knowing_the_token(cfg):
 
 
 def test_detects_token_in_env_block(cfg):
-    entry = {"command": "x", "args": [], "env": {"LOCAL_DELEGATE_WEB_TOKEN": SECRET}}
+    entry = {"command": "x", "args": [], "env": {"LOCAL_DELEGATE_WEB_TOKEN": SENTINEL}}
     _write(cfg, {"mcpServers": {"local-delegate": entry}})
 
     assert desktop_config.check_entry(cfg, token=None).literal_token is True
@@ -221,7 +221,7 @@ def test_detects_unexpanded_var(cfg):
     }
     _write(cfg, {"mcpServers": {"local-delegate": entry}})
 
-    report = desktop_config.check_entry(cfg, token=SECRET)
+    report = desktop_config.check_entry(cfg, token=SENTINEL)
 
     assert report.unexpanded_variable is True
     assert report.literal_token is False
@@ -237,7 +237,7 @@ def test_a_variable_defined_in_the_entry_env_is_not_unexpanded(cfg):
             "--header",
             "Authorization:${AUTH_HEADER}",
         ],
-        "env": {"AUTH_HEADER": f"Bearer {SECRET}"},
+        "env": {"AUTH_HEADER": f"Bearer {SENTINEL}"},
     }
     _write(cfg, {"mcpServers": {"local-delegate": entry}})
 
@@ -262,7 +262,7 @@ def test_a_variable_the_env_leaves_empty_or_unset_is_still_unexpanded(cfg):
 def test_the_bridge_entry_is_clean(cfg):
     desktop_config.write_entry(cfg, EXE)
 
-    report = desktop_config.check_entry(cfg, token=SECRET)
+    report = desktop_config.check_entry(cfg, token=SENTINEL)
 
     assert report == desktop_config.EntryReport(
         present=True, is_bridge=True, unexpanded_variable=False, literal_token=False
@@ -270,6 +270,93 @@ def test_the_bridge_entry_is_clean(cfg):
 
 
 def test_check_without_file_or_entry(cfg):
-    assert desktop_config.check_entry(cfg, token=SECRET).present is False
+    assert desktop_config.check_entry(cfg, token=SENTINEL).present is False
     _write(cfg, {"mcpServers": {"other": {}}})
-    assert desktop_config.check_entry(cfg, token=SECRET).present is False
+    assert desktop_config.check_entry(cfg, token=SENTINEL).present is False
+
+
+# --- macOS (REQ-038): ruta, contenido y copias con `sys.platform` y HOME simulados ---
+
+MAC_EXE = Path("/Users/someone/.local/bin/local-delegate")
+
+
+def _mac_cfg(home: Path) -> Path:
+    return desktop_config.config_path(platform="darwin", home=home)
+
+
+def test_macos_path_is_under_the_user_app_data_folder(tmp_path):
+    assert _mac_cfg(tmp_path) == (
+        tmp_path / "Library" / "Application Support" / "Claude" / desktop_config.FILE_NAME
+    )
+
+
+def test_macos_path_uses_the_real_home_when_not_simulated(monkeypatch, tmp_path):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    assert desktop_config.config_path(platform="darwin") == _mac_cfg(tmp_path)
+
+
+def test_default_platform_is_sys_platform(monkeypatch, tmp_path):
+    monkeypatch.setattr(desktop_config.sys, "platform", "darwin")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    assert desktop_config.config_path() == _mac_cfg(tmp_path)
+
+
+def test_windows_path_still_uses_appdata(monkeypatch, tmp_path):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    path = desktop_config.config_path(platform="win32", home=tmp_path / "other")
+    assert path == tmp_path / "Claude" / desktop_config.FILE_NAME
+
+
+def test_base_dir_wins_over_the_platform(tmp_path):
+    assert desktop_config.config_path(tmp_path, platform="darwin") == (
+        tmp_path / "Claude" / desktop_config.FILE_NAME
+    )
+
+
+def test_macos_creates_the_folders_and_writes_the_bridge_without_token(tmp_path):
+    path = _mac_cfg(tmp_path)
+    result = desktop_config.write_entry(path, MAC_EXE)
+    assert result.changed and result.backup is None
+    entry = _read(path)["mcpServers"]["local-delegate"]
+    assert entry == {"command": str(MAC_EXE), "args": ["desktop-bridge"]}
+    text = path.read_text(encoding="utf-8")
+    assert "Bearer" not in text and "${" not in text and "env" not in entry
+    assert desktop_config.is_bridge_entry(entry)
+    report = desktop_config.check_entry(path, SENTINEL)
+    assert report.present and report.is_bridge
+    assert not report.literal_token and not report.unexpanded_variable
+
+
+def test_macos_keeps_the_rest_and_makes_one_backup_beside_the_file(tmp_path):
+    path = _mac_cfg(tmp_path)
+    path.parent.mkdir(parents=True)
+    _write(path, {"theme": "dark", "mcpServers": {"other": {"command": "x"}}})
+    result = desktop_config.write_entry(path, MAC_EXE)
+    data = _read(path)
+    assert data["theme"] == "dark" and data["mcpServers"]["other"] == {"command": "x"}
+    assert result.backup == path.with_name(path.name + desktop_config.BACKUP_SUFFIX)
+    assert result.backup.parent == path.parent
+    assert desktop_config.backups(path) == [result.backup]
+
+
+def test_macos_foreign_entry_needs_replace_and_is_saved_aside(tmp_path):
+    path = _mac_cfg(tmp_path)
+    path.parent.mkdir(parents=True)
+    _write(path, {"mcpServers": {"local-delegate": {"command": "npx", "args": ["mcp-remote"]}}})
+    with pytest.raises(desktop_config.ForeignEntryError):
+        desktop_config.write_entry(path, MAC_EXE)
+    result = desktop_config.write_entry(path, MAC_EXE, replace_foreign=True)
+    assert result.replaced_foreign
+    assert result.backup.name.endswith(desktop_config.FOREIGN_BACKUP_SUFFIX)
+    assert _read(path)["mcpServers"]["local-delegate"]["command"] == str(MAC_EXE)
+
+
+def test_macos_same_entry_is_a_no_op_and_remove_keeps_the_rest(tmp_path):
+    path = _mac_cfg(tmp_path)
+    desktop_config.write_entry(path, MAC_EXE)
+    assert desktop_config.write_entry(path, MAC_EXE).changed is False
+    data = _read(path)
+    data["mcpServers"]["other"] = {"command": "x"}
+    _write(path, data)
+    desktop_config.remove_entry(path)
+    assert _read(path)["mcpServers"] == {"other": {"command": "x"}}

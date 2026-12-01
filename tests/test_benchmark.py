@@ -825,6 +825,8 @@ def _params_file(tmp_path, monkeypatch, roles):
     from local_delegate import backend_params
 
     monkeypatch.delenv("LOCAL_DELEGATE_BACKEND_PARAMS", raising=False)
+    # code-role-inkling: the role on a model without values of its own, as in the params tests.
+    monkeypatch.setattr(benchmark.config, "MODEL_CODE", benchmark.config.MODEL_CODE_PREVIOUS)
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     monkeypatch.setattr(benchmark.config, "LOG_DIR", log_dir)

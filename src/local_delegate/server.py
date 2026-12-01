@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import base64
 import contextvars
+import email.utils
 import functools
 import itertools
 import json
@@ -32,7 +33,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 from filelock import FileLock, Timeout
@@ -46,17 +47,22 @@ from . import (
     backend_params,
     cancellation,
     chains,
+    citations,
     clients,
+    coalesce,
     concurrency,
     config,
     cooldown,
     cost,
     cross_fill,
     extract_schema,
+    facts,
     failures,
     git_history,
+    gpu_contention,
     grounding,
     i18n,
+    jobs,
     json_state,
     legacy_names,
     line_check,
@@ -71,12 +77,18 @@ from . import (
     questions,
     remote_turn,
     runner_totals,
+    secrets_mask,
     sections,
+    structured_prefilter,
+    switch,
     table_detect,
     test_windows,
+    token_source,
     topology,
+    transcript_digest,
     turn,
 )
+from . import budget as call_budget  # REQ-002; `budget` is a local name in several functions
 from .version import get_version
 
 # --- Versión del paquete ------------------------------------------------------
@@ -120,6 +132,7 @@ TOOL_TITLES: dict[str, str] = {
     "local_translate": "Translate text or file",
     "local_explain_code": "Explain code",
     "local_describe_image": "Describe an image",
+    "local_job": "Run a read tool as a background job",
     "local_status": "Local backend diagnostics",
 }
 
@@ -225,9 +238,17 @@ def _new_client() -> httpx2.Client:
     return httpx2.Client(
         timeout=httpx2.Timeout(
             config.HTTP_TIMEOUT,
-            connect=min(config.DELEGATION_CONNECT_TIMEOUT, config.HTTP_TIMEOUT),
-        )
+            connect=min(_connect_timeout_s(), config.HTTP_TIMEOUT),
+        ),
+        trust_env=False,
     )
+
+
+def _connect_timeout_s() -> float:
+    """Connection deadline: a bit longer for a paid API (DNS and a cold TLS handshake)."""
+    if config.backend_is_llamaswap():
+        return config.DELEGATION_CONNECT_TIMEOUT
+    return max(config.DELEGATION_CONNECT_TIMEOUT, config.PAID_CONNECT_TIMEOUT)
 
 
 def _get_client() -> httpx2.Client:
@@ -394,8 +415,13 @@ def _pid_alive(pid: int) -> bool:
 # La lectura y la escritura atómica viven en `json_state`, compartidas con el estado de
 # enfriamiento (F3, tarea 26). Se conservan estos nombres porque el resto del módulo y los tests
 # los usan.
-_read_inflight_data = json_state.read_json
 _atomic_write_json = json_state.write_json_atomic
+
+
+_INFLIGHT_LOCK_TIMEOUT_S = 2
+
+#: Warned once per run of broken states: one line in the daemon's error file, not one per delegation.
+_inflight_flags = {"broken_warned": False}
 
 
 def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
@@ -404,29 +430,42 @@ def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
     Solo escribe si mutate_fn cambió algo: el dashboard sondea cada 2 s y antes reescribía el
     archivo en cada sondeo, generando contención inútil con las delegaciones reales.
 
-    Best-effort como el resto del logging: nunca bloquea ni rompe una delegación. Si no
-    consigue el lock a tiempo, `write_on_timeout=True` (alta/baja de una delegación) aplica
-    igual sin lock —el peor caso es una entrada duplicada que se autolimpia por TTL/pid-muerto—
-    y `write_on_timeout=False` (solo lectura/poda) se salta la escritura para no pisar con
-    datos viejos una entrada que otro proceso acaba de registrar.
+    Best-effort como el resto del logging: nunca bloquea ni rompe una delegación. Se escribe
+    SIEMPRE con el lock, que se espera `_INFLIGHT_LOCK_TIMEOUT_S` (2 s) como mucho: si no llega,
+    se salta la escritura (T86, M-1; una marca que falta se nota menos que una pisada: la de otro
+    proceso se perdería, y esperar más frenaba cada alta y baja). Con `write_on_timeout=False`
+    (lectura/poda), si no llega, lee y aplica sin escribir.
+
+    Un fichero roto (ilegible o que no es un objeto JSON) NO se toma por vacío: no se funde ni se
+    reescribe, y queda como está para que alguien lo mire; el daemon deja una línea de aviso. Uno
+    de 0 bytes o solo espacios no está roto: es lo que deja una escritura cortada, y se trata como
+    ausente (T86, I-1).
     """
     path = _inflight_file()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        lock = FileLock(str(path) + ".lock", timeout=2)
         try:
-            with lock:
-                data = _read_inflight_data(path)
+            with FileLock(str(path) + ".lock", timeout=_INFLIGHT_LOCK_TIMEOUT_S):
+                state = json_state.read_json_state(path)
+                if state.broken:
+                    if not _inflight_flags["broken_warned"]:
+                        _inflight_flags["broken_warned"] = True
+                        json_state.warn_broken(
+                            path,
+                            state.status,
+                            "the «in progress» marks are not written until it is fixed or deleted",
+                        )
+                    return
+                _inflight_flags["broken_warned"] = False
+                data = state.data
                 before = json.dumps(data, sort_keys=True)
                 mutate_fn(data)
                 if json.dumps(data, sort_keys=True) != before:
                     _atomic_write_json(path, data)
         except Timeout:
-            data = _read_inflight_data(path)
-            before = json.dumps(data, sort_keys=True)
-            mutate_fn(data)
-            if write_on_timeout and json.dumps(data, sort_keys=True) != before:
-                _atomic_write_json(path, data)
+            if not write_on_timeout:  # read/prune: apply without writing
+                mutate_fn(json_state.read_json_state(path).data)
+            # else the lock is busy: skip the write
     except OSError:
         pass  # el tracking de inflight es best-effort; jamás rompe una delegación
 
@@ -449,6 +488,10 @@ def _inflight_start(
         "pid": pid,
         "backend": config.backend_origin(),
     }
+    # REQ-086: an operation run by a background job says which, for the panel's chip.
+    job_id = jobs.current_job_id()
+    if job_id:
+        entry["job"] = job_id
     # Concurrency PC+Mac, step 0: a call that came to this daemon from ANOTHER machine says which
     # (`host`, `host_via`). A local one keeps today's keys: no `host` means this machine.
     with suppress(Exception):
@@ -519,8 +562,8 @@ def _inflight_parts(entry_id: int, part: int | None, parts: int | None) -> None:
     """
     key = f"{os.getpid()}:{entry_id}"
     clear = part is None or parts is None
-    part = None if clear else int(part)
-    parts = None if clear else int(parts)
+    part = None if clear else int(cast(int, part))
+    parts = None if clear else int(cast(int, parts))
     _call_status(part=part, parts=parts)
     _entry_beat_set(key, part=part, parts=parts)
 
@@ -945,6 +988,9 @@ def inflight_snapshot() -> list[dict]:
             for origin_key in ("host", "host_via"):
                 if v.get(origin_key):
                     entry[origin_key] = v.get(origin_key)
+            # REQ-086: the background job that runs the operation, only for one (`local_job`).
+            if v.get("job"):
+                entry["job"] = v.get("job")
             result.append(entry)
         for key in stale:
             data.pop(key, None)
@@ -974,8 +1020,8 @@ def _utcnow() -> datetime:
 
 def _current_log_path() -> Path:
     """Archivo de log activo: fijo si LOCAL_DELEGATE_LOG está seteado, si no rota por mes UTC."""
-    if not config.LOG_ROTATION_ENABLED:
-        return config.USAGE_LOG
+    if not config.log_rotation_enabled():
+        return config.usage_log()
     return config.LOG_DIR / f"usage-{_utcnow():%Y%m}.jsonl"
 
 
@@ -1027,6 +1073,13 @@ def _validate_target(target: str, overwrite: bool) -> Path:
     _check_path(target, path_guard.WRITE)
     if p.is_dir():
         raise InputError(i18n.t("mcp.input.target_is_dir", target=target))
+    # `mkdir(parents=True)` would fail only after the inference was paid: a file standing where a
+    # directory has to be is known now.
+    for ancestor in p.parents:
+        if ancestor.is_file():
+            raise InputError(
+                i18n.t("mcp.input.target_ancestor_is_file", target=target, ancestor=str(ancestor))
+            )
     if p.exists() and not overwrite:
         raise InputError(i18n.t("mcp.input.target_exists", target=target))
     return p
@@ -1082,6 +1135,13 @@ _NO_TRUNCATE = 2**31
 #: so a value never outlives the read that produced it; the tools turn it into a notice.
 _INPUT_ENCODING: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "local_delegate_input_encoding", default=None
+)
+
+#: #753: the values of secret-named assignments of the `path` input of the operation in course
+#: (`secrets_mask.source_values`), or `None` when it has no `path`. `_read_input` sets it on every
+#: call; `_hides_source_secrets` reads it to hide them in what the tool hands back.
+_SOURCE_SECRETS: contextvars.ContextVar[frozenset[str] | None] = contextvars.ContextVar(
+    "local_delegate_source_secrets", default=None
 )
 
 #: #672: byte order marks that say, without guessing, that a file is UTF-16 (PowerShell 5 writes
@@ -1191,6 +1251,27 @@ def _input_encoding_notice() -> str:
     return f"{WARNING_MARKER}{i18n.t('mcp.warning.input_not_utf8', encoding=encoding)}]"
 
 
+def _with_citations(summary: str, content: str, path: str | None) -> str:
+    """T65, REQ-083: the summary closed with the block «Data with their line» (by program).
+
+    Only an input read by `path` has lines to cite; `LOCAL_DELEGATE_CITATIONS=0` turns it off.
+    """
+    if not path or not citations.enabled():
+        return summary
+    block = citations.summary_block(summary, content)
+    # Before the savings receipt, which stays the last paragraph of every tool's answer.
+    return _before_receipt_lines(summary.rstrip(), block) if block else summary
+
+
+def _transcript_notice(before: Callable[[str, bool], str], note: str) -> Callable[[str, bool], str]:
+    """T68, REQ-088: `before`, then the closing warning that the transcript was condensed."""
+
+    def _notice(text: str, truncated: bool) -> str:
+        return _with_notice(before(text, truncated), note)
+
+    return _notice
+
+
 def _with_input_encoding_notice(result: str) -> str:
     """#672: `result` with the encoding notice on top; an error keeps its prefix first."""
     notice = _input_encoding_notice()
@@ -1215,6 +1296,28 @@ def _with_input_encoding_meta(meta: dict) -> dict:
     }
 
 
+def _file_size(p: Path, path: str) -> int:
+    """`p.stat().st_size`; a file gone between `is_file()` and `stat()` is `InputError` (T86, M-5)."""
+    try:
+        return p.stat().st_size
+    except OSError:
+        raise InputError(i18n.t("mcp.input.missing_file", path=path)) from None
+
+
+def _probe_len(text: str | None, path: str | None) -> int:
+    """Size used to pick the role before reading: the file's, or the text's.
+
+    The folder control (`_check_path`) runs BEFORE any `is_file()` or `stat()` on the path, so a
+    denied path is never touched.
+    """
+    if path:
+        _check_path(path, path_guard.READ)
+        p = Path(path)
+        if p.is_file():
+            return _file_size(p, path)
+    return len(text or "")
+
+
 def _read_input(text: str | None, path: str | None, max_chars: int) -> tuple[str, bool, int]:
     """Devuelve (contenido, truncado, raw_len). Si viene 'path', lo lee server-side.
 
@@ -1223,15 +1326,27 @@ def _read_input(text: str | None, path: str | None, max_chars: int) -> tuple[str
     único lector de `path` de las tools de texto, así que el control vale para todas.
     """
     _INPUT_ENCODING.set(None)
+    _SOURCE_SECRETS.set(None)
     if path:
         _check_path(path, path_guard.READ)
         p = Path(path)
         if not p.is_file():
             raise InputError(i18n.t("mcp.input.missing_file", path=path))
+        if config.MAX_INPUT_MB > 0:
+            size = _file_size(p, path)
+            if size > config.MAX_INPUT_MB * 1024 * 1024:
+                raise InputError(
+                    i18n.t(
+                        "mcp.input.file_too_large",
+                        size=_machine(size / 1024 / 1024, 1),
+                        max=config.MAX_INPUT_MB,
+                    )
+                )
         raw = p.read_bytes()
         _reject_binary(raw, path)
         content, encoding = _decode_input_bytes(raw)
         _INPUT_ENCODING.set(encoding)
+        _SOURCE_SECRETS.set(secrets_mask.source_values(content))
     elif text is not None:
         content = text
     else:
@@ -1356,9 +1471,9 @@ _pace_cache = _PaceCache()
 
 def _pace_source() -> tuple[str, Path]:
     """De dónde se siembra: el directorio de logs rotados, o el fichero del log fijo."""
-    if config.LOG_ROTATION_ENABLED:
+    if config.log_rotation_enabled():
         return ("rotated", Path(config.LOG_DIR))
-    return ("fixed", Path(config.USAGE_LOG))
+    return ("fixed", Path(config.usage_log()))
 
 
 def _pace_references() -> pace.References:
@@ -1494,6 +1609,7 @@ def _log_event(
     model_requested: str | None = None,
     fallback_reason: str | None = None,
     fallback_class: str | None = None,
+    fallback_detail: str | None = None,
     error_class: str | None = None,
     num_sections: int | None = None,
     focus: bool = False,
@@ -1521,6 +1637,7 @@ def _log_event(
     concurrency_trace: dict | None = None,
     role_reason: str | None = None,
     program_only: bool = False,
+    coalesced: bool = False,
 ) -> None:
     """Escribe una línea JSONL en el log activo (rotado por mes o fijo). Nunca rompe una tool.
 
@@ -1555,7 +1672,15 @@ def _log_event(
             # La versión del paquete (desde F1). REQ-041 decide con ella la frontera de medición
             # (`scripts/measurement_boundaries.py`): era el `package_version` propuesto por la spec.
             "v": _get_version(),
+            # The same version under the name the P-4 cut reads (REQ-054): `scripts/measure_cooldown.py`
+            # keeps the rows of a version lower than 0.57.0; a row without it is older and counts.
+            "version": _get_version(),
         }
+        # REQ-087: a row written by a background job (`local_job`) carries its id. The job adds no
+        # row of its own, so a job counts once, as the tool it ran.
+        job_id = jobs.current_job_id()
+        if job_id:
+            rec["job"] = job_id
         # Concurrency PC+Mac, step 0: the machine of origin on every entry, and the operation's
         # phases and backend observations (`concurrency.Trace`) when it went through the backend.
         with suppress(Exception):
@@ -1598,6 +1723,10 @@ def _log_event(
         # cuando vale 1, así que quien agregue debe leerlo como `chunks or 1`.
         if program_only:
             rec["program_only"] = True
+        if coalesced:
+            # REQ-098: this call joined an identical one in flight and did no backend work of its
+            # own; the work's row counts it once (`coalesce`, `_accounting`).
+            rec["coalesced"] = True
         if chunks is not None and chunks > 1:
             rec["chunks"] = int(chunks)
             # Issue #454: the pieces announced to the panel, next to the calls (`chunks`), so
@@ -1664,6 +1793,9 @@ def _log_event(
         reasoning_chars = sum(a.reasoning_chars or 0 for a in attempts)
         if reasoning_chars > 0:
             rec["reasoning_chars"] = reasoning_chars
+        costs = [a.cost for a in attempts if a.cost is not None]
+        if costs:
+            rec["backend_cost"] = round(sum(costs), 8)
         if backend_params_rejected:
             rec["backend_params_rejected"] = True
         if reasoning_skipped is not None:
@@ -1690,6 +1822,8 @@ def _log_event(
             rec["fallback_reason"] = fallback_reason
         if fallback_class is not None:
             rec["fallback_class"] = fallback_class
+        if fallback_detail is not None:
+            rec["fallback_detail"] = fallback_detail
         # La clase del fallo como causa propia: una de configuración tiene que verse para que
         # alguien la arregle (REQ-019).
         if error_class is not None:
@@ -1795,8 +1929,11 @@ _DEFERRED_EVENTS: contextvars.ContextVar[list[dict] | None] = contextvars.Contex
 )
 
 
-def _fold_retried_row(index: int | None) -> None:
+def _fold_retried_row(index: int | None, *, kind: str = "map", retried: bool = True) -> None:
     """#666: the held row at `index` (a cut call redone split) folded into the last held row.
+
+    T73: the path selection of the prefilter is folded the same way, as a `select` step that
+    is not a retry (`kind="select"`, `retried=False`).
 
     The redo reads the same file again, so two rows would count it twice as read server-side.
     The last row keeps its own fields and adds the folded call: its backend calls (`chunks`),
@@ -1813,12 +1950,13 @@ def _fold_retried_row(index: int | None) -> None:
     for key in ("tokens_in", "tokens_out"):
         if first.get(key) is not None:
             last[key] = int(last.get(key) or 0) + int(first[key])
-    step = {
-        "kind": "map",
+    step: dict[str, Any] = {
+        "kind": kind,
         "chars_out": int(first.get("chars_out") or 0),
         "finish_reason": first.get("finish_reason"),
-        "retried": True,
     }
+    if retried:
+        step["retried"] = True
     last["steps"] = [step, *(last.get("steps") or [])]
 
 
@@ -1893,6 +2031,30 @@ def claude_tokens(amount: int, *, kind: str, event: dict) -> int:
     return amount * 100 // int(cell[0])
 
 
+_INTEGER_TEXT = re.compile(r"\s*-?[0-9]+\s*")
+
+
+def _num(value: Any) -> int:
+    """A numeric field of a usage row as an integer; anything that is not a number counts as 0.
+
+    A row can carry a text where a number belongs (`"abc"`, `"12 KB"`, `null`) after a hand edit or
+    a bad write; one such row must not take down `/api/stats`. A whole number written as text
+    (`"12"`) is its number. Mirror of `num` in `acct` (web/metrics.py), which the parity test ties.
+    """
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) else 0
+    if isinstance(value, str) and _INTEGER_TEXT.fullmatch(value):
+        try:
+            return int(value)
+        except ValueError:  # T86, M-3: more digits than `int` takes (4300): not a number here
+            return 0
+    return 0
+
+
 def _accounting(row: dict) -> dict:
     """Contabilidad normalizada de UN evento. Única fuente de las cuentas del panel.
 
@@ -1916,8 +2078,8 @@ def _accounting(row: dict) -> dict:
     `chars_returned`) es el contrato con `coste-api-y-cuota`: no depende de la conversión.
     """
     failed = row.get("ok") is False
-    chars_in = int(row.get("chars_in", 0) or 0)
-    chars_out = int(row.get("chars_out", 0) or 0)
+    chars_in = _num(row.get("chars_in"))
+    chars_out = _num(row.get("chars_out"))
     # `chunks` es el número REAL de llamadas al backend y se omite cuando vale 1 (ver
     # `_log_event`). Lo ha sido desde el commit que introdujo el chunking, así que esto
     # contabiliza bien también el histórico ya grabado. También en los fallos: se gastaron.
@@ -1926,10 +2088,15 @@ def _accounting(row: dict) -> dict:
     # `chunks` cuenta las que sí se hicieron antes (`len(attempts)`), y esas se mantienen; omitido
     # (≤ 1) se lee como 0, que es el caso del backend inalcanzable desde el primer intento.
     connection_failed = failed and bool(row.get("connection_failure"))
-    chunks = int(row.get("chunks") or 0)
+    chunks = _num(row.get("chunks"))
     backend_calls = chunks if connection_failed else (chunks or 1)
     if row.get("program_only"):
         # #687: the program answered alone (`local_extract` over a diff): no backend call.
+        backend_calls = 0
+    # REQ-098: a call that joined an identical one in flight (`coalesced`) did no backend work and
+    # claims no saving: the row of the work counts both once.
+    joined = bool(row.get("coalesced"))
+    if joined:
         backend_calls = 0
 
     raw_in = row.get("tokens_in")
@@ -1946,16 +2113,16 @@ def _accounting(row: dict) -> dict:
     if failed:
         # Solo lo que reportó el backend: estimar sobre el texto de un error inventaría
         # generación, y un fallo no es una estimación.
-        tokens_in = int(raw_in) if raw_in is not None else 0
-        tokens_out = int(raw_out) if raw_out is not None else 0
+        tokens_in = _num(raw_in)
+        tokens_out = _num(raw_out)
         estimated = False
     else:
         tokens_in = (
-            int(raw_in)
+            _num(raw_in)
             if raw_in is not None
             else (chars_in // config.CHARS_PER_TOKEN if estimable else 0)
         )
-        tokens_out = int(raw_out) if raw_out is not None else chars_out // config.CHARS_PER_TOKEN
+        tokens_out = _num(raw_out) if raw_out is not None else chars_out // config.CHARS_PER_TOKEN
         estimated = raw_in is None or raw_out is None
 
     from_path = row.get("source") == "path"
@@ -1963,7 +2130,7 @@ def _accounting(row: dict) -> dict:
 
     chars_saved_text = bytes_saved_image = chars_saved_output = chars_returned = 0
     saved = returned = 0
-    if not failed:
+    if not failed and not joined:
         # Desglose en caracteres (la imagen, en bytes: es lo que guarda el log).
         if from_path and estimable:
             chars_saved_text = chars_in
@@ -1978,7 +2145,7 @@ def _accounting(row: dict) -> dict:
         claims = (
             from_path
             and not to_file
-            and ((estimable and chars_in > 0) or (not estimable and int(raw_in or 0) > 0))
+            and ((estimable and chars_in > 0) or (not estimable and _num(raw_in) > 0))
         )
         if claims:
             chars_returned = chars_out
@@ -2033,6 +2200,10 @@ class ChatResult:
     finish_reason: str | None = None  # choices[0].finish_reason
     tokens_in: int | None = None  # usage.prompt_tokens si el backend lo da
     tokens_out: int | None = None  # usage.completion_tokens
+    #: `usage.cost` de la respuesta (créditos de una API de pago como OpenRouter), o `None`.
+    cost: float | None = None
+    #: `Retry-After` de un 429, en segundos (ya convertido, sin tope aplicado), o `None`.
+    retry_after_s: float | None = None
     #: La clase del fallo (`failures.FailureClass`) cuando `ok=False`, y `None` cuando salió bien. Es
     #: aditivo: quien solo mire `error` sigue viendo exactamente lo de antes.
     error_class: str | None = None
@@ -2052,6 +2223,9 @@ class ChatResult:
     #: Issue #572: on a `read_timeout`, ms from the send to the moment its watch saw the
     #: requested model `ready` after seeing it load; `None` when no load was seen.
     read_timeout_load_ms: int | None = None
+    #: The start of the body of an HTTP error answer (never of an ok one), so the caller can tell WHY
+    #: a 400 happened. `None` otherwise. It is not logged.
+    error_body: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2073,6 +2247,11 @@ class Attempt:
     #: REQ-018: the reasoning characters of every POST of this call (the REQ-015 probe and the
     #: schema retry included), or `None` when none had a parsed response.
     reasoning_chars: int | None = field(default=None, compare=False)
+    #: REQ-006: the short, sanitized cause of the failure (error body excerpt, timeout or connection
+    #: cause), or `None`. It travels to the fallback notice and the event (`fallback_detail`).
+    detail: str | None = field(default=None, compare=False)
+    #: `usage.cost` of this call (paid API), or `None`. It goes to the event as `backend_cost`.
+    cost: float | None = field(default=None, compare=False)
 
 
 #: Las clases que permiten saltar (tabla de F3). Capacidad solo al residente (REQ-018).
@@ -2112,12 +2291,16 @@ def _fallback_info(
         # Valor de máquina, como los demás motivos (decisión 6 de B2): lo viejo, «en
         # enfriamiento», se sigue mostrando tal cual si viene del log (REQ-033).
         reason, error_class = COOLDOWN_REASON, "cooldown"
-    return {
+    info = {
         "answered_by": attempts[-1].model,
         "instead_of": model,
         "reason": reason,
         "class": error_class,
     }
+    # REQ-006: only with a cause; without one the dict keeps the keys it always had.
+    if first.model in (model, affinity) and first.detail:
+        info["detail"] = first.detail
+    return info
 
 
 #: El motivo de un salto por enfriamiento (`fallback_reason` del log desde la 0.36.0).
@@ -2129,12 +2312,68 @@ def _class_value(error_class: str | None) -> str | None:
     return failures.FailureClass(error_class).value if error_class else None
 
 
+#: REQ-006: the most characters of the failure cause that reach the notice and the event.
+_FALLBACK_DETAIL_MAX = 160
+_DETAIL_URL_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@]+@")
+_DETAIL_SECRET = re.compile(
+    r"(?i)\b(?:bearer\s+\S+"
+    # T86, H4: also `"api_key": "…"` (JSON, quotes around the key and the value).
+    r"|(?:api[_-]?key|token|secret|password|authorization)[\"']?\s*[:=]\s*[\"']?"
+    r"(?:bearer\s+)?[^\s\"',;&]+"
+    r"|sk-[A-Za-z0-9_-]{8,}|(?:ghp|gho|ghs|hf)_[A-Za-z0-9]{20,}|github_pat_\w{20,}"
+    r"|xox[abp]-[\w-]{10,}|AKIA[A-Z0-9]{16})"
+    # T86, H5: a long run WITHOUT hyphens looks like a secret; a long model id
+    # (`Qwen3-Coder-30B-A3B-Instruct-UD-Q4_K_XL`) is made of short hyphenated parts.
+    r"|\b[A-Za-z0-9]{32,}\b"
+)
+#: T86, H4: a credential in the query of a URL (`?key=…`, `&token=…`).
+_DETAIL_URL_QUERY = re.compile(
+    r"(?i)([?&](?:api[_-]?key|key|token|access_token|auth|secret|password)=)[^\s&#\"']*"
+)
+
+
+def _sanitize_detail(raw: str) -> str | None:
+    """A short single-line excerpt of a backend error body, without credentials (REQ-006)."""
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        err = data.get("error", data)
+        message = err.get("message") if isinstance(err, dict) else err
+        if isinstance(message, str) and message.strip():
+            text = message
+    text = _DETAIL_URL_CREDENTIALS.sub(r"\1", text)
+    text = _DETAIL_URL_QUERY.sub(r"\1…", text)
+    # T86, H5: a `]` in the cause would close the `[local-delegate warning: ...]` line early.
+    text = text.replace("[", "(").replace("]", ")")
+    text = _DETAIL_SECRET.sub("(…)", text)
+    text = " ".join(text.split())
+    if len(text) > _FALLBACK_DETAIL_MAX:
+        text = text[: _FALLBACK_DETAIL_MAX - 1].rstrip() + "…"
+    return text or None
+
+
+def _failure_detail(result: ChatResult) -> str | None:
+    """The cause of a failed call that the program knows: HTTP body, timeout cause or connection."""
+    if result.ok:
+        return None
+    if result.error_body:
+        return _sanitize_detail(result.error_body)
+    return result.read_timeout_cause or result.connection_failure or None
+
+
 def _fallback_notice(info: dict, origin: str | None = None) -> str:
     """La línea de aviso, siempre DETRÁS del contenido y separada de él."""
     extra = f", {origin}" if origin else ""
     reason = info["reason"]
     if reason == COOLDOWN_REASON:
         reason = i18n.t("mcp.fallback.reason.cooldown")
+    elif info.get("detail"):
+        reason = i18n.t("mcp.fallback.reason.with_detail", reason=reason, detail=info["detail"])
     notice = i18n.t(
         "mcp.warning.answered_instead",
         answered=info["answered_by"],
@@ -2204,10 +2443,12 @@ def _llamaswap_state(model: str) -> str | None:
 
 def _running_photo() -> dict[str, str | None] | None:
     """`/running` of llama-swap as `{model: state}` (`None` state when it is not text), or `None`
-    when it does not answer in `_PROBE_QUERY_CAP_S` or is not llama-swap."""
+    when it does not answer in `_PROBE_QUERY_CAP_S` or is not llama-swap (then no request is made)."""
+    if not config.backend_is_llamaswap():
+        return None
     base = config.BASE_URL.removesuffix("/v1")
     try:
-        with httpx2.Client(timeout=_PROBE_QUERY_CAP_S) as c:
+        with httpx2.Client(timeout=_PROBE_QUERY_CAP_S, trust_env=False) as c:
             r = c.get(f"{base}/running", headers=config.backend_headers())
             if not r.is_success:
                 return None
@@ -2409,6 +2650,26 @@ def _read_timeout_explained(model: str, text: str, cause: str | None) -> tuple[s
     return text, load_ms
 
 
+def _with_gpu_contention(text: str) -> str:
+    """Issue #750: the text plus the other compute processes on the backend's GPU, when any.
+
+    Best-effort and capped (`gpu_contention.probe`): it never raises and adds nothing for a
+    remote backend, without `nvidia-smi` or when every compute process is the backend's own.
+    """
+    with suppress(Exception):
+        found = gpu_contention.probe()
+        if found is not None and found.foreign:
+            items = "; ".join(
+                f"{f.name} (PID {f.pid}" + (f", {f.mib} MiB" if f.mib is not None else "") + ")"
+                for f in found.foreign
+            )
+            key = "gpu_full" if found.full else "gpu_foreign"
+            return f"{text} " + i18n.t(
+                f"mcp.error.read_timeout_{key}", pct=found.used_pct, items=items
+            )
+    return text
+
+
 def _with_load_text(text: str, key: str, cause: str | None, values: dict[str, Any]) -> str:
     """The `busy` text replaced by the load one, or the load note after any other text."""
     said = i18n.t(f"mcp.error.read_timeout_{key}", **values)
@@ -2455,6 +2716,8 @@ def _log_stopped(token: cancellation.Token, **fields: Any) -> None:
         # #586: from the token, not from the operation: the middleware writes this row on the
         # event loop, outside the tool's thread and its context.
         role_reason=getattr(token, "role_reason", None),
+        # REQ-098: a call that left a shared piece of work others still wait for did none of it.
+        coalesced=bool(getattr(token, "coalesced", False)),
         **fields,
     )
 
@@ -2542,8 +2805,62 @@ mcp.middleware.append(
 )
 
 
+def _retry_after_seconds(value: str | None) -> float | None:
+    """`Retry-After` as seconds: delta-seconds or an HTTP date. `None` when absent or unreadable."""
+    if not value or not value.strip():
+        return None
+    text = value.strip()
+    try:
+        seconds = float(text)
+    except ValueError:
+        try:
+            when = email.utils.parsedate_to_datetime(text)
+        except (TypeError, ValueError, IndexError):
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        seconds = (when - datetime.now(UTC)).total_seconds()
+    if math.isnan(seconds) or math.isinf(seconds):
+        return None
+    return max(0.0, seconds)
+
+
+def _wait_cancellable(seconds: float) -> bool:
+    """Sleep `seconds` in short slices; False when the call was cancelled meanwhile."""
+    deadline = time.monotonic() + seconds
+    while True:
+        token = cancellation.current()
+        if token is not None and token.cancelled:
+            return False
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return True
+        time.sleep(min(0.25, left))
+
+
 def _post_chat(model: str, payload: dict) -> ChatResult:
-    """POST al endpoint /chat/completions con reintento opcional si el backend está caído."""
+    """POST to /chat/completions; a 429 is retried with a cap (`Retry-After` when it comes).
+
+    The provider preferences (zero retention) go into the body of an OpenRouter call unless the
+    caller already set `provider`. A wait longer than `RATE_LIMIT_MAX_WAIT_S` is not taken: the
+    429 comes back as the error, with how long the backend asked for. A 402 is never retried.
+    """
+    prefs = config.provider_preferences()
+    if prefs is not None and "provider" not in payload:
+        payload = {**payload, "provider": prefs}
+    result = _post_chat_once(model, payload)
+    for n in range(config.RATE_LIMIT_RETRIES):
+        if result.error != "http_429":
+            break
+        wait = result.retry_after_s if result.retry_after_s is not None else 1.0 * (n + 1)
+        if wait > config.RATE_LIMIT_MAX_WAIT_S or not _wait_cancellable(wait):
+            break
+        result = _post_chat_once(model, payload)
+    return result
+
+
+def _post_chat_once(model: str, payload: dict) -> ChatResult:
+    """One POST al endpoint /chat/completions con reintento opcional si el backend está caído."""
     headers = config.backend_headers()
     client = _SEND_CLIENT.get() or _get_client()
     for attempt in (1, 2):
@@ -2575,6 +2892,7 @@ def _post_chat(model: str, payload: dict) -> ChatResult:
                 finish_reason=choice.get("finish_reason"),
                 tokens_in=usage.get("prompt_tokens"),
                 tokens_out=usage.get("completion_tokens"),
+                cost=_usage_cost(usage),
                 timings=_timings_of(data),
                 reasoning_chars=reasoning_chars,
             )
@@ -2631,17 +2949,43 @@ def _post_chat(model: str, payload: dict) -> ChatResult:
                     connection_failure=cause.value,
                 )
             if isinstance(e, httpx2.HTTPStatusError):
-                return ChatResult(
-                    text=ERROR_PREFIX
-                    + i18n.t(
+                status = e.response.status_code
+                retry_after = (
+                    _retry_after_seconds(e.response.headers.get("retry-after"))
+                    if status == 429
+                    else None
+                )
+                if status == 402:
+                    text = i18n.t(
+                        "mcp.error.payment_required",
+                        host=config.backend_host(),
+                        body=e.response.text[:300],
+                    )
+                elif status == 429:
+                    text = i18n.t(
+                        "mcp.error.rate_limited",
+                        model=model,
+                        wait=(
+                            i18n.t("mcp.error.rate_limited_wait", seconds=math.ceil(retry_after))
+                            if retry_after is not None
+                            else ""
+                        ),
+                        body=e.response.text[:300],
+                    )
+                else:
+                    text = i18n.t(
                         "mcp.error.http_status",
                         model=model,
-                        status=e.response.status_code,
+                        status=status,
                         body=e.response.text[:300],
-                    ),
+                    )
+                return ChatResult(
+                    text=ERROR_PREFIX + text,
                     ok=False,
-                    error=f"http_{e.response.status_code}",
+                    error=f"http_{status}",
                     error_class=error_class,
+                    error_body=e.response.text[:2000],
+                    retry_after_s=retry_after,
                 )
             if isinstance(e, httpx2.ReadTimeout):
                 # El backend SÍ aceptó la conexión. Arrancar otro backend no arregla nada aquí.
@@ -2650,6 +2994,7 @@ def _post_chat(model: str, payload: dict) -> ChatResult:
                 text, cause = _read_timeout_text(model, probe)
                 # Issue #572: and where the deadline went (load, earlier wait), when known.
                 text, load_ms = _read_timeout_explained(model, text, cause)
+                text = _with_gpu_contention(text)
                 return ChatResult(
                     text=ERROR_PREFIX + text,
                     ok=False,
@@ -2659,7 +3004,7 @@ def _post_chat(model: str, payload: dict) -> ChatResult:
                     read_timeout_load_ms=load_ms,
                 )
             return ChatResult(
-                text=ERROR_PREFIX + i18n.t("mcp.error.endpoint", url=config.BASE_URL, error=e),
+                text=ERROR_PREFIX + i18n.t("mcp.error.endpoint", url=config.display_url(), error=e),
                 ok=False,
                 error="http_error",
                 error_class=error_class,
@@ -2703,6 +3048,16 @@ def _think_chars(content: str) -> int:
     whitespace it strips is not reasoning, so it does not count)."""
     kept = _THINK_UNCLOSED_RE.sub("", _THINK_RE.sub("", content))
     return len(content) - len(kept)
+
+
+def _usage_cost(usage: Any) -> float | None:
+    """`usage.cost` (OpenRouter's credits for the call) as a float, or `None` when absent or odd."""
+    cost = usage.get("cost") if isinstance(usage, dict) else None
+    if isinstance(cost, bool) or not isinstance(cost, (int, float)):
+        return None
+    if math.isnan(cost) or math.isinf(cost) or cost < 0:
+        return None
+    return float(cost)
 
 
 def _reasoning_chars_of(data: Any) -> int | None:
@@ -2769,6 +3124,7 @@ def _new_turn() -> turn.Turn:
         turn_max_s=config.TURN_MAX_S,
         on_tick=_refresh_topology,
         yield_s=config.TURN_YIELD_S,
+        overtake=turn.Overtake.from_config(),
     )
 
 
@@ -3319,6 +3675,7 @@ class _OperationTurn:
             self.role,
             chain_order=tuple(chain),
             direct=frozenset({model}),
+            tool=self.tool,
         )
         self._grant(request, snapshot, chain, requested=model)
 
@@ -3335,7 +3692,7 @@ class _OperationTurn:
         if not isinstance(snapshot, topology.Snapshot) or not known:
             return False
         request = turn.PendingRequest(
-            self.op_id, frozenset(known), self.role, chain_order=tuple(chain)
+            self.op_id, frozenset(known), self.role, chain_order=tuple(chain), tool=self.tool
         )
         self._loaded_hop = True
         self._grant(request, snapshot, chain, requested=None)
@@ -3827,7 +4184,12 @@ def _call_model(
             role_params.mark_rejected()
             request_body, result = tool_body, retry
     json_schema_status = "used" if "response_format" in request_body else None
-    if json_schema_status and not result.ok and result.error == "http_400":
+    if (
+        json_schema_status
+        and not result.ok
+        and result.error == "http_400"
+        and _400_asks_for_free_mode(result.error_body)
+    ):
         if json_schema_fallback:
             # El backend no soporta response_format con schema: reintenta en modo libre.
             request_body.pop("response_format", None)
@@ -3839,7 +4201,28 @@ def _call_model(
     counted = [r.reasoning_chars for r in responses if r.reasoning_chars is not None]
     if counted and sum(counted) != result.reasoning_chars:
         result = replace(result, reasoning_chars=sum(counted))
+    costs = [r.cost for r in responses if r.cost is not None]
+    if costs and sum(costs) != result.cost:
+        result = replace(result, cost=sum(costs))
     return result, json_schema_status, int((time.monotonic() - t0) * 1000)
+
+
+#: What a 400 body says when the backend rejects the structured-output part of the request.
+_SCHEMA_REJECTION_HINTS = ("response_format", "schema", "grammar")
+
+
+def _400_asks_for_free_mode(body: str | None) -> bool:
+    """True when the body of a 400 blames the schema (`response_format`, grammar...).
+
+    Any other 400 (a bad `model`, a malformed body, a context that does not fit) would fail the same
+    without the schema: retrying it only wastes a call and, worse, shows up as `fallback`.
+    """
+    if body is None or not body.strip():
+        # No body to read (a result built without one, or a 400 that came with an empty one):
+        # today's behavior, the retry. T86, I-2: the empty `str` is the case that really arrives.
+        return True
+    lowered = body.lower()
+    return any(hint in lowered for hint in _SCHEMA_REJECTION_HINTS)
 
 
 def _attempt(
@@ -3861,6 +4244,8 @@ def _attempt(
         ms,
         result.timings,
         result.reasoning_chars,
+        _failure_detail(result),
+        result.cost,
     )
     attempts.append(attempt)
     token = cancellation.current()
@@ -3884,6 +4269,24 @@ def _note_backend_reach(result: ChatResult) -> None:
         breaker.record_failure(cooldown.backend_key(), failures.FailureClass.ENDPOINT)
     else:
         breaker.record_success(cooldown.backend_key())
+
+
+def _delegation_off_text() -> str | None:
+    """REQ-027: with delegation switched off, the answer a tool gives AT ONCE, without calling the
+    backend or logging a delegation; `None` if it may delegate. Off is the general switch
+    (`local-delegate off`, every client) or, for a call from Claude Code, our plugin disabled in
+    `/plugin` (`enabledPlugins`). Reading it can never break a tool: a failure lets it delegate.
+    """
+    try:
+        reason = switch.off_reason(clients.current_client())
+    except Exception:
+        return None
+    if reason is None:
+        return None
+    key = (
+        "mcp.error.plugin_disabled" if reason == switch.REASON_PLUGIN else "mcp.error.switched_off"
+    )
+    return ERROR_PREFIX + i18n.t(key)
 
 
 def _backend_down_text() -> str | None:
@@ -4127,14 +4530,18 @@ def _with_fallback(
         if result is None:
             continue  # `loaded` sin miembro al conceder: sin gastar salto (REQ-019)
         hop_target = attempts[-1].model
+        attempted.add(hop_target)
+        if failures.is_unknown_model(result.error, result.error_body):
+            # T37: the backend does not serve that step (a 26B missing from the catalog): it is
+            # skipped as `loaded` without members is, no hop spent, and the chain goes on.
+            continue
         hops += 1
         has_failed = hop_target
-        attempted.add(hop_target)
         last = result
         if last.ok:
             return last, schema, attempts
 
-    base = original if original is not None else _cooldown_error(model, cooling)
+    base = original if original is not None else _cooldown_error(model, cast(Any, cooling))
     tried = [i for i in attempts if i.model != model]
     if not tried:
         return base, schema, attempts
@@ -4246,7 +4653,7 @@ class _RoleParams:
         thinking = self.values.get("enable_thinking")
         self.thinking: bool | None = thinking if isinstance(thinking, bool) else None
         budget = self.values.get("reasoning_budget_tokens")
-        self.budget: int | None = budget if self.thinking is True else None
+        self.budget: int | None = cast("int | None", budget) if self.thinking is True else None
         #: REQ-015: the call without parameters was already tried in this operation (once, however
         #: it went) and, if it worked, the parameters are off for the rest of the operation.
         self.probed = False
@@ -4363,25 +4770,35 @@ def _role_params_for(role: str | None, explicit: bool) -> _RoleParams | None:
     return _RoleParams(role, resolved)
 
 
-def _backend_params_log_fields(role_params: _RoleParams | None) -> dict:
+def _backend_params_log_fields(
+    role_params: _RoleParams | None, answered_by: str | None = None
+) -> dict:
     """The REQ-018 fields of the event, as `_log_event` keywords; `{}` without parameters.
 
     `backend_params` lists what the operation was resolved with, also after a rejection (the
     values that were tried). Only accepted values reach `_RoleParams`, so a dropped entry (and its
     value) can never be here (REQ-006).
+
+    `answered_by` is the model that answered when a hop happened (F-3): a role without values that
+    hopped to a model with its own (`MODEL_DEFAULTS`) logs those, from source `model`.
     """
-    if role_params is None or not role_params.values:
-        return {}  # no role values: the event is today's, a hop's own model values included
+    if role_params is None:
+        return {}
+    values, source = role_params.values, role_params.source
+    if not values:
+        values = backend_params.values_for_model({}, {}, answered_by) if answered_by else {}
+        if not values:
+            return {}  # no values at all: the event is today's
+        source = dict.fromkeys(values, backend_params.SOURCE_MODEL)
     with role_params.lock:
         rejected = role_params.rejected
         skipped = role_params.reasoning_skipped
-    params: dict = {"role": role_params.role, "values": dict(role_params.values)}
+    params: dict = {"role": role_params.role, "values": dict(values)}
     # The file is the implicit source; the variable and the model are named (code-role-inkling).
     from_env = {
         key: origin
-        for key, origin in role_params.source.items()
-        if origin in (backend_params.SOURCE_ENV, backend_params.SOURCE_MODEL)
-        and key in role_params.values
+        for key, origin in source.items()
+        if origin in (backend_params.SOURCE_ENV, backend_params.SOURCE_MODEL) and key in values
     }
     if from_env:
         params["source"] = from_env
@@ -4512,11 +4929,16 @@ class _CurrentModel:
             fields["model_requested"] = self.requested
             fields["fallback_reason"] = self.hop["reason"]
             fields["fallback_class"] = self.hop["class"]
+            fields["fallback_detail"] = self.hop.get("detail")
         elif self.affinity is not None:
             fields["model_requested"] = self.requested
         if self.op is not None:
             fields.update(self.op.log_fields())
-        fields.update(_backend_params_log_fields(self.role_params))
+        fields.update(
+            _backend_params_log_fields(
+                self.role_params, self.hop["answered_by"] if self.hop is not None else None
+            )
+        )
         return fields
 
     def notice(self, multiple: bool) -> str:
@@ -4603,7 +5025,7 @@ def _chat(
     OpenAI-compatible (p. ej. `[{"type":"text",...},{"type":"image_url",...}]` para
     local_describe_image).
     """
-    down = _backend_down_text()
+    down = _delegation_off_text() or _backend_down_text()
     if down is not None:
         return down
     entry_id = _inflight_start(tool=tool, model=model, source=source, chars_in=chars_in)
@@ -4680,7 +5102,10 @@ def _chat(
     # cuenta como ahorro una salida que nunca llegó a disco. El error se relanza tras registrar.
     receipt: str | None = None
     write_error: Exception | None = None
-    if write_to is not None and result.ok:
+    # A model that answers with nothing (or only fences or reasoning) must not leave an empty file
+    # behind that looks like a success: nothing is written and the row is a failure.
+    empty_write = write_to is not None and result.ok and not text.strip()
+    if write_to is not None and result.ok and not empty_write:
         try:
             receipt = _write_target(
                 write_to,
@@ -4698,8 +5123,14 @@ def _chat(
         chars_out=len(text),
         chars_out_raw=len(result.text) if result.ok else None,
         latency_ms=latency_ms,
-        ok=result.ok,
-        error=result.error,
+        ok=result.ok and write_error is None and not empty_write,
+        error=(
+            "write_failed"
+            if write_error is not None
+            else "empty_output"
+            if empty_write
+            else result.error
+        ),
         finish_reason=result.finish_reason,
         tokens_in=result.tokens_in,
         tokens_out=result.tokens_out,
@@ -4714,6 +5145,7 @@ def _chat(
         model_requested=model if fallback_info or op.affinity else None,
         fallback_reason=fallback_info["reason"] if fallback_info else None,
         fallback_class=fallback_info["class"] if fallback_info else None,
+        fallback_detail=fallback_info.get("detail") if fallback_info else None,
         error_class=None if result.ok else _class_value(result.error_class),
         num_sections=num_sections,
         focus=focus,
@@ -4722,10 +5154,14 @@ def _chat(
         read_timeout_load_ms=None if result.ok else result.read_timeout_load_ms,
         attempts=attempts,
         **op.log_fields(),
-        **_backend_params_log_fields(role_params),
+        **_backend_params_log_fields(
+            role_params, fallback_info["answered_by"] if fallback_info else None
+        ),
     )
     if write_error is not None:
         raise write_error
+    if empty_write:
+        return ERROR_PREFIX + i18n.t("mcp.error.empty_output", target=str(write_to))
     if receipt is not None:
         return receipt + (truncation_notice if truncated_out else "") + fallback_notice
     # `feedback=False` lo usa quien va a PARSEAR el resultado: anexar la línea de ahorro al texto
@@ -5620,7 +6056,7 @@ def _chat_chunked(
     el trozo en proceso. Si un trozo aun así sale truncado, se vuelve a partir y se reintenta:
     el resultado final llega completo en vez de con el aviso `[salida truncada]`.
     """
-    down = _backend_down_text()
+    down = _delegation_off_text() or _backend_down_text()
     if down is not None:
         return down
     chunk_chars = chunk_chars or config.CHUNK_CHARS
@@ -6093,7 +6529,7 @@ def _chat_map_reduce(
     once, in the same operation (`kind: "sections_retry"` in `steps`); `merge(answer)` gives the
     new text. A failed retry is not an error: the joined partials stay as they were.
     """
-    down = _backend_down_text()
+    down = _delegation_off_text() or _backend_down_text()
     if down is not None:
         return down
     budget = _map_budget(max_chars)
@@ -6281,7 +6717,7 @@ def _chat_map_reduce(
                         _discard_last()
                         return _map_parts(parts, depth, max_tokens)
                     time_short = True
-                truncated_pieces.append((current.chunk, piece))
+                truncated_pieces.append((cast(int, current.chunk), piece))
             split.done()
             # A tool that reads each piece's answer against the piece itself (extract, REQ-013).
             return [map_partial_for(piece, out) if map_partial_for is not None else out]
@@ -6428,7 +6864,7 @@ def _chat_map_reduce(
             if reduce == "concat":
                 # Los parciales ya están en el formato final (una sección tras otra): unirlos en
                 # orden ES el resultado. Un reduce por el modelo los volvería a aplanar en prosa.
-                text = "\n\n".join(s.strip() for s in summaries)
+                text = "\n\n".join(s.strip() for s in summaries if s.strip())
                 request = concat_retry(text, truncated_calls > 0) if concat_retry else None
                 if request is not None and _time_fits(1):
                     retry_system, retry_user, retry_tokens, merge = request
@@ -6499,7 +6935,7 @@ def _chat_map_reduce(
         _inflight_end(entry_id)
 
     ok = failed is None
-    if not ok:
+    if failed is not None:  # `not ok`
         text, error, finish_reason = failed.text, failed.error, failed.finish_reason
         text += current.timeout_note(failed, len(pieces))  # issue #572: which piece ran out
         if _is_context_overflow(failed):
@@ -7506,11 +7942,26 @@ def _lint_no_findings(verdict: str, path: str | None, chars_in: int) -> str:
     return text
 
 
+def _lint_clean_by_program(log: str, read: facts.Facts, path: str | None, chars_in: int) -> str:
+    """T42, REQ-002, #738: the answer to a run whose totals the program read and are all clean.
+
+    The lines of the program (`_lint_facts_first`: totals and tests per module) and a note that
+    says so. No model is called, so no delegation is logged (as `_lint_no_findings`).
+    """
+    text = _lint_facts_first(log, "", "", read).rstrip()
+    text += "\n\n" + i18n.t("mcp.lint.clean_by_program")
+    if path and config.FEEDBACK_ENABLED:
+        event = cost.in_flight_row(tool="local_lint_summary", source="path", path=path)
+        text += _savings_feedback(chars_in, "chars", event=event)
+    return text
+
+
 def _lint_single_user(
     content: str,
     log: str,
     role: str,
     failures: list[lint_patterns.PytestFailure] | None = None,
+    read: facts.Facts | None = None,
 ) -> str:
     """The user prompt of the single `local_lint_summary` call.
 
@@ -7531,16 +7982,23 @@ def _lint_single_user(
 
     Issue #641: on a pytest log with `failures`, those go first as facts and the line of files
     goes away (`_lint_failure_facts`). Any other log gets the prompt of before.
+
+    #738 (REQ-001): when the program reads figures from the log (`facts.read`: runner totals,
+    counts per file and code, tests per module), the prompt asks for none
+    (`_LINT_NO_FIGURES_CLAUSE`): the program puts them in front of the answer. The inventory keeps
+    the counts of each code, read by the program.
     """
+    found = facts.read(log) if read is None else read
     base = f"Resume la siguiente salida de linter/tests:\n\n{content}"
     budget = int(_map_budget(config.max_chars_for_role(role)) * 0.25)
     inventory = _lint_inventory(log, budget, with_counts=True, with_files=not failures)
     if failures:
-        facts = _lint_failure_facts(failures)
-        inventory = f"{facts}\n{inventory}" if inventory else facts
+        failure_facts = _lint_failure_facts(failures)
+        inventory = f"{failure_facts}\n{inventory}" if inventory else failure_facts
     if not inventory:
-        return base
-    return f"{inventory}\n\nLa lista de arriba sale del log de abajo.{_LINT_COUNTS_CLAUSE} {base}"
+        return f"{_LINT_NO_FIGURES_CLAUSE.strip()} {base}" if found else base
+    clause = _LINT_NO_FIGURES_CLAUSE if found else _LINT_COUNTS_CLAUSE
+    return f"{inventory}\n\nLa lista de arriba sale del log de abajo.{clause} {base}"
 
 
 #: Wave lint-large-logs: how many files get an entry in the chunked lint (map and final step).
@@ -7563,6 +8021,18 @@ def _lint_map_user(piece: str) -> str:
     iteration 1 the map wrote one sentence per rule and an entry for every file of the chunk, and
     38 of the 66 map steps ended in `length` (`evidence/lint-large-logs/plan.md`).
     """
+    per_file = lint_patterns.per_file_code_counts(piece)
+    if per_file:
+        # #738 (REQ-001): the files and codes of the chunk are the program's (`_lint_map_partial`
+        # puts them in the partial); the model only describes each code.
+        codes = list(_lint_chunk_codes(per_file))[:LINT_MAP_CODES]
+        head = (
+            "Esto es un trozo de un log mayor. Responde en formato escueto: una línea por código, "
+            "«código: qué problema es, en pocas palabras», sin ficheros y sin cifras (los "
+            "ficheros, los códigos de cada uno y las cifras los pone el programa). Códigos del "
+            f"trozo: {', '.join(codes)}."
+        )
+        return f"{head}\n\nResume la siguiente salida de linter/tests:\n\n{piece}"
     files = lint_patterns.reported_files(piece)
     head = (
         "Esto es un trozo de un log mayor. Responde en formato escueto: una línea por fichero, "
@@ -7577,8 +8047,40 @@ def _lint_map_user(piece: str) -> str:
     return f"{head}\n\nResume la siguiente salida de linter/tests:\n\n{piece}"
 
 
+#: #738: how many codes of a chunk the map asks to describe (the most frequent first).
+LINT_MAP_CODES = 15
+
+
+def _lint_chunk_codes(per_file: Mapping[str, Mapping[str, int]]) -> dict[str, int]:
+    """The codes of `per_file` with their count, the most frequent first (stable)."""
+    totals: dict[str, int] = {}
+    for counts in per_file.values():
+        for code, n in counts.items():
+            totals[code] = totals.get(code, 0) + n
+    return dict(sorted(totals.items(), key=lambda item: -item[1]))
+
+
+def _lint_map_partial(piece: str, out: str) -> str:
+    """#738 (REQ-001): the partial of a map step, with the files and codes of the chunk merged by
+    the program in front of the descriptions of the model. A chunk whose format does not say the
+    file of each code keeps the model's partial as it is."""
+    per_file = lint_patterns.per_file_code_counts(piece) if isinstance(piece, str) else None
+    if not per_file:
+        return out
+    entries = [
+        f"- {file}: {', '.join(counts)}" for file, counts in list(per_file.items())[:LINT_TOP_FILES]
+    ]
+    if len(per_file) > LINT_TOP_FILES:
+        entries.append(f"- (y {len(per_file) - LINT_TOP_FILES} ficheros más)")
+    head = "Ficheros y códigos del trozo (leídos por el programa):"
+    return f"{head}\n" + "\n".join(entries) + f"\nQué es cada código:\n{out.strip()}"
+
+
 def _lint_final_inventory(
-    log: str, max_chars: int, failures: list[lint_patterns.PytestFailure] | None = None
+    log: str,
+    max_chars: int,
+    failures: list[lint_patterns.PytestFailure] | None = None,
+    no_figures: bool = False,
 ) -> tuple[str, int]:
     """The inventory of the final step of the chunked lint, and how many files are left out.
 
@@ -7594,13 +8096,13 @@ def _lint_final_inventory(
         "por el programa; los más frecuentes primero):"
     )
     if failures:
-        facts = _lint_failure_facts(failures)
+        failure_facts = _lint_failure_facts(failures)
         codes = _lint_inventory_line(
             code_header,
             [f"{code}: {count}" for code, count in lint_patterns.code_counts(log)],
-            max_chars - len(facts) - 1,
+            max_chars - len(failure_facts) - 1,
         )
-        return "\n".join(line for line in (facts, codes) if line), 0
+        return "\n".join(line for line in (failure_facts, codes) if line), 0
     files = lint_patterns.reported_files(log)
     top = files[:LINT_TOP_FILES]
     per_file = lint_patterns.per_file_code_counts(log)
@@ -7625,7 +8127,10 @@ def _lint_final_inventory(
                 else "."
             )
         )
-        if per_file is not None:
+        if no_figures:
+            # #738 (REQ-001): the program puts the counts in front of the answer.
+            rule += _LINT_NO_FIGURES_CLAUSE
+        elif per_file is not None:
             rule += (
                 " El total de cada fichero es el de la lista. Las cifras por código son del log "
                 "entero: van en un apartado final de totales, nunca dentro de la entrada de un "
@@ -7664,6 +8169,14 @@ _LINT_COUNTS_CLAUSE = (
     " Las cifras de los códigos están contadas por el programa en todo el log: nombra cada regla "
     "por su código, tal cual aparece en la lista, y cuando des su cantidad en total copia esa "
     "cifra en vez de contar tú."
+)
+
+#: #738 (REQ-001): what every call of `local_lint_summary` is told when the program read the
+#: figures of the log (`facts.read`). The model wrote per-module counts of a `unittest -v` log
+#: that the log does not carry, and a cut by `max_tokens` ate the total it wrote last.
+_LINT_NO_FIGURES_CLAUSE = (
+    " No des cifras ni recuentos: el programa los pone delante de tu resumen. Nombra cada regla "
+    "por su código."
 )
 
 
@@ -7716,7 +8229,7 @@ def _validate_image_path(path: str) -> str:
         )
     if not p.is_file():
         raise InputError(i18n.t("mcp.input.missing_file", path=path))
-    size = p.stat().st_size
+    size = _file_size(p, path)
     max_bytes = config.MAX_IMAGE_MB * 1024 * 1024
     if size > max_bytes:
         raise InputError(
@@ -7769,7 +8282,8 @@ def _focus_clause(focus: str | None) -> str:
         return ""
     return (
         f" Prioriza este aspecto: «{focus}». Conserva literales los datos concretos que tengan que "
-        "ver con él (cifras, nombres, decisiones)."
+        "ver con él (cifras, nombres, decisiones). Si el texto no trata algo del aspecto, dilo "
+        "(«el texto no menciona X»): nunca lo des por hecho ni lo inventes."
     )
 
 
@@ -7805,17 +8319,24 @@ _TOP_HEADING = re.compile(r" {0,3}#[ \t]")
 
 
 def _without_bare_headings(summary: str) -> str:
-    """`summary` without the heading lines that are no mention of their section (#593).
+    """`summary` without the heading lines that are no mention of their section (#593, REQ-064).
 
-    A heading of level 2 or more counts when its own body (to the next heading of any level) has
-    `_HEADING_BODY_MIN_WORDS` words outside parentheses; a level-1 heading never does.
+    A heading of level 2 or more counts when its own body has `_HEADING_BODY_MIN_WORDS` words
+    outside parentheses; a level-1 heading never does. Its body runs to the next heading of its
+    own level or a higher one, so the text under its sub-headings counts too (a `## term` whose
+    text sits only under `### child` is not bare). The heading lines inside the body say nothing
+    by themselves: a heading with only bare children stays bare.
     """
     matches = list(_SUMMARY_HEADING_LINE.finditer(summary))
+    levels = [len(m.group().lstrip().split(maxsplit=1)[0]) for m in matches]
     kept: list[str] = []
     last = 0
     for i, match in enumerate(matches):
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(summary)
-        body = _PARENTHESIZED.sub(" ", summary[match.end() : end])
+        # The next heading of the same level or a higher one closes the body of this heading.
+        stop = next((j for j in range(i + 1, len(matches)) if levels[j] <= levels[i]), None)
+        end = matches[stop].start() if stop is not None else len(summary)
+        region = _SUMMARY_HEADING_LINE.sub(" ", summary[match.end() : end])
+        body = _PARENTHESIZED.sub(" ", region)
         kept.append(summary[last : match.start()])
         if (
             not _TOP_HEADING.match(match.group())
@@ -7869,23 +8390,53 @@ def _with_focus_warning(text: str, missing: list[str]) -> str:
     return f"{text.rstrip()}\n\n{WARNING_MARKER}{notice}]"
 
 
+def _with_notice(text: str, notice: str) -> str:
+    """`text` with `notice` as a closing warning paragraph; `text` as it is without one."""
+    if not notice:
+        return text
+    return f"{text.rstrip()}\n\n{WARNING_MARKER}{notice}]"
+
+
+def _words_over_notice(answer: str, max_words: int) -> str:
+    """REQ-002: the warning when the model wrote more than 1.5 × `max_words`, else "".
+
+    Counted on what the model wrote (`answer`), without its headings and before the program adds
+    anything: the figure lines, warnings and receipts of the program are outside its budget.
+    """
+    written = call_budget.words_over(answer, max_words)
+    if written is None:
+        return ""
+    return i18n.t("mcp.warning.words_over", written=written, max_words=max_words)
+
+
 def _structured_system(max_words: int, extra: str) -> str:
     return _guard(_STRUCTURED_FORMAT, max_words) + _STRUCTURED_NOTE + extra
 
 
-def _section_list(sections_, max_words: int) -> str:
-    """Una línea por sección con sus palabras, y sus subsecciones anidadas debajo."""
-    allocation = sections.allocate_by_size(
-        [s.content_size for s in sections_], max_words, minimum=_MIN_WORDS_PER_SECTION
+def _section_list(sections_, max_words: int, words: list[int] | None = None) -> str:
+    """Una línea por sección con sus palabras, y sus subsecciones anidadas debajo.
+
+    REQ-002: `words` are the words the plan (`budget.plan_call`) gave each section; without them,
+    `max_words` is shared here by size, as always.
+    """
+    allocation = (
+        words
+        if words is not None
+        else sections.allocate_by_size(
+            [s.content_size for s in sections_], max_words, minimum=_MIN_WORDS_PER_SECTION
+        )
     )
     lines = []
-    for section, words in zip(sections_, allocation, strict=True):
+    for section, words_ in zip(sections_, allocation, strict=True):
         note = " (el texto antes de la primera sección)" if section.synthetic else ""
+        if section.merged > 1:
+            # REQ-002: a group of neighbouring sections the budget could not pay one by one.
+            note = f" ({section.merged} secciones seguidas, resumidas juntas)"
         if section.empty:
             # B2d-2: no words for a section with nothing under it, so nothing is invented.
             lines.append(f"- {section.heading} (vacía en el documento: solo el título)")
         else:
-            lines.append(f"- {section.heading}{note} (unas {words} palabras)")
+            lines.append(f"- {section.heading}{note} (unas {words_} palabras)")
         lines.extend(f"  - {sub}" for sub in section.subheadings)
     return "\n".join(lines)
 
@@ -7896,6 +8447,7 @@ def _structured_user(
     content: str,
     continues_from: str | None = None,
     focus_note: str = "",
+    words: list[int] | None = None,
 ) -> str:
     parts = []
     if continues_from:
@@ -7903,7 +8455,7 @@ def _structured_user(
             f"El fragmento empieza a mitad de la sección «{continues_from}»: resume primero ese "
             "principio en 1 o 2 frases, sin línea de título; después, las secciones de la lista."
         )
-    parts.append(f"Secciones, en orden:\n{_section_list(sections_, max_words)}")
+    parts.append(f"Secciones, en orden:\n{_section_list(sections_, max_words, words)}")
     if focus_note:
         parts.append(focus_note.rstrip())
     parts.append(f"Resume el siguiente contenido:\n\n{content}")
@@ -7943,15 +8495,50 @@ def _structured_summary(
     focus_literal: set[str] | None = None,
 ) -> str:
     plan = sections.sections_for_summary(content, structure)
+    max_chars = config.max_chars_for_role(role)
+    # REQ-002: the words per section come from the common plan. When `max_words` cannot give each
+    # section the minimum (#739: 40 words over ~100 sections asked «unas 1 palabras» of each),
+    # neighbouring sections are grouped until every group reaches it (decision 9, option 1), and
+    # the answer says how many. The focus is not taken out of the chunk: `sanitize_focus` caps it
+    # at `FOCUS_MAX` characters, well inside the 20 % `_map_budget` leaves for the prompt.
+    call_plan = call_budget.plan_call(
+        budget=_map_budget(max_chars),
+        chunk_min=config.CHUNK_MIN_CHARS,
+        max_words=max_words,
+        sizes=[s.content_size for s in plan],
+        minimum=_MIN_WORDS_PER_SECTION,
+    )
+    grouped_notice = ""
+    if call_plan.grouped:
+        grouped_notice = i18n.t(
+            "mcp.warning.sections_grouped",
+            max_words=max_words,
+            sections=len(plan),
+            minimum=_MIN_WORDS_PER_SECTION,
+            grouped=call_plan.grouped,
+            groups=sum(1 for g in call_plan.groups if len(g) > 1),
+        )
+        plan = sections.merge_sections(plan, call_plan.groups)
+    allocation = list(call_plan.words)
     headings = [s.heading for s in plan]
     empty_in_document = frozenset(i for i, s in enumerate(plan) if s.empty)
     terms = focus_terms or []
     literal = focus_literal or set()
+    # REQ-003 (#739): the partials where the model says it got no text are taken out, and counted.
+    no_text_dropped = 0
+
+    def _drop_no_text(_piece, out: str) -> str:
+        nonlocal no_text_dropped
+        kept, dropped = sections.strip_no_text_replies(out)
+        no_text_dropped += dropped
+        return kept
 
     def _complete(text: str, truncated: bool, *, name_missing: bool = False) -> str:
         # #558: judged on what the model wrote, before `complete` puts back a missing heading
         # (with the focus term in it) as «(sin resumir)».
         missing = _focus_missing(text, content, terms, literal)
+        # REQ-002: and the words, on what the model wrote, before the program adds anything.
+        over = _words_over_notice(text, max_words)
         text = sections.complete(
             text,
             headings,
@@ -7960,12 +8547,31 @@ def _structured_summary(
             name_missing=name_missing,
         ).text
         text = after(text, truncated) if after is not None else text
+        text = _with_notice(_with_notice(text, grouped_notice), over)
+        if no_text_dropped:
+            text = _with_notice(text, i18n.t("mcp.warning.no_text_replies", count=no_text_dropped))
+        degraded = sections.degraded_sections(text)
+        if degraded:
+            text = _with_notice(
+                text, i18n.t("mcp.warning.degraded_sections", items=_listed(degraded))
+            )
+        overlapping = sections.overlapping_sections(text, content)
+        if overlapping:
+            text = _with_notice(
+                text, i18n.t("mcp.warning.overlapping_sections", items=_listed(overlapping))
+            )
+        without_data = sections.sections_without_data(text, content, plan)
+        if without_data:
+            text = _with_notice(
+                text, i18n.t("mcp.warning.sections_without_data", items=_listed(without_data))
+            )
         return _with_focus_warning(text, missing)
 
-    max_chars = config.max_chars_for_role(role)
     if len(content) <= max_chars:
         system = _structured_system(max_words, extra)
-        user = _structured_user(plan, max_words, content, focus_note=_focus_note(content, terms))
+        user = _structured_user(
+            plan, max_words, content, focus_note=_focus_note(content, terms), words=allocation
+        )
         return _chat(
             model,
             system,
@@ -7989,10 +8595,24 @@ def _structured_summary(
     # Documento largo: se trocea SOLO al principio de las secciones (nunca en un `#` de una valla
     # de código), cada trozo se resume con sus secciones y su parte de `max_words`, y los
     # parciales se concatenan en orden: ya están en el formato final.
-    chunks = sections.allocate_words(
-        sections.chunks_by_sections(content, plan, _map_budget(max_chars), _chunk_text),
-        max_words,
+    # REQ-002: each chunk gets the words of its sections, not a share by size with 40 at least.
+    chunks = sections.words_by_sections(
+        sections.chunks_by_sections(content, plan, call_plan.piece_chars, _chunk_text),
+        plan,
+        allocation,
+        minimum=_MIN_WORDS_PER_SECTION,
     )
+
+    def _chunk_words(chunk) -> list[int]:
+        """The words of the sections that start in `chunk`, in its order (REQ-002)."""
+        by_start = sections.section_words_in(
+            chunk.start,
+            chunk.start + len(chunk.text),
+            plan,
+            allocation,
+            minimum=_MIN_WORDS_PER_SECTION,
+        )
+        return [by_start[s.start] for s in chunk.sections]
 
     def _chunk_system(chunk) -> str:
         if chunk.sections:
@@ -8004,7 +8624,12 @@ def _structured_summary(
         note = _focus_note(text, terms)
         if chunk.sections:
             return _structured_user(
-                chunk.sections, chunk.words, text, chunk.continues_from, focus_note=note
+                chunk.sections,
+                chunk.words,
+                text,
+                chunk.continues_from,
+                focus_note=note,
+                words=_chunk_words(chunk),
             )
         if chunk.continues_from:
             return note + (
@@ -8012,10 +8637,6 @@ def _structured_summary(
                 f"fragmento en 1 a 3 frases, sin línea de título:\n\n{text}"
             )
         return note + f"Resume el siguiente contenido:\n\n{text}"
-
-    allocation = sections.allocate_by_size(
-        [s.content_size for s in plan], max_words, minimum=_MIN_WORDS_PER_SECTION
-    )
 
     def _retry_missing(joined: str, truncated: bool):
         """#691: one more call for the sections the chunks left out or empty, or `None`.
@@ -8025,7 +8646,7 @@ def _structured_summary(
         """
         base = sections.without_cut_heading(joined, headings) if truncated else joined
         targets = sections.retry_targets(base, headings, empty_in_document=empty_in_document)
-        room = _map_budget(max_chars)
+        room = call_plan.piece_chars
         chosen: list[int] = []
         used = 0
         for k in targets:
@@ -8038,7 +8659,13 @@ def _structured_summary(
         asked = [plan[k] for k in chosen]
         text = "\n\n".join(content[s.start : s.end].strip() for s in asked)
         words = sum(allocation[k] for k in chosen)
-        user = _structured_user(asked, words, text, focus_note=_focus_note(text, terms))
+        user = _structured_user(
+            asked,
+            words,
+            text,
+            focus_note=_focus_note(text, terms),
+            words=[allocation[k] for k in chosen],
+        )
         return (
             _structured_system(words, extra),
             user,
@@ -8063,8 +8690,14 @@ def _structured_summary(
         user_for=_chunk_user,
         words_for=lambda chunk: chunk.words,
         tokens_for=lambda chunk, words: _structured_max_tokens(words, chunk.sections),
-        split_for=lambda chunk: sections.split_chunk(chunk, content, plan, _chunk_text),
+        split_for=lambda chunk: sections.words_by_sections(
+            sections.split_chunk(chunk, content, plan, _chunk_text),
+            plan,
+            allocation,
+            minimum=_MIN_WORDS_PER_SECTION,
+        ),
         reduce="concat",
+        map_partial_for=_drop_no_text,
         postprocess=lambda text, truncated: _complete(text, truncated, name_missing=True),
         num_sections=len(plan),
         focus=focus,
@@ -8109,7 +8742,7 @@ _FIGURE_TABLE_FORMATS = frozenset({"html", "aria", "markdown"})
 
 
 def _grounding_notice(
-    content: str, before: Callable[[str, bool], str]
+    content: str, before: Callable[[str, bool], str], focus: str | None = None
 ) -> Callable[[str, bool], str]:
     """#630: `before`, then a warning when the summary holds data the input does not.
 
@@ -8125,19 +8758,31 @@ def _grounding_notice(
     figures = table_detect.table_format(content, delimited=False) in _FIGURE_TABLE_FORMATS
 
     def _notice(text: str, truncated: bool) -> str:
-        found = grounding.check(text, content, language=_summary_language(), figures=figures)
+        found = grounding.check(
+            text, content, language=_summary_language(), figures=figures, focus=focus
+        )
         text = before(text, truncated)
         if not found:
             return text
+        if found.excluded_figures:
+            # #752: the figures are the input's, not made up: the focus asked for none.
+            text = _with_notice(
+                text,
+                i18n.t("mcp.warning.excluded_figures", items=_listed(found.excluded_figures)),
+            )
         parts = [
             i18n.t(key, items=_listed(items))
             for key, items in (
                 ("mcp.warning.ungrounded_acronyms", found.acronyms),
                 ("mcp.warning.ungrounded_numbers", found.numbers),
                 ("mcp.warning.ungrounded_foreign_words", found.foreign_words),
+                ("mcp.warning.ungrounded_names", found.names),
+                ("mcp.warning.ungrounded_focus_terms", found.focus_only),
             )
             if items
         ]
+        if not parts:
+            return text
         notice = i18n.t("mcp.warning.summary_ungrounded", details="; ".join(parts))
         return f"{text.rstrip()}\n\n{WARNING_MARKER}{notice}]"
 
@@ -8190,12 +8835,20 @@ def _test_figures(content: str, answer: str, text: str) -> str:
     quotes every totals part verbatim and names no other Python version. The figures of the prose
     are not compared (a «3 fallos en test_a.py» of one file is fair): the line sits next to them.
     """
+    line, notice = _test_figures_parts(content, answer)
+    # Review of #717 (R6): right after the summary, before the warnings, as the lint counts.
+    out = _before_warnings(text, line) if line else text
+    return f"{out}\n\n{WARNING_MARKER}{notice}]" if notice else out
+
+
+def _test_figures_parts(content: str, answer: str) -> tuple[str, str]:
+    """The program line of `_test_figures` and its warning (each `""` when there is none)."""
     counted = runner_totals.totals(content)
     if not counted.parts:
-        return text
+        return "", ""
     other = runner_totals.python_versions(answer, content)
     if not other and runner_totals.quotes_parts(answer, counted.parts):
-        return text  # the answer already carries the runner's own totals, verbatim
+        return "", ""  # the answer already carries the runner's own totals, verbatim
     totals = " | ".join(counted.parts[:_TEST_FACTS_LINES])
     rest = len(counted.parts) - _TEST_FACTS_LINES
     if rest > 0:
@@ -8204,16 +8857,15 @@ def _test_figures(content: str, answer: str, text: str) -> str:
     versions = (
         i18n.t("mcp.test_facts.versions", python=header[0], pytest=header[1]) if header else ""
     )
-    # Review of #717 (R6): right after the summary, before the warnings, as the lint counts.
-    out = _before_warnings(text, i18n.t("mcp.test_facts.line", totals=totals, versions=versions))
+    line = i18n.t("mcp.test_facts.line", totals=totals, versions=versions)
+    notice = ""
     if other and header is not None:
         notice = i18n.t(
             "mcp.warning.summary_other_python",
             written=", ".join(f"«Python {version}»" for version in other),
             python=header[0],
         )
-        out = f"{out}\n\n{WARNING_MARKER}{notice}]"
-    return out
+    return line, notice
 
 
 def _before_warnings(text: str, line: str) -> str:
@@ -8230,38 +8882,38 @@ def _before_warnings(text: str, line: str) -> str:
 _LINT_COUNTS_ITEMS = 10
 
 
-def _lint_counts(log: str, answer: str, text: str) -> str:
-    """#717: `text`, then the counts per file and per code of the log, read by the program, and a
-    warning when `answer` (what the model wrote) gives another figure for a file or a code.
-
-    In the smoke test of 0.54.0 the model gave `core.py` the F401 of `util.py` and per-file counts
-    that added up to 5 over 4 warnings, with no warning. Only for the formats that say the file of
-    each code (`lint_patterns.per_file_code_counts`: ruff/flake8 concise, ruff full, tsc); any
-    other log goes as before. The line comes after the totals of `_test_figures`, as the #715 one.
-    """
-    per_file = lint_patterns.per_file_code_counts(log)
+def _lint_counts_parts(
+    per_file: dict[str, Any] | None, answer: str
+) -> tuple[str, str, list[facts.Mismatch]]:
+    """#717: the counts line of the log (per file and per code), its warning (each `""` when
+    there is none) and the figures of `answer` that are not the program's, to mark them in line
+    (#738)."""
     if not per_file:
-        return text
-    totals: dict[str, int] = {}
-    for counts in per_file.values():
-        for code, n in counts.items():
-            totals[code] = totals.get(code, 0) + n
+        return "", "", []
+    totals = _lint_chunk_codes(per_file)
     files = " | ".join(
         f"{file} {sum(counts.values())} ({', '.join(f'{c} {n}' for c, n in counts.items())})"
         for file, counts in list(per_file.items())[:_LINT_COUNTS_ITEMS]
     )
     if len(per_file) > _LINT_COUNTS_ITEMS:
         files += i18n.t("mcp.lint_counts.more_files", count=len(per_file) - _LINT_COUNTS_ITEMS)
-    ranked = sorted(totals.items(), key=lambda item: -item[1])  # stable: first seen first
+    ranked = list(totals.items())
     codes = ", ".join(f"{code} {n}" for code, n in ranked[:_LINT_COUNTS_ITEMS])
     if len(ranked) > _LINT_COUNTS_ITEMS:
         codes += i18n.t("mcp.lint_counts.more_codes", count=len(ranked) - _LINT_COUNTS_ITEMS)
-    # After the summary and the totals of `_test_figures`, before the warnings.
-    out = _before_warnings(text, i18n.t("mcp.lint_counts.line", files=files, codes=codes))
+    line = i18n.t("mcp.lint_counts.line", files=files, codes=codes)
     found = lint_patterns.count_mismatches(answer, per_file)
     if not found:
-        return out
+        return line, "", []
     details = []
+    wrong: list[facts.Mismatch] = []
+    for item in found:
+        if item.written is None:
+            continue
+        if item.code is None:
+            wrong.append(facts.Mismatch(item.file or "", item.written, item.real))
+        else:
+            wrong.append(facts.Mismatch(item.code, item.written, item.real, item.file or ""))
     for item in found[: grounding.MAX_ITEMS]:
         if item.file is None:
             key = "code"
@@ -8284,8 +8936,69 @@ def _lint_counts(log: str, answer: str, text: str) -> str:
     joined = "; ".join(details)
     if rest > 0:
         joined += i18n.t("mcp.warning.ungrounded_more", count=rest)
-    notice = i18n.t("mcp.warning.summary_lint_counts", details=joined)
-    return f"{out}\n\n{WARNING_MARKER}{notice}]"
+    return line, i18n.t("mcp.warning.summary_lint_counts", details=joined), wrong
+
+
+def _module_counts_parts(
+    per_module: dict[str, dict[str, int]], answer: str
+) -> tuple[str, str, list[facts.Mismatch]]:
+    """#738: the line of the tests per module of a `unittest -v` log, read by the program, its
+    warning when `answer` gives a module another figure, and those figures, to mark them."""
+    if not per_module:
+        return "", "", []
+    items = []
+    for module, counts in list(per_module.items())[:_LINT_COUNTS_ITEMS]:
+        failing = counts.get("failed", 0) + counts.get("errors", 0)
+        extra = [i18n.t("mcp.facts.module_failed", count=failing)] if failing else []
+        if counts.get("skipped"):
+            extra.append(i18n.t("mcp.facts.module_skipped", count=counts["skipped"]))
+        items.append(f"{module} {counts['tests']}" + (f" ({', '.join(extra)})" if extra else ""))
+    modules = " | ".join(items)
+    if len(per_module) > _LINT_COUNTS_ITEMS:
+        modules += i18n.t("mcp.facts.more_modules", count=len(per_module) - _LINT_COUNTS_ITEMS)
+    line = i18n.t("mcp.facts.modules_line", modules=modules)
+    wrong = facts.module_mismatches(answer, per_module)
+    if not wrong:
+        return line, "", []
+    details = "; ".join(
+        i18n.t("mcp.facts.module_total", module=item.anchor, written=item.written, real=item.real)
+        for item in wrong[: grounding.MAX_ITEMS]
+    )
+    if len(wrong) > grounding.MAX_ITEMS:
+        details += i18n.t("mcp.warning.ungrounded_more", count=len(wrong) - grounding.MAX_ITEMS)
+    return line, i18n.t("mcp.warning.summary_lint_counts", details=details), wrong
+
+
+def _lint_facts_first(log: str, answer: str, text: str, read: facts.Facts | None = None) -> str:
+    """#738 (REQ-001): `text` with the figures of the log, read by the program, IN FRONT of it.
+
+    The lines of `_test_figures` (totals and versions), `_lint_counts` (per file and per code) and
+    the tests per module of unittest go first, so a cut by `max_tokens` cannot eat them (in #738
+    the model wrote its own per-module counts first and the cut took the total). The figures of
+    `answer` (what the model wrote) that contradict them are marked in line
+    (`mcp.facts.inline`), and the warnings that name them keep closing the answer.
+    """
+    found = facts.read(log) if read is None else read
+    tests_line, tests_notice = _test_figures_parts(log, answer)
+    lint_line, lint_notice, lint_wrong = _lint_counts_parts(found.per_file, answer)
+    module_line, module_notice, module_wrong = _module_counts_parts(found.per_module, answer)
+    lines = [line for line in (tests_line, lint_line, module_line) if line]
+    if not lines:
+        return text
+    body = text
+    wrong = lint_wrong + module_wrong
+    if wrong and text.startswith(answer):
+        marked = facts.mark_inline(
+            answer,
+            wrong,
+            lambda written, real: i18n.t("mcp.facts.inline", written=written, real=real),
+        )
+        body = marked + text[len(answer) :]
+    out = "\n".join(lines) + "\n\n" + body.lstrip()
+    for notice in (tests_notice, lint_notice, module_notice):
+        if notice:
+            out = f"{out.rstrip()}\n\n{WARNING_MARKER}{notice}]"
+    return out
 
 
 def _listed(items: list[str]) -> str:
@@ -8408,6 +9121,62 @@ def _with_table_role_notice(text: str, table_format: str | None) -> str:
     return f"{text.rstrip()}\n\n{WARNING_MARKER}{notice}]"
 
 
+def _hide_in_result(result: Any, values: frozenset[str]) -> tuple[Any, int]:
+    """#753: `result` with the secrets hidden in its text (a string, or the strings of a dict)."""
+    if isinstance(result, str):
+        return secrets_mask.mask_body(result, values)
+    if isinstance(result, dict):
+        total = 0
+        out: dict[str, Any] = {}
+        for key, value in result.items():
+            if key == "_local_delegate":
+                out[key] = value
+                continue
+            out[key], count = _hide_in_result(value, values)
+            total += count
+        return out, total
+    if isinstance(result, list):
+        pairs = [_hide_in_result(item, values) for item in result]
+        return [item for item, _ in pairs], sum(count for _, count in pairs)
+    return result, 0
+
+
+def _hides_source_secrets(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """#753: a text tool read by `path` hides, in what it hands back, what looks like a secret.
+
+    The cited lines already hide the value of a secret-named assignment; the model's own words
+    repeated it. Only the shapes of well-known keys and the values the file gives to a secret-named
+    assignment are hidden (`secrets_mask.mask_body`), and a notice says how many. An input given as
+    `text` is not touched: the caller already holds it. `functools.wraps`: as `_role_reason_scope`.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        scope = _SOURCE_SECRETS.set(None)
+        try:
+            result = fn(*args, **kwargs)
+            values = _SOURCE_SECRETS.get()
+        finally:
+            _SOURCE_SECRETS.reset(scope)
+        if values is None:
+            return result
+        result, count = _hide_in_result(result, values)
+        if not count:
+            return result
+        notice = i18n.t("mcp.warning.secrets_hidden", count=count)
+        if isinstance(result, dict):
+            meta = dict(result.get("_local_delegate") or {})
+            previous = meta.get("warning")
+            meta["warning"] = f"{previous}; {notice}" if previous else notice
+            result["_local_delegate"] = meta
+            return result
+        if isinstance(result, str) and not result.startswith(ERROR_PREFIX):
+            return _before_receipt_lines(result.rstrip(), f"{WARNING_MARKER}{notice}]")
+        return result
+
+    return wrapper
+
+
 def _role_reason_scope(fn: Callable[..., Any]) -> Callable[..., Any]:
     """`fn` run inside its own `_ROLE_REASON` scope, so the reason never leaks to the next call.
 
@@ -8428,6 +9197,7 @@ def _role_reason_scope(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_summarize"]))
 @_role_reason_scope
+@_hides_source_secrets
 def local_summarize(
     text: str | None = None,
     path: str | None = None,
@@ -8450,13 +9220,30 @@ def local_summarize(
     Args:
         text: Text to summarize (use this or 'path').
         path: Path to a file whose content is summarized (read server-side).
-        max_words: Maximum length of the summary in words.
+        max_words: Maximum length of the summary in words (headings do not count). With too
+            few words for every section, neighbouring sections are summarized together and
+            the answer says how many; above 1.5 times, it warns.
         focus: Optional. What you care about in the document (e.g. "configuration figures",
             "risks"): the summary prioritizes it and keeps its concrete data verbatim.
     """
-    probe = path and Path(path).is_file()
-    probe_len = Path(path).stat().st_size if probe else len(text or "")
+    probe_len = _probe_len(text, path)
     content, truncated_in, raw_len = _read_input(text, path, _NO_TRUNCATE)
+    # T68, REQ-088: a Claude Code or Codex transcript (JSONL, recognised by its shape) is condensed
+    # by program before the model: turns, tools by name, files and errors, no tool results. Its
+    # lines are not the file's, so it carries no citations; the notice says what was done.
+    transcript = transcript_digest.digest(content)
+    transcript_note = ""
+    cite_path = path
+    if transcript is not None:
+        transcript_note = i18n.t(
+            "mcp.warning.summarize_transcript",
+            kind=transcript.kind,
+            raw=len(content),
+            digest_len=len(transcript.text),
+        )
+        content = transcript.text
+        probe_len = raw_len = len(content)
+        cite_path = None
     # #650: the role is decided after reading, because the table rule needs the content.
     role, model, table_format = _table_role(probe_len, content, config.SUMMARIZE_TABLE_LONG)
     if table_format is not None:
@@ -8475,9 +9262,14 @@ def local_summarize(
     # data, and the structured path handed them to the model as the sections to follow.
     kind = _source_kind(path)
     # #630: the check of the summary against the input runs on every path, with the #539 notice.
-    literal_notice = _grounding_notice(content, _string_literal_notice(content, kind=kind))
+    literal_notice = _grounding_notice(
+        content, _string_literal_notice(content, kind=kind), focus=clean_focus
+    )
     # #684: and against the totals of a test runner, when the input carries them.
     literal_notice = _test_totals_notice(content, literal_notice)
+    if transcript_note:
+        literal_notice = _transcript_notice(literal_notice, transcript_note)
+
     # #650: by size only; a small input the table rule raised keeps the single call.
     structured = (
         config.STRUCTURED_SUMMARY and role == "long" and table_format is None and kind != "code"
@@ -8500,8 +9292,12 @@ def local_summarize(
             focus_terms=terms,
             focus_literal=literal,
         )
-        return _with_input_encoding_notice(
-            _truncation_prefix(content, truncated_in, raw_len) + structured_result
+        return _with_citations(
+            _with_input_encoding_notice(
+                _truncation_prefix(content, truncated_in, raw_len) + structured_result
+            ),
+            content,
+            cite_path,
         )
 
     # Sin estructura (o con el interruptor apagado): el camino de siempre. Desde la 0.36.0 lleva
@@ -8522,7 +9318,9 @@ def local_summarize(
 
     def _notices(text: str, truncated: bool) -> str:
         missing = _focus_missing(text, content, terms, literal)
-        noticed = _with_focus_warning(literal_notice(text, truncated), missing)
+        # REQ-002: the words the model wrote against `max_words`, before the program adds anything.
+        over = _words_over_notice(text, max_words)
+        noticed = _with_focus_warning(_with_notice(literal_notice(text, truncated), over), missing)
         return _with_table_role_notice(noticed, table_format)
 
     if len(content) > config.max_chars_for_role(role):
@@ -8549,7 +9347,7 @@ def local_summarize(
             # #580: the same margin as the single call, in the map, the regroup and the reduce.
             max_tokens_for=_summary_max_tokens,
         )
-        return _with_input_encoding_notice(mapped)
+        return _with_citations(_with_input_encoding_notice(mapped), content, cite_path)
 
     user = _build_with_note(content)
     result = _chat(
@@ -8572,7 +9370,11 @@ def local_summarize(
         focus=clean_focus is not None,
         postprocess=_notices,
     )
-    return _with_input_encoding_notice(_truncation_prefix(content, truncated_in, raw_len) + result)
+    return _with_citations(
+        _with_input_encoding_notice(_truncation_prefix(content, truncated_in, raw_len) + result),
+        content,
+        cite_path,
+    )
 
 
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_classify"]))
@@ -8913,6 +9715,46 @@ def _extract_object(raw: str) -> dict | None:
     return parsed if isinstance(parsed, dict) else None
 
 
+def _empty_source_keys(content: str, fields: list[str]) -> dict[str, str]:
+    """T42, REQ-004, #586: {field: key} of the fields whose name points at an EMPTY top-level key.
+
+    Only when the whole input is a JSON object. A field points at a key when its name is the key or
+    starts with it and an underscore (`comments_authors_and_gist` -> `comments`); the key is empty
+    when it holds `[]`, `""`, `null` or `{}`. What the program can read, the model is not asked: the
+    value of such a field is null, never the neighbouring text (the body of the PR).
+    """
+    try:
+        data = json.loads(content.lstrip(chr(0xFEFF) + " \t\r\n"))
+    except ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    is_empty = {
+        key.lower(): (
+            value is None
+            or (isinstance(value, (str, list, dict)) and not value)
+            or (isinstance(value, str) and not value.strip())
+        )
+        for key, value in data.items()
+        if key
+    }
+    found: dict[str, str] = {}
+    for name in dict.fromkeys(fields):
+        # A count of an empty list (`comments_count`) is the recount's: 0, not null.
+        if not isinstance(name, str) or name == _EXTRACT_META_KEY or _count_target(name):
+            continue
+        low = name.lower()
+        # T86, H2: the LONGEST key the name matches decides. `labels_url` with a full `labels_url`
+        # key is that key's field even if `labels` is empty.
+        matches = [k for k in is_empty if low == k or low.startswith(k + "_")]
+        if not matches:
+            continue
+        best = max(matches, key=len)
+        if is_empty[best]:
+            found[name] = next(k for k in data if k.lower() == best)
+    return found
+
+
 def _extract_mismatches(
     raw: str, fields: list[str], kinds: Mapping[str, extract_schema.Kind]
 ) -> dict[str, dict[str, str]]:
@@ -8940,10 +9782,161 @@ def _typed_partials(
             out.append(partial)
             continue
         for name, info in bad.items():
-            data[name] = None
+            cast(dict, data)[name] = None  # `bad` is only filled when `data` is a dict
             found.setdefault(name, info)
         out.append(json.dumps(data, ensure_ascii=False))
     return out
+
+
+#: T73: share of the role's window the index of paths may take in the selection prompt.
+_PREFILTER_INDEX_SHARE = 0.6
+#: T73: output cap of the selection call (a list of paths per field).
+_PREFILTER_PICK_TOKENS = 1024
+#: T73: at most this many kept paths are listed in `_local_delegate.prefilter.paths`.
+_PREFILTER_LISTED_PATHS = 50
+
+
+def _prefilter_pick(
+    doc: structured_prefilter.Document,
+    names: list[str],
+    *,
+    model: str,
+    role: str,
+    max_chars: int,
+    source: str,
+    path: str | None,
+) -> tuple[dict[str, list[tuple[str | int, ...]]], int | None]:
+    """T73, step 2: the model picks, for each field, paths of the program's index.
+
+    Every path it names is checked by program (`structured_prefilter.resolve`); one that is not in
+    the index is dropped. Returns the paths per field and the held usage row of the call (to fold).
+    """
+    listed = structured_prefilter.path_index(doc, int(max_chars * _PREFILTER_INDEX_SHARE))
+    if not listed:
+        return {}, None
+    key_list = ", ".join(f'"{name}"' for name in names)
+    system = _guard(
+        f"un objeto JSON con exactamente estas claves: {{{key_list}}}; el valor de cada una es la "
+        "lista de rutas del índice cuyo contenido trae ese dato ([] si ninguna)"
+    )
+    user = (
+        "Índice de rutas de un documento (calculado por programa; `*` es cualquier elemento de "
+        "una lista). Copia las rutas tal cual:\n\n" + "\n".join(listed)
+    )
+    pending = _DEFERRED_EVENTS.get()
+    before = len(pending) if pending is not None else None
+    reply = _chat(
+        model,
+        system,
+        user,
+        max_tokens=_PREFILTER_PICK_TOKENS,
+        temperature=0.0,
+        tool="local_extract",
+        role=role,
+        chars_in=len(user),
+        source=source,
+        path=path,
+        feedback=False,
+    )
+    row = before if pending is not None and before is not None and len(pending) > before else None
+    picked = _extract_object(_strip_fences(reply)) or {}
+    lowered = {str(key).strip().lower(): value for key, value in picked.items()}
+    out: dict[str, list[tuple[str | int, ...]]] = {}
+    for name in names:
+        value = picked.get(name, lowered.get(name.strip().lower()))
+        if isinstance(value, str):
+            value = [value]
+        if isinstance(value, list) and (paths := structured_prefilter.resolve(doc, value)):
+            out[name] = paths
+    return out, row
+
+
+def _extract_prefilter(
+    content: str,
+    path: str | None,
+    fields: list[str],
+    *,
+    model: str,
+    role: str,
+    max_chars: int,
+    source: str,
+) -> tuple[str, dict, int | None, dict[str, Any]]:
+    """T73, REQ-095, REQ-096: what the model sees of a JSON or block YAML larger than the window.
+
+    Only the subtrees whose keys match the fields (by program first, then picked by the model from
+    the index of paths). With a field left without a path, or YAML in flow style, the content
+    stays whole (chunked as before) and `_local_delegate.prefilter.notice` says so. Returns the
+    text for the model, the `prefilter` metadata ({} when the input is not structured), the held
+    usage row of the selection call, if there was one, and (#748) the fields whose subtree the
+    program found whole by its key, with the value as the source has it.
+    """
+    doc = structured_prefilter.detect(content, path)
+    if doc is None:
+        return content, {}, None, {}
+    if isinstance(doc, str):
+        return (
+            content,
+            {
+                "format": structured_prefilter.FORMAT_YAML,
+                "applied": False,
+                "reason": doc,
+                "notice": i18n.t("mcp.warning.extract_prefilter_yaml_flow"),
+            },
+            None,
+            {},
+        )
+    wanted = list(dict.fromkeys(name for name in fields if isinstance(name, str)))
+    by_program = structured_prefilter.match_fields(wanted, doc)
+    asked = [
+        name for name in wanted if name not in by_program and structured_prefilter.field_words(name)
+    ]
+    by_model, row = (
+        _prefilter_pick(
+            doc, asked, model=model, role=role, max_chars=max_chars, source=source, path=path
+        )
+        if asked
+        else ({}, None)
+    )
+    label = doc.format.upper()
+    missing = [name for name in wanted if name not in by_program and name not in by_model]
+    if missing:
+        notice = i18n.t(
+            "mcp.warning.extract_prefilter_no_match", format=label, fields=", ".join(missing)
+        )
+        meta = {"format": doc.format, "applied": False, "reason": "no_match", "fields": missing}
+        return content, {**meta, "notice": notice}, row, {}
+    kept = structured_prefilter.minimal(
+        found for paths in (*by_program.values(), *by_model.values()) for found in paths
+    )
+    reduced = structured_prefilter.render(doc, kept)
+    if len(reduced) >= len(content):
+        notice = i18n.t("mcp.warning.extract_prefilter_not_smaller", format=label)
+        meta = {"format": doc.format, "applied": False, "reason": "not_smaller"}
+        return content, {**meta, "notice": notice}, row, {}
+    exact = structured_prefilter.exact_values(doc, by_program)
+    by = "program" if not by_model else "model" if not by_program else "program+model"
+    return (
+        reduced,
+        {
+            "format": doc.format,
+            "applied": True,
+            "by": by,
+            "paths": [structured_prefilter.path_text(p) for p in kept[:_PREFILTER_LISTED_PATHS]],
+            "kept": len(kept),
+            "chars": len(reduced),
+            "source_chars": len(content),
+            **({"exact": list(exact)} if exact else {}),
+            "notice": i18n.t(
+                "mcp.warning.extract_prefilter_applied",
+                format=label,
+                count=len(kept),
+                chars=len(reduced),
+                total=len(content),
+            ),
+        },
+        row,
+        exact,
+    )
 
 
 def _extract_located_shortcut(location_fields: list[str]) -> Callable[[list[str]], str | None]:
@@ -8959,7 +9952,7 @@ def _extract_located_shortcut(location_fields: list[str]) -> Callable[[list[str]
         if not objects or any(o is None for o in objects):
             return None
         merged: dict = {}
-        for obj in objects:
+        for obj in cast(list[dict], objects):  # the `None` ones returned above
             for name, value in obj.items():
                 if name in location_fields or value is None:
                     continue
@@ -9014,6 +10007,7 @@ def _location_meta(
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_extract"]))
 @_deferred_usage_rows
 @_role_reason_scope
+@_hides_source_secrets
 def local_extract(
     fields: list[str],
     text: str | None = None,
@@ -9066,6 +10060,10 @@ def local_extract(
     A value found only in the row of another requested key (a table row, a JSON key or a `label:
     value` line) is kept but reported in `cross_filled_keys` (`{key: {"row", "other_key"}}`), with
     a warning: the model may have handed out the rows by position.
+    A value that the source does not settle is kept but reported in `ambiguous_keys` (`{key:
+    {"value", "candidates"}}`), with a warning: it comes from a label that two or more records of
+    a JSONL file or a JSON array share (`record 2.avg_ts`), or the source holds another value of
+    the same shape (`org/name`, `file.gguf`) and the field does not say which one it wants.
     A clause of a value that carries a negation its source clause lacks, or lost one the source
     has, is kept but reported in `polarity_flipped_keys` (`{key: {"value", "source", "flip"}}`).
     A small input that carries a table (HTML `<table`/`<tr`, ARIA `role="table"`, `"grid"`,
@@ -9077,6 +10075,11 @@ def local_extract(
     two columns, a TSV row that starts with an empty cell, tables aligned with spaces and
     `<div>` grids that only have class names.
     `LOCAL_DELEGATE_EXTRACT_TABLE_LONG=0` turns this off.
+    A JSON or block-style YAML larger than the window goes to the model as only the subtrees
+    whose keys match the fields (by program, or picked by the model from an index of paths);
+    `_local_delegate.prefilter` says which (`paths`, `by`) or why it was used whole and chunked.
+    A JSON field whose key matches ONE subtree (object or list) is returned with the source's
+    shape, not by the model, and is listed in `prefilter.exact` (#748).
 
     Args:
         fields: Names of the fields to extract (JSON keys).
@@ -9086,8 +10089,7 @@ def local_extract(
     if not any(isinstance(name, str) and name.strip() for name in fields or []):
         # Nothing to extract: fail before reading the input or calling the backend.
         raise InputError(i18n.t("mcp.input.fields_required"))
-    probe = path and Path(path).is_file()
-    probe_len = Path(path).stat().st_size if probe else len(text or "")
+    probe_len = _probe_len(text, path)
     # Entera (B2c): lo que no cabe en una llamada se trocea en vez de truncarse.
     started = time.monotonic()
     content, _truncated_in, raw_len = _read_input(text, path, _NO_TRUNCATE)
@@ -9108,7 +10110,7 @@ def local_extract(
         if path
         else []
     )
-    index = locate.build_index(content, path) if location_fields else None
+    index = locate.build_index(content, cast(str, path)) if location_fields else None
     requests = {name: locate.classify_field(name) for name in location_fields}
     answered: dict[str, list[locate.Item]] = {}
     for name, req in requests.items():
@@ -9140,6 +10142,25 @@ def local_extract(
             "notice": i18n.t("mcp.warning.extract_role_reason_location", role=role),
         }
     max_chars = config.max_chars_for_role(role)
+    # T73, REQ-095, REQ-096: a JSON or block YAML larger than the window goes to the model as the
+    # subtrees whose keys match the fields; the checks below keep reading the whole `content`.
+    model_content = content
+    prefilter_row: int | None = None
+    #: #748: subtrees the prefilter found whole by their key; they are the source's, not the model's.
+    exact_values: dict[str, Any] = {}
+    if not location_fields and len(content) > max_chars:
+        model_content, prefilter_meta, prefilter_row, exact_values = _extract_prefilter(
+            content,
+            path,
+            fields,
+            model=model,
+            role=role,
+            max_chars=max_chars,
+            source="path" if path else "inline",
+        )
+        if prefilter_meta:
+            # Its own key, never `warning` (as `role_reason`): chunking as before is not a failure.
+            role_meta["prefilter"] = prefilter_meta
     model_fields = [f for f in fields if f not in answered]
     key_list = ", ".join(f'"{f}"' for f in model_fields)
     system = _guard(f"un objeto JSON válido con exactamente estas claves: {{{key_list}}}")
@@ -9171,6 +10192,8 @@ def local_extract(
         if use_schema
         else None
     )
+    for name in exact_values:
+        kinds.pop(name, None)  # #748: no kind check, no retry, no mismatch for the source's value
     json_schema_fallback = config.JSON_SCHEMA_MODE == "auto"
     fallback_info: dict = {}
     report: dict = {}
@@ -9205,14 +10228,18 @@ def local_extract(
         if data is None or not isinstance(piece, _LocatedPiece):
             return partial
         _normalize_extract_keys(data, model_fields)
-        bad = extract_schema.validate(data, location_kinds)
+        bad = extract_schema.validate(data, cast(Any, location_kinds))
         found: dict[str, list[locate.Item]] = {}
         for name in model_location:
             if name in bad:
                 type_mismatch.setdefault(name, bad[name])
             elif data.get(name):
                 found[name] = locate.resolve(
-                    requests[name], data[name], index, content, piece_range=piece.lines
+                    requests[name],
+                    data[name],
+                    cast(locate.FileIndex, index),
+                    content,
+                    piece_range=piece.lines,
                 )
             data[name] = None
         piece_items.append(found)
@@ -9234,7 +10261,7 @@ def local_extract(
         joined = _chat_map_reduce(
             model,
             system + " Si un campo no aparece en este fragmento, ponlo a null.",
-            content,
+            model_content,
             _build,
             max_chars=max_chars,
             tool="local_extract",
@@ -9282,7 +10309,7 @@ def local_extract(
         truncated_calls = retried_calls = calls = 0
         pieces = 1
         unreduced = False
-    elif len(content) > max_chars:
+    elif len(model_content) > max_chars:
         raw = _map_reduce(_map_budget(max_chars), report)
         truncated_calls = report.get("truncated_calls", 0)
         retried_calls = report.get("retried_calls", 0)
@@ -9293,7 +10320,7 @@ def local_extract(
         if report.get("fallback"):
             fallback_info.update(report["fallback"])
     else:
-        single_user = _build(content)
+        single_user = _build(model_content)
 
         def _single(user: str, into: dict) -> str:
             return _chat(
@@ -9305,7 +10332,7 @@ def local_extract(
                 tool="local_extract",
                 role=role,
                 fallback=fallback_info,
-                chars_in=len(content),
+                chars_in=len(model_content),
                 source=source,
                 raw_len=raw_len,
                 path=path,
@@ -9361,6 +10388,9 @@ def local_extract(
             if _extract_object(again) is not None:
                 raw, report = again, retry_report
                 truncated_calls = 1 if report.get("truncated_out") else 0
+    if prefilter_row is not None:
+        # T73: one tool call, one usage row: the path selection is a step of the extraction's row.
+        _fold_retried_row(prefilter_row, kind="select", retried=False)
     result = _strip_fences(raw)
 
     # `truncated`/`warning` significan desde B2c «salida truncada en un trozo» (REQ-010): la
@@ -9429,10 +10459,18 @@ def local_extract(
     # or `auto` after the backend refused the schema) nothing forces the model to it. Normalize
     # always, here, before `_local_delegate` is added (so it is never counted as an extra key).
     missing_keys, renamed_keys, dropped = _normalize_extract_keys(data, fields)
+    # #748: a subtree found whole by its key keeps the shape it has in the source (object, pairs).
+    data.update(exact_values)
+    missing_keys = [name for name in missing_keys if name not in exact_values]
     # #692: what still breaks its type after the one retry (or a reduce that wrote it) is null.
     for name, info in extract_schema.validate(data, kinds).items():
         data[name] = None
         type_mismatch.setdefault(name, info)
+    # T42, REQ-004, #586: a field of an empty key of the JSON input is null, whatever the model took
+    # from the neighbouring text.
+    empty_source_keys = _empty_source_keys(content, [f for f in fields if f not in location_fields])
+    for name in empty_source_keys:
+        data[name] = None
     # REQ-001/REQ-002: every location value is built here, from the index or the anchors; a
     # number the model wrote never reaches it.
     located: dict[str, dict] = {}
@@ -9445,16 +10483,16 @@ def local_extract(
         elif pieces > 1 or piece_items:
             items = locate.merge([found.get(name, []) for found in piece_items])
         elif isinstance(data.get(name), list):
-            items = locate.resolve(req, data[name], index, content)
+            items = locate.resolve(req, data[name], cast(locate.FileIndex, index), content)
         else:
             items = []
         data[name] = locate.to_value(req, items)
         if not items:
             continue
-        located[name], misses = _location_meta(req, items, index)
+        located[name], misses = _location_meta(req, items, cast(locate.FileIndex, index))
         if misses:
             unlocated[name] = misses
-        if locate.section_only(req, items, index):
+        if locate.section_only(req, items, cast(locate.FileIndex, index)):
             section_only.append(name)
     missing_keys = [
         name
@@ -9482,6 +10520,9 @@ def local_extract(
     ]
     # #650: a value that sits only in the row of another requested key; a warning, never a null.
     cross_filled = cross_fill.cross_filled(content, fields, data, skip=location_fields)
+    # #735, #736: a value the source does not settle (a label shared by several records, or
+    # another value of the same shape); a warning, never a change.
+    ambiguous = cross_fill.ambiguous(content, fields, data, skip=location_fields)
     # #667: a clause whose negation the source does not carry (or lost); a warning, never a change.
     flipped = polarity.flipped(content, fields, data, skip=location_fields)
     meta: dict = dict(truncation)
@@ -9569,10 +10610,23 @@ def local_extract(
             f"{name} <- {info['row']} ({info['other_key']})" for name, info in cross_filled.items()
         )
         late_notices.append(i18n.t("mcp.warning.extract_cross_filled_keys", pairs=pairs))
+    if ambiguous:
+        meta["ambiguous_keys"] = ambiguous
+        late_notices.append(
+            i18n.t("mcp.warning.extract_ambiguous_keys", fields=", ".join(ambiguous))
+        )
     if flipped:
         meta["polarity_flipped_keys"] = flipped
         late_notices.append(
             i18n.t("mcp.warning.extract_polarity_flipped_keys", fields=", ".join(flipped))
+        )
+    if empty_source_keys:
+        meta["empty_source_keys"] = empty_source_keys
+        late_notices.append(
+            i18n.t(
+                "mcp.warning.extract_empty_source_keys",
+                fields=", ".join(f"{name} ({key})" for name, key in empty_source_keys.items()),
+            )
         )
     if type_mismatch:
         # #692: an earlier warning keeps its exact text (#455).
@@ -9606,6 +10660,11 @@ def local_extract(
     if fallback_info:
         # Con el resto de metadatos, nunca dentro de los campos que el agente usa tal cual.
         meta["fallback"] = fallback_info
+    if path and citations.enabled():
+        # T65, REQ-084: the line of each scalar value found literally in the file, by program.
+        cited = citations.for_extract(data, content, skip=location_fields)
+        if cited:
+            meta["citations"] = cited
     if meta:
         data["_local_delegate"] = meta
     if program_only:
@@ -9744,6 +10803,7 @@ def local_delegate(
 
 
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_lint_summary"]))
+@_hides_source_secrets
 def local_lint_summary(
     path: str | None = None,
     text: str | None = None,
@@ -9764,10 +10824,10 @@ def local_lint_summary(
     Args:
         path: Path to the lint/test output file (read server-side). Use this or 'text'.
         text: Lint/test output as text.
-        max_words: Maximum length of the summary in words.
+        max_words: Maximum length of the summary in words. The figure lines the program reads
+            from the log and puts first are outside it; above 1.5 times, it warns.
     """
-    probe = path and Path(path).is_file()
-    probe_len = Path(path).stat().st_size if probe else len(text or "")
+    probe_len = _probe_len(text, path)
     role, model = _role_for_size(probe_len)
     content, truncated_in, raw_len = _read_input(text, path, _NO_TRUNCATE)
     log = content
@@ -9782,6 +10842,13 @@ def local_lint_summary(
     # Issue #641: the failing tests of a pytest log, read by the program: facts for the model and
     # the check of its answer. `[]` for any other log, which then goes as before.
     failures = lint_patterns.pytest_failures(log)
+    # #738 (REQ-001): the figures of the log, read once by the program (`facts`): with them the
+    # prompts ask for none and the answer opens with them (`_lint_facts_first`).
+    read = facts.read(log)
+    # T42, REQ-002, #738: the program read the totals and nothing is above zero: its lines are the
+    # whole answer. Asking the model for words over «Ran 15 tests: OK» only fills the budget.
+    if facts.is_clean_run(log, read):
+        return _with_input_encoding_notice(_lint_clean_by_program(log, read, path, len(log)))
 
     if len(content) > config.max_chars_for_role(role):
         # Un log de CI es justo el caso donde truncar duele: los errores interesantes suelen
@@ -9793,11 +10860,19 @@ def local_lint_summary(
         # Wave lint-large-logs: the final step gets an entry only for the most named files, with
         # the counts of the program, and the program adds how many files are left out.
         inventory, left_out = _lint_final_inventory(
-            log, int(_map_budget(config.max_chars_for_role(role)) * 0.25), failures
+            log,
+            int(_map_budget(config.max_chars_for_role(role)) * 0.25),
+            failures,
+            no_figures=bool(read),
+        )
+        # #738: the reduce of a log with figures asks for none, also without a list of files.
+        no_figures = (
+            _LINT_NO_FIGURES_CLAUSE if read and _LINT_NO_FIGURES_CLAUSE not in inventory else ""
         )
 
         def _build_reduce(joined: str) -> str:
-            head = f"{inventory}\n\n" if inventory else ""
+            head = f"{inventory}{no_figures}".strip()
+            head = f"{head}\n\n" if head else ""
             return (
                 f"{head}Estos son resúmenes parciales y EN ORDEN de un mismo log de linter/tests. "
                 "La lista de arriba sale del log entero; los parciales pueden no cubrirla. Un "
@@ -9816,7 +10891,12 @@ def local_lint_summary(
             checked = _lint_check_clean(_lint_check_failures(checked, failures), log, failures)
             # #714: and the totals and versions of the test output, by program.
             # #717: and the counts per file and per code of the log, by program.
-            return _lint_counts(log, answer, _test_figures(log, answer, checked))
+            # #738: in front of the answer, with the wrong figures of the model marked in line.
+            # REQ-002: the model's words against `max_words`; the program's lines are outside.
+            return _with_notice(
+                _lint_facts_first(log, answer, checked, read),
+                _words_over_notice(answer, max_words),
+            )
 
         lint_mapped = _chat_map_reduce(
             model,
@@ -9835,12 +10915,14 @@ def local_lint_summary(
             max_tokens_for=_lint_map_max_tokens,
             final_max_tokens_for=_lint_final_max_tokens,
             postprocess=_add_not_mentioned,
+            # #738: the files and codes of each chunk, merged by the program.
+            map_partial_for=_lint_map_partial,
         )
         return _with_input_encoding_notice(lint_mapped)
 
     # B2f: con el rol largo, el inventario delante del log y la línea «sin mencionar» detrás, como
     # en el troceado; el rol mecánico, como antes.
-    user = _lint_single_user(content, log, role, failures)
+    user = _lint_single_user(content, log, role, failures, read)
     result = _chat(
         model,
         system,
@@ -9858,37 +10940,27 @@ def local_lint_summary(
         # Issue #688: and an entry for a file pytest names only in clean progress lines.
         # #714: and the totals and versions of the test output, by program.
         # #717: and the counts per file and per code of the log, by program.
-        postprocess=(
-            lambda answer, _t: _lint_counts(
+        # #738: in front of the answer, with the wrong figures of the model marked in line.
+        # REQ-002: and the model's words against `max_words`, outside the program's lines.
+        postprocess=lambda answer, _t: _with_notice(
+            _lint_facts_first(
                 log,
                 answer,
-                _test_figures(
-                    log,
-                    answer,
-                    _lint_check_clean(
-                        _lint_check_failures(
-                            _lint_not_mentioned(_lint_invented(answer, log), log, failures),
-                            failures,
+                _lint_check_clean(
+                    _lint_check_failures(
+                        (
+                            _lint_not_mentioned(_lint_invented(answer, log), log, failures)
+                            if role == "long"
+                            else _lint_invented(answer, log)
                         ),
-                        log,
                         failures,
                     ),
-                ),
-            )
-        )
-        if role == "long"
-        else (
-            lambda answer, _t: _lint_counts(
-                log,
-                answer,
-                _test_figures(
                     log,
-                    answer,
-                    _lint_check_clean(
-                        _lint_check_failures(_lint_invented(answer, log), failures), log, failures
-                    ),
+                    failures,
                 ),
-            )
+                read,
+            ),
+            _words_over_notice(answer, max_words),
         ),
     )
     return _with_input_encoding_notice(_truncation_prefix(content, truncated_in, raw_len) + result)
@@ -10092,6 +11164,7 @@ def local_commit_msg(
 
 
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_translate"]))
+@_hides_source_secrets
 def local_translate(
     target_lang: str,
     text: str | None = None,
@@ -10115,8 +11188,7 @@ def local_translate(
         text: Text to translate (use this or 'path').
         path: Path to a file whose content is translated (read server-side).
     """
-    probe = path and Path(path).is_file()
-    probe_len = Path(path).stat().st_size if probe else len(text or "")
+    probe_len = _probe_len(text, path)
     role, model = _role_for_size(probe_len)
     content, truncated_in, raw_len = _read_input(text, path, config.max_chars_for_role(role))
     system = _translate_system(target_lang)
@@ -10136,6 +11208,7 @@ def local_translate(
 
 
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_explain_code"]))
+@_hides_source_secrets
 def local_explain_code(
     code: str | None = None,
     path: str | None = None,
@@ -10163,6 +11236,18 @@ def local_explain_code(
     # Entera (B2c): antes se truncaba al tope del rol y la explicación daba por completo lo leído.
     content, _truncated_in, raw_len = _read_input(code, path, _NO_TRUNCATE)
     max_chars = config.max_chars_for_role("code")
+    # REQ-002: the question goes in every prompt (system and user of each map step, regroup and
+    # reduce), so one over `QUESTION_MAX_CHARS` is cut here, for every step, and the answer says so.
+    question, question_chars = call_budget.cap_question(question)
+    question_notice = (
+        i18n.t(
+            "mcp.warning.question_cut",
+            chars=question_chars,
+            limit=call_budget.QUESTION_MAX_CHARS,
+        )
+        if question is not None and len(question) < question_chars
+        else ""
+    )
     extra = f" Enfócate en: {question}." if question else ""
     language = _response_language_clause()
     # #460: con `path`, el modelo ve cada línea con su número absoluto del fichero, para que
@@ -10213,6 +11298,15 @@ def local_explain_code(
         # No cabe: notas por definición en cada trozo y la explicación sobre las notas MÁS el
         # inventario de nombres de primer nivel, con la pregunta y la orden de idioma (REQ-028).
         budget = _map_budget(max_chars)
+        # REQ-002: the chunk is what is left of the map budget once the question is in its two
+        # prompts (system and user); without a question, the budget as always.
+        call_plan = call_budget.plan_call(
+            budget=budget,
+            chunk_min=config.CHUNK_MIN_CHARS,
+            question=question,
+            question_copies=2,
+        )
+        piece_chars = call_plan.piece_chars
         # B2e: lo registrado va primero dentro del mismo tope; sin registros, el inventario de
         # siempre, byte a byte.
         inventory_cap = int(budget * 0.25)
@@ -10374,6 +11468,12 @@ def local_explain_code(
                     if numbered
                     else ""
                 )
+                # REQ-002: with a selection, the notes cover only part of the file, and it says so.
+                if selected_notice:
+                    head += (
+                        "Solo se tomaron notas de los fragmentos que contienen los identificadores "
+                        "de la pregunta y de sus vecinos.\n\n"
+                    )
                 return (
                     f"{head}{exact_lines}Estas son notas EN ORDEN sobre los fragmentos de un "
                     "mismo fichero de código, tomadas para responder a una pregunta. La lista de arriba es el "
@@ -10418,16 +11518,38 @@ def local_explain_code(
 
         if diff_ranges:
             # #582: the diff hint travels with each chunk, so it comes out of the chunk's budget.
-            piece_budget = max(config.CHUNK_MIN_CHARS, budget - _diff_hint_reserve(diff_ranges))
+            piece_budget = max(
+                config.CHUNK_MIN_CHARS, piece_chars - _diff_hint_reserve(diff_ranges)
+            )
             pieces = _numbered_code_pieces(content, piece_budget)
         else:
             pieces = (
-                _numbered_code_pieces(content, budget)
+                _numbered_code_pieces(content, piece_chars)
                 if numbered
-                else _code_pieces(content, budget)
+                else _code_pieces(content, piece_chars)
             )
         if pieces is None:  # what `_chat_map_reduce` does without `pieces`, so the count is known
-            pieces = _chunk_text(model_content, budget)
+            pieces = _chunk_text(model_content, piece_chars)
+        # REQ-002: on a big file, only the chunks that hold the question's identifiers (exact
+        # search, by program) and their neighbours go to the map; the answer says how many were
+        # left out. Fewer chunks, or no hit, and every chunk goes, as before.
+        total_pieces = len(pieces)
+        selected_notice = ""
+        if numbered and question and not diff_ranges:
+            hit_names = [
+                [name for name, _lines in line_check.piece_hits(p, question)] for p in pieces
+            ]
+            keep = call_budget.select_pieces([bool(h) for h in hit_names])
+            if len(keep) < total_pieces:
+                pieces = [pieces[i] for i in keep]
+                named = sorted({n for h in hit_names for n in h})
+                selected_notice = i18n.t(
+                    "mcp.explain.pieces_selected",
+                    sent=len(pieces),
+                    total=total_pieces,
+                    names=", ".join(f"`{n}`" for n in named),
+                    skipped=total_pieces - len(pieces),
+                )
         # #504: an answer to a question is not an inventory; appending the registered names it
         # does not mention would turn it back into one. #460: with `path`, its line numbers are
         # checked at the end, on the whole answer and against the whole file.
@@ -10442,6 +11564,10 @@ def local_explain_code(
             # on, the receipt already says the parts and passes, so the notice is left out.
             if (question or diff_ranges) and not config.FEEDBACK_ENABLED:
                 answer = f"{answer.rstrip()}\n\n{chunked_notice}"
+            # REQ-002: the chunks left out by the selection, feedback on or off (the receipt
+            # counts the calls made, not the chunks never sent).
+            if selected_notice:
+                answer = f"{answer.rstrip()}\n\n{selected_notice}"
             if finish is not None:
                 answer = finish(answer, truncated)
             if diff_ranges:
@@ -10455,7 +11581,7 @@ def local_explain_code(
                 )
                 header = i18n.t("mcp.explain.diff_index", count=len(diff_ranges))
                 answer = f"{answer.rstrip()}\n\n{header}\n{listing}"
-            return answer
+            return _with_notice(answer, question_notice)
 
         explained = _chat_map_reduce(
             config.MODEL_CODE,
@@ -10492,7 +11618,14 @@ def local_explain_code(
         source=source,
         raw_len=raw_len,
         path=path,
-        postprocess=check_lines,
+        postprocess=(
+            check_lines
+            if not question_notice
+            else lambda answer, truncated: _with_notice(
+                check_lines(answer, truncated) if check_lines is not None else answer,
+                question_notice,
+            )
+        ),
     )
     return _with_input_encoding_notice(explained)
 
@@ -10596,11 +11729,18 @@ def _port_listening(host: str, port: int) -> bool:
         return False
 
 
+def backend_kind() -> str:
+    """`llama-swap` o `paid` (API de pago): lo que el panel y `local_status` enseñan depende de esto."""
+    return "llama-swap" if config.backend_is_llamaswap() else "paid"
+
+
 def _vram_info() -> str | None:
     """Libre/total de VRAM vía nvidia-smi (best-effort; None si el binario no está)."""
     try:
         out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader"],
+            autostart.resolve_argv(
+                ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader"]
+            ),
             capture_output=True,
             text=True,
             timeout=2,
@@ -10753,7 +11893,7 @@ def probe_backend() -> BackendState:
     # Todo dentro del `try`, también armar la lista: un `id` que no se puede ordenar, o cualquier
     # otra sorpresa del cuerpo, sale como causa y no como excepción hacia el panel o `local_status`.
     try:
-        with httpx2.Client(timeout=_probe_timeout()) as c:
+        with httpx2.Client(timeout=_probe_timeout(), trust_env=False) as c:
             r = c.get(endpoint, headers=config.backend_headers())
         if not r.is_success:
             cause = failures.connection_cause(r.status_code, loopback=_backend_on_loopback())
@@ -10774,7 +11914,9 @@ def probe_backend() -> BackendState:
         models.sort(key=lambda x: x["id"])
     except Exception as exc:  # el sondeo nunca lanza: lo que no se espera también tiene causa
         cause = failures.connection_cause(exc, loopback=_backend_on_loopback())
-        return _failed_probe(url, cause, endpoint=endpoint, exception=exc)
+        return _failed_probe(
+            url, cause, endpoint=f"{config.display_url(url)}/models", exception=exc
+        )
     _LAST_GOOD_LISTS[url] = models
     # El sondeo barato que cierra el corte (issue #436): `local_status` o el panel ven el backend.
     cooldown.backend_breaker().record_success(cooldown.backend_key())
@@ -10813,9 +11955,11 @@ def _models_with_status() -> tuple[bool, list[dict]]:
 
 def _llamaswap_running() -> str | None:
     """Modelos montados vía GET {base sin /v1}/running de llama-swap (best-effort)."""
+    if not config.backend_is_llamaswap():
+        return None
     base = config.BASE_URL.removesuffix("/v1")
     try:
-        with httpx2.Client(timeout=_probe_timeout()) as c:
+        with httpx2.Client(timeout=_probe_timeout(), trust_env=False) as c:
             r = c.get(f"{base}/running", headers=config.backend_headers())
             if not r.is_success:
                 return None
@@ -10829,6 +11973,44 @@ def _llamaswap_running() -> str | None:
         f"{e.get('model', '?')} ({e.get('state', '?')})" for e in entries if isinstance(e, dict)
     ]
     return ", ".join(parts) if parts else i18n.t("mcp.status.running_none")
+
+
+def _describe_switch() -> str:
+    """REQ-027: the general switch and, for Claude Code, the plugin's own, in one line."""
+    try:
+        reason = switch.off_reason(clients.current_client())
+        since = switch.since() if reason == switch.REASON_SWITCH else None
+    except Exception:
+        return i18n.t("mcp.status.switch.on")
+    if reason == switch.REASON_SWITCH:
+        return i18n.t("mcp.status.switch.off", since=since or "?")
+    if reason == switch.REASON_PLUGIN:
+        return i18n.t("mcp.status.switch.plugin_disabled")
+    return i18n.t("mcp.status.switch.on")
+
+
+def _describe_config_warnings() -> list[str]:
+    """REQ-062, REQ-063: panel open beyond loopback without a token, and numeric variables that
+    were written badly and fell back to their default. Warns only; never prints a secret's value."""
+    lines: list[str] = []
+    try:
+        token = token_source.web_token()
+    except Exception:
+        token = config.WEB_TOKEN
+    if config.web_host_open_without_token(token):
+        lines.append(i18n.t("mcp.status.warn.host", host=config.WEB_HOST))
+    for item in config.ignored_variables():
+        key = "written" if item.written is not None else "hidden"
+        lines.append(
+            i18n.t(
+                f"mcp.status.warn.number_{key}",
+                name=item.name,
+                expected=item.expected,
+                written=item.written,
+                used=item.used,
+            )
+        )
+    return lines
 
 
 def _describe_backend_breaker() -> list[str]:
@@ -10958,6 +12140,114 @@ def _backend_state_text(state: BackendState) -> str:
     return i18n.t("mcp.status.backend.down", detail=state.detail)
 
 
+#: REQ-087: never as a job, whatever their schema says: they write to the caller's disk.
+_JOB_REFUSED_ARGUMENTS = frozenset({"target"})
+
+
+def _job_tools() -> dict[str, Any]:
+    """The tools a job may run (REQ-086): read-only (`_annotations`) and with a `path` argument.
+
+    Computed from the registry, so a new read tool with `path` is a job tool without touching
+    this list, and a tool that writes (`local_boilerplate`) never is.
+    """
+    out: dict[str, Any] = {}
+    for registered in mcp._tool_manager.list_tools():
+        hints = registered.annotations
+        if registered.name == "local_job" or hints is None or not hints.read_only_hint:
+            continue
+        if "path" not in (registered.parameters.get("properties") or {}):
+            continue
+        out[registered.name] = registered
+    return out
+
+
+def _job_answer(job: jobs.Job) -> str:
+    return json.dumps(jobs.snapshot(job), ensure_ascii=False)
+
+
+def _job_start(tool: str | None, arguments: dict[str, Any] | None) -> str:
+    allowed = _job_tools()
+    if not tool or tool not in allowed:
+        return ERROR_PREFIX + i18n.t(
+            "mcp.job.error.tool", tool=tool or "-", tools=", ".join(sorted(allowed))
+        )
+    given = dict(arguments or {})
+    if _JOB_REFUSED_ARGUMENTS & set(given):
+        return ERROR_PREFIX + i18n.t("mcp.job.error.target")
+    registered = allowed[tool]
+    try:
+        kwargs = registered.fn_metadata.validate_arguments(given)
+    except ValueError as exc:
+        # The SDK's validation error (a `ValueError`): only where the arguments fail, never their
+        # values, which may carry the input.
+        errors = cast(Any, exc).errors() if callable(getattr(exc, "errors", None)) else []
+
+        where = ", ".join(".".join(str(p) for p in e.get("loc", ())) for e in errors)
+        return ERROR_PREFIX + i18n.t("mcp.job.error.arguments", tool=tool, detail=where or "-")
+    # REQ-027 (T25/T92): with delegation switched off a job does not start.
+    off = _delegation_off_text()
+    if off is not None:
+        return off
+    fn = registered.fn
+    try:
+        job = jobs.REGISTRY.start(
+            tool,
+            lambda: fn(**kwargs),
+            deadline_s=config.CALL_MAX_S,
+            on_stopped=_log_cancelled,
+            on_failed=_log_aborted,
+        )
+    except jobs.TooManyJobs:
+        return ERROR_PREFIX + i18n.t("mcp.job.error.too_many", count=jobs.REGISTRY.max_active)
+    return _job_answer(job)
+
+
+@mcp.tool(annotations=_annotations(TOOL_TITLES["local_job"]))
+def local_job(
+    action: str,
+    tool: str | None = None,
+    arguments: dict[str, Any] | None = None,
+    job_id: str | None = None,
+    wait_s: float = 20,
+) -> str:
+    """Runs a read tool as a background job, so a long call (a big file, many chunks) neither
+    holds the conversation nor gets cut by the client's timeout.
+
+    - action="start": `tool` is a read tool that takes `path` (local_summarize, local_extract,
+      local_lint_summary, local_commit_msg, local_translate, local_explain_code,
+      local_describe_image) and `arguments` its arguments as an object, e.g.
+      {"path": "...", "max_words": 200}. Returns {"job_id", "state": "running"} at once.
+    - action="status": `job_id`; waits up to `wait_s` seconds (20 at most) for the job to end.
+      Returns its `state`: "running" with `progress`, "done" with `result` (what the tool
+      returns on a direct call), "failed" or "cancelled" with `error`.
+    - action="cancel": `job_id`; stops the job and frees its place in the queue.
+
+    A finished job is kept 30 minutes. A job counts once in the usage log, as its tool.
+    Tools that write (local_boilerplate) and arguments with `target` are refused.
+
+    Args:
+        action: "start", "status" or "cancel".
+        tool: For "start": the read tool to run.
+        arguments: For "start": the tool's arguments, as on a direct call.
+        job_id: For "status" and "cancel": the id "start" returned.
+        wait_s: For "status": seconds to wait for the job to end (0 to 20).
+    """
+    if action == "start":
+        return _job_start(tool, arguments)
+    if action not in ("status", "cancel"):
+        return ERROR_PREFIX + i18n.t("mcp.job.error.action", action=action)
+    if not job_id:
+        return ERROR_PREFIX + i18n.t("mcp.job.error.job_id")
+    job = jobs.REGISTRY.cancel(job_id) if action == "cancel" else jobs.REGISTRY.get(job_id)
+    if job is None:
+        return ERROR_PREFIX + i18n.t(
+            "mcp.job.error.not_found", job_id=job_id, minutes=round(jobs.REGISTRY.ttl_s / 60)
+        )
+    if action == "status":
+        jobs.REGISTRY.wait(job, wait_s)
+    return _job_answer(job)
+
+
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_status"]))
 def local_status() -> str:
     """Read-only diagnostics of the local backend and the model catalog.
@@ -10977,9 +12267,15 @@ def local_status() -> str:
         else "mcp.status.origin.remote"
     )
     lines.append(
-        i18n.t("mcp.status.backend.line", url=config.BASE_URL, state=_backend_state_text(state))
+        i18n.t(
+            "mcp.status.backend.line", url=config.display_url(), state=_backend_state_text(state)
+        )
     )
     lines.append(i18n.t("mcp.status.compute", origin=origin, host=config.backend_host()))
+    # REQ-032: the kind is decided once; a paid API has no VRAM, residency or `/running` to show.
+    paid = backend_kind() == "paid"
+    if paid:
+        lines.append(i18n.t("mcp.status.kind.paid"))
     if backend_up:
         if models:
             shown = ", ".join(
@@ -11005,6 +12301,8 @@ def local_status() -> str:
     lines.extend(_describe_remote_turn())
     lines.extend(_describe_cooldown())
     lines.extend(_describe_backend_breaker())
+    lines.append(_describe_switch())
+    lines.extend(_describe_config_warnings())
 
     current_log = _current_log_path()
     n_events = 0
@@ -11012,6 +12310,7 @@ def local_status() -> str:
     backend_calls = 0
     saved_tokens = 0
     net_tokens = 0
+    spend_rows: list[dict] = []
     if current_log.is_file():
         records: list[dict] = []
         with current_log.open(encoding="utf-8") as f:
@@ -11030,6 +12329,8 @@ def local_status() -> str:
             legacy_names.normalize("usage", r) if isinstance(r, dict) else r for r in records
         ]
         for rec in cost.merge(records, log_dir=config.LOG_DIR):
+            # El gasto es dinero de verdad: cuenta tambien lo que el panel aparta como prueba.
+            spend_rows.append(rec)
             # Las pruebas no cuentan, con la misma regla que el panel (test-windows-out-of-metrics,
             # REQ-018): cliente `mcp`, banco o ventana de prueba.
             if attribution.test_reason(rec):
@@ -11054,6 +12355,8 @@ def local_status() -> str:
         )
         + (i18n.t("mcp.status.log.tests_out", n=n_tests) if n_tests else "")
     )
+    if paid:
+        lines.extend(_describe_backend_spend(spend_rows))
     for window in test_windows.load(config.LOG_DIR).open_windows():
         lines.append(
             i18n.t(
@@ -11081,7 +12384,7 @@ def local_status() -> str:
     else:
         lines.append(i18n.t("mcp.status.web.disabled"))
 
-    vram = _vram_info()
+    vram = _vram_info() if not paid else None
     if vram:
         lines.append("")
         lines.append(i18n.t("mcp.status.vram_line", info=vram))
@@ -11092,16 +12395,47 @@ def local_status() -> str:
 
     # REQ-013: `/running` solo si `/models` respondió. Con el backend inalcanzable, un plazo de
     # conexión y no dos.
-    running = _llamaswap_running() if backend_up else None
+    running = _llamaswap_running() if backend_up and not paid else None
     if running:
         lines.append(i18n.t("mcp.status.running", running=running))
 
-    groups = _llamaswap_groups()
+    groups = _llamaswap_groups() if not paid else None
     if groups:
         lines.append(i18n.t("mcp.status.groups", groups=groups))
 
     lines.extend(_describe_deprecated_names())
     return "\n".join(lines)
+
+
+def _describe_backend_spend(rows: list[dict]) -> list[str]:
+    """REQ-032: el gasto del backend de pago en el mes del log, con lo que no se pudo valuar.
+
+    Los mismos numeros que el bloque «gasto del backend» del panel (`valuation.backend_spend_block`).
+    Observar no rompe la tool: sin la tabla o con una fila rara, el informe sale sin estas lineas.
+    """
+    from . import valuation
+
+    try:
+        block = valuation.backend_spend_block(rows)
+    except Exception:
+        return []
+    lines = [
+        i18n.t(
+            "mcp.status.spend",
+            total=f"{block['total']:.4f}",
+            reported=block["n_reported"],
+            estimated=block["n_estimated"],
+        )
+    ]
+    if block["unpriced"]["n"]:
+        lines.append(
+            i18n.t(
+                "mcp.status.spend.unpriced",
+                n=block["unpriced"]["n"],
+                ids=", ".join(block["unpriced"]["ids"][:5]),
+            )
+        )
+    return lines
 
 
 def _describe_language() -> list[str]:
@@ -11249,8 +12583,9 @@ _RECEIPT_KEYS = (
 )
 
 #: Tools whose answer is consumed exactly, so a notice would break it: `local_classify` returns one
-#: label of the list, and whoever compares it with the labels fails if a line is added.
-_TURN_WAIT_NOTICE_EXCLUDED = frozenset({"local_classify"})
+#: label of the list, and whoever compares it with the labels fails if a line is added. `local_job`
+#: answers a JSON object, and the tool it ran already carries its own notice in `result`.
+_TURN_WAIT_NOTICE_EXCLUDED = frozenset({"local_classify", "local_job"})
 
 
 def _before_receipt_lines(text: str, notice: str) -> str:
@@ -11338,4 +12673,77 @@ def _install_turn_wait_notice() -> None:
         tool.fn = _with_turn_wait_notice(tool.fn)
 
 
+def _log_joined(
+    tool: str, path: str | None, result: Any, entry: dict | None, elapsed_s: float
+) -> None:
+    """REQ-098: the row of a call that got the result of an identical one in flight.
+
+    `coalesced: true`, with no backend call, no local tokens and no saving (`_accounting`): the
+    work's own row already counts them. `ok` follows the result, so a failure reaches every caller
+    in the log as well.
+    """
+    entry = entry or {}
+    text = (
+        result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)
+    )
+    _log_event(
+        tool=tool,
+        model=str(entry.get("model") or ""),
+        source=str(entry.get("source") or "inline"),
+        chars_in=int(entry.get("chars_in") or 0),
+        chars_out=len(text),
+        latency_ms=int(elapsed_s * 1000),
+        ok=not text.startswith(ERROR_PREFIX),
+        tokens_in=0,
+        tokens_out=0,
+        path=path,
+        coalesced=True,
+    )
+
+
+def _with_coalescing(tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """`fn` sharing its work with identical calls in flight (REQ-098, `coalesce`).
+
+    Only a tool call with a cancellation token joins (a `tools/call` or a `local_job`); a direct
+    call of the function (CLI, hooks, tests) runs on its own, as before.
+    """
+
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        key = None
+        if not args and cancellation.current() is not None:
+            # T37: a client with delegation switched off (its plugin disabled) never shares a
+            # flight with one that has it on: each gets its own answer.
+            key = coalesce.call_key(tool, kwargs, variant=_delegation_off_text())
+        if key is None:
+            return fn(*args, **kwargs)
+        path = kwargs.get("path") if isinstance(kwargs.get("path"), str) else None
+        return coalesce.REGISTRY.run(
+            key,
+            tool,
+            lambda: fn(**kwargs),
+            on_joined=lambda result, entry, elapsed: _log_joined(
+                tool, path, result, entry, elapsed
+            ),
+        )
+
+    wrapper.__wrapped__ = fn  # type: ignore[attr-defined]
+    wrapper.__coalesced__ = True  # type: ignore[attr-defined]
+    return wrapper
+
+
+def _install_coalescing() -> None:
+    """Wraps every registered tool once (REQ-098), inside the turn-wait notice.
+
+    Inside, so the notice reads the wait the caller's token got from the shared work.
+    `coalesce.EXCLUDED_TOOLS` and calls with `target` run on their own (`coalesce.call_key`).
+    """
+    for tool in mcp._tool_manager.list_tools():
+        if tool.name in coalesce.EXCLUDED_TOOLS:
+            continue
+        if tool.is_async or getattr(tool.fn, "__coalesced__", False):
+            continue
+        tool.fn = _with_coalescing(tool.name, tool.fn)
+
+
+_install_coalescing()
 _install_turn_wait_notice()

@@ -8,8 +8,12 @@
     {
       "name": "local-delegate",
       "source": "./local-delegate",
-      "version": "0.56.0",
-      "description": "Hooks that steer mechanical work (summaries, logs, large files) to the local-delegate MCP tools."
+      "version": "0.57.0",
+      "description": "Hooks that steer mechanical work (summaries, logs, large files) to the local-delegate MCP tools.",
+      "category": "tools",
+      "keywords": ["mcp", "local-models", "delegation", "hooks"],
+      "repository": "https://github.com/ZahiriNatZuke/local-delegate",
+      "license": "MIT"
     }
   ]
 }

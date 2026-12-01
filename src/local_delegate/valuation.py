@@ -23,6 +23,7 @@ import statistics
 from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import cast
 
 from . import attribution, cost, i18n, legacy_names, pricing, server
 
@@ -54,8 +55,7 @@ def model_name(mid: str) -> str:
 
 
 def _thread(row: dict) -> str:
-    thread = row.get("caller_kind")
-    return thread if thread in cost.THREADS else cost.fallback()["thread"]
+    return attribution.thread_of(row) or cost.fallback()["thread"]
 
 
 def price(m: str, thread: str, table: dict | None = None) -> dict | None:
@@ -268,7 +268,7 @@ def cost_block(
         },
         "fallback": {
             "model": r["model"],
-            "name": model_name(r["model"]),
+            "name": model_name(cast(str, r["model"])),
             "thread": r["thread"],
             "invalid": fallback_invalid,
             "variable": FALLBACK_VARIABLE,
@@ -292,6 +292,89 @@ def cost_block(
             "source": (table or {}).get("source"),
         },
         "command": COMMAND,
+    }
+
+
+def _spend(x: float) -> float:
+    """El gasto real del backend: a 6 decimales, porque una llamada cuesta centesimas de centimo."""
+    return round(x, 6) + 0.0
+
+
+def _tokens(value: object) -> int | None:
+    """Un contador de tokens que reporto el backend, o None (nunca se estima sobre el texto)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def backend_spend_block(rows: Iterable[dict]) -> dict:
+    """REQ-032: el gasto del backend de pago del periodo, junto al valor en Claude.
+
+    El gasto real es `backend_cost` (el `usage.cost` que manda el proveedor): manda siempre. Solo
+    cuando una fila no lo trae se estima con el precio de `cloud-prices.json` sobre los tokens que
+    reporto el backend; sin precio o sin tokens, la fila se cuenta aparte (`unpriced`), sin cifra
+    inventada. Un fallo con coste tambien gasta, asi que cuenta. Los programas sin llamada
+    (`program_only`) no gastan.
+    """
+    try:
+        table = pricing.load_cloud_prices()
+    except Exception:
+        table = {}
+    groups: dict[str, dict] = {}
+    reported = estimated = 0.0
+    n_reported = n_estimated = 0
+    unpriced: Counter = Counter()
+    for row in rows:
+        if row.get("program_only"):
+            continue
+        model = str(row.get("model") or "?")
+        cost_: float | None = None
+        source = None
+        raw = row.get("backend_cost")
+        if isinstance(raw, int | float) and not isinstance(raw, bool) and raw >= 0:
+            cost_, source = float(raw), "reported"
+        else:
+            p = pricing.cloud_price(model, table)
+            n_in, n_out = _tokens(row.get("tokens_in")), _tokens(row.get("tokens_out"))
+            if p is not None and (n_in is not None or n_out is not None):
+                cost_ = ((n_in or 0) * p["input"] + (n_out or 0) * p["output"]) / 1_000_000
+                source = "table"
+        g = groups.setdefault(
+            model, {"model": model, "calls": 0, "cost": 0.0, "reported": 0, "estimated": 0}
+        )
+        g["calls"] += 1
+        if cost_ is None:
+            unpriced[model] += 1
+            continue
+        g["cost"] += cost_
+        if source == "reported":
+            g["reported"] += 1
+            reported += cost_
+            n_reported += 1
+        else:
+            g["estimated"] += 1
+            estimated += cost_
+            n_estimated += 1
+    models = (table or {}).get("models") or {}
+    return {
+        "total": _spend(reported + estimated),
+        "reported": _spend(reported),
+        "estimated": _spend(estimated),
+        "events": n_reported + n_estimated,
+        "n_reported": n_reported,
+        "n_estimated": n_estimated,
+        "unpriced": {"n": sum(unpriced.values()), "ids": sorted(unpriced)},
+        "by_model": [
+            {**g, "cost": _spend(g["cost"])}
+            for g in sorted(groups.values(), key=lambda g: (-g["cost"], g["model"]))
+        ],
+        "prices": {
+            "consulted": (table or {}).get("consulted"),
+            "source": (table or {}).get("source"),
+            "models": {
+                m: pricing.cloud_price(m, table)
+                for m in sorted(models)
+                if pricing.cloud_price(m, table) is not None
+            },
+        },
     }
 
 
