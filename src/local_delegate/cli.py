@@ -437,6 +437,16 @@ def _run_install(args: argparse.Namespace, uninstall: bool) -> int:
             print(f"  {t('install.completion.nothing_to_uninstall')}")
         completion_failures = inst.apply(plan.actions, dry_run=args.dry_run)
         completion_touched = bool(plan.actions)
+    elif not uninstall:
+        # #765: completion already installed is kept at the package version, like the plugin (#758);
+        # it is never installed in a shell that had none (that stays `--shell-completion`).
+        from . import update as upd
+
+        refresh = upd.plan_completion_refresh(upd.Options(home=home, dry_run=args.dry_run))
+        if refresh:
+            print()
+            print(t("cli.install.completion.heading"))
+            completion_failures = inst.apply(refresh, dry_run=args.dry_run)
 
     if completion_only:
         print()
