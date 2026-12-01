@@ -562,3 +562,10 @@ def test_a_profile_without_vision_says_so_in_the_setup_plan(tmp_path):
     )
     assert setup.run_local(opts) == 0
     assert any("local_describe_image" in line for line in lines)
+
+
+def test_a_profile_with_more_vram_never_gives_long_less_context():
+    """T37: the 24 GB profile had 32768 against 38400 of the 16 GB one (an oversight)."""
+    tiers = sorted(PROFILES["tiers"], key=int)
+    ctx = [PROFILES["tiers"][t]["roles"]["long"]["ctx_size"] for t in tiers]
+    assert ctx == sorted(ctx), dict(zip(tiers, ctx, strict=True))

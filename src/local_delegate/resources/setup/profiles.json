@@ -185,7 +185,7 @@
         },
         "long": {
           "model": "qwen38-27b",
-          "ctx_size": 32768
+          "ctx_size": 49152
         },
         "code": {
           "model": "inkling2-mini",
