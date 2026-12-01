@@ -397,6 +397,18 @@ footer {
   display: flex; flex-wrap: wrap; gap: 10px 26px; justify-content: space-between;
 }
 
+/* --- Propuesta, demo y cifras --------------------------------------------- */
+.prop { font-family: var(--cond); font-size: 1.32rem; font-weight: 600; color: var(--ink); margin: 0 0 22px; max-width: 46ch; line-height: 1.3; }
+.demo { margin: 34px 0 0; }
+.demo img { display: block; width: 100%; max-width: 720px; height: auto; border: var(--spine-w) solid var(--ink); }
+.demo figcaption { color: var(--muted); font-size: 0.78rem; margin-top: 10px; max-width: 720px; line-height: 1.5; }
+.proof { margin-top: 70px; }
+.proof h2 { margin-bottom: 14px; }
+.proof .tools td:first-child { white-space: normal; padding-right: 22px; }
+.proof .tools td { vertical-align: top; }
+.proof .note { color: var(--muted); font-size: 0.82rem; margin-top: 16px; max-width: 70ch; line-height: 1.55; }
+footer a { color: inherit; }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
@@ -411,6 +423,7 @@ footer {
 
   <header class="hero">
     <p class="eyebrow" data-t="hero_eyebrow"></p>
+    <p class="prop" data-t="hero_prop"></p>
     <h1 data-t="hero_h1"></h1>
     <p class="lede" data-t="hero_lede"></p>
 
@@ -430,6 +443,11 @@ footer {
       </div>
       <p class="cmp-foot" data-t="cmp_foot"></p>
     </div>
+
+    <figure class="demo">
+      <img src="demo.gif" width="720" height="405" loading="lazy" alt="" aria-labelledby="demo-cap">
+      <figcaption id="demo-cap" data-t="demo_cap"></figcaption>
+    </figure>
 
     <div class="meta">
       <span>llama-swap</span><span>Ollama</span><span>LM Studio</span><span>vLLM</span>
@@ -518,9 +536,26 @@ footer {
     </section>
   </main>
 
+  <section class="proof">
+    <p class="eyebrow" data-t="p_eyebrow"></p>
+    <h2 data-t="p_h2"></h2>
+    <div class="tbl-scroll">
+      <table class="tools">
+        <caption data-t="p_caption"></caption>
+        <tbody>
+          <tr><td data-t="p1_what"></td><td data-t="p1_how"></td></tr>
+          <tr><td data-t="p2_what"></td><td data-t="p2_how"></td></tr>
+          <tr><td data-t="p3_what"></td><td data-t="p3_how"></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note" data-t="p_note"></p>
+  </section>
+
   <footer>
     <span data-t="foot_l"></span>
     <span data-t="foot_r"></span>
+    <span data-t="foot_svc"></span>
   </footer>
 </div>
 
@@ -547,6 +582,19 @@ footer {
       cmp_down_p: "El fichero lo lee el servidor MCP, ahí mismo en tu máquina. Al agente solo le vuelve el resumen.",
       cmp_foot: "Es el mismo trabajo y el mismo resultado. Lo que cambia es que <strong>el fichero nunca entra en tu ventana</strong> — ni la ocupa, ni la paga.",
       meta_tail: "— cualquier endpoint OpenAI-compatible",
+      hero_prop: "Delega los pasos mecánicos de tu agente de código a modelos de tu propia GPU y guarda la cuota de tu suscripción para lo difícil.",
+      demo_cap: "El panel de ahorro (grabación local, 30 s). Todo son datos de ejemplo generados para la demo: no es actividad real de nadie.",
+      p_eyebrow: "Cifras con su método",
+      p_h2: "Qué se ha medido y cómo",
+      p_caption: "cada cifra dice de dónde sale",
+      p1_what: "<strong>27 de 30</strong> mensajes de commit preferidos a ciegas con Inkling 2 Mini, frente a 2 con Gemma 4 26B (1 empate)",
+      p1_how: "33 casos por modelo (30 reales y 3 trampas), hoja ciega juzgada por un agente sin acceso a la clave ni a los resultados; la trampa de control no ganó. Fuente: <a href='https://github.com/ZahiriNatZuke/local-delegate/blob/main/benchmarks/commits-2026-11/verdict.md'>benchmarks/commits-2026-11/verdict.md</a>, 2026-11-30.",
+      p2_what: "<strong>10 de 11</strong> explicaciones de código correctas con Inkling 2 Mini, frente a 3 de 11 con Qwen3.6 35B",
+      p2_how: "Medido el 2026-11-29 con llama.cpp b12845. Es unas 4 veces más lento al explicar (~38 s frente a ~9 s). Fuente: entrada del cambio del rol <code>code</code> en el <a href='https://github.com/ZahiriNatZuke/local-delegate/blob/main/CHANGELOG.md'>CHANGELOG.md</a>.",
+      p3_what: "<strong>Contexto conservado</strong> en tu panel",
+      p3_how: "Caracteres leídos por el servidor (<code>source=path</code>, llamadas correctas) menos lo que se devolvió, pasados a tokens de Claude con una tabla de densidad por tokenizador y tipo de contenido. Método: sección de la métrica de ahorro del <a href='https://github.com/ZahiriNatZuke/local-delegate#readme'>README</a>.",
+      p_note: "Todavía no publicamos un «X % menos de cuota»: la medición de control con una instalación limpia está pendiente y, hasta que se haga, no hay una cifra honesta que dar. Las cifras de la demo y del recibo de arriba son volumen de ejemplo, no una medición.",
+      foot_svc: "<a href='servicios.html'>Servicios</a>",
 
       s1_eyebrow: "Dónde está el desvío",
       s1_h2: "Una frase decide la vía",
@@ -597,6 +645,19 @@ footer {
       cmp_down_p: "The MCP server reads the file itself, right there on your machine. All the agent gets back is the summary.",
       cmp_foot: "Same work, same result. What changes is that <strong>the file never enters your window</strong> — it neither fills it nor bills it.",
       meta_tail: "— any OpenAI-compatible endpoint",
+      hero_prop: "Delegate the mechanical steps of your coding agent to models on your own GPU, and keep your subscription quota for the hard parts.",
+      demo_cap: "The savings dashboard (recorded locally, 30 s). Everything shown is sample data generated for the demo, not anyone's real activity.",
+      p_eyebrow: "Figures with their method",
+      p_h2: "What was measured and how",
+      p_caption: "every figure says where it comes from",
+      p1_what: "<strong>27 of 30</strong> commit messages preferred blind with Inkling 2 Mini, against 2 with Gemma 4 26B (1 tie)",
+      p1_how: "33 cases per model (30 real and 3 traps), blind sheet judged by an agent with no access to the key or the results; the control trap did not win. Source: <a href='https://github.com/ZahiriNatZuke/local-delegate/blob/main/benchmarks/commits-2026-11/verdict.md'>benchmarks/commits-2026-11/verdict.md</a>, 2026-11-30.",
+      p2_what: "<strong>10 of 11</strong> correct code explanations with Inkling 2 Mini, against 3 of 11 with Qwen3.6 35B",
+      p2_how: "Measured on 2026-11-29 with llama.cpp b12845. It is about 4 times slower when explaining (~38 s against ~9 s). Source: the entry for the <code>code</code> role change in the <a href='https://github.com/ZahiriNatZuke/local-delegate/blob/main/CHANGELOG.md'>CHANGELOG.md</a>.",
+      p3_what: "<strong>Context preserved</strong> on your dashboard",
+      p3_how: "Characters read by the server (<code>source=path</code>, successful calls) minus what was returned, converted to Claude tokens with a density table per tokenizer and content type. Method: the savings metric section of the <a href='https://github.com/ZahiriNatZuke/local-delegate#readme'>README</a>.",
+      p_note: "We do not publish an «X % less quota» figure yet: the control measurement with a clean install is pending, and until it runs there is no honest number to give. The demo and the receipt above use sample volume, not a measurement.",
+      foot_svc: "<a href='services.html'>Services</a>",
 
       s1_eyebrow: "Where the detour is",
       s1_h2: "One sentence picks the track",
