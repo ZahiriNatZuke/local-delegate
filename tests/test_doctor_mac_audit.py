@@ -470,3 +470,21 @@ def test_the_old_cooldown_events_log_is_never_a_leftover_while_measure_cooldown_
     _folder, moved, _failed = legacy_names.archive_leftovers(tmp_path, stamp="p4")
     assert moved == []
     assert (tmp_path / OLD_EVENTS).is_file()
+
+
+def test_mcp_remote_carries_test_clients_and_one_entry_for_all_wrapped_clients(tmp_path):
+    """Issue #760: `t (via mcp-remote X)` is a test client, and `mcp-remote` shows up once."""
+    observations = [
+        _obs("t (via mcp-remote 0.8.2)", "0", "2026-11-01T10:00:00+00:00", ()),
+        _obs("probe (via mcp-remote 0.8.5)", "0", "2026-11-01T11:00:00+00:00", ()),
+        _obs("claude-ai (via mcp-remote 0.8.2)", "0.1.0", "2026-11-02T10:00:00+00:00", ()),
+        _obs("claude-desktop (via mcp-remote 0.15.2)", "0.1.0", "2026-11-03T10:00:00+00:00", ()),
+    ]
+    result = _observed(tmp_path, observations)
+
+    assert result.status == checks.OK
+    main, apart = result.detail.split("; clientes de prueba, no cuentan como uso: ")
+    assert apart == "probe, t"
+    assert main.count("via mcp-remote") == 1
+    assert "claude-desktop (via mcp-remote 0.15.2)" in main
+    assert "versiones anteriores: 1" in main

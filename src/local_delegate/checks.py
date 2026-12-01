@@ -800,11 +800,13 @@ def _probe_clients_observed(ctx: Context) -> Result:
         # identidad. Esas observaciones se agrupan aparte, pero no se pierden.
         if not isinstance(name, str) or not name:
             name = _UNNAMED
-        if name in attribution.TEST_CLIENTS:
-            # The single list of «this is a test» (REQ-074): its clients go on a line apart.
-            tests.add(name)
+        wrapped = _mcp_remote_client(name)
+        if (wrapped or name) in attribution.TEST_CLIENTS:
+            # The single list of «this is a test» (REQ-074): its clients go on a line apart, also
+            # when `mcp-remote` carries them (`t (via mcp-remote 0.8.2)`, issue #760).
+            tests.add(wrapped or name)
             continue
-        family = _client_family(name)
+        family = _MCP_REMOTE_FAMILY if wrapped else _client_family(name)
         version = obs.get("version")
         versions.setdefault(family, set()).add((name, version if isinstance(version, str) else ""))
         previous = latest.get(family)
@@ -834,6 +836,17 @@ def _probe_clients_observed(ctx: Context) -> Result:
 #: A version written inside a client's name (`… (via mcp-remote 0.8.2)`). Bounded and linear: the
 #: name is foreign text, so the pattern cannot backtrack on it.
 _NAME_VERSION = re.compile(r"\s+v?\d+\.\d[\w.+-]*")
+
+
+#: `mcp-remote` writes itself into the client's name: `claude-ai (via mcp-remote 0.8.2)`.
+_MCP_REMOTE_NAME = re.compile(r"^(.{1,200}?)\s*\(via mcp-remote[^)]{0,40}\)$")
+_MCP_REMOTE_FAMILY = "mcp-remote"
+
+
+def _mcp_remote_client(name: str) -> str | None:
+    """The client behind a name written by `mcp-remote`, or `None` when it is not one."""
+    found = _MCP_REMOTE_NAME.match(name) if name != _UNNAMED else None
+    return found.group(1) if found else None
 
 
 def _client_family(name: str) -> str:

@@ -173,10 +173,15 @@ def apply_plugin_delivery(
     foreign_plugin = ok and before is not None and not owned
 
     # 3. Marketplace and install.
-    steps = (
-        ("marketplace_add", claude_plugin.marketplace_add_argv(claude_bin)),
-        ("install", claude_plugin.install_argv(claude_bin, ld_bin, language)),
-    )
+    # An already installed plugin is not moved by `plugin install`, and the marketplace cache
+    # keeps the old copy: refresh the marketplace and update it, as `update` does (issue #758).
+    stale = before is not None and not claude_plugin.entry_is_current(before, version)
+    steps = [("marketplace_add", claude_plugin.marketplace_add_argv(claude_bin))]
+    if stale:
+        steps.append(("marketplace_update", claude_plugin.marketplace_update_argv(claude_bin)))
+    steps.append(("install", claude_plugin.install_argv(claude_bin, ld_bin, language)))
+    if stale:
+        steps.append(("plugin_update", claude_plugin.plugin_update_argv(claude_bin)))
     for step, argv in steps:
         ok, detail = _run(runner, argv, env)
         if not ok:

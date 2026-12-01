@@ -559,7 +559,9 @@ class FakeClaude:
         fail: frozenset[str] = frozenset(),
         settings_path: Path | None = None,
         rewrite_settings: bool = True,
+        update_to: str | None = None,
     ):
+        self.update_to = update_to
         self.present = present
         self.version_output = version_output or f"{version} (Claude Code)"
         self.plugin_version = plugin_version
@@ -585,6 +587,10 @@ class FakeClaude:
             return "marketplace_add"
         if rest[:3] == ["plugin", "marketplace", "remove"]:
             return "marketplace_remove"
+        if rest[:3] == ["plugin", "marketplace", "update"]:
+            return "marketplace_update"
+        if rest[:2] == ["plugin", "update"]:
+            return "plugin_update"
         if rest[:2] == ["plugin", "install"]:
             return "install"
         if rest[:2] == ["plugin", "uninstall"]:
@@ -622,6 +628,10 @@ class FakeClaude:
             self.installed = True
             self._rewrite("enabledPlugins", {"local-delegate@local-delegate": True})
             out = json.dumps({"command": "install", "outcome": "ok", "configApplied": True})
+        elif step == "plugin_update":
+            # The real CLI only moves an installed plugin with `plugin update` (issue #758).
+            if self.update_to is not None:
+                self.plugin_version = self.update_to
         elif step == "uninstall":
             self.installed = False
         elif step == "list":

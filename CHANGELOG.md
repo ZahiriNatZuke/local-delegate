@@ -6,6 +6,17 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Corregido
+
+- **`install` actualiza el plugin de Claude Code ya instalado.** Si el plugin está en otra versión,
+  `install` refresca el marketplace y lo actualiza, como hace `update` (#758).
+- **`service install` en macOS espera al `bootout` y reintenta el `bootstrap`.** El error 5 justo tras
+  descargar el servicio ya no deja el daemon parado (#759).
+- **`doctor` aparta los clientes de prueba que llegan por `mcp-remote` y cuenta `mcp-remote` una sola
+  vez** con el número de versiones anteriores (#760).
+- **`recompute-cost` enseña el coste y la banda de las primeras filas fuera de banda**, para distinguir
+  un precio viejo de un recargo sin abrir los transcripts (#761).
+
 ## [0.57.1] - 2026-12-01
 
 Versión de parche: arreglo de la etiqueta de los modelos de respaldo en el panel y retirada de la

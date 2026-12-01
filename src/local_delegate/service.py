@@ -26,6 +26,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -177,6 +178,32 @@ def _what(platform: str, n: Names) -> str:
     return n.task if platform == "win32" else n.label if platform == "darwin" else n.unit
 
 
+#: `launchctl bootout` returns before the job is gone; `bootstrap` right after it can fail with
+#: error 5 (issue #759). Wait for the label to disappear, then retry the bootstrap a few times.
+_UNLOAD_CHECKS = 20
+_BOOT_ATTEMPTS = 4
+_BOOT_PAUSE = 0.5
+
+
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def _bootstrap_macos(runner: Runner, n: Names, plist: Path) -> subprocess.CompletedProcess:
+    runner(["launchctl", "bootout", _launch_target(n.label)])  # idempotente: puede no estar
+    for _ in range(_UNLOAD_CHECKS):
+        if runner(["launchctl", "print", _launch_target(n.label)]).returncode != 0:
+            break
+        _sleep(_BOOT_PAUSE)
+    done = runner(["launchctl", "bootstrap", f"gui/{_uid()}", str(plist)])
+    for _ in range(_BOOT_ATTEMPTS - 1):
+        if done.returncode == 0:
+            break
+        _sleep(_BOOT_PAUSE * 2)
+        done = runner(["launchctl", "bootstrap", f"gui/{_uid()}", str(plist)])
+    return done
+
+
 def _installed(runner: Runner, platform: str, n: Names) -> bool:
     if platform == "win32":
         return runner(["schtasks", "/Query", "/TN", n.task]).returncode == 0
@@ -213,8 +240,7 @@ def install(
         logs = launch_agent_log_dir(home)
         logs.mkdir(parents=True, exist_ok=True)
         plist.write_text(render_plist(n.label, exe, str(logs)), "utf-8")
-        runner(["launchctl", "bootout", _launch_target(n.label)])  # idempotente: puede no estar
-        done = runner(["launchctl", "bootstrap", f"gui/{_uid()}", str(plist)])
+        done = _bootstrap_macos(runner, n, plist)
     else:
         unit = _unit_path(home, n)
         unit.parent.mkdir(parents=True, exist_ok=True)

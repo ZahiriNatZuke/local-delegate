@@ -254,6 +254,10 @@ def test_outside_rows_by_model(frozen_prices):
     assert check["judged"] == 3
     assert check["outside"] == 1
     assert check["outside_by_model"] == {"claude-opus-5-5": 1}
+    # Issue #761: the row outside comes with its cost and its band, to tell why it is outside.
+    [sample] = check["outside_samples"]
+    assert sample["model"] == "claude-opus-5-5"
+    assert sample["cost"] > sample["high"] > sample["low"] > 0
     assert check["unpriced"] == ["claude-nobody-9"]
     assert check["unpriced_rows"] == 1
     assert check["verdict"] == "fail"

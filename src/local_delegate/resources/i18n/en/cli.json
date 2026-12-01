@@ -315,6 +315,7 @@
   "cli.recompute_cost.summary.none": "none",
   "cli.recompute_cost.summary.set_aside": "Damaged files set aside as a copy before rewriting them: {n}.",
   "cli.recompute_cost.summary.outside_by_model": "Rows outside the band by model: {models}.",
+  "cli.recompute_cost.summary.outside_sample": "Outside the band: {model}, cost {cost} USD, band {low} to {high} USD.",
   "cli.recompute_cost.summary.quota": "Quota {kind}: {status}; points: {statusline} from the statusline, {rejection} from rejections; discarded: {discards}.",
   "cli.recompute_cost.summary.transcripts": "Transcripts read: {n} (unreadable lines: {corrupt}).",
   "cli.recompute_cost.summary.unpriced_rows": "Unpriced: {models}, {n} row(s) left out of the check.",
