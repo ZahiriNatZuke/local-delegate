@@ -706,6 +706,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Files or modules: src/local_delegate/config.py (`MODEL_DEFAULTS` y respaldo de `long`), src/local_delegate/llamaswap_config.py y los modelos recomendados de setup/install, docs/wiki/ (es/en), tests/; config local de llama-swap (sesión principal)
   - Verification: tests del catálogo y de setup con el id nuevo; `local_status` muestra `long: qwen38-27b`; una llamada real de `long` con 48 000 caracteres; ningún sitio más con el 26B como `long` por defecto (contados con grep)
   - Agente: Sonnet/medium — cambio de catálogo con plan claro; la config local la hace la sesión principal
+  - Limpieza local (pedido de Yohan del 2026-11-30, sesión principal, al terminar los laboratorios): mover el GGUF de Qwen3.8 27B de `models\lab\` a su carpeta de producción; borrar los modelos que ya no use ninguna entrada de llama-swap (lista mostrada antes de borrar); ajustar la config de llama-swap, la del MCP/CLI (`backend-params.json`, variables `LOCAL_DELEGATE_MODEL_*`) y comprobar el panel (roles y modelos) con `local_status` y una captura
   - Estimación: 2 h
   - Depends on: T78
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
