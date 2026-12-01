@@ -248,6 +248,10 @@ def _yaml_nodes(lines: list[str]) -> list[Node]:
     counters: dict[tuple[tuple[str | int, ...], int], int] = {}
     last = 0
     scalar_indent: int | None = None
+    #: document number of each node: a `---` stream repeats the same paths in every document (T73)
+    doc_of: list[int] = []
+    document = 0
+    seen_content = False
 
     def close(limit: int) -> None:
         while stack and stack[-1][0] >= limit:
@@ -256,7 +260,10 @@ def _yaml_nodes(lines: list[str]) -> list[Node]:
                 nodes[slot] = Node(path, start, last)
 
     def push(indent: int, path: tuple[str | int, ...], number: int) -> None:
+        nonlocal seen_content
         nodes.append(Node(path, number, number))
+        doc_of.append(document)
+        seen_content = True
         stack.append((indent, path, number, len(nodes) - 1))
 
     for number, line in enumerate(lines):
@@ -274,6 +281,10 @@ def _yaml_nodes(lines: list[str]) -> list[Node]:
         if text in ("---", "..."):
             close(0)
             last = number
+            if seen_content:
+                document += 1
+                seen_content = False
+                counters.clear()
             continue
         if text != "-" and not text.startswith("- ") and _yaml_key(text) is None:
             last = number  # continuation of a plain scalar of the open key
@@ -297,6 +308,10 @@ def _yaml_nodes(lines: list[str]) -> list[Node]:
                 scalar_indent = indent
         last = number
     close(-1)
+    if document > 0:
+        # Several documents repeat the same paths (`metadata/name` in each): the document number
+        # leads every path so that none is deduplicated or overwritten when rendering.
+        nodes = [Node((doc_of[i], *n.path), n.start, n.end) for i, n in enumerate(nodes)]
     return nodes
 
 

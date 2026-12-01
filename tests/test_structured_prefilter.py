@@ -143,6 +143,27 @@ def test_block_yaml_is_read_by_indent():
     assert sp.render(doc, [("database", "user")]) == "# /database/user\n  user: app"
 
 
+def test_multi_document_yaml_keeps_every_document():
+    """T73: three `Service` manifests share `metadata/name`; none may be lost when rendering."""
+    text = "".join(
+        f"---\napiVersion: v1\nkind: Service\nmetadata:\n  name: web-{i}\nspec:\n  type: ClusterIP\n"
+        for i in range(3)
+    )
+    doc = sp.detect(text, "web.yaml")
+    assert isinstance(doc, sp.Document)
+    found = sp.match_fields(["metadata_name"], doc)
+    paths = sp.minimal(found["metadata_name"])
+    assert len(paths) == 3
+    rendered = sp.render(doc, paths)
+    assert all(f"name: web-{i}" in rendered for i in range(3))
+
+
+def test_single_document_yaml_with_leading_marker_keeps_plain_paths():
+    doc = sp.detect("---\n" + YAML_DOC, None)
+    assert isinstance(doc, sp.Document)
+    assert ("database", "user") in [n.path for n in doc.nodes]
+
+
 def test_flow_yaml_and_prose_are_left_whole():
     assert sp.detect("{a: 1, b: [x, y]}", "config.yaml") == sp.YAML_FLOW
     assert sp.detect("# Title\n\nSome prose: here\nand more prose\n", None) is None
