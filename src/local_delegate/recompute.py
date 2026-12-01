@@ -136,7 +136,7 @@ def _log_files(log_dir: Path) -> list[tuple[Path, str | None]]:
             m = _MONTH_FILE.match(p.name)
             if m:
                 out.append((p, m.group(1)))
-    legacy = config.USAGE_LOG
+    legacy = config.usage_log()
     try:
         same_dir = Path(log_dir).resolve() == config.LOG_DIR.resolve()
         known = {p.resolve() for p, _ in out}

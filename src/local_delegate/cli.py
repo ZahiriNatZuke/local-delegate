@@ -717,7 +717,7 @@ def _count_rows_by_window(log_dir: Path, windows) -> dict[str, int]:
     counts: dict[str, int] = {}
     # Los mismos ficheros que lee el panel: los rotados por mes y el log de nombre fijo, si existe.
     paths = sorted(log_dir.glob("usage-*.jsonl"))
-    fixed = config.USAGE_LOG
+    fixed = config.usage_log()
     if fixed.is_file() and fixed.resolve() not in {r.resolve() for r in paths}:
         paths.append(fixed)
     for path in paths:

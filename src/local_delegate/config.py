@@ -358,6 +358,17 @@ _log_env = (_read("LOCAL_DELEGATE_LOG") or "").strip() or None
 USAGE_LOG: Path = Path(_log_env) if _log_env else _default_log()  # legado (sin rotación) o default
 LOG_ROTATION_ENABLED: bool = _log_env is None
 
+
+def usage_log() -> Path:
+    """The fixed usage log (`USAGE_LOG`), read at call time so tests can patch the module attribute."""
+    return USAGE_LOG
+
+
+def log_rotation_enabled() -> bool:
+    """Whether the log rotates by month (`LOG_ROTATION_ENABLED`), read at call time."""
+    return LOG_ROTATION_ENABLED
+
+
 _log_dir_env = _read("LOCAL_DELEGATE_LOG_DIR")
 LOG_DIR: Path = Path(_log_dir_env) if _log_dir_env else _default_log_dir()
 

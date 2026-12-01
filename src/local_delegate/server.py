@@ -1018,8 +1018,8 @@ def _utcnow() -> datetime:
 
 def _current_log_path() -> Path:
     """Archivo de log activo: fijo si LOCAL_DELEGATE_LOG está seteado, si no rota por mes UTC."""
-    if not config.LOG_ROTATION_ENABLED:
-        return config.USAGE_LOG
+    if not config.log_rotation_enabled():
+        return config.usage_log()
     return config.LOG_DIR / f"usage-{_utcnow():%Y%m}.jsonl"
 
 
@@ -1460,9 +1460,9 @@ _pace_cache = _PaceCache()
 
 def _pace_source() -> tuple[str, Path]:
     """De dónde se siembra: el directorio de logs rotados, o el fichero del log fijo."""
-    if config.LOG_ROTATION_ENABLED:
+    if config.log_rotation_enabled():
         return ("rotated", Path(config.LOG_DIR))
-    return ("fixed", Path(config.USAGE_LOG))
+    return ("fixed", Path(config.usage_log()))
 
 
 def _pace_references() -> pace.References:

@@ -115,7 +115,7 @@ def _log_files() -> list[tuple]:
             if m:
                 files.append((p, m.group(1)))
                 seen.add(p.resolve())
-    legacy = config.USAGE_LOG
+    legacy = config.usage_log()
     if legacy.is_file() and legacy.resolve() not in seen:
         files.append((legacy, None))
     return files
