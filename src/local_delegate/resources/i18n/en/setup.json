@@ -24,6 +24,7 @@
   "setup.local.step": "Step: {step}",
   "setup.local.skip": "Already done: {step}",
   "setup.local.failed": "Step {step} failed: {reason}. Run the same command again to resume.",
+  "setup.local.no_vision": "The {tier} GB profile does not serve a vision model: `local_describe_image` stays unavailable (every other tool works).",
   "setup.local.planned": "Only the steps were shown; nothing was run.",
   "setup.local.done": "Done: the all-local path is complete.",
   "setup.error.insecure_url": "The URL {url} is not https; refused.",

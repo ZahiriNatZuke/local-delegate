@@ -530,3 +530,35 @@ def test_release_script_gate_passes_when_pytest_passes(monkeypatch):
         release, "_run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
     )
     assert release._release_gate_failures() is None
+
+
+# --- T37: every role the client asks for by default is served by every profile ----------------
+
+
+@pytest.mark.parametrize("tier", sorted(PROFILES["tiers"], key=int))
+def test_every_profile_serves_the_default_model_of_each_role(tier, tmp_path):
+    """A small profile answers the default ids of `long` and `code` (by alias); vision without an
+    image model stays unavailable instead of pointing at a model that does not exist."""
+    from local_delegate import checks
+    from local_delegate import llamaswap_config as lc
+
+    path = setup.write_swap_config(PROFILES, int(tier), tmp_path, Path("llama-server"))
+    data = lc.load_config(path)
+    assert data["includeAliasesInList"] is True
+    served = set(data["models"])
+    for entry in data["models"].values():
+        served.update(entry.get("aliases") or [])
+    for role, model in checks.role_models().items():
+        if role == "vision" and not setup.has_vision(PROFILES, int(tier)):
+            assert model not in served, "vision must not be aliased to a text model"
+            continue
+        assert checks._is_served(model, served), f"{tier} GB: {role} -> {model} is not served"
+
+
+def test_a_profile_without_vision_says_so_in_the_setup_plan(tmp_path):
+    lines: list[str] = []
+    opts = setup.LocalOptions(
+        directory=tmp_path, tier=8, hw=_hw(8, 16), os_name="linux", dry_run=True, say=lines.append
+    )
+    assert setup.run_local(opts) == 0
+    assert any("local_describe_image" in line for line in lines)

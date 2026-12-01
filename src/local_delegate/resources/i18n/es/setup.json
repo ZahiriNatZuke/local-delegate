@@ -24,6 +24,7 @@
   "setup.local.step": "Paso: {step}",
   "setup.local.skip": "Ya hecho: {step}",
   "setup.local.failed": "Falló el paso {step}: {reason}. Vuelve a lanzar el mismo comando para reanudar.",
+  "setup.local.no_vision": "El perfil de {tier} GB no sirve un modelo de visión: `local_describe_image` queda no disponible (el resto de las tools sí funciona).",
   "setup.local.planned": "Solo se mostraron los pasos; no se ejecutó nada.",
   "setup.local.done": "Listo: el camino todo local quedó completo.",
   "setup.error.insecure_url": "La URL {url} no es https; se rechaza.",

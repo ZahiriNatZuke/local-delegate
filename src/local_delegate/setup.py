@@ -442,7 +442,41 @@ def _swap_models(
             if extra.endswith("-mmproj"):
                 cmd += f" --mmproj {path_of(mid, profiles['models'][extra]['filename'])}"
         models[mid] = {"cmd": cmd}
+    for mid, names in _role_aliases(profiles, tier).items():
+        models[mid]["aliases"] = names
     return models
+
+
+def _role_aliases(profiles: dict, tier: int) -> dict[str, list[str]]:
+    """The ids the client asks for by default (`config.MODEL_*`) that this tier does not serve.
+
+    A small tier has no model with those ids (T37): its `long` and `code` run on the best model it
+    has, so llama-swap answers the default id with it through an alias, and `doctor` finds every
+    text role served. `vision` gets none: without an image model the role is unavailable (and
+    optional for `doctor`), not pointed at a text model that cannot read an image.
+    """
+    from . import config
+
+    roles = profiles["tiers"][str(tier)]["roles"]
+    served = {role["model"] for role in roles.values()}
+    wanted = {
+        "long": config.MODEL_LONG,
+        "code": config.MODEL_CODE,
+        "mechanical": config.MODEL_MECHANICAL,
+    }
+    out: dict[str, list[str]] = {}
+    for role_name, default in wanted.items():
+        if default in served:
+            continue
+        # The tier's own model of the role, else the next best: long, then mechanical.
+        chosen = roles.get(role_name) or roles.get("long") or roles["mechanical"]
+        out.setdefault(chosen["model"], []).append(default)
+    return out
+
+
+def has_vision(profiles: dict, tier: int) -> bool:
+    """The tier serves a vision model (the others leave `local_describe_image` unavailable)."""
+    return "vision" in profiles["tiers"][str(tier)]["roles"]
 
 
 def write_swap_config(profiles: dict, tier: int, directory: Path, server: Path) -> Path:
@@ -454,7 +488,7 @@ def write_swap_config(profiles: dict, tier: int, directory: Path, server: Path) 
     )
     path = directory / "llama-swap" / "config.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
-    lc.dump_config({"models": models}, path)
+    lc.dump_config({"includeAliasesInList": True, "models": models}, path)
     return path
 
 
@@ -473,6 +507,8 @@ def run_local(opts: LocalOptions) -> int:
     if str(tier) not in profiles["tiers"]:
         opts.say(t("setup.error.unknown_tier", tier=tier))
         return 2
+    if not has_vision(profiles, tier):
+        opts.say(t("setup.local.no_vision", tier=tier))
     directory = opts.directory
     artifacts = plan_artifacts(profiles, tier, os_name, nvidia=bool(hw.gpus))
     exe = ".exe" if os_name == "windows" else ""
@@ -630,7 +666,7 @@ def serve_models_yaml(profiles: dict, tier: int) -> str:
     models = _swap_models(
         profiles, tier, "/app/llama-server", lambda mid, name: f"/models/{mid}/{name}"
     )
-    return lc.dump_config_str({"models": models}).rstrip("\n")
+    return lc.dump_config_str({"includeAliasesInList": True, "models": models}).rstrip("\n")
 
 
 def _shell_quote(value: str) -> str:
