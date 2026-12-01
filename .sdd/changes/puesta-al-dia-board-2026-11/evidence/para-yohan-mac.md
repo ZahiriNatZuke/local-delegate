@@ -172,12 +172,16 @@ Léelo en pantalla. No hace falta mandarlo a nadie. Los avisos de los pasos sigu
 ### Prueba D: Llavero y log del LaunchAgent (REQ-073)
 
 - Acción 1: `local-delegate doctor`. Debe avisar de una sola clave del backend y no mostrar valores.
-- Acción 2: haz una llamada cualquiera al backend desde Claude (por ejemplo, pedir un resumen corto con una herramienta local). Luego mira el log:
+- Acción 2: haz una llamada cualquiera al backend desde Claude (por ejemplo, pedir un resumen corto con una herramienta local). Luego mira el **log de uso**, que es donde van las llamadas:
   ```
-  ls -lt ~/Library/Logs/local-delegate/ | head -5
+  ls -lt ~/Library/Application\ Support/local-delegate/ | head -5
   ```
-- Qué debe ver si va bien: el `doctor` no avisa de dos claves y el log de la carpeta `~/Library/Logs/local-delegate/` tiene líneas nuevas de esa llamada. No aparece nada nuevo en `/tmp`.
-- Si no: copia la última línea del log (sin datos personales) y avísame.
+- Acción 3: comprueba que el LaunchAgent escribe fuera de `/tmp`:
+  ```
+  ls -l ~/Library/Logs/local-delegate/
+  ```
+- Qué debe ver si va bien: el `doctor` no avisa de dos claves; el fichero `usage-AAAAMM.jsonl` de `~/Library/Application Support/local-delegate/` tiene una línea nueva de esa llamada; la carpeta `~/Library/Logs/local-delegate/` existe con `local-delegate.log` y `local-delegate.err` y no aparece nada nuevo en `/tmp`. Con el LaunchAgent en `--log-level warning`, esos dos ficheros de `~/Library/Logs` pueden quedar casi vacíos: guardan la salida del proceso, no las llamadas.
+- Si no: copia la última línea del log de uso (sin datos personales) y avísame.
 
 ## Cuando termines
 
