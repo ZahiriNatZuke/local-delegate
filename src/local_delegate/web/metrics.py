@@ -2037,7 +2037,7 @@ td.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .pill.warn{color:var(--amber);background:color-mix(in srgb,var(--amber) 12%,transparent);border:1px solid color-mix(in srgb,var(--amber) 32%,transparent)}
 .pill.neutral{color:var(--mut);background:color-mix(in srgb,var(--mut) 10%,transparent);border:1px solid color-mix(in srgb,var(--mut) 28%,transparent)}
 .mrow.dimmed{opacity:.5}
-.mrow{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px dashed color-mix(in srgb,var(--bd) 75%,transparent);border-radius:8px;transition:background .2s}
+.mrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 2px;border-bottom:1px dashed color-mix(in srgb,var(--bd) 75%,transparent);border-radius:8px;transition:background .2s}
 .mrow:last-child{border-bottom:0}
 .mrow.busy{background:color-mix(in srgb,var(--amber) 9%,transparent);padding-left:6px;padding-right:6px}
 .mdot{width:8px;height:8px;border-radius:50%;background:var(--faint);opacity:.55;flex:0 0 auto;transition:.2s}
@@ -2055,7 +2055,7 @@ td.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .bstat .bv{font-family:var(--mono);font-size:16px;font-weight:700;color:var(--tx);margin-top:2px}
 .bstat .bv .bp{font-size:9.5px;font-weight:600;color:var(--faint);margin-left:4px}
 .bstat .bsub{font-size:10.5px;color:var(--tx2);margin-top:1px;font-family:var(--mono)}
-.mname{font-family:var(--mono);font-size:12.5px;font-weight:600;color:var(--tx)}
+.mname{min-width:0;overflow-wrap:anywhere;font-family:var(--mono);font-size:12.5px;font-weight:600;color:var(--tx)}
 .mrole{font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:6px;
   background:color-mix(in srgb,var(--violet) 13%,transparent);color:var(--violet)}
 .mrole.fb{background:color-mix(in srgb,var(--violet) 6%,transparent);cursor:help}
