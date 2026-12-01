@@ -20,6 +20,7 @@ from __future__ import annotations
 import functools
 import json
 import re
+from datetime import UTC, date, datetime
 from importlib.resources import files
 
 # Los seis campos de una fila «modelo × sesión» de `cost-state`, con sus nombres de Claude Code.
@@ -114,18 +115,63 @@ def _row_cost(row: dict, p: dict, table: dict, write_price: str) -> float:
     return cost + (row.get("webSearchRequests") or 0) * table["web_search_per_1000"] / 1000
 
 
-def band(row: dict, table: dict) -> tuple[float, float] | None:
-    """The cost band `(low, high)` of a row, tolerance included; `None` if the model has no price."""
-    cost = row.get("costUSD") or 0.0
+def _start_date(value: object) -> date | None:
+    """The day a session started (`startTime`: ISO text or epoch milliseconds), or `None`."""
+    try:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return datetime.fromtimestamp(value / 1000, tz=UTC).date()
+        if isinstance(value, str) and value:
+            return date.fromisoformat(value[:10])
+    except (ValueError, OverflowError, OSError):
+        return None
+    return None
+
+
+def price_candidates(row: dict, table: dict) -> list[dict]:
+    """The price sets that may have applied to the row; `[]` if the model has no price.
+
+    Claude Code has charged a different price for the same model id at different times (issue
+    #761: the cache read of `claude-sonnet-5-5` was 0,20 USD/MTok before 2026-10-09 and is 0,10
+    now). `table["history"][model]` lists the old periods, oldest first:
+    `{"until": "YYYY-MM-DD", "prices": {field: value}, "either": bool}`. A session that started
+    before `until` (and after the previous period) used `entry` with `prices` overriding it.
+    With `either: true` nobody knows if the old or the current price applied, so both are
+    candidates. A row without a start date admits every period and the current price. For the
+    next price change, add a period here; no code changes.
+    """
     p = entry(row["model"], table)
     if p is None:
+        return []
+    periods = (table.get("history") or {}).get(normalize_id(row["model"])) or []
+    if not periods:
+        return [p]
+    old = [{**p, **q["prices"]} for q in periods]
+    start = _start_date(row.get("startTime"))
+    if start is None:
+        return [*old, p]
+    for q, merged in zip(periods, old):
+        if start < date.fromisoformat(q["until"]):
+            return [merged, p] if q.get("either") else [merged]
+    return [p]
+
+
+def band(row: dict, table: dict) -> tuple[float, float] | None:
+    """The cost band `(low, high)` of a row, tolerance included; `None` if the model has no price.
+
+    The price set depends on the day the session started (`price_candidates`): the band goes from
+    the lowest cost over the candidate prices to the highest.
+    """
+    cost = row.get("costUSD") or 0.0
+    candidates = price_candidates(row, table)
+    if not candidates:
         return None
     # Claude Code no dice qué parte de la escritura fue a 5 min y cuál a 1 h: la banda va de
     # toda a 5 min a toda a 1 h.
-    low = _row_cost(row, p, table, "w5m")
+    low = min(_row_cost(row, p, table, "w5m") for p in candidates)
     # Con tramo de prompt largo, la fila suma peticiones de los dos tramos sin decir cuántas de
     # cada uno: el techo es todo al precio del tramo largo.
-    high = _row_cost(row, long_prompt(row["model"], table) or p, table, "w1h")
+    tier = long_prompt(row["model"], table)
+    high = max(_row_cost(row, tier or p, table, "w1h") for p in candidates)
     tolerance = max(0.005, 0.005 * cost)
     return low - tolerance, high + tolerance
 
