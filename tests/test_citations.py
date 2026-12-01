@@ -155,3 +155,21 @@ def test_local_extract_with_path_adds_citations_and_text_does_not(monkeypatch, t
     assert meta["citations"] == {"port": {"line": 3, "text": SOURCE.split("\n")[2]}}
     plain = server.local_extract(fields=["port", "other"], text=SOURCE)
     assert "citations" not in plain.get("_local_delegate", {})
+
+
+def test_candidates_leave_out_a_prose_word_before_a_parenthesis():
+    """T65: «calidad (qa)» is no call; the places of the block go to data that locate something."""
+    summary = (
+        "La calidad (qa) mejora; usa `parse_config`, `render()` y fetch(url) en el puerto 9393."
+    )
+    found = citations._candidates(summary)
+    assert "calidad" not in found
+    assert {"parse_config", "render", "fetch", "9393"} <= set(found)
+
+
+def test_a_prose_word_before_a_parenthesis_does_not_take_a_place_of_the_block():
+    source = "calidad del servicio\n" + "".join(f"puerto {9000 + n}\n" for n in range(8))
+    summary = "La calidad (qa) del servicio; puertos " + " ".join(str(9000 + n) for n in range(8))
+    block = citations.summary_block(summary, source)
+    assert "calidad" not in block
+    assert "«9007»" in block  # the eighth figure kept the place the word would have taken

@@ -93,6 +93,20 @@ def for_extract(data: dict, content: str, skip: Iterable[str] = ()) -> dict[str,
     return found
 
 
+def _has_code_shape(name: str, text: str) -> bool:
+    """The identifier is written like code in `text`, not a word of prose before a parenthesis.
+
+    `line_check.identifiers` takes `calidad (qa)` for a call; as a citation it would spend one of
+    the few places on a word that locates nothing (T65). A name counts when it is snake_case or
+    camelCase, sits between backticks, or is called with the `(` right after it.
+    """
+    if "_" in name or re.search(r"[a-z][A-Z]", name):
+        return True
+    escaped = re.escape(name)
+    pattern = r"`[^`\n]*" + escaped + r"[^`\n]*`|(?<![\w$.])" + escaped + r"\("
+    return bool(re.search(pattern, text))
+
+
 def _candidates(summary: str) -> list[str]:
     """Figures, paths and identifiers of the model's text, in order of appearance, no repeats."""
     # The `## ` titles of a structured summary are the source's own headings, written by the
@@ -110,6 +124,8 @@ def _candidates(summary: str) -> list[str]:
     for m in _PATH.finditer(text):
         found.append((m.start(), m.group()))
     for name in line_check.identifiers(text):
+        if not _has_code_shape(name, text):
+            continue
         pos = text.find(name)
         found.append((pos if pos >= 0 else len(text), name))
     out: list[str] = []
