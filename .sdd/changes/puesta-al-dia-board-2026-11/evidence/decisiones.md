@@ -302,3 +302,10 @@ queda el arreglo de robustez del commit 98af293a: un rol que apunta a un alias d
 **Decidido 2026-11-30 (Yohan): «un agente ciego».** La preferencia a ciegas de `benchmarks/commits-2026-11/` la
 da un agente sin acceso a la carpeta de la clave, que solo lee una copia de la hoja; las invenciones las cuenta
 el programa. El umbral de `criteria.md` no cambia.
+
+## Adoptar Qwen3.8 27B en `long` (T78 → T95)
+
+**Decidido 2026-11-30 (Yohan): «Sí, en la 0.57.0».** Qwen3.8 27B (`unsloth/Qwen3.8-27B-GGUF`, UD-IQ3_XXS) pasa a ser
+el modelo por defecto de `long` en el catálogo del producto y en la config de llama-swap de esta PC; gemma4-26b-a4b
+queda como respaldo de `long`. Cambio aparte con sus tests (T95), dentro de este PR. Veredicto en
+`benchmarks/modelos-2026-11/verdict.md`.

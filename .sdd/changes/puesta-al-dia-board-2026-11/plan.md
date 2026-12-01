@@ -702,6 +702,12 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — ajuste de diseño acotado con capturas
   - Estimación: 4 h
   - Depends on: T93
+- [ ] T95 — Catálogo: Qwen3.8 27B como modelo por defecto de `long`, con gemma4-26b-a4b de respaldo (REQ-101; decisión de Yohan del 2026-11-30)
+  - Files or modules: src/local_delegate/config.py (`MODEL_DEFAULTS` y respaldo de `long`), src/local_delegate/llamaswap_config.py y los modelos recomendados de setup/install, docs/wiki/ (es/en), tests/; config local de llama-swap (sesión principal)
+  - Verification: tests del catálogo y de setup con el id nuevo; `local_status` muestra `long: qwen38-27b`; una llamada real de `long` con 48 000 caracteres; ningún sitio más con el 26B como `long` por defecto (contados con grep)
+  - Agente: Sonnet/medium — cambio de catálogo con plan claro; la config local la hace la sesión principal
+  - Estimación: 2 h
+  - Depends on: T78
 - [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
   - Verification: antes de empezar se comprueba el canal de alta del directorio de plugins de Claude Code (si es un formulario con la cuenta de Yohan, pasa a T41 como «alta en el directorio de plugins»); cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` por un PR propio con CI en verde (`main` está protegido) solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)
