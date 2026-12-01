@@ -59,7 +59,7 @@ class Call:
         cancellation._CURRENT.set(self.token)
         try:
             self.result = self._run()
-        except BaseException as exc:
+        except (Exception, KeyboardInterrupt, SystemExit) as exc:
             self.error = exc
 
     def start(self) -> Call:

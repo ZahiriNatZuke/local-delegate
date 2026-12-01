@@ -355,7 +355,6 @@ def _default_log() -> Path:
 # Empty or whitespace-only counts as unset: a client entry with "${LOCAL_DELEGATE_LOG}" that expands to
 # nothing must not turn rotation off and point the log at the working directory.
 _log_env = (_read("LOCAL_DELEGATE_LOG") or "").strip() or None
-__all__ = ["LOG_ROTATION_ENABLED", "USAGE_LOG"]
 USAGE_LOG: Path = Path(_log_env) if _log_env else _default_log()  # legado (sin rotación) o default
 LOG_ROTATION_ENABLED: bool = _log_env is None
 

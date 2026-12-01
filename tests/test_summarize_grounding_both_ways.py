@@ -214,17 +214,17 @@ def test_the_focus_clause_asks_to_say_when_the_text_does_not_treat_it():
 def test_through_the_chunked_tool_the_no_text_template_never_reaches_the_result(
     monkeypatch, tmp_path
 ):
-    from test_summarize_retry_missing_sections import _listed, _summarize
+    import test_summarize_retry_missing_sections as retry
 
     complaint = "No se ha proporcionado ningún fragmento para resumir."
 
     def _respond(payload, n):
-        listed = _listed(payload["messages"][1]["content"])
+        listed = retry._listed(payload["messages"][1]["content"])
         body = "\n\n".join(f"## {t}\nResumen de {t}." for t in listed) or "Continuación."
         # Every other call adds the model's complaint at the end of its partial.
         return 200, body + (f"\n\n{complaint}" if n % 2 else ""), "stop"
 
-    output, _seen = _summarize(monkeypatch, tmp_path, _respond)
+    output, _seen = retry._summarize(monkeypatch, tmp_path, _respond)
     assert complaint not in output
     assert i18n.t("mcp.warning.no_text_replies", count=1).split("{")[0][:20] in output
 

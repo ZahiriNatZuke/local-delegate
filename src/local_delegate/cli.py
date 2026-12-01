@@ -596,7 +596,8 @@ def _refresh_install_stamp(home: Path, data_dir: Path | None) -> None:
     try:
         install_state.refresh_stamp(home, get_version(), data_dir)
     except OSError:
-        pass
+        # The stamp is only a note (see the docstring): a read-only home must not fail the command.
+        return
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:

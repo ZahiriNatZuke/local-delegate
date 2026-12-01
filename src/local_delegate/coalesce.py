@@ -214,7 +214,7 @@ class Registry:
                 threadlocals.current_token = loop_token
             try:
                 flight.result = context.run(body)
-            except BaseException as exc:  # handed to every caller
+            except (Exception, KeyboardInterrupt, SystemExit) as exc:  # handed to every caller
                 flight.error = exc
             finally:
                 with self._lock:

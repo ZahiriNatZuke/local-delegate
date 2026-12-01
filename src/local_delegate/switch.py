@@ -30,6 +30,7 @@ project (`hook_common.claude_mcp_disabled`, `common.js`).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from datetime import UTC, datetime
@@ -104,10 +105,8 @@ def turn_on() -> tuple[Path, bool]:
     target = path()
     old = legacy_path()
     if old is not None:
-        try:
+        with contextlib.suppress(FileNotFoundError):  # already gone: nothing to delete
             old.unlink()
-        except FileNotFoundError:
-            pass
     try:
         target.unlink()
     except FileNotFoundError:

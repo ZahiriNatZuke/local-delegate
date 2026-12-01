@@ -342,10 +342,6 @@ def test_sheet_is_blind_balanced_and_answers_unblind(tmp_path: Path) -> None:
     assert "cnd" not in text and "ctrl" not in text
     cand_is_a = sum(1 for p in key["pairs"].values() if p["A"] == "cnd")
     assert cand_is_a == 3
-    answers = text
-    for number, p in key["pairs"].items():
-        pick = "A" if p["A"] == "cnd" else "B"  # always pick the candidate
-        answers = answers.replace(f"## Par {number}\n", f"## Par {number}\n", 1)
     parts = vd.PAIR.split(text)
     filled = parts[0]
     for number, body in zip(parts[1::2], parts[2::2], strict=True):
