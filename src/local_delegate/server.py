@@ -8519,6 +8519,11 @@ def _structured_summary(
             text = _with_notice(
                 text, i18n.t("mcp.warning.degraded_sections", items=_listed(degraded))
             )
+        without_data = sections.sections_without_data(text, content, plan)
+        if without_data:
+            text = _with_notice(
+                text, i18n.t("mcp.warning.sections_without_data", items=_listed(without_data))
+            )
         return _with_focus_warning(text, missing)
 
     if len(content) <= max_chars:

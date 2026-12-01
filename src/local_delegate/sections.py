@@ -1305,3 +1305,55 @@ def degraded_sections(summary: str) -> list[str]:
         ):
             found.append(match.group().strip().lstrip("#").strip())
     return found
+
+
+#: A token of the source that carries data: a number, a path or identifier (`a_b`, `a.b`, `a/b`,
+#: `--flag`, `camelCase`), an ALL-CAPS name, or what stands between backticks.
+_DATA_TOKEN = re.compile(
+    r"`[^`\n]{2,60}`|(?<!\w)--?[A-Za-z][\w-]*|[\w.-]*\d[\w.-]*|\w+(?:[_./:]\w+)+|[a-z]+[A-Z]\w*|\b[A-Z]{2,}\b"
+)
+
+
+def _data_tokens(text: str) -> set[str]:
+    stripped = (t.strip("`.-_:/").casefold() for t in _DATA_TOKEN.findall(text))
+    return {t for t in stripped if len(t) >= 2}
+
+
+def _token_words(token: str) -> list[str]:
+    """The words of three letters or more inside a data token (`uv tool install` of a command)."""
+    return re.findall(r"[^\W\d_]{3,}", token)
+
+
+def sections_without_data(summary: str, content: str, plan: list[Section]) -> list[str]:
+    """The headings of `summary` whose body keeps no datum of its source section (#739, T29).
+
+    Computed by the program, not asked of the model: the source section of each heading (`plan`,
+    matched by its normalized title) has its data tokens (numbers, paths, identifiers, flags) apart
+    from those of its own title; a summary body that holds none of them says nothing of the section
+    («Cambios realizados.»). A source with no data token is left alone: nothing can be checked.
+    """
+    by_title = {normalize_heading(sec.heading): sec for sec in plan if not sec.synthetic}
+    matches = list(_HEADING_LINE.finditer(summary))
+    found: list[str] = []
+    for i, match in enumerate(matches):
+        title = match.group().strip().lstrip("#").strip()
+        sec = by_title.get(normalize_heading(title))
+        if sec is None or sec.merged > 1:
+            continue
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(summary)
+        body = summary[match.end() : end]
+        if WARNING_MARKER in body:
+            body = body[: body.index(WARNING_MARKER)]
+        if not re.search(r"\w", body) or body.strip() in NOT_SUMMARIZED_FORMS:
+            continue
+        source = content[sec.start : sec.end]
+        source = source[source.find("\n") + 1 :] if "\n" in source else ""
+        wanted = _data_tokens(source) - _data_tokens(sec.heading)
+        folded = body.casefold()
+        words = set(re.findall(r"\w+", folded))
+        if wanted and not any(
+            token in folded or any(part in words for part in _token_words(token))
+            for token in wanted
+        ):
+            found.append(title)
+    return found

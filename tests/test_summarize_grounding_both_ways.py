@@ -236,3 +236,58 @@ def test_a_model_line_in_parentheses_that_starts_like_a_receipt_is_still_judged(
     assert "Zorblax" in _check(f"{own}\nLa instalación va bien.", source).names
     receipt = "(read server-side: 280 chars ≈ 140 Claude tokens that did not enter your context)"
     assert not _check(f"La instalación va bien.\n\n{receipt}", source).names
+
+
+# --- #739: a section whose summary keeps no datum of its source --------------------------------------
+
+_CHANGELOG = (
+    "## 0.55.0\n\nAñade `--max-words` al resumen y sube el límite a 4096 en `config.py`.\n\n"
+    "## 0.54.0\n\nCorrige el aviso del hook en Windows.\n\n"
+    "## 0.53.0\n\nSe renombra la variable LOCAL_DELEGATE_LOG y el campo job_id.\n"
+)
+
+
+def _plan(text: str) -> list[sections.Section]:
+    structure = sections.detect(text)
+    assert structure is not None
+    return sections.sections_for_summary(text, structure)
+
+
+def test_a_section_that_keeps_no_datum_of_its_source_is_named():
+    summary = (
+        "## 0.55.0\n\nCambios realizados.\n\n"
+        "## 0.54.0\n\nCorrige el aviso del hook.\n\n"
+        "## 0.53.0\n\nSe renombra LOCAL_DELEGATE_LOG.\n"
+    )
+    found = sections.sections_without_data(summary, _CHANGELOG, _plan(_CHANGELOG))
+    assert found == ["0.55.0"]
+
+
+def test_a_short_good_section_or_one_without_data_is_not_named():
+    summary = (
+        "## 0.55.0\n\nAñade --max-words.\n\n"
+        "## 0.54.0\n\nCorrecciones varias.\n\n"  # its source has no datum: nothing to compare
+        "## 0.53.0\n\nRenombra `job_id`.\n"
+    )
+    assert sections.sections_without_data(summary, _CHANGELOG, _plan(_CHANGELOG)) == []
+
+
+def test_through_the_chunked_tool_a_section_without_a_datum_of_its_source_is_warned(
+    monkeypatch, tmp_path
+):
+    import test_summarize_retry_missing_sections as retry
+
+    doc = "# Doc\n\nintro\n\n" + "".join(
+        f"## Parte {i}\n\n" + f"Cambia src/mod_{i}.py a la versión 1.{i}.0. " * 60 + "\n\n"
+        for i in range(30)
+    )
+    monkeypatch.setattr(retry, "_long_doc", lambda: doc)
+
+    def _respond(payload, n):
+        listed = retry._listed(payload["messages"][1]["content"])
+        body = "\n\n".join(f"## {t}\nNuevas funciones añadidas." for t in listed)
+        return 200, body or "Continuación.", "stop"
+
+    output, _seen = retry._summarize(monkeypatch, tmp_path, _respond)
+    assert i18n.t("mcp.warning.sections_without_data", items="").split("{")[0][:20] in output
+    assert "«Parte 3»" in output
