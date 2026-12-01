@@ -459,7 +459,7 @@ wheels = [
 
 [[package]]
 name = "local-delegate-mcp"
-version = "0.57.3"
+version = "0.57.4"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },

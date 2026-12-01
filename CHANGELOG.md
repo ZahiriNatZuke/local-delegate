@@ -6,6 +6,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.57.4] - 2026-12-01
+
 ### Corregido
 
 - **`install` reinicia el daemon de servicio que sigue sirviendo la versión anterior.** Si el daemon (LaunchAgent, tarea programada o systemd) corre otra versión que el paquete, `install` lo reinicia como hace `update`, sin tocar el backend; con `--dry-run` solo lo dice, y no arranca un daemon que no estaba en marcha (#769).
@@ -5672,7 +5674,8 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.3...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.4...HEAD
+[0.57.4]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.3...v0.57.4
 [0.57.3]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.2...v0.57.3
 [0.57.2]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.1...v0.57.2
 [0.57.1]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.0...v0.57.1
