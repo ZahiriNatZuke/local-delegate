@@ -238,6 +238,14 @@ def marketplace_remove_argv(claude_bin: str) -> list[str]:
     return [claude_bin, "plugin", "marketplace", "remove", MARKETPLACE_NAME]
 
 
+def marketplace_update_argv(claude_bin: str) -> list[str]:
+    return [claude_bin, "plugin", "marketplace", "update", MARKETPLACE_NAME]
+
+
+def plugin_update_argv(claude_bin: str) -> list[str]:
+    return [claude_bin, "plugin", "update", PLUGIN_ID]
+
+
 def install_argv(claude_bin: str, ld_bin: str, language: str) -> list[str]:
     """Non-interactive install: scope, both options and JSON output on the command line."""
     return [

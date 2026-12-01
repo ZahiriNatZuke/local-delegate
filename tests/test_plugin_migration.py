@@ -293,6 +293,27 @@ def test_foreign_plugin_is_not_recorded_as_ours(tmp_path):
     assert install_state.piece(state, "marketplace") is None
 
 
+def test_installed_older_plugin_is_updated(tmp_path):
+    """Issue #758: `plugin install` does not move an installed plugin; refresh and update it."""
+    home = _seed(tmp_path, read_hook=False)
+    fake = _fake(home, already_installed=True, plugin_version="0.0.1", update_to=VERSION)
+
+    result = _apply(home, fake)
+
+    assert result.ok, result.messages
+    steps = fake.steps()
+    assert steps.index("marketplace_update") < steps.index("install") < steps.index("plugin_update")
+
+
+def test_current_plugin_is_not_updated_again(tmp_path):
+    home = _seed(tmp_path, read_hook=False)
+    fake = _fake(home, already_installed=True)
+
+    assert _apply(home, fake).ok
+    assert "plugin_update" not in fake.steps()
+    assert "marketplace_update" not in fake.steps()
+
+
 def test_revert_to_settings_in_one_step(tmp_path):
     home = _seed(tmp_path, read_hook=True, foreign=True)
     fake = _fake(home)
