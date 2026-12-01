@@ -6,6 +6,11 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Corregido
+
+- **`install` deja el autocompletado ya instalado en la versión del paquete.** Sin pedir
+  `--shell-completion` otra vez ni mandar a `update`; no lo instala en un shell que no lo tenía (#765).
+
 ## [0.57.2] - 2026-12-01
 
 ### Corregido

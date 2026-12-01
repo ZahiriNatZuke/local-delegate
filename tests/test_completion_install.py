@@ -31,6 +31,7 @@ from conftest import make_home, snapshot
 
 from local_delegate import cli, completion, config, i18n, install, shell_profiles
 from local_delegate.install import ShellProbes
+from local_delegate.version import get_version
 
 BEGIN = shell_profiles.BLOCK_BEGIN
 WINDOWS = sys.platform == "win32"
@@ -125,6 +126,44 @@ def test_install_without_the_option_touches_nothing(home, tmp_path, capsys):
     code, _ = run(install_cmd(home), capsys)
     assert code == 0
     assert snapshot(tmp_path) == before
+
+
+def _age_completion(home: Path, shell: str) -> Path:
+    """Leaves the shell's file and the manifest as an older version would have."""
+    file = shell_profiles.completion_file(comp_dir(home), shell)
+    text = file.read_text(encoding="utf-8")
+    first, rest = text.split("\n", 1)
+    file.write_bytes((first.replace(get_version(), "0.0.1") + "\n" + rest).encode("utf-8"))
+    data = manifest(home)
+    data["generator"] = "0.0.1"
+    completion.manifest_path(comp_dir(home)).write_bytes(completion.manifest_bytes(data))
+    return file
+
+
+def test_install_updates_installed_completion_only(home, capsys):
+    """#765: `install` without the option leaves the installed completion at the package version
+    and does not create it for a shell that had none. Positive control (checked): without the
+    `elif not uninstall` refresh in `_run_install`, the old file stays old."""
+    code, _ = run(install_cmd(home, "--shell-completion", "bash"), capsys)
+    assert code == 0
+    old = _age_completion(home, "bash")
+    stale = old.read_bytes()
+    code, _ = run(install_cmd(home), capsys)
+    assert code == 0
+    assert old.read_bytes() != stale
+    assert get_version() in old.read_text(encoding="utf-8").split("\n", 1)[0]
+    assert manifest(home)["generator"] == get_version()
+    assert not shell_profiles.completion_file(comp_dir(home), "zsh").exists()
+
+
+def test_install_dry_run_does_not_refresh_completion(home, capsys):
+    """#765: `--dry-run` plans the refresh but writes nothing."""
+    run(install_cmd(home, "--shell-completion", "bash"), capsys)
+    old = _age_completion(home, "bash")
+    stale = old.read_bytes()
+    code, _ = run(install_cmd(home, "--dry-run"), capsys)
+    assert code == 0
+    assert old.read_bytes() == stale
 
 
 # --- REQ-026 y REQ-027: fichero y bloque ----------------------------------------------------------
