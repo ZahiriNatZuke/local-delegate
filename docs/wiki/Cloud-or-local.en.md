@@ -55,6 +55,11 @@ local-delegate setup --local --tier 16 # profile by VRAM in GB (8, 12, 16, 24, o
 `setup --detect` does not change anything; neither does `--dry-run`. If you already have a local backend,
 `install` is enough (see [Integration Installation](Integration-install.en.md)).
 
+**Known limitation of the 8 and 12 GB profiles.** In those profiles the profile's small model serves
+the `long` and `code` roles through llama-swap aliases that use the default names. The log and the
+panel therefore show `qwen38-27b` and `inkling2-mini` even though `gemma3-4b` or `gemma4-12b` is the
+one answering. `local_describe_image` is also unavailable in those profiles.
+
 ## Paid API: OpenRouter, Scaleway, or custom
 
 ```bash
