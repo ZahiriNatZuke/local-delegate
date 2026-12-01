@@ -1,6 +1,6 @@
 # Plan de Polar (borrador)
 
-Estado: propuesta pendiente de decisión del autor. No publicar el precio hasta que el autor lo cierre (decisión del 2026-11-29, opción 1).
+Estado: precio cerrado por el autor el 2026-11-30.
 
 ## Nombre del producto
 
@@ -12,9 +12,8 @@ Apoyo mensual al desarrollo de local-delegate, el servidor MCP que delega trabaj
 
 ## Precio
 
-- Propuesta de investigación: 5 a 10 USD al mes. Sin fijar.
+- Dos niveles: 5 USD al mes y 10 USD al mes (mismo contenido; el segundo es para quien quiera aportar más).
 
 ## Notas para el autor
 
-- Elige el importe y, si quieres, un plan anual.
 - El texto de Sponsors (`github-sponsors-supporter.md`) y este deben decir lo mismo.

@@ -12,5 +12,5 @@ Lo que no cambia con el plan: el código sigue abierto, el paquete sigue gratis,
 
 ## Notas para el autor
 
-- El importe del plan lo decides tú: este texto no fija precio.
+- Importe: los mismos dos niveles que Polar, 5 y 10 USD al mes (decisión del 2026-11-30).
 - No se publica hasta que la cuenta de Sponsors esté activa.

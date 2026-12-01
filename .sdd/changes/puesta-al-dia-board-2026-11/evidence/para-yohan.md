@@ -122,6 +122,6 @@ Apaga o destruye la instancia alquilada al terminar la medición. Cuando la deja
 Los textos están en `docs/launch/` del repo; nada se ha enviado ni publicado.
 
 - **Icono del plugin:** resuelto el 2026-11-30: el favicon del panel (`docs/launch/icon/`, SVG y PNG de 400 × 400).
-- **Precios de servicios y del plan de Polar:** siguen como propuesta (1.500–5.000 USD por paquete; 5–10 USD al mes). La página no se publica hasta que los cierres.
-- **Canal de contacto de la página de servicios:** queda como pendiente; ningún correo en el repo público.
+- **Precios de servicios y del plan de Polar:** resuelto el 2026-11-30: 1.500–5.000 USD por paquete según alcance; Polar en dos niveles, 5 y 10 USD al mes.
+- **Canal de contacto:** resuelto el 2026-11-30: GitHub Discussions (ya activado en el repo). **Te toca a ti:** crear la categoría «Services» en Settings → Discussions (la API de GitHub no permite crear categorías); el enlace de la página apunta a `?category=services`.
 - **Idioma de la página de servicios:** resuelto el 2026-11-30: inglés y español (`servicios.en.md` y `servicios.md`).

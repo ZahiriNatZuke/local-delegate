@@ -2,25 +2,24 @@
 
 **English** · [Español](servicios.md)
 
-Status: draft. It is not published in `site/` until the author settles prices and the contact channel (decision of 2026-11-29, option 1).
+Status: prices and channel settled by the author on 2026-11-30; it still has to be copied to `site/` (T32).
 
 ## What we offer
 
 Bringing local AI tools into your workflow: installing and configuring local-delegate with your model backend, tuning hooks and delegation rules, and helping you measure the savings on your own team.
 
-## Packages (proposal)
+## Packages
 
 | Package | Scope | Price |
 |---|---|---|
-| Getting started | Install, backend and hook configuration, live check | Proposal: 1,500 to 5,000 USD. Not set. |
+| Getting started | Install, backend and hook configuration, live check | 1,500 to 5,000 USD depending on scope |
 
-Prices are ranges from the research, not an offer. The author decides the figure and the packages.
+The final price is agreed with each client within that range, depending on the number of teams and backends.
 
 ## Contact channel
 
-[Pending the author's decision. No email or phone number goes here.]
+Start a conversation in [GitHub Discussions, «Services» category](https://github.com/ZahiriNatZuke/local-delegate/discussions/new?category=services). If you prefer to continue privately, we agree on a channel there.
 
 ## Notes for the author
 
-- Settle price, packages and channel before copying this to `site/`.
 - The page is in English and Spanish (decision of 2026-11-30); when one changes, change the other.
