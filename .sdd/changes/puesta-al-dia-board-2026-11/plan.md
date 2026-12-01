@@ -612,7 +612,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: sesión principal (daemon y backend, recurso único)
   - Estimación: 6 h
   - Depends on: T63 a T69, T71 a T77
-- [ ] T79 — Revisión de resultado del bloque «funciones del Backlog» (REQ-080 a REQ-101, salvo REQ-092, que revisa T62 junto con la deuda)
+- [x] T79 — Revisión de resultado del bloque «funciones del Backlog» (REQ-080 a REQ-101, salvo REQ-092, que revisa T62 junto con la deuda)
   - Files or modules: ninguno (solo lectura)
   - Verification: hallazgos confirmados vuelven a su tarea como commit de arreglo
   - Agente: Opus/medium — revisión adversarial
@@ -702,7 +702,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — ajuste de diseño acotado con capturas
   - Estimación: 4 h
   - Depends on: T93
-- [ ] T95 — Catálogo: Qwen3.8 27B como modelo por defecto de `long`, con gemma4-26b-a4b de respaldo (REQ-101; decisión de Yohan del 2026-11-30)
+- [x] T95 — Catálogo: Qwen3.8 27B como modelo por defecto de `long`, con gemma4-26b-a4b de respaldo (REQ-101; decisión de Yohan del 2026-11-30)
   - Files or modules: src/local_delegate/config.py (`MODEL_DEFAULTS` y respaldo de `long`), src/local_delegate/llamaswap_config.py y los modelos recomendados de setup/install, docs/wiki/ (es/en), tests/; config local de llama-swap (sesión principal)
   - Verification: tests del catálogo y de setup con el id nuevo; `local_status` muestra `long: qwen38-27b`; una llamada real de `long` con 48 000 caracteres; ningún sitio más con el 26B como `long` por defecto (contados con grep)
   - Agente: Sonnet/medium — cambio de catálogo con plan claro; la config local la hace la sesión principal
