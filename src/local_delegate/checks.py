@@ -2,7 +2,7 @@
 
 Antes de este módulo cada subcomando sabía un pedazo del sistema: ``doctor`` solo miraba el
 backend, ``install`` escribía sin verificar y nadie miraba el daemon. Aquí vive **una sola
-definición de «estar a punto»**: los cuarenta y dos elementos del andamiaje, cada uno con un
+definición de «estar a punto»**: los cuarenta y tres elementos del andamiaje, cada uno con un
 ``probe`` que responde en qué estado está. Los cinco de la entrega por plugin de Claude Code
 viven en ``checks_plugin``, pero se registran aquí como los demás.
 
@@ -13,7 +13,7 @@ Tres reglas ordenan el módulo:
 2. **Lo que no se pudo comprobar es ``unknown``, nunca ``missing``.** Un cliente que no está
    instalado o un fichero ilegible por permisos no significan «falta»: si se reportaran así,
    un ``fix`` posterior sobrescribiría configuración ajena.
-3. **Es una lista, no un framework.** Cuarenta y dos checks son una tupla de objetos con una
+3. **Es una lista, no un framework.** Cuarenta y tres checks son una tupla de objetos con una
    función; no hay registro dinámico, ni entry points, ni herencia. Si hiciera falta algo de eso,
    el diseño se revisa antes de seguir.
 
@@ -1480,6 +1480,27 @@ def _probe_codex_plugin(ctx: Context) -> Result:
     chosen = [result for result in results if result.status == worst]
     fixes = list(dict.fromkeys(result.fix_hint for result in chosen if result.fix_hint))
     return Result(worst, "; ".join(result.detail for result in chosen), " && ".join(fixes))
+
+
+def _probe_codex_cli_sandbox(ctx: Context) -> Result:
+    """The CLI cannot run from the shell tool of Codex's Windows sandbox; the MCP can (#751).
+
+    Measured with `codex sandbox` (0.172.0, `[windows] sandbox = "elevated"`): the restricted
+    token cannot read the `uv` directory under %APPDATA% (`local-delegate` dies with ``uv
+    trampoline failed to canonicalize script path``) and the shell does not get the daemon's
+    port token either, so even a launcher outside `uv` would get a 401. Neither is ours to
+    widen: it would give the agent read access to a user-wide directory. The MCP tools run
+    outside the sandbox, so they work. Informational (`ok`), never a failure; only reads, never
+    launches `codex`.
+    """
+    if not ctx.codex_dir.is_dir():
+        return Result(
+            UNKNOWN,
+            i18n.t("doctor.common.client_absent", client=_client_name("codex"), path=ctx.codex_dir),
+        )
+    if sys.platform != "win32":
+        return Result(OK, i18n.t("doctor.probe.codex_cli_sandbox.not_windows"))
+    return Result(OK, i18n.t("doctor.probe.codex_cli_sandbox.windows"))
 
 
 def _codex_hooks_stale(ctx: Context, found: list) -> tuple[list[str], list[str], str | None]:
@@ -3776,7 +3797,7 @@ def _probe_config_warnings(ctx: Context) -> Result:
 
 
 # --- El registro --------------------------------------------------------------
-# Cuarenta y dos elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
+# Cuarenta y tres elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
 # solo, el problema no sería el registro sino el diseño.
 #
 # El número se dice en cinco sitios de este módulo y llegó a decir «once» con doce checks ya
@@ -3864,6 +3885,10 @@ CHECKS: tuple[Check, ...] = (
     Check("codex.plugin", "scaffold", "doctor.check.codex.plugin", _probe_codex_plugin),
     # Issue #669: our user hooks in `~/.codex/hooks.json`; only reads, like `codex.plugin`.
     Check("codex.hooks", "scaffold", "doctor.check.codex.hooks", _probe_codex_hooks),
+    # Issue #751: informational; the CLI does not run in the Windows sandbox, the MCP does.
+    Check(
+        "codex.cli_sandbox", "scaffold", "doctor.check.codex.cli_sandbox", _probe_codex_cli_sandbox
+    ),
     Check(
         "scaffold.mcp_opencode",
         "scaffold",
@@ -3943,7 +3968,7 @@ CHECKS: tuple[Check, ...] = (
 
 
 def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tuple[Check, Result]]:
-    """Corre los cuarenta y dos probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
+    """Corre los cuarenta y tres probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
 
     Con ``groups`` se corren solo los de esos grupos, en el mismo orden del registro. Lo pide
     ``install``: su reporte final habla del andamiaje que acaba de escribir, y correr también
@@ -3957,7 +3982,7 @@ def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tupl
             continue
         try:
             result = check.probe(ctx)
-        except Exception as exc:  # un check roto no debe impedir ver los otros cuarenta y uno
+        except Exception as exc:  # un check roto no debe impedir ver los otros cuarenta y dos
             result = Result(UNKNOWN, i18n.t("doctor.probe.failed", error=exc))
         results.append((check, result))
     return results

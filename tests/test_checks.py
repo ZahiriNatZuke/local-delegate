@@ -114,8 +114,8 @@ def test_registry_ids_are_unique_and_groups_are_known():
 
 
 def test_check_ids_exact():
-    """A6 (REQ-011), REQ-009 and #668: the 42 exact ids, in English. An id is a contract with its readers."""
-    assert len(checks.CHECKS) == 42
+    """A6 (REQ-011), REQ-009 and #668: the 43 exact ids, in English. An id is a contract with its readers."""
+    assert len(checks.CHECKS) == 43
     assert {check.id for check in checks.CHECKS} == {
         "cli.path",
         "cli.published",
@@ -140,6 +140,7 @@ def test_check_ids_exact():
         "scaffold.mcp_codex",
         "codex.plugin",
         "codex.hooks",
+        "codex.cli_sandbox",
         "scaffold.mcp_opencode",
         "scaffold.shell_completion",
         "plugin.ld_bin",
@@ -558,6 +559,7 @@ def test_empty_home_reports_missing_with_fix_hint(tmp_path):
     separate = {
         "codex.plugin",
         "codex.hooks",
+        "codex.cli_sandbox",
         "scaffold.memory",
         "scaffold.hook_orphans",
         "scaffold.shell_completion",
@@ -746,6 +748,30 @@ def test_codex_mcp_written_by_hand_is_warn(tmp_path):
     result = result_for("scaffold.mcp_codex", make_ctx(home))
     assert result.status == checks.WARN
     assert "a mano" in result.detail
+
+
+def test_codex_cli_sandbox_check_explains_the_windows_limit_and_points_to_mcp(
+    tmp_path, monkeypatch
+):
+    # Issue #751: the CLI dies inside the Codex Windows sandbox (it cannot read the `uv tool`
+    # environment nor get the port token). The check is informational, never a failure.
+    ctx = make_ctx(make_home(tmp_path))
+    monkeypatch.setattr(checks.sys, "platform", "win32")
+    result = result_for("codex.cli_sandbox", ctx)
+    assert result.status == checks.OK
+    assert "uv trampoline failed to canonicalize script path" in result.detail
+    assert "local_summarize" in result.detail  # the way out: the MCP tools
+    # Positive control: on another platform the Windows explanation must not appear.
+    monkeypatch.setattr(checks.sys, "platform", "linux")
+    other = result_for("codex.cli_sandbox", ctx)
+    assert other.status == checks.OK
+    assert "trampoline" not in other.detail
+
+
+def test_codex_cli_sandbox_check_is_unknown_without_codex(tmp_path, monkeypatch):
+    ctx = make_ctx(make_home(tmp_path, codex=False))
+    monkeypatch.setattr(checks.sys, "platform", "win32")
+    assert result_for("codex.cli_sandbox", ctx).status == checks.UNKNOWN
 
 
 def test_claude_mcp_entry_reports_its_type(tmp_path):
@@ -1395,6 +1421,7 @@ _NUMBER_WORDS = {
     40: "cuarenta",
     41: "cuarenta y un",
     42: "cuarenta y dos",
+    43: "cuarenta y tres",
 }
 _NUMBER_WORDS_WITHOUT_NOUN = {
     **_NUMBER_WORDS,

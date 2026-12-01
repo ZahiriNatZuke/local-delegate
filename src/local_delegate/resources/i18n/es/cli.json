@@ -751,7 +751,7 @@
   "cli.help.install.no_codex_direct_tools": "Codex: vuelve a dejar las tools de local-delegate detrás de tool_search (quita solo \"deferred\" de omit_tools_from)",
   "cli.install.codex_direct_tools_ignored": "Aviso: --codex-direct-tools/--no-codex-direct-tools solo cambia la entrada MCP de Codex, que esta vez no se escribe; no tiene efecto.",
   "cli.help.tools.summarize": "Resume un fichero o la entrada estándar con el modelo local (llama al daemon).",
-  "cli.help.tools.summarize._description": "Resume con el modelo local el fichero de --path o, sin él, el texto que llega por la entrada estándar, y escribe solo el resumen. Llama al daemon como la tool local_summarize: pasa por el turno, el log y la contabilidad. Pensado para `!local-delegate summarize` en Codex.",
+  "cli.help.tools.summarize._description": "Resume con el modelo local el fichero de --path o, sin él, el texto que llega por la entrada estándar, y escribe solo el resumen. Llama al daemon como la tool local_summarize: pasa por el turno, el log y la contabilidad. Pensado para una terminal o el modo shell de Codex (`!local-delegate summarize`); no corre desde la herramienta de shell del sandbox de Windows de Codex, ahí usa las tools MCP.",
   "cli.help.tools.commit_msg": "Redacta un mensaje de commit desde un diff (llama al daemon).",
   "cli.help.tools.commit_msg._description": "Redacta un mensaje de commit desde el diff de --path o, sin él, desde la entrada estándar (p. ej. `git diff --staged | local-delegate commit-msg`). Llama al daemon como la tool local_commit_msg. Revisa siempre el mensaje antes de usarlo.",
   "cli.help.tools.lint_summary": "Resume la salida de lint, tests o CI (llama al daemon).",
