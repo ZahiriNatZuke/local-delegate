@@ -33,8 +33,8 @@ test('the model: ready, delegating with progress, down, off', () => {
   expect(dpanelModel(READY_SNAPSHOT, 'mcp_disabled')).toEqual({ kind: 'off', canTurnOn: false })
 })
 
-function engine(on: On, opened: any[]) {
-  const variables = { LOCAL_DELEGATE_WEB_TOKEN: TOKEN }
+function engine(on: On, opened: any[], withToken = true) {
+  const variables = withToken ? { LOCAL_DELEGATE_WEB_TOKEN: TOKEN } : {}
   mock.env(on, variables)
   on('session.id', () => ({ value: SESSION }))
   on('session.attach', (_$, e) => ({ clientId: (e as any).clientId }) as any)
@@ -113,4 +113,17 @@ test('with status_enabled off the piece registers nothing', { options: { ...OPTI
   engine(on, opened)
   await ($.session as any).attach({ surface: 'desktop', clientId: 'd1' })
   expect(opened).toHaveLength(0)
+})
+
+test('a first read that fails still arms the refresh timer, so the pane recovers', { options: OPTIONS }, async ($, on) => {
+  const opened: any[] = []
+  const timers: number[] = []
+  engine(on, opened, false) // no web token yet: the first read gives `false`
+  on('clock.every' as any, ((_$: any, e: any) => {
+    timers.push(e.ms ?? e.period ?? e.interval ?? -1)
+    return { value: { cancel() {} } }
+  }) as any)
+  await ($.session as any).attach({ surface: 'desktop', clientId: 'd1' })
+  expect(opened).toHaveLength(1)
+  expect(timers).toHaveLength(1)
 })

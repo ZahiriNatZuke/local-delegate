@@ -140,6 +140,10 @@ async function dpanelRefresh($, view, full) {
     // The pane is a courtesy: a failed beat waits for the next one.
   } finally {
     view.reading = false
+    // A failed first read (no token yet, no session id) must not leave the pane without a beat.
+    if (!view.timer) {
+      dpanelArm($, view, DPANEL_COLD_MS)
+    }
   }
 }
 
