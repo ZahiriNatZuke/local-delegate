@@ -369,3 +369,33 @@ def test_748_the_reported_case_with_keys_a_and_b_applies_the_prefilter(backend, 
     assert data["b"] == [["f1", 285]]
     meta = data["_local_delegate"]["prefilter"]
     assert meta["applied"] is True and meta["exact"] == ["a", "b"]
+
+
+def test_t37_a_count_or_yes_no_field_never_takes_the_whole_list(backend, tmp_path):
+    """T37: `number_of_comments` and `has_tags` only mention a list: the model answers them."""
+    _calls, state = backend
+    state["answer"] = lambda call: _ok('{"number_of_comments": 20, "has_tags": true}')
+    root = {
+        "comments": [{"id": i, "text": f"c{i}"} for i in range(20)],
+        "tags": ["x", "y"],
+        "log": ["z" * 100] * 3000,
+    }
+    doc = tmp_path / "big.json"
+    doc.write_text(json.dumps(root), encoding="utf-8")
+    assert doc.stat().st_size > config.max_chars_for_role("long")
+    data = server.local_extract(fields=["number_of_comments", "has_tags"], path=str(doc))
+    assert data["number_of_comments"] == 20
+    assert data["has_tags"] is True
+    assert (
+        "exact" not in data["_local_delegate"].get("prefilter", {})
+        or not data["_local_delegate"]["prefilter"]["exact"]
+    )
+
+
+def test_t37_exact_values_needs_the_whole_key_and_a_non_figure_name():
+    root = {"comments": [1, 2], "tags": ["a"], "history": {"k": 1}}
+    doc = sp.detect(json.dumps(root), "s.json")
+    assert isinstance(doc, sp.Document)
+    found = sp.match_fields(["number_of_comments", "has_tags", "history", "tags"], doc)
+    exact = sp.exact_values(doc, found)
+    assert set(exact) == {"history", "tags"}

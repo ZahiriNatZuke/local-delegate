@@ -25,6 +25,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from local_delegate import extract_schema
+
 FORMAT_JSON = "json"
 FORMAT_YAML = "yaml"
 #: `detect` answers this (not a document) for YAML in flow style: it follows the current path.
@@ -427,13 +429,20 @@ def exact_values(doc: Document, found: dict[str, list[tuple[str | int, ...]]]) -
     An object or a list found whole by its key is data of the source, not something to ask the
     model for: the name-based kind of a field (a list for a plural name) would flatten it. Only a
     JSON subtree (YAML has no parsed value) found by a single path counts; with several equal
-    candidates the program cannot know which one the field means.
+    candidates the program cannot know which one the field means. T37: only when the key is the
+    WHOLE name of the field and the name does not ask for a figure or a yes/no: `number_of_comments`
+    or `has_tags` only mention the list, the model (or the recount by program) answers them.
     """
     if doc.format != FORMAT_JSON:
         return {}
     exact: dict[str, Any] = {}
     for name, paths in found.items():
         if len(paths) != 1:
+            continue
+        last = paths[0][-1] if paths[0] else None
+        if not isinstance(last, str) or _fold(last) != _fold(name.strip()):
+            continue
+        if extract_schema.field_kind(name, False) in {"count", "boolean"}:
             continue
         value = _json_value(doc.root, paths[0])
         if isinstance(value, (dict, list)):
