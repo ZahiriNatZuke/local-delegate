@@ -9,7 +9,11 @@
       "name": "local-delegate",
       "source": "./src/local_delegate/resources/claude-plugin/local-delegate",
       "version": "0.56.0",
-      "description": "Hooks that steer mechanical work (summaries, logs, large files) to the local-delegate MCP tools."
+      "description": "Hooks that steer mechanical work (summaries, logs, large files) to the local-delegate MCP tools.",
+      "category": "tools",
+      "keywords": ["mcp", "local-models", "delegation", "hooks"],
+      "repository": "https://github.com/ZahiriNatZuke/local-delegate",
+      "license": "MIT"
     }
   ]
 }
