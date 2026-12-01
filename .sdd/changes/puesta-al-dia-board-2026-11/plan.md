@@ -500,7 +500,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Haiku/medium — redacción de pasos con la tarjeta delante
   - Estimación: 2 h
   - Depends on: T58
-- [ ] T62 — Revisión de resultado del bloque «deuda del Backlog» (T49 a T61) (REQ-078)
+- [x] T62 — Revisión de resultado del bloque «deuda del Backlog» (T49 a T61) (REQ-078)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/review.md (solo lectura del código)
   - Verification: revisor `standard` de solo lectura: cada REQ-055 a REQ-079 con su evidencia (REQ-059 y REQ-079 los cierra T40); los hallazgos confirmados vuelven a su tarea como commit antes de T37
   - Agente: Opus/medium — revisión adversarial de seguridad (T52, T55) y de efectos laterales (T56)
