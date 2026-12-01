@@ -6,16 +6,18 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.57.3] - 2026-12-01
+
 ### Corregido
 
 - **`install` deja el autocompletado ya instalado en la versión del paquete.** Sin pedir
   `--shell-completion` otra vez ni mandar a `update`; no lo instala en un shell que no lo tenía (#765).
+- **El cotejo de precios ya no marca fuera de banda las sesiones antiguas de Sonnet 5.5.** Claude Code cobró la lectura de caché a 0,20 USD/MTok en las sesiones que empezaron antes del 2026-10-09 y a 0,10 desde el 2026-10-12; `prices.json` admite ahora precios con vigencia por fecha (`history`), elegidos por el inicio de la sesión de cada fila. Entre el 2026-10-09 y el 2026-10-11 no se sabe cuál aplicó y la banda admite las dos tarifas; una fila sin fecha también. La tabla actual no cambia, así que las filas recientes se juzgan igual que antes (#761).
 
 ## [0.57.2] - 2026-12-01
 
 ### Corregido
 
-- **El cotejo de precios ya no marca fuera de banda las sesiones antiguas de Sonnet 5.5.** Claude Code cobró la lectura de caché a 0,20 USD/MTok en las sesiones que empezaron antes del 2026-10-09 y a 0,10 desde el 2026-10-12; `prices.json` admite ahora precios con vigencia por fecha (`history`), elegidos por el inicio de la sesión de cada fila. Entre el 2026-10-09 y el 2026-10-11 no se sabe cuál aplicó y la banda admite las dos tarifas; una fila sin fecha también. La tabla actual no cambia, así que las filas recientes se juzgan igual que antes (#761).
 - **`install` actualiza el plugin de Claude Code ya instalado.** Si el plugin está en otra versión,
   `install` refresca el marketplace y lo actualiza, como hace `update` (#758).
 - **`service install` en macOS espera al `bootout` y reintenta el `bootstrap`.** El error 5 justo tras
@@ -5666,7 +5668,8 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.2...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.3...HEAD
+[0.57.3]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.2...v0.57.3
 [0.57.2]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.1...v0.57.2
 [0.57.1]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.56.0...v0.57.0
