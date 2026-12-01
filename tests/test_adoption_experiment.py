@@ -350,6 +350,33 @@ def test_the_citations_variant_sets_the_switch_per_offer():
     assert exp.citations_env("v1", False) == {}  # control: without the flag nothing is set
 
 
+def _claude_json(home, entry):
+    (home / ".claude.json").write_text(json.dumps({"mcpServers": {"local-delegate": entry}}))
+
+
+def test_citations_pilot_refuses_when_the_mcp_goes_over_http(tmp_path):
+    home, bench_dir = tmp_path / "home", tmp_path / "bench"
+    home.mkdir()
+    bench_dir.mkdir()
+    _claude_json(home, {"type": "http", "url": "http://127.0.0.1:9392/mcp"})
+    assert "HTTP" in exp.citations_blocked_reason(home, bench_dir)
+    # control: a stdio entry inherits the env, so the arms do differ
+    _claude_json(home, {"type": "stdio", "command": "local-delegate", "args": []})
+    assert exp.citations_blocked_reason(home, bench_dir) is None
+
+
+def test_citations_pilot_refuses_before_spending_quota(tmp_path, monkeypatch, capsys):
+    home, bench_dir = tmp_path / "home", tmp_path / "bench"
+    home.mkdir()
+    _claude_json(home, {"type": "http", "url": "http://127.0.0.1:9392/mcp"})
+    monkeypatch.setattr(exp.Path, "home", classmethod(lambda cls: home))
+    for name in ("run", "confirm", "precedence_control"):
+        monkeypatch.setattr(exp.bench, name, lambda *a, **k: pytest.fail("spent quota"))
+    rc = exp.main(["--pilot", "--citations", "--bench", str(bench_dir), "--yes"])
+    assert rc == 2
+    assert "ABORTA" in capsys.readouterr().out
+
+
 def test_estimate_is_runs_times_cost():
     assert exp.estimate(18, 0.5) == {"runs": 18, "cost_per_run_usd": 0.5, "total_usd": 9.0}
 
