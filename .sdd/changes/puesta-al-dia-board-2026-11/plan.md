@@ -313,7 +313,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Sonnet/medium — script pequeño con CI
   - Estimación: 2,5 h
   - Depends on: T2
-- [ ] T31 — Metadatos del plugin para los marketplaces y borradores de Cline, Sponsors, Polar, servicios y lanzamiento (REQ-041, REQ-042, REQ-043, REQ-044)
+- [x] T31 — Metadatos del plugin para los marketplaces y borradores de Cline, Sponsors, Polar, servicios y lanzamiento (REQ-041, REQ-042, REQ-043, REQ-044)
   - Files or modules: .claude-plugin/marketplace.json, src/local_delegate/resources/claude-plugin/.claude-plugin/marketplace.json, docs/launch/, tests/test_plugin_manifest.py
   - Verification: tests/test_plugin_manifest.py; ningún correo ni dato personal en `docs/launch/`; `docs/launch/` y `docs/assets/` fuera del sdist y de la rueda (`bash ~/.claude/scripts/pesado.sh uv build`)
   - Decidido 2026-11-29 (opción 1): «Precios de la página de servicios y del plan de Polar»

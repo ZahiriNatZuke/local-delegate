@@ -116,3 +116,12 @@ Apaga o destruye la instancia alquilada al terminar la medición. Cuando la deja
 - Coste de la prueba: horas encendidas × precio por hora. Horas típicas de una prueba corta: **<HORAS-PRUEBA>** (incluye el arranque). Coste: **<HORAS-PRUEBA> × <PRECIO-POR-HORA-GPU> = <COSTE-PRUEBA>**.
 - Si la dejas encendida una semana por error: 168 h × <PRECIO-POR-HORA-GPU>. Por eso el paso 4 no es opcional.
 - Coste del piloto de citas: solo cuota de la suscripción (ver el `--dry-run`), sin gasto en la nube.
+
+## Lanzamiento: lo que queda por decidir de los borradores (T31, 2026-11-30)
+
+Los textos están en `docs/launch/` del repo; nada se ha enviado ni publicado.
+
+- **Icono del plugin:** los marketplaces lo piden y el repo no tiene ninguno. Hace falta uno (o el visto bueno a uno generado) antes de los envíos de T82.
+- **Precios de servicios y del plan de Polar:** siguen como propuesta (1.500–5.000 USD por paquete; 5–10 USD al mes). La página no se publica hasta que los cierres.
+- **Canal de contacto de la página de servicios:** queda como pendiente; ningún correo en el repo público.
+- **Idioma de `docs/launch/servicios.md`:** está en español; si el público es internacional, se traduce.
