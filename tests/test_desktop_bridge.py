@@ -333,7 +333,7 @@ def test_never_logs_token(monkeypatch, capsys, caplog):
 # `inflight.json` seguiría ahí ~8 s.
 
 TODAY_TOPOLOGY = Path(__file__).parent / "fixtures" / "topology" / "today.yaml"
-LONG_MODEL = "gemma4-26b-a4b"
+LONG_MODEL = config.MODEL_LONG
 BACKEND_DELAY_S = 0.4
 SUMMARIZE = {
     "jsonrpc": "2.0",
@@ -401,7 +401,8 @@ async def _until(condition: Callable[[], object], cap: float) -> None:
 def slow_backend(tmp_path, monkeypatch):
     """Topología de hoy en una copia, backend en loopback, plazas 2 y un resumen en ~20 trozos."""
     copy = tmp_path / "llamaswap.yaml"
-    copy.write_bytes(TODAY_TOPOLOGY.read_bytes())
+    # The fixture names the 26B in the group the long role clashes in; follow the role's model.
+    copy.write_bytes(TODAY_TOPOLOGY.read_bytes().replace(b"gemma4-26b-a4b", LONG_MODEL.encode()))
     monkeypatch.setenv("LLAMASWAP_CONFIG", str(copy))
     monkeypatch.setattr(config, "BASE_URL", "http://127.0.0.1:9292/v1")
     monkeypatch.setattr(server, "_chat_slots", threading.BoundedSemaphore(2))

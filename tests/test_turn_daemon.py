@@ -28,27 +28,31 @@ from local_delegate.turn import PendingRequest
 BASE = "http://127.0.0.1:9292/v1"
 URL = f"{BASE}/chat/completions"
 MECHANICAL = "gemma3-4b"
-LONG = "gemma4-26b-a4b"
+LONG = config.MODEL_LONG
 CODE = config.MODEL_CODE
 TODAY = Path(__file__).parent / "fixtures" / "topology" / "today.yaml"
 
 
 def _today_with_the_code_model() -> str:
     """The topology of today, with the role's model where the fixture has the old `code` default."""
-    return TODAY.read_text(encoding="utf-8").replace("qwen36-35b-a3b", CODE)
+    return (
+        TODAY.read_text(encoding="utf-8")
+        .replace("qwen36-35b-a3b", CODE)
+        .replace("gemma4-26b-a4b", LONG)
+    )
 
 
 #: Una config en la que el 26B y Qwen3.6 NO chocan: cada uno en su grupo, ninguno exclusivo.
 SEPARATE = """\
 models:
   gemma3-4b: {}
-  gemma4-26b-a4b: {}
+  __LONG__: {}
   __CODE__: {}
 groups:
   largo:
     swap: true
     exclusive: false
-    members: [gemma4-26b-a4b]
+    members: [__LONG__]
   codigo:
     swap: true
     exclusive: false
@@ -57,19 +61,19 @@ groups:
     swap: true
     exclusive: false
     members: [gemma3-4b]
-""".replace("__CODE__", CODE)
+""".replace("__CODE__", CODE).replace("__LONG__", LONG)
 
 #: Router `matrix`: sin turno (REQ-002).
 MATRIX = """\
 models:
-  gemma4-26b-a4b: {}
+  __LONG__: {}
   __CODE__: {}
 routing:
   router:
     use: matrix
     settings:
       matrix: {}
-""".replace("__CODE__", CODE)
+""".replace("__CODE__", CODE).replace("__LONG__", LONG)
 
 
 # --- piezas comunes ---------------------------------------------------------------------------
@@ -562,8 +566,7 @@ def test_local_status_shows_turn_and_no_topology_reason(tmp_path, monkeypatch):
     assert line.startswith("Turno: sí (choques: ")
     # Por grupos de la config (REQ-008), con sus banderas; el grupo `(default)` vacío no sale.
     assert (
-        f"choques: swap [swap, no exclusivo]: gemma3-4b, gemma4-26b-a4b, {CODE}, "
-        "qwen35-2b, gemma4-12b;"
+        f"choques: swap [swap, no exclusivo]: gemma3-4b, {LONG}, {CODE}, qwen35-2b, gemma4-12b;"
     ) in line
     assert "(default)" not in line
     assert line.endswith("; en uso: nada; esperan: 0)")

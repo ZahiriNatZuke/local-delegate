@@ -37,7 +37,7 @@ NEW_FIELDS = ("model_requested", "fallback_reason", "fallback_class", "error_cla
 
 @backend_mock.mock
 def test_the_log_records_requested_answered_and_the_fallback_cause(reload_config, tmp_path):
-    reload_config()
+    reload_config(LOCAL_DELEGATE_FALLBACK_LONG="loaded,code")
     _backend({LONG: _failure(500), CODE: _ok("resumen")})
 
     server.local_summarize(text=_text(10_000))
@@ -53,7 +53,7 @@ def test_the_log_records_requested_answered_and_the_fallback_cause(reload_config
 
 @backend_mock.mock
 def test_in_chunks_chunks_also_counts_the_fallback_calls(reload_config, tmp_path):
-    reload_config()
+    reload_config(LOCAL_DELEGATE_FALLBACK_LONG="loaded,code")
     _backend({LONG: [_ok("uno"), _failure(500)], CODE: _ok("otro")})
 
     server.local_translate(target_lang="inglés", text=_text(12_000))

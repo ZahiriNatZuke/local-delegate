@@ -11,7 +11,7 @@ from local_delegate import server
 
 
 def _run(reload_config, tmp_path, failure):
-    reload_config()
+    reload_config(LOCAL_DELEGATE_FALLBACK_LONG="loaded,code")
     _backend({LONG: failure, CODE: _ok("resumen")})
     return server.local_summarize(text=_text(10_000)), _last_event(tmp_path)
 
