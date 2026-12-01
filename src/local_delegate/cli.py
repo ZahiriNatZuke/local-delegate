@@ -516,6 +516,8 @@ def _run_install(args: argparse.Namespace, uninstall: bool) -> int:
     failures = inst.apply(actions, dry_run=args.dry_run) + completion_failures
     print()
     if args.dry_run:
+        if not uninstall:
+            _refresh_stale_daemon(opts.home, dry_run=True)
         print(t("cli.install.dry_run"))
         _scaffold_report(opts.home, dry_run=True)
         return 0
@@ -546,6 +548,9 @@ def _leave_daemon_up(opts) -> None:
     from . import update as upd
 
     if opts.mcp_mode != "http":
+        # #769: with another mode the daemon is not started, but a service daemon that still serves
+        # the previous version after the package moved is restarted, like `update` does.
+        _refresh_stale_daemon(opts.home, dry_run=False)
         return
     update_opts = upd.Options(home=opts.home)
     if update_opts.simulated_home:
@@ -553,6 +558,21 @@ def _leave_daemon_up(opts) -> None:
         return
     print()
     upd.restart_daemon(update_opts)
+
+
+def _refresh_stale_daemon(home: Path, *, dry_run: bool) -> int:
+    """#769: restarts the service daemon that serves another version than the package.
+
+    Reuses `update.restart_daemon` through `update.plan_daemon_restart`; returns the failures.
+    """
+    from . import install as inst
+    from . import update as upd
+
+    actions = upd.plan_daemon_restart(upd.Options(home=home, dry_run=dry_run))
+    if not actions:
+        return 0
+    print()
+    return inst.apply(actions, dry_run=dry_run)
 
 
 def _warn_if_cli_not_on_path() -> None:

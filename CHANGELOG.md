@@ -6,6 +6,10 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Corregido
+
+- **`install` reinicia el daemon de servicio que sigue sirviendo la versión anterior.** Si el daemon (LaunchAgent, tarea programada o systemd) corre otra versión que el paquete, `install` lo reinicia como hace `update`, sin tocar el backend; con `--dry-run` solo lo dice, y no arranca un daemon que no estaba en marcha (#769).
+
 ## [0.57.3] - 2026-12-01
 
 ### Corregido

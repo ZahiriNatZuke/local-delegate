@@ -56,6 +56,7 @@
   "install.config_changed": "no se escribe {path}: otro programa (probablemente Claude Code) lo cambió dos veces mientras se actualizaba. Queda tal cual lo dejó ese programa; vuelve a ejecutar el comando",
   "install.config_locked": "no se escribe {path}: otro proceso lo tiene abierto ({reason}). Queda tal cual estaba; cierra ese programa (o espera a que termine de guardar) y vuelve a ejecutar el comando",
   "install.copied": "copiado -> {path}",
+  "install.daemon_refresh.plan": "el daemon sirve la {running} y el paquete es la {version}: se reinicia por {mechanism} (el backend no se toca)",
   "install.swap.leftover": "no se pudo borrar la carpeta temporal de la copia (queda oculta y no estorba): {path}",
   "install.hooks.copy_plan": "scripts de hooks consultivos",
   "install.hooks.previous_removed": " (retiradas {n} entrada(s) previa(s))",

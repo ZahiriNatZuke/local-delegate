@@ -734,6 +734,43 @@ def plan_completion_refresh(opts: Options) -> list[install.Action]:
     return actions
 
 
+def plan_daemon_restart(opts: Options) -> list[install.Action]:
+    """Restarts a service daemon that still serves another version than the package (#769).
+
+    Like `update` does (`restart_daemon`, the backend is not touched), but only when a daemon
+    **installed as a service** is up with a different version: a daemon that is not running is
+    not started, one on the package version is left alone, and one outside a service (fallback)
+    is not killed. With a simulated home no service is touched. It only reads; `install.apply`
+    runs the restart, or just describes it under `--dry-run`.
+    """
+    from .version import get_version
+
+    if opts.simulated_home:
+        return []
+    host, port = checks.daemon_host_port()
+    status = opts.daemon_status(host, port)
+    running = status.get("version") if status else None
+    if not running or running == get_version():
+        return []
+    mechanism = detect_mechanism(opts)
+    if mechanism == FALLBACK:
+        return []
+    label = mechanism_label(mechanism)
+    detail = t(
+        "install.daemon_refresh.plan", running=running, version=get_version(), mechanism=label
+    )
+
+    def _run() -> str:
+        lines: list[str] = []
+        code = restart_daemon(opts, out=lines.append)
+        text = "\n    ".join(line.strip() for line in lines)
+        if code:
+            raise RuntimeError(text)
+        return text
+
+    return [install.Action("daemon", "daemon", detail, _run)]
+
+
 # --- El pin de versión (paridad con el bash) ----------------------------------
 def latest_version(timeout: float = 30.0) -> tuple[str | None, str | None]:
     """(última versión publicada, motivo si no se pudo saber).
