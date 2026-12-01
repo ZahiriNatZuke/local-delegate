@@ -132,30 +132,33 @@ def _port(url: str) -> int | None:
         return None
 
 
-def _listener_pid(runner: Runner, port: int) -> int | None:
+#: Addresses a local backend listens on; a listener elsewhere (Tailscale holds the same port on
+#: the tailnet IP) is not the backend and is only used when no listener has one of these.
+_LOCAL_ADDRS = frozenset({"127.0.0.1", "localhost", "0.0.0.0", "::", "[::]", "::1", "[::1]"})
+
+
+def _listener_pids(runner: Runner, port: int) -> set[int]:
+    """The PIDs listening on `port`: those on a local address, else every listener."""
+    found: list[tuple[str, int]] = []
     if sys.platform.startswith("win"):
         text = _out(runner, ["netstat", "-ano", "-p", "TCP"])
-        if text is None:
-            return None
-        for line in text.splitlines():
+        for line in (text or "").splitlines():
             cols = line.split()
-            if (
-                len(cols) >= 5
-                and cols[3].upper() == "LISTENING"
-                and cols[1].rsplit(":", 1)[-1] == str(port)
-                and cols[4].isdigit()
-            ):
-                return int(cols[4])
-        return None
-    text = _out(runner, ["ss", "-ltnpH"])
-    if text is None:
-        return None
-    for line in text.splitlines():
-        if re.search(rf":{port}\s", line):
+            if len(cols) >= 5 and cols[3].upper() == "LISTENING" and cols[4].isdigit():
+                addr, _, listen_port = cols[1].rpartition(":")
+                if listen_port == str(port):
+                    found.append((addr, int(cols[4])))
+    else:
+        text = _out(runner, ["ss", "-ltnpH"])
+        for line in (text or "").splitlines():
+            cols = line.split()
             hit = re.search(r"pid=(\d+)", line)
-            if hit:
-                return int(hit.group(1))
-    return None
+            if len(cols) >= 4 and hit:
+                addr, _, listen_port = cols[3].rpartition(":")
+                if listen_port == str(port):
+                    found.append((addr, int(hit.group(1))))
+    local = {pid for addr, pid in found if addr in _LOCAL_ADDRS}
+    return local or {pid for _, pid in found}
 
 
 def _parents(runner: Runner) -> dict[int, int] | None:
@@ -178,8 +181,8 @@ def _parents(runner: Runner) -> dict[int, int] | None:
     return table or None
 
 
-def _tree(root: int, parents: dict[int, int]) -> set[int]:
-    owned = {root}
+def _tree(roots: set[int], parents: dict[int, int]) -> set[int]:
+    owned = set(roots)
     grew = True
     while grew:
         grew = False
@@ -216,11 +219,11 @@ def probe(runner: Runner | None = None, url: str | None = None) -> Contention | 
         apps = parse_compute_apps(apps_text)
         if not apps:
             return None
-        root = _listener_pid(run, port)
+        roots = _listener_pids(run, port)
         parents = _parents(run)
-        if root is None or parents is None:
+        if not roots or parents is None:
             return None
-        owned = _tree(root, parents)
+        owned = _tree(roots, parents)
         owned.add(os.getpid())
         foreign = tuple(a for a in apps if a.pid not in owned and _counts(a))
         if not foreign:

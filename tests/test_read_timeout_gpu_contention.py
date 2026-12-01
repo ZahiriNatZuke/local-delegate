@@ -19,7 +19,7 @@ from local_delegate import concurrency, config, gpu_contention, i18n, server
 APPS = (
     "100, C:/llama/llama-server.exe, 9000 MiB\n200, C:/lab/llama-server.exe, 7000 MiB\n"
 ).replace("/", chr(92))
-PARENTS = {1: 0, 10: 1, 100: 10, 20: 1, 200: 20}
+PARENTS = {1: 0, 10: 1, 100: 10, 20: 1, 200: 20, 30: 1}
 BACKEND_PORT = 9292
 
 
@@ -27,7 +27,9 @@ def _done(out: str, code: int = 0) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess([], code, stdout=out, stderr="")
 
 
-def _runner(apps: str = APPS, used: str = "15800, 16380", parents=PARENTS, calls=None):
+def _runner(
+    apps: str = APPS, used: str = "15800, 16380", parents=PARENTS, calls=None, listeners=None
+):
     def run(argv: list[str]):
         if calls is not None:
             calls.append(argv[0])
@@ -36,8 +38,11 @@ def _runner(apps: str = APPS, used: str = "15800, 16380", parents=PARENTS, calls
             return _done(apps if "compute-apps" in argv[1] else used)
         if head in {"netstat", "ss"}:
             return _done(
-                f"  TCP    127.0.0.1:{BACKEND_PORT}   0.0.0.0:0   LISTENING   10\n"
-                f'LISTEN 0 4096 127.0.0.1:{BACKEND_PORT} 0.0.0.0:* users:(("x",pid=10,fd=3))\n'
+                listeners
+                or (
+                    f"  TCP    127.0.0.1:{BACKEND_PORT}   0.0.0.0:0   LISTENING   10\n"
+                    f'LISTEN 0 4096 127.0.0.1:{BACKEND_PORT} 0.0.0.0:* users:(("x",pid=10,fd=3))\n'
+                )
             )
         lines = "".join(f"{p},{pp}\n" for p, pp in parents.items())
         return _done(lines)
@@ -172,3 +177,26 @@ def test_a_foreign_inference_server_with_unknown_memory_does_warn():
 
 def test_a_small_known_memory_is_not_a_competitor():
     assert gpu_contention.probe(_runner(apps="200, C:/x/app.exe, 120 MiB\n")) is None
+
+
+#: Two owners of the backend's port, as `netstat -ano` and `ss` print them: the llama-swap on
+#: loopback and Tailscale (another process) on the tailnet IP. The first one found is NOT the
+#: backend (measured on 2026-12-01: `tailscaled` came first and the real llama-server child
+#: showed up as foreign).
+TWO_OWNERS = (
+    f"  TCP    100.64.1.5:{BACKEND_PORT}      0.0.0.0:0              LISTENING       30\n"
+    f"  TCP    127.0.0.1:{BACKEND_PORT}       0.0.0.0:0              LISTENING       10\n"
+    f'LISTEN 0 4096 100.64.1.5:{BACKEND_PORT} 0.0.0.0:* users:(("tailscaled",pid=30,fd=3))\n'
+    f'LISTEN 0 4096 127.0.0.1:{BACKEND_PORT} 0.0.0.0:* users:(("llama-swap",pid=10,fd=3))\n'
+)
+
+
+def test_a_second_listener_on_the_port_does_not_hide_the_backends_children():
+    apps = "100, C:/llama/llama-server.exe, [N/A]\n".replace("/", chr(92))
+    assert gpu_contention.probe(_runner(apps=apps, listeners=TWO_OWNERS)) is None
+
+
+def test_with_two_owners_a_real_foreign_server_still_warns():
+    apps = "100, llama-server.exe, [N/A]\n200, llama-server.exe, [N/A]\n"
+    found = gpu_contention.probe(_runner(apps=apps, listeners=TWO_OWNERS))
+    assert found is not None and [f.pid for f in found.foreign] == [200]
