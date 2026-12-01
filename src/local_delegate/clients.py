@@ -30,6 +30,7 @@ import contextvars
 import json
 import os
 import threading
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -86,6 +87,26 @@ _CURRENT_CLIENT: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 )
 
 
+#: T75: a piece of work shared by identical calls (`coalesce`) writes its row from a copy of the
+#: context of the call that started it; if that call leaves, the row must carry the attribution of
+#: whoever still waits. The source answers `{client, tool_use_id, job}` of that caller, or None.
+_ATTRIBUTION_SOURCE: contextvars.ContextVar[
+    Callable[[], Mapping[str, str | None] | None] | None
+] = contextvars.ContextVar("local_delegate_attribution_source", default=None)
+
+
+def set_attribution_source(source: Callable[[], Mapping[str, str | None] | None]) -> None:
+    """From now on, in this context, who asked is what `source()` says (None: the context's own)."""
+    _ATTRIBUTION_SOURCE.set(source)
+
+
+def attributed(name: str, own: str | None) -> str | None:
+    """`own`, or the `name` of the caller a shared piece of work is now attributed to."""
+    source = _ATTRIBUTION_SOURCE.get()
+    found = source() if source is not None else None
+    return own if found is None else found.get(name)
+
+
 def current_client() -> str | None:
     """El nombre del cliente MCP de la petición en curso, o `None` fuera de una.
 
@@ -96,7 +117,7 @@ def current_client() -> str | None:
     Devuelve `None` sin quejarse fuera de una petición (el benchmark, el arranque): quien
     registra omite el campo en vez de inventarlo.
     """
-    return _CURRENT_CLIENT.get()
+    return attributed("client", _CURRENT_CLIENT.get())
 
 
 # El `tool_use_id` que Claude Code manda en `_meta["claudecode/toolUseId"]` de cada `tools/call`
@@ -205,7 +226,7 @@ def origin_from_request(request: Any) -> tuple[str, str] | None:
 
 def current_tool_use_id() -> str | None:
     """El `tool_use_id` de la petición en curso, o `None` si el cliente no lo mandó o no hay una."""
-    return _CURRENT_TOOL_USE_ID.get()
+    return attributed("tool_use_id", _CURRENT_TOOL_USE_ID.get())
 
 
 def request_memory() -> dict | None:

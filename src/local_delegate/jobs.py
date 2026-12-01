@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import cancellation, questions
+from . import cancellation, clients, questions
 
 #: How long a finished job keeps its result (REQ-087).
 JOB_TTL_S = 30 * 60
@@ -53,7 +53,7 @@ _CURRENT_JOB: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 
 def current_job_id() -> str | None:
     """The id of the job whose thread is running, or `None` outside a job."""
-    return _CURRENT_JOB.get()
+    return clients.attributed("job", _CURRENT_JOB.get())
 
 
 @dataclass

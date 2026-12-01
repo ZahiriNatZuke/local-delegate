@@ -37,7 +37,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import cancellation
+from . import cancellation, clients, jobs
 
 #: Tools that never join: they write to the caller's disk, or they are not a delegation.
 EXCLUDED_TOOLS = frozenset({"local_boilerplate", "local_job", "local_status"})
@@ -96,6 +96,8 @@ class Caller:
     wake: threading.Event = field(default_factory=threading.Event)
     started: float = field(default_factory=time.monotonic)
     left: bool = False
+    #: who asked, taken in the caller's own thread (T75): the work's row is attributed to the owner
+    attribution: dict[str, str | None] = field(default_factory=dict)
 
 
 @dataclass(eq=False)
@@ -163,7 +165,14 @@ class Registry:
         work (`coalesced`); it runs in that caller's thread, so the row carries its attribution.
         """
         token = cancellation.current()
-        caller = Caller(token)
+        caller = Caller(
+            token,
+            attribution={
+                "client": clients.current_client(),
+                "tool_use_id": clients.current_tool_use_id(),
+                "job": jobs.current_job_id(),
+            },
+        )
         with self._lock:
             flight = self._flights.get(key)
             joined = flight is not None and not flight.done.is_set() and bool(flight.waiting())
@@ -187,8 +196,15 @@ class Registry:
         threadlocals = getattr(cancellation, "_anyio_threadlocals", None)
         loop_token = getattr(threadlocals, "current_token", None)
 
+        def owner_attribution() -> dict[str, str | None] | None:
+            # The row of the work is for whoever still waits; if the one that started it left,
+            # it is not theirs (T75). Nobody waiting: the context's own.
+            waiting = flight.waiting()
+            return waiting[0].attribution if waiting else None
+
         def body() -> Any:
             cancellation._CURRENT.set(flight.token)
+            clients.set_attribution_source(owner_attribution)
             return work()
 
         def run() -> None:

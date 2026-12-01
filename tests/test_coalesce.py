@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from local_delegate import attribution, cancellation, coalesce, config, server
+from local_delegate import attribution, cancellation, clients, coalesce, config, jobs, server
 
 JOIN_S = 5.0
 
@@ -317,3 +317,70 @@ def test_registered_tools_are_wrapped_except_the_excluded():
         assert any(getattr(f, "__coalesced__", False) for f in chain(tools[name].fn)), name
     for name in coalesce.EXCLUDED_TOOLS:
         assert not any(getattr(f, "__coalesced__", False) for f in chain(tools[name].fn)), name
+
+
+def test_the_work_row_is_attributed_to_the_caller_that_still_waits():
+    """T75: A starts, B joins, A leaves: the work's attribution is B's, not A's."""
+    registry, joined = coalesce.Registry(), []
+    seen: dict[str, Any] = {}
+
+    class Attributed(Work):
+        def __call__(self) -> Any:
+            try:
+                return super().__call__()
+            finally:
+                seen["who"] = (
+                    clients.current_client(),
+                    clients.current_tool_use_id(),
+                    jobs.current_job_id(),
+                )
+
+    work = Attributed()
+
+    def as_caller(name: str) -> Any:
+        def run() -> Any:
+            clients._CURRENT_CLIENT.set(name)
+            clients._CURRENT_TOOL_USE_ID.set(f"call-{name}")
+            jobs._CURRENT_JOB.set(f"job-{name}")
+            return registry.run("k", "local_summarize", work, lambda *a: joined.append(a))
+
+        return run
+
+    first = Call(as_caller("A")).start()
+    work.started.wait(JOIN_S)
+    second = Call(as_caller("B")).start()
+    _wait_for(lambda: len(getattr(registry.flight("k"), "callers", ())) == 2)
+    first.token.cancel(cancellation.REASON_NOTIFICATION)
+    first.join()
+    work.release.set()
+    _join_all(registry, second)
+    assert seen["who"] == ("B", "call-B", "job-B")
+
+
+def test_the_work_row_keeps_the_first_caller_attribution_while_it_still_waits():
+    registry, joined = coalesce.Registry(), []
+    seen: dict[str, Any] = {}
+
+    class Attributed(Work):
+        def __call__(self) -> Any:
+            try:
+                return super().__call__()
+            finally:
+                seen["who"] = clients.current_tool_use_id()
+
+    work = Attributed()
+
+    def as_caller(name: str) -> Any:
+        def run() -> Any:
+            clients._CURRENT_TOOL_USE_ID.set(f"call-{name}")
+            return registry.run("k", "local_summarize", work, lambda *a: joined.append(a))
+
+        return run
+
+    first = Call(as_caller("A")).start()
+    work.started.wait(JOIN_S)
+    second = Call(as_caller("B")).start()
+    _wait_for(lambda: len(getattr(registry.flight("k"), "callers", ())) == 2)
+    work.release.set()
+    _join_all(registry, first, second)
+    assert seen["who"] == "call-A"
