@@ -121,7 +121,7 @@ Apaga o destruye la instancia alquilada al terminar la medición. Cuando la deja
 
 Los textos están en `docs/launch/` del repo; nada se ha enviado ni publicado.
 
-- **Icono del plugin:** los marketplaces lo piden y el repo no tiene ninguno. Hace falta uno (o el visto bueno a uno generado) antes de los envíos de T82.
+- **Icono del plugin:** resuelto el 2026-11-30: el favicon del panel (`docs/launch/icon/`, SVG y PNG de 400 × 400).
 - **Precios de servicios y del plan de Polar:** siguen como propuesta (1.500–5.000 USD por paquete; 5–10 USD al mes). La página no se publica hasta que los cierres.
 - **Canal de contacto de la página de servicios:** queda como pendiente; ningún correo en el repo público.
-- **Idioma de `docs/launch/servicios.md`:** está en español; si el público es internacional, se traduce.
+- **Idioma de la página de servicios:** resuelto el 2026-11-30: inglés y español (`servicios.en.md` y `servicios.md`).

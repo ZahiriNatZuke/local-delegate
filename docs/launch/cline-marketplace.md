@@ -34,3 +34,7 @@ Install: `uvx local-delegate-mcp` (stdio), or `uv tool install local-delegate-mc
 
 - Revisar el formato exacto que pida el README de la lista en el momento del envío; este borrador no lo ha verificado contra la lista.
 - No añadir cifras de ahorro a la descripción sin el método que las respalde.
+
+## Icono
+
+El del panel (favicon de marca): `docs/launch/icon/local-delegate.svg` y, para Cline, `docs/launch/icon/local-delegate-400.png` (400 × 400, fondo transparente). Decisión del 2026-11-30.

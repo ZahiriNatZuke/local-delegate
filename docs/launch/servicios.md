@@ -1,5 +1,7 @@
 # Página de servicios (borrador, fuera del sitio publicado)
 
+[English](servicios.en.md) · **Español**
+
 Estado: borrador. No se publica en `site/` hasta que el autor cierre precios y canal de contacto (decisión del 2026-11-29, opción 1).
 
 ## Qué ofrecemos
@@ -21,4 +23,4 @@ Los precios son rangos de la investigación, no una oferta. El autor decide cifr
 ## Notas para el autor
 
 - Cierra precio, paquetes y canal antes de copiar esto a `site/`.
-- Página en español; si el público es internacional, traducirla.
+- La página va en inglés y en español (decisión del 2026-11-30); al cambiar una, cambia la otra.
