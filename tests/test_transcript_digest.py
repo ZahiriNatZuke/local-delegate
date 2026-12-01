@@ -246,3 +246,46 @@ def test_lab_measures_without_spending_and_never_writes_content(tmp_path: Path):
     dumped = json.dumps([free, spent])
     for forbidden in ("Fix the parser bug", "Rename the helper", "HUGERESULT", "SECRETWORDS"):
         assert forbidden not in dumped
+
+
+_META_ROWS = [
+    {"type": "mode", "mode": "normal", "sessionId": "s1"},
+    {"type": "permission-mode", "permissionMode": "default", "sessionId": "s1"},
+    {"type": "last-prompt", "lastPrompt": "x", "sessionId": "s1"},
+    {"type": "ai-title", "aiTitle": "A title", "sessionId": "s1"},
+    {"type": "bridge-session", "sessionId": "s1"},
+    {"type": "attachment", "attachment": {"type": "x"}},
+]
+
+
+def test_detects_real_session_shape_with_unknown_metadata_lines():
+    """Issue 749: real sessions open with metadata lines of types the detector never listed."""
+    content = _jsonl([*_META_ROWS, _claude("user", "Fix it"), _claude("assistant", "Done")])
+    assert transcript_digest.detect(content) == "claude"
+    # A session with a single conversation line still counts; the digest keeps the turns.
+    one = _jsonl([*_META_ROWS, _claude("user", "Only one turn")])
+    assert transcript_digest.detect(one) == "claude"
+    result = transcript_digest.digest(content)
+    assert result is not None and "Fix it" in result.text
+    # A type nobody has seen yet changes nothing.
+    future = _jsonl([{"type": "brand-new-type", "x": 1}, *_META_ROWS, _claude("user", "Hi")])
+    assert transcript_digest.detect(future) == "claude"
+
+
+def test_metadata_only_or_plain_jsonl_is_not_a_transcript():
+    # Typed rows with no conversation line, and rows whose `type` is not a string, stay untouched.
+    assert transcript_digest.detect(_jsonl(_META_ROWS)) is None
+    assert transcript_digest.detect(_jsonl([{"type": 3, "sessionId": "s"}] * 4)) is None
+    # A typed log of something else, even with a `message` object, is not a transcript.
+    other = _jsonl([{"type": "event", "message": {"a": 1}}] * 5)
+    assert transcript_digest.detect(other) is None
+    # One transcript row lost among rows without a type (a usage log) is not enough either.
+    mixed = _jsonl([_claude("user", "x"), {"tool": "a"}, {"tool": "b"}, {"tool": "c"}])
+    assert transcript_digest.detect(mixed) is None
+
+
+def test_repo_benchmark_results_are_not_transcripts():
+    root = Path(__file__).resolve().parent.parent / "benchmarks"
+    files = sorted(root.glob("**/results/*.jsonl"))[:5]
+    for path in files:
+        assert transcript_digest.detect(path.read_text(encoding="utf-8")) is None, path.name

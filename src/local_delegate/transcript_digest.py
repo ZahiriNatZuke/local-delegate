@@ -14,8 +14,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 #: Lines looked at to recognise the format, and how many must fit it.
-_PROBE_LINES = 8
-_MIN_MATCHES = 2
+_PROBE_LINES = 40
+_MIN_MATCHES = 1
 
 #: Characters kept of one turn / one error, and turns kept (the first and the last ones).
 _TURN_CHARS = 600
@@ -67,26 +67,34 @@ def _kind_of(obj: dict) -> str | None:
 
 
 def detect(content: str) -> str | None:
-    """`"claude"`, `"codex"` or `None`, by the shape of the first lines (no parameter, REQ-088)."""
+    """`"claude"`, `"codex"` or `None`, by the shape of the first lines (no parameter, REQ-088).
+
+    Real sessions open with metadata lines of types that keep appearing (`mode`, `last-prompt`,
+    `attachment`...), so the rule does not list them: every probed line must be a JSON object with
+    a string `type` (a usage log or a benchmark result does not pass), and at least one of them
+    must be conversation lines of a known type (`_kind_of`) that agree on the format.
+    """
     if not content or content.lstrip()[:1] != "{":
         return None
     seen = Counter[str]()
-    looked = 0
+    looked = typed = 0
     for line in content.splitlines():
         if not line.strip():
             continue
         looked += 1
         obj = _loads(line)
-        kind = _kind_of(obj) if obj is not None else None
-        if kind:
-            seen[kind] += 1
+        if obj is not None and isinstance(obj.get("type"), str):
+            typed += 1
+            kind = _kind_of(obj)
+            if kind:
+                seen[kind] += 1
         if looked >= _PROBE_LINES:
             break
     if not seen:
         return None
     kind, count = seen.most_common(1)[0]
-    # Everything but a cut last line has to fit: a JSON-lines log of anything else does not pass.
-    return kind if count >= min(_MIN_MATCHES, looked) and count >= looked - 1 else None
+    # Every line but a cut last one is a typed object, and enough of them are conversation.
+    return kind if typed >= looked - 1 and count >= min(_MIN_MATCHES, looked) else None
 
 
 def _trim(text: str, limit: int) -> str:
