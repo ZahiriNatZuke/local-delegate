@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import subprocess
 
+import pytest
+
 from local_delegate import service, update
 
 
@@ -20,6 +22,55 @@ class FakeRunner:
         return subprocess.CompletedProcess(
             argv, 1 if bad else 0, stdout="", stderr="boom" if bad else ""
         )
+
+
+@pytest.fixture(autouse=True)
+def _no_sleep(monkeypatch):
+    monkeypatch.setattr(service, "_sleep", lambda _seconds: None)
+
+
+def test_macos_install_retries_a_failed_bootstrap(tmp_path):
+    """Issue #759: error 5 right after the unload must not leave the daemon unloaded."""
+
+    class Failing(FakeRunner):
+        def __init__(self):
+            super().__init__()
+            self.attempts = 0
+
+        def __call__(self, argv):
+            if argv[:2] == ["launchctl", "bootstrap"]:
+                self.attempts += 1
+                self.calls.append(list(argv))
+                code = 5 if self.attempts < 3 else 0
+                return subprocess.CompletedProcess(argv, code, "", "Bootstrap failed: 5")
+            if argv[:2] == ["launchctl", "print"]:
+                self.calls.append(list(argv))
+                return subprocess.CompletedProcess(argv, 1, "", "")
+            return super().__call__(argv)
+
+    runner = Failing()
+    code = service.install(
+        runner=runner, platform="darwin", home=tmp_path, python="/p/python3", env={}
+    )
+    assert code == 0 and runner.attempts == 3
+
+
+def test_macos_install_waits_for_the_label_to_unload(tmp_path):
+    class Slow(FakeRunner):
+        prints = 0
+
+        def __call__(self, argv):
+            if argv[:2] == ["launchctl", "print"]:
+                self.calls.append(list(argv))
+                Slow.prints += 1
+                return subprocess.CompletedProcess(argv, 0 if Slow.prints < 3 else 1, "", "")
+            return super().__call__(argv)
+
+    runner = Slow()
+    service.install(runner=runner, platform="darwin", home=tmp_path, python="/p", env={})
+    names = [c[1] for c in runner.calls if c[0] == "launchctl"]
+    assert names.index("bootstrap") > max(i for i, v in enumerate(names) if v == "print")
+    assert names.count("print") == 3
 
 
 def test_the_names_are_the_ones_update_looks_for():
