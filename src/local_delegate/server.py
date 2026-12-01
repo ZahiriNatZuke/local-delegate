@@ -4520,9 +4520,13 @@ def _with_fallback(
         if result is None:
             continue  # `loaded` sin miembro al conceder: sin gastar salto (REQ-019)
         hop_target = attempts[-1].model
+        attempted.add(hop_target)
+        if failures.is_unknown_model(result.error, result.error_body):
+            # T37: the backend does not serve that step (a 26B missing from the catalog): it is
+            # skipped as `loaded` without members is, no hop spent, and the chain goes on.
+            continue
         hops += 1
         has_failed = hop_target
-        attempted.add(hop_target)
         last = result
         if last.ok:
             return last, schema, attempts

@@ -356,6 +356,37 @@ def test_long_hops_to_code_and_mechanical_to_long(reload_config, attempts):
 
 
 @backend_mock.mock
+def test_t37_a_step_the_backend_does_not_serve_does_not_cut_the_chain(reload_config, attempts):
+    """T37: the 26B is not in the catalog (400 unknown model): the chain goes on to `code`."""
+    reload_config()
+    _backend(
+        {
+            LONG: _failure(500),
+            PREVIOUS_LONG: _failure(400, f"could not find real modelID for {PREVIOUS_LONG}"),
+            CODE: _ok("resumen"),
+        }
+    )
+    output = server.local_summarize(text=_text(10_000))
+    assert not output.startswith("[local-delegate error]")
+    assert [i.model for i in attempts] == [LONG, PREVIOUS_LONG, CODE]
+    assert attempts[-1].error is None or attempts[-1].error == ""
+
+
+@backend_mock.mock
+def test_t37_a_plain_bad_request_at_a_hop_still_stops_the_chain(reload_config, attempts):
+    reload_config()
+    _backend(
+        {
+            LONG: _failure(500),
+            PREVIOUS_LONG: _failure(400, "context length exceeded"),
+            CODE: _ok("resumen"),
+        }
+    )
+    server.local_summarize(text=_text(10_000))
+    assert [i.model for i in attempts] == [LONG, PREVIOUS_LONG]
+
+
+@backend_mock.mock
 def test_capacity_failure_with_nothing_loaded(reload_config, attempts):
     """Escenario: sin `loaded` un fallo de capacidad no salta y vuelve el error de siempre."""
     reload_config()
