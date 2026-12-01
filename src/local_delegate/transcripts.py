@@ -467,13 +467,16 @@ def match_lines(
 
 def cost_state(index: Index) -> list[dict]:
     """Filas «modelo × sesión» de la ÚLTIMA línea `cost-state` por posición de cada
-    `(sessionId, startTime)`: `{"model", <los seis campos>}`. Sin ids de sesión."""
+    `(sessionId, startTime)`: `{"model", "startTime", <los seis campos>}`. Sin ids de sesión; `startTime`
+    es la fecha de inicio, que elige el precio vigente (`pricing.price_candidates`)."""
     rows: list[dict] = []
-    for _position, usage in sorted(index.costs.values(), key=lambda x: x[0]):
+    for (_session, start), (_position, usage) in sorted(
+        index.costs.items(), key=lambda kv: kv[1][0]
+    ):
         for model, values in usage.items():
             if not isinstance(values, dict):
                 continue
-            row: dict = {"model": str(model)}
+            row: dict = {"model": str(model), "startTime": start}
 
             for field_name in pricing.CHECK_FIELDS:
                 row[field_name] = values.get(field_name) or 0
