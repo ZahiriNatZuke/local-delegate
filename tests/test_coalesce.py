@@ -384,3 +384,36 @@ def test_the_work_row_keeps_the_first_caller_attribution_while_it_still_waits():
     work.release.set()
     _join_all(registry, first, second)
     assert seen["who"] == "call-A"
+
+
+def test_t37_calls_of_clients_with_another_delegation_switch_do_not_share_a_flight(
+    tmp_path, temp_log, monkeypatch
+):
+    """T37: the same call from a client with the plugin off and from one with it on."""
+    registry = coalesce.Registry()
+    monkeypatch.setattr(coalesce, "REGISTRY", registry)
+    source = tmp_path / "doc.md"
+    source.write_text("x" * 900, encoding="utf-8")
+    work = Work()
+    mine = threading.local()
+    monkeypatch.setattr(server, "_delegation_off_text", lambda: getattr(mine, "off", None))
+
+    def tool(path: str) -> str:
+        return work()
+
+    wrapped = server._with_coalescing("local_summarize", tool)
+
+    def off_call() -> Any:
+        mine.off = "plugin disabled"
+        return wrapped(path=str(source))
+
+    first = Call(lambda: wrapped(path=str(source))).start()
+    work.started.wait(JOIN_S)
+    second = Call(off_call).start()
+    _wait_for(lambda: registry.in_flight() == 2)  # not joined to the flight of the other client
+    work.release.set()
+    _join_all(registry, first, second)
+    assert work.runs == 2
+    assert coalesce.call_key("local_summarize", {"a": 1}) != coalesce.call_key(
+        "local_summarize", {"a": 1}, variant="off"
+    )

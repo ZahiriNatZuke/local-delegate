@@ -12640,6 +12640,8 @@ def _with_coalescing(tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         key = None
         if not args and cancellation.current() is not None:
+            # T37: a client with delegation switched off (its plugin disabled) never shares a
+            # flight with one that has it on: each gets its own answer.
             key = coalesce.call_key(tool, kwargs)
         if key is None:
             return fn(*args, **kwargs)

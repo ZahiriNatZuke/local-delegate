@@ -64,8 +64,12 @@ def _file_fingerprint(value: str) -> list[Any] | None:
     return [os.path.normcase(real), info.st_size, info.st_mtime_ns]
 
 
-def call_key(tool: str, arguments: Mapping[str, Any]) -> str | None:
-    """The key of an identical call, or `None` when this call must run on its own."""
+def call_key(tool: str, arguments: Mapping[str, Any], variant: str | None = None) -> str | None:
+    """The key of an identical call, or `None` when this call must run on its own.
+
+    `variant` (T37) is what the same arguments answer differently for this caller: the answer of
+    a delegation switched off for its client. A caller with another variant never shares a flight.
+    """
     if tool in EXCLUDED_TOOLS or arguments.get(OUTPUT_ARGUMENT) is not None:
         return None
     files: dict[str, Any] = {}
@@ -80,9 +84,10 @@ def call_key(tool: str, arguments: Mapping[str, Any]) -> str | None:
             return None  # the tool says what is wrong with the path; nothing to share
         files[name] = fingerprint
     try:
-        raw = json.dumps(
-            [tool, dict(arguments), files], sort_keys=True, ensure_ascii=False, default=repr
-        )
+        parts: list[Any] = [tool, dict(arguments), files]
+        if variant is not None:
+            parts.append(variant)
+        raw = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=repr)
     except (TypeError, ValueError):
         return None
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
