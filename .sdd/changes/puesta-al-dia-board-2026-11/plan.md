@@ -335,7 +335,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Haiku/medium — traducción mecánica, con `local_translate` por fichero
   - Estimación: 12 h
   - Depends on: T28, T30
-- [ ] T34 — README en los dos idiomas con selector (REQ-039)
+- [x] T34 — README en los dos idiomas con selector (REQ-039)
   - Files or modules: README.md, README.es.md
   - Verification: `scripts/check_bilingual_docs.py` en verde; PyPI muestra el idioma decidido (`readme` de `pyproject.toml`)
   - Decidido 2026-11-29 (opción 1): «Idioma principal del README»

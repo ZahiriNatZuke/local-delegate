@@ -62,11 +62,11 @@ jobs:
           uv run python scripts/extract_dashboard_js.py dashboard.js
           node --check dashboard.js
 
-      # README y wiki en español e inglés (REQ-039). Informativo (`--warn-only`) hasta que existan
-      # los dos idiomas; T34 lo pasa a estricto quitando la opción. Es un paso del job `lint`, no un
-      # job nuevo: así no cambian `EXPECTED_JOBS` ni los checks exigidos del ruleset.
+      # README y wiki en español e inglés (REQ-039). Estricto desde T34 (existen los dos idiomas).
+      # Es un paso del job `lint`, no un job nuevo: así no cambian `EXPECTED_JOBS` ni los checks
+      # exigidos del ruleset.
       - name: Bilingual docs (README and wiki)
-        run: uv run python scripts/check_bilingual_docs.py --warn-only
+        run: uv run python scripts/check_bilingual_docs.py
 
       # El panel **interactuado**, en un navegador de verdad: es la única capa que puede ver un
       # fallo de cableado (un `onclick` que no se registró, un id renombrado a medias, un botón
