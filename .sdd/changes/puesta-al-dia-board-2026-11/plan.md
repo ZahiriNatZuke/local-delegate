@@ -360,25 +360,25 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Agente: Opus/medium — revisión adversarial y seguridad
   - Estimación: 5 h
   - Depends on: T29, T31-T35, T43-T46, T48, T49-T81, T83
-- [ ] T38 — PR listo: CI entero en verde (también `gh pr checks`), hilos resueltos y mezcla (REQ-050)
+- [x] T38 — PR listo: CI entero en verde (también `gh pr checks`), hilos resueltos y mezcla (REQ-050)
   - Files or modules: none
   - Verification: `gh pr checks` sin rojos ni pendientes; sin `update-branch --rebase`; mezcla con commits firmados
   - Agente: sesión principal (Opus/medium) — decisión de mezclar
   - Estimación: 2 h
   - Depends on: T36
-- [ ] T39 — Release 0.57.0, comprobación de `main`, Socket y entorno local en la 0.57.0 (REQ-050, REQ-051)
+- [x] T39 — Release 0.57.0, comprobación de `main`, Socket y entorno local en la 0.57.0 (REQ-050, REQ-051)
   - Files or modules: none
   - Verification: `bash ~/.claude/scripts/pesado.sh uv run python scripts/release.py` (incluye el build); `scripts/check_main.py` en verde; depscore de `local-delegate-mcp` frente a la 0.56.0; `local-delegate --version` da 0.57.0 tras parar el daemon y `bash ~/.claude/scripts/pesado.sh uv tool install --force --no-cache`
   - Agente: sesión principal (Opus/medium) — publicación
   - Estimación: 2 h
   - Depends on: T38
-- [ ] T40 — Project 3 e issues: tarjetas resueltas a «Hecho» (también las de deuda ya arregladas y la del clasificador) e issues #733–#739 cerrados (REQ-048, REQ-059, REQ-079, REQ-090)
+- [x] T40 — Project 3 e issues: tarjetas resueltas a «Hecho» (también las de deuda ya arregladas y la del clasificador) e issues #733–#739 cerrados (REQ-048, REQ-059, REQ-079, REQ-090)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/backlog-deuda-arregladas.md
   - Verification: `gh issue list --state open` sin #733–#739; en el Project 3 no queda en «Por hacer» ninguna tarjeta resuelta; las tres de deuda ya arregladas («El panel no separa las delegaciones…», «El job lint se cancela instalando el navegador…», «Jobs de macOS que arrancan sin ejecutar ningún paso…») y la del clasificador pasan a «Hecho» con su evidencia (fichero:línea y un test o corrida) en `evidence/backlog-deuda-arregladas.md`, tomada de la sección 1 de `evidence/backlog-deuda.md`; cada tarjeta de deuda y de funciones resuelta cita su commit; «Encender y apagar la GPU alquilada» y las 12 de enterprise y cobro siguen en «Backlog»
   - Agente: sesión principal (Opus/medium) — mecánico con `gh`
   - Estimación: 2 h
   - Depends on: T39
-- [ ] T41 — Lista «Para Yohan» con pasos concretos (REQ-052, REQ-077)
+- [x] T41 — Lista «Para Yohan» con pasos concretos (REQ-052, REQ-077)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/para-yohan.md
   - Verification: revisión; cada punto dice qué hacer, dónde y qué desbloquea; la lista lleva SOLO: alta de GitHub Sponsors y de Polar (datos bancarios, fiscales e identidad), publicar los posts de Show HN y Reddit y cuándo publicarlos (textos listos en `docs/launch/`), clave y saldo de OpenRouter, servidor con GPU, gasto de cuota en mediciones y piloto de citas, y pruebas en la Mac (incorpora `para-yohan-mac.md` de T61 y las entradas de T81); los envíos por GitHub no figuran porque los hace T82
   - Agente: sesión principal (Opus/medium) — recopilación
@@ -709,7 +709,7 @@ paralelo, unas 230 horas de reloj (la ola dura lo que la más larga de sus tarea
   - Limpieza local (pedido de Yohan del 2026-11-30, sesión principal, al terminar los laboratorios): mover el GGUF de Qwen3.8 27B de `models\lab\` a su carpeta de producción; borrar los modelos que ya no use ninguna entrada de llama-swap (lista mostrada antes de borrar); ajustar la config de llama-swap, la del MCP/CLI (`backend-params.json`, variables `LOCAL_DELEGATE_MODEL_*`) y comprobar el panel (roles y modelos) con `local_status` y una captura
   - Estimación: 2 h
   - Depends on: T78
-- [ ] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
+- [x] T82 — Envíos fuera del repo por GitHub tras publicar la 0.57.0: PR a listas awesome, alta en el marketplace de Cline y en el de plugins de Claude Code, y `FUNDING.yml` (REQ-041, REQ-042, REQ-044)
   - Files or modules: .sdd/changes/puesta-al-dia-board-2026-11/evidence/envios.md (las acciones van en GitHub; los textos ya están en `docs/launch/`); `.github/FUNDING.yml` solo cuando exista la cuenta de Sponsors
   - Verification: antes de empezar se comprueba el canal de alta del directorio de plugins de Claude Code (si es un formulario con la cuenta de Yohan, pasa a T41 como «alta en el directorio de plugins»); cada envío con su enlace (PR o alta) anotado en `evidence/envios.md`; ningún correo ni dato personal en los textos; el `FUNDING.yml` pasa a `.github/` por un PR propio con CI en verde (`main` está protegido) solo cuando Yohan confirme que la cuenta de Sponsors existe (si no, queda pendiente y no bloquea nada)
   - Agente: sesión principal (Opus/medium) — acciones con `gh` sobre repos de terceros, con los textos de T31

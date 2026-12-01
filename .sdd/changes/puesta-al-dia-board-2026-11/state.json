@@ -4,9 +4,9 @@
   "title": "Puesta al día: board, issues y versión nueva en un solo PR",
   "mode": "standard",
   "traceability": "strict",
-  "status": "implementing",
+  "status": "closed",
   "createdAt": "2026-11-30T01:34:16.553Z",
-  "updatedAt": "2026-11-30T02:31:06.776Z",
+  "updatedAt": "2026-12-01T05:32:26.082Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,22 +21,22 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-01T05:31:45.338Z",
+      "evidence": "suite completa 10188 en verde en local; CI del PR #742 y de main en verde; 0 alertas de CodeQL",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-01T05:31:45.567Z",
+      "evidence": "review.md deep conforms-with-notes; verification.md; pruebas en vivo T29 y T47",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-01T05:32:05.195Z",
+      "evidence": "vault projects/local-delegate/jornada-2026-12-01-revision-final-y-0-57-0.md + puntero en MEMORY.md",
+      "actor": "user"
     }
   },
   "history": [
@@ -97,6 +97,58 @@
       "to": "implementing",
       "at": "2026-11-30T02:31:06.776Z",
       "reason": "plan aprobado por el usuario el 2026-11-29"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-01T05:31:12.014Z",
+      "reason": "0.57.0 mezclada (#742) y publicada; tareas salvo T82 hechas"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-01T05:31:45.338Z",
+      "evidence": "suite completa 10188 en verde en local; CI del PR #742 y de main en verde; 0 alertas de CodeQL",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-01T05:31:45.567Z",
+      "evidence": "review.md deep conforms-with-notes; verification.md; pruebas en vivo T29 y T47",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-01T05:32:05.195Z",
+      "evidence": "vault projects/local-delegate/jornada-2026-12-01-revision-final-y-0-57-0.md + puntero en MEMORY.md",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-01T05:32:25.605Z",
+      "reason": "cierre tras publicar 0.57.0"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-01T05:32:25.829Z",
+      "reason": "cierre tras publicar 0.57.0"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-01T05:32:26.082Z",
+      "reason": "cierre tras publicar 0.57.0"
     }
   ]
 }
