@@ -20,3 +20,8 @@ Todo enviado con la cuenta de `gh` (ZahiriNatZuke); sin correo ni datos personal
 2. Formularios web: mcpservers.org/submit, formulario de issues de hesreallyhim, claude.ai/directory/manage.
 3. Cline: tras probar la instalación desde el README, abrir el issue con la plantilla `[Server Submission]`.
 4. Vigilar el check del PR #615 (si el seed no valida porque el mod está en `src/.../claude-plugin/local-delegate`, ajustar según lo que diga el mantenedor).
+
+## Después (sesión principal, 2026-12-01)
+
+- Enlace a la ficha de Glama añadido al README (PR #754, mezclado).
+- PR a punkpeye/awesome-mcp-servers enviado: https://github.com/punkpeye/awesome-mcp-servers/pull/21314
