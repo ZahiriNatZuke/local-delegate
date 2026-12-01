@@ -146,6 +146,25 @@ sabe leer no se le pide. Si el resumen nombra otra versión de Python que la cab
 un aviso. Las cifras de la prosa no se comparan (un «3 fallos en test_a.py» de un fichero es
 legítimo): la línea del programa va al lado.
 
+### Datos con su línea (T65, REQ-083)
+
+Al final del resumen, el programa añade el bloque **«Datos con su línea»**: cada cifra, ruta o
+identificador del resumen que aparece en la entrada, con el número de su línea y el texto literal de
+esa línea (recortado a 160 caracteres). Como mucho 8 entradas. Lo que la entrada no trae no se cita.
+Los números los pone el programa al buscar el texto en el fichero, nunca el modelo. Solo se citan
+entradas leídas con `path`: con `text` no hay líneas que dar. Las líneas se cuentan desde 1 y solo se
+parten por LF. Se apaga con `LOCAL_DELEGATE_CITATIONS=0`; viene encendido.
+
+### Transcripts de Claude Code y Codex (REQ-088)
+
+Si la entrada es un transcript JSONL de Claude Code o de Codex, el programa lo reconoce por su forma
+(mira las primeras 40 líneas) y lo condensa antes de que lo lea el modelo. Se conservan los turnos
+(600 caracteres cada uno), los nombres de las tools, los ficheros tocados y los errores (200
+caracteres cada uno). Se descartan los resultados de las tools y los bloques grandes. Si hay más de
+300 turnos, se quedan los primeros 60 y los últimos 240, con una marca de los que se omitieron. El
+aviso del resumen dice que el transcript se condensó y cuánto pesaba antes y después. Un fichero que
+no tiene esa forma se resume como cualquier texto.
+
 ### Resumen por secciones (experimental, apagado)
 
 Con `LOCAL_DELEGATE_STRUCTURED_SUMMARY=1` y un documento Markdown que va al modelo largo, el
@@ -245,6 +264,15 @@ Dos cosas que conviene saber y solo estaban en el código:
   Con un JSON mayor que el tope, un campo cuya clave el prefiltro halla entera (una sola ruta, un objeto
   o una lista) se devuelve con la forma de la fuente, sin pasar por el modelo ni por la regla del
   nombre, y se lista en `_local_delegate.prefilter.exact` (#748).
+- **Prefiltro de YAML de estilo bloque (REQ-096).** El mismo prefiltro sirve para un YAML de estilo
+  bloque mayor que la ventana del rol: el programa indexa sus claves por sangría, sin dependencias
+  nuevas, y manda al modelo solo los subárboles de los campos pedidos. Un YAML con varios documentos
+  (`---`) antepone el número de documento a cada ruta, para que las rutas repetidas no se pisen. Un
+  YAML de estilo flujo no entra en el prefiltro: sigue el camino de siempre, con aviso.
+- **Datos con su línea (REQ-084).** Con `path`, `local_extract` añade `_local_delegate.citations`: para
+  cada valor escalar que aparece literal en el fichero, `{campo: {"line": N, "text": "..."}}`, calculado
+  por el programa. Un valor que no aparece tal cual no lleva cita. Se apaga con
+  `LOCAL_DELEGATE_CITATIONS=0`.
 - **Líneas con `path`: las calcula siempre el programa** (desde la 0.54.0, #694, #696, #697,
   #698; **cambio incompatible**). Si un campo pide líneas por su nombre (`sections_with_lines`,
   `funciones_con_lineas`, `heading_line`, `REQ_012_linea`…; no `location` ni una cantidad como

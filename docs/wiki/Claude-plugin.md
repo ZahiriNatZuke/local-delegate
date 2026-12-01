@@ -194,6 +194,12 @@ sin comodín y sin ninguna tool `mcp__local-delegate__*` no puede cargar las `lo
 un agente de lista cerrada no tiene ningún `deferred_tools_delta`, nombre las `local_*` o no. El mod
 no cambia: en un subagente, la lectura por rango ya pasa literal.
 
+**Empujón al subagente (REQ-099).** Un hook `PreToolUse` sobre `Agent` añade al `prompt` del subagente
+un paso concreto para cargar y usar las `local_*`, salvo en los agentes de lista cerrada sin ellas (no
+pueden cargarlas) y en los prompts que ya las nombran. Hace falta que la versión instalada de Claude Code
+admita `updatedInput`; si no, no toca nada. Se apaga con `LD_HOOK_SUBAGENT_NUDGE=0` (ver
+[Configuración](Configuration.md)).
+
 **Verificación.** Antes de encenderlo por defecto se probó en vivo con `claude -p` en Windows: el
 control positivo (sin el mod, `Write` pasa), el negativo (con el mod, tras un resumen, `Write` se
 rechaza y el fichero no cambia), la guarda tras `--resume`, que el hook se aparta y el latido.

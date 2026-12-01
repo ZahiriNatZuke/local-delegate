@@ -41,6 +41,7 @@ RAM, they run faster, but Windows evicts the small model from VRAM to make room 
 | `LOCAL_DELEGATE_LONG_INPUT_CHARS` | `6000` | mechanical↔long threshold |
 | `LOCAL_DELEGATE_EXTRACT_TABLE_LONG` | `1` | `local_extract` sends an entry below the threshold that contains a table (HTML, ARIA, Markdown/GFM, CSV or TSV) to the `long` role, also with a single field, and states it in `role_reason` (response, with the seen `format`, and log). It takes longer, it may load the long model and its fallback is `code`; `0` turns it off. Read by the server at startup; see [Tools](Tools.en.md#local_extract) |
 | `LOCAL_DELEGATE_SUMMARIZE_TABLE_LONG` | `1` | Same rule for `local_summarize` (#650): a small entry with a table goes to the `long` role, the summary ends with a notice naming the format and the log row carries `role_reason`. `0` turns it off. Read by the server at startup; see [Tools](Tools.en.md#local_summarize) |
+| `LOCAL_DELEGATE_CITATIONS` | `1` | The «Data with their line» block of `local_summarize` and `_local_delegate.citations` of `local_extract` (REQ-083, REQ-084), computed by the program. `0` turns it off |
 | `LOCAL_DELEGATE_STRUCTURED_SUMMARY` | `0` | `local_summarize` follows a Markdown structure (long model only); experimental, see [Tools](Tools.en.md#summary-by-sections-experimental-disabled) |
 | `LOCAL_DELEGATE_MAX_CHARS_MECHANICAL` / `_LONG` / `_CODE` | `20000` / `48000` / `20000` | input char limit **per role**: above this, reduction tools (`local_summarize`, `local_lint_summary`, `local_commit_msg`, `local_explain_code`, `local_extract`) perform map-reduce and transformation tools chunk it |
 | `LOCAL_DELEGATE_MAX_IMAGE_MB` | `8` | image size limit for `local_describe_image` |
@@ -661,6 +662,7 @@ Hooks are a mechanism **exclusive to Claude Code**: they do not exist in Claude 
 | `LD_HOOK_READ_BLOCK` | `0` | **Rejects** the reading instead of suggesting. See below |
 | `LD_HOOK_ENABLED` | `1` | Experiment switch: `0` turns off hooks **and** telemetry, for the baseline branch of an A/B test. It can only turn off |
 | `LD_HOOK_TELEMETRY_LOG` | *(empty = no telemetry)* | JSONL file where hooks log what they decide |
+| `LD_HOOK_SUBAGENT_NUDGE` | `1` | `PreToolUse` hook on `Agent` (REQ-099): appends to the subagent's `prompt` a concrete step to load and use the `local_*` tools. `0` turns it off. It does nothing if the installed Claude Code version does not support `updatedInput` |
 
 ### The block
 

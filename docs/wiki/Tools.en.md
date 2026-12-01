@@ -33,6 +33,7 @@ and gives an error, without calling the model. For an image, the error refers to
 | [`local_translate`](#local_translate) | Translates text or file | mechanical / long (auto) | **piece by piece** |
 | [`local_explain_code`](#local_explain_code) | Explains code in prose | code | **map-reduce** (by definitions) |
 | [`local_describe_image`](#local_describe_image) | Image → text | vision | — |
+| [`local_job`](#local_job) | Runs a read tool with `path` in the background | the tool's | the tool's |
 | [`local_status`](#local_status) | Read-only diagnosis | — | — |
 
 The two ways of chunking are **not** the same, and the difference is noticeable in the result:
@@ -77,6 +78,24 @@ The summary is not changed (a figure may be a calculation and an acronym may be 
 **Test output (#684).** If the input contains the totals line of a runner (pytest `750 passed, 2 skipped in 81.33s`, jest `Tests: 1 failed, 10 passed, 11 total`, `cargo test` `test result: …; 2 ignored; …` or the lines `--- FAIL:`/`--- SKIP:` from `go test -v`) and a sentence in the summary denies a category that the runner counts as above zero ("No failures or skips reported", "without failures", "0 skipped"), the warning names the sentence and the runner line. A negation counts if it comes before the word in the same sentence, less than six words away, and without a figure (also in words: "two", "two"), a comma, or an "and"/"but" in between. "Errors" is only compared with the runner's `error`/`errors`; "failures" is compared with failures and errors together (#714). The summary does not change. For test output, the indicated tool is `local_lint_summary`.
 
 **Totals and version per program (#714).** With a totals line from pytest, jest, or cargo in the input, the response from `local_summarize` and `local_lint_summary` includes, immediately after the summary and before the warnings, a line written by the program: "Test output totals (read by program, override text): 216 passed, 3 skipped · Python 3.11.15, pytest 8.3.4." (the version, only with the pytest header). The model used to change these figures ("Python 3.11.5", "Twenty-eight" tests instead of 216); what the program knows how to read is not requested of it. If the summary names a different Python version than the header, a warning is also issued. Figures in the prose are not compared (a "3 failures in test_a.py" from a file is legitimate): the program line is provided alongside.
+
+### Data with their line (T65, REQ-083)
+
+At the end of the summary, the program adds the **«Data with their line»** block: each figure, path or
+identifier in the summary that appears in the input, with the number of its line and the literal text of
+that line (cut to 160 characters). At most 8 entries. What the input does not contain is not cited.
+The program sets the numbers by searching the text in the file, never the model. Only entries read with
+`path` are cited: with `text` there are no lines to give. Lines are counted from 1 and split only on LF.
+It is turned off with `LOCAL_DELEGATE_CITATIONS=0`; it is on by default.
+
+### Transcripts from Claude Code and Codex (REQ-088)
+
+If the input is a JSONL transcript from Claude Code or Codex, the program recognizes it by its shape
+(it looks at the first 40 lines) and condenses it before the model reads it. It keeps the turns (600
+characters each), the tool names, the files touched and the errors (200 characters each). It drops the
+tool results and the large blocks. If there are more than 300 turns, it keeps the first 60 and the last
+240, with a marker for the ones omitted. The warning in the summary says that the transcript was condensed
+and how large it was before and after. A file without that shape is summarized like any other text.
 
 ### Summary by sections (experimental, disabled)
 
@@ -165,6 +184,15 @@ Two things worth knowing that were only in the code:
   plural like `licensed_user_limits`) is a list or a number, **never** a boolean; the rest
   accepts text, number, or boolean. If a value does not match its type, there is **one** retry that tells the model which field failed; if it fails again, the field becomes `null` and goes into `_local_delegate.type_mismatch_keys` (`{field: {"expected", "got"}}`) with a warning. When chunking, there is no retry: the value of the non-matching chunk is discarded before joining and is reported the same way. The output limit is calculated per field (512 minimum, 4096 maximum) instead of a fixed 512.
   With a JSON larger than the cap, a field whose key the prefilter finds whole (a single path, an object or a list) is returned with the shape it has in the source, without going through the model or the name-based type rule, and is listed in `_local_delegate.prefilter.exact` (#748).
+- **Prefilter for block-style YAML (REQ-096).** The same prefilter serves a block-style YAML larger than
+  the role's window: the program indexes its keys by indentation, with no new dependencies, and sends the
+  model only the subtrees of the requested fields. A YAML with several documents (`---`) prefixes each
+  path with its document number, so repeated paths do not overwrite each other. A flow-style YAML does not
+  enter the prefilter: it follows the usual path, with a warning.
+- **Data with their line (REQ-084).** With `path`, `local_extract` adds `_local_delegate.citations`: for
+  each scalar value that appears literally in the file, `{field: {"line": N, "text": "..."}}`, computed by
+  the program. A value that does not appear as is carries no citation. It is turned off with
+  `LOCAL_DELEGATE_CITATIONS=0`.
 - **Lines with `path`: the program always calculates them** (since 0.54.0, #694, #696, #697, #698; **breaking change**). If a field requests lines by its name (`sections_with_lines`, `funciones_con_lineas`, `heading_line`, `REQ_012_linea`…; not `location` nor a quantity like `total_lines`), its value is a **list** of `{"name", "start", "end"}` in file order (also with a singular name: a single-element list), or `null` if there are none. To read an element: `offset=start`, `limit=end-start+1`. No number written by the model reaches the value:
   - a **file index** (Python via `ast`, TS/JS, Markdown headings, unified diff files, ids like `REQ-012`) answers alone, without calling the model, when the name specifies what it wants in plural (`funciones_con_lineas`, `clases_con_lineas`, `secciones_con_lineas`, `requisitos_con_lineas`, `ficheros_con_lineas`, `lista_de_ficheros_con_sus_lineas`); if all fields are answered this way, there is no backend call and the panel row is `program_only`;
   - if the name adds a filter (`funciones_que_validan_entrada_con_lineas`) or requests a single element (`heading_line`), the model **chooses names** from the index catalog and the program provides its lines;
@@ -333,6 +361,30 @@ centering, pixels, distances, margins, offsets, compared sizes, spacing, or line
 `[local-delegate warning: a vision model does not measure: …]`, before the savings receipt. It is a
 programmatic guard based on words: the `vision` role prompt does not change, the model's response is returned as it came, and a description that uses those words without measuring anything ("a wide margin")
 also carries the warning.
+
+## `local_job`
+
+```python
+local_job(action, tool=None, arguments=None, job_id=None, wait_s=20) -> str
+```
+
+Runs a read tool in the background, so a long read (a huge file, many pieces) does not leave you waiting or
+get cut off by the client's time limit. One tool with three actions:
+
+- `action="start"`: `tool` is a read-only tool that accepts `path` (`local_summarize`, `local_extract`,
+  `local_lint_summary`, `local_commit_msg`, `local_translate`, `local_explain_code`,
+  `local_describe_image`) and `arguments`, its arguments as in a direct call. It returns at once
+  `{"job_id", "state": "running"}`.
+- `action="status"`: waits at most `wait_s` seconds (20 at most) for it to end and returns its `state`:
+  `running` with `progress` and `inflight` (the phase: turn, slot, piece), `done` with `result` (the same
+  thing a direct call would return), or `failed`/`cancelled` with `error`.
+- `action="cancel"`: stops the job at its next stopping point and frees its turn and its slot.
+
+A job lives in the daemon: it runs with the same turn, the same slot and the same deadline
+(`LOCAL_DELEGATE_CALL_MAX_S`) as a direct call, and it is kept 30 minutes after it ends. It does not start
+with delegation turned off. At most 8 at a time. It writes **a single row** in the usage log, the one of
+its tool, with the `job` field; checking it writes nothing, so the saving is not counted twice. It does not
+accept tools that write (`local_boilerplate`) or arguments with `target`.
 
 ## `local_status`
 

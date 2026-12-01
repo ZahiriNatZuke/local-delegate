@@ -46,6 +46,7 @@ RAM van más rápidos, pero Windows desaloja al modelo pequeño de la VRAM para 
 | `LOCAL_DELEGATE_LONG_INPUT_CHARS` | `6000` | umbral mecánico↔largo |
 | `LOCAL_DELEGATE_EXTRACT_TABLE_LONG` | `1` | `local_extract` manda al rol `long` una entrada por debajo del umbral que trae una tabla (HTML, ARIA, Markdown/GFM, CSV o TSV), también con un solo campo, y lo dice en `role_reason` (respuesta, con el `format` visto, y log). Tarda más, puede cargar el modelo largo y su respaldo es el de `code`; `0` lo apaga. Lo lee el servidor al arrancar; ver [Tools](Tools#local_extract) |
 | `LOCAL_DELEGATE_SUMMARIZE_TABLE_LONG` | `1` | La misma regla para `local_summarize` (#650): una entrada pequeña con tabla va al rol `long`, el resumen acaba con un aviso que nombra el formato y la fila del log lleva `role_reason`. `0` lo apaga. Lo lee el servidor al arrancar; ver [Tools](Tools#local_summarize) |
+| `LOCAL_DELEGATE_CITATIONS` | `1` | Bloque «Datos con su línea» de `local_summarize` y `_local_delegate.citations` de `local_extract` (REQ-083, REQ-084), calculados por el programa. `0` lo apaga |
 | `LOCAL_DELEGATE_STRUCTURED_SUMMARY` | `0` | `local_summarize` sigue la estructura de un Markdown (solo modelo largo); experimental, ver [Tools](Tools#resumen-por-secciones-experimental-apagado) |
 | `LOCAL_DELEGATE_MAX_CHARS_MECHANICAL` / `_LONG` / `_CODE` | `20000` / `48000` / `20000` | tope de chars de entrada **por rol**: por encima, las tools que reducen (`local_summarize`, `local_lint_summary`, `local_commit_msg`, `local_explain_code`, `local_extract`) hacen map-reduce y las que transforman trocean |
 | `LOCAL_DELEGATE_MAX_IMAGE_MB` | `8` | tope de tamaño de imagen para `local_describe_image` |
@@ -828,6 +829,7 @@ sigue la misma regla.
 | `LD_HOOK_READ_BLOCK` | `0` | **Rechaza** la lectura en vez de sugerir. Ver abajo |
 | `LD_HOOK_ENABLED` | `1` | Interruptor del experimento: `0` apaga hooks **y** telemetría, para la rama baseline de un A/B. Solo puede apagar |
 | `LD_HOOK_TELEMETRY_LOG` | *(vacío = sin telemetría)* | Fichero JSONL donde los hooks registran lo que deciden |
+| `LD_HOOK_SUBAGENT_NUDGE` | `1` | Hook `PreToolUse` sobre `Agent` (REQ-099): añade al `prompt` del subagente un paso concreto para cargar y usar las `local_*`. `0` lo apaga. No hace nada si la versión instalada de Claude Code no admite `updatedInput` |
 
 ### El bloqueo
 
