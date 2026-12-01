@@ -77,6 +77,7 @@ from . import (
     questions,
     remote_turn,
     runner_totals,
+    secrets_mask,
     sections,
     structured_prefilter,
     switch,
@@ -1136,6 +1137,13 @@ _INPUT_ENCODING: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "local_delegate_input_encoding", default=None
 )
 
+#: #753: the values of secret-named assignments of the `path` input of the operation in course
+#: (`secrets_mask.source_values`), or `None` when it has no `path`. `_read_input` sets it on every
+#: call; `_hides_source_secrets` reads it to hide them in what the tool hands back.
+_SOURCE_SECRETS: contextvars.ContextVar[frozenset[str] | None] = contextvars.ContextVar(
+    "local_delegate_source_secrets", default=None
+)
+
 #: #672: byte order marks that say, without guessing, that a file is UTF-16 (PowerShell 5 writes
 #: redirected output that way). Checked before UTF-8, which would fail on the NUL bytes.
 _UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
@@ -1318,6 +1326,7 @@ def _read_input(text: str | None, path: str | None, max_chars: int) -> tuple[str
     único lector de `path` de las tools de texto, así que el control vale para todas.
     """
     _INPUT_ENCODING.set(None)
+    _SOURCE_SECRETS.set(None)
     if path:
         _check_path(path, path_guard.READ)
         p = Path(path)
@@ -1337,6 +1346,7 @@ def _read_input(text: str | None, path: str | None, max_chars: int) -> tuple[str
         _reject_binary(raw, path)
         content, encoding = _decode_input_bytes(raw)
         _INPUT_ENCODING.set(encoding)
+        _SOURCE_SECRETS.set(secrets_mask.source_values(content))
     elif text is not None:
         content = text
     else:
@@ -9111,6 +9121,62 @@ def _with_table_role_notice(text: str, table_format: str | None) -> str:
     return f"{text.rstrip()}\n\n{WARNING_MARKER}{notice}]"
 
 
+def _hide_in_result(result: Any, values: frozenset[str]) -> tuple[Any, int]:
+    """#753: `result` with the secrets hidden in its text (a string, or the strings of a dict)."""
+    if isinstance(result, str):
+        return secrets_mask.mask_body(result, values)
+    if isinstance(result, dict):
+        total = 0
+        out: dict[str, Any] = {}
+        for key, value in result.items():
+            if key == "_local_delegate":
+                out[key] = value
+                continue
+            out[key], count = _hide_in_result(value, values)
+            total += count
+        return out, total
+    if isinstance(result, list):
+        pairs = [_hide_in_result(item, values) for item in result]
+        return [item for item, _ in pairs], sum(count for _, count in pairs)
+    return result, 0
+
+
+def _hides_source_secrets(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """#753: a text tool read by `path` hides, in what it hands back, what looks like a secret.
+
+    The cited lines already hide the value of a secret-named assignment; the model's own words
+    repeated it. Only the shapes of well-known keys and the values the file gives to a secret-named
+    assignment are hidden (`secrets_mask.mask_body`), and a notice says how many. An input given as
+    `text` is not touched: the caller already holds it. `functools.wraps`: as `_role_reason_scope`.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        scope = _SOURCE_SECRETS.set(None)
+        try:
+            result = fn(*args, **kwargs)
+            values = _SOURCE_SECRETS.get()
+        finally:
+            _SOURCE_SECRETS.reset(scope)
+        if values is None:
+            return result
+        result, count = _hide_in_result(result, values)
+        if not count:
+            return result
+        notice = i18n.t("mcp.warning.secrets_hidden", count=count)
+        if isinstance(result, dict):
+            meta = dict(result.get("_local_delegate") or {})
+            previous = meta.get("warning")
+            meta["warning"] = f"{previous}; {notice}" if previous else notice
+            result["_local_delegate"] = meta
+            return result
+        if isinstance(result, str) and not result.startswith(ERROR_PREFIX):
+            return _before_receipt_lines(result.rstrip(), f"{WARNING_MARKER}{notice}]")
+        return result
+
+    return wrapper
+
+
 def _role_reason_scope(fn: Callable[..., Any]) -> Callable[..., Any]:
     """`fn` run inside its own `_ROLE_REASON` scope, so the reason never leaks to the next call.
 
@@ -9131,6 +9197,7 @@ def _role_reason_scope(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_summarize"]))
 @_role_reason_scope
+@_hides_source_secrets
 def local_summarize(
     text: str | None = None,
     path: str | None = None,
@@ -9940,6 +10007,7 @@ def _location_meta(
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_extract"]))
 @_deferred_usage_rows
 @_role_reason_scope
+@_hides_source_secrets
 def local_extract(
     fields: list[str],
     text: str | None = None,
@@ -10735,6 +10803,7 @@ def local_delegate(
 
 
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_lint_summary"]))
+@_hides_source_secrets
 def local_lint_summary(
     path: str | None = None,
     text: str | None = None,
@@ -11095,6 +11164,7 @@ def local_commit_msg(
 
 
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_translate"]))
+@_hides_source_secrets
 def local_translate(
     target_lang: str,
     text: str | None = None,
@@ -11138,6 +11208,7 @@ def local_translate(
 
 
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_explain_code"]))
+@_hides_source_secrets
 def local_explain_code(
     code: str | None = None,
     path: str | None = None,

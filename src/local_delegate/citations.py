@@ -15,7 +15,7 @@ import os
 import re
 from collections.abc import Iterable
 
-from local_delegate import extract_schema, grounding, i18n, line_check
+from local_delegate import extract_schema, grounding, i18n, line_check, secrets_mask
 
 __all__ = ["MAX_ENTRIES", "MAX_TEXT", "enabled", "for_extract", "summary_block"]
 
@@ -40,27 +40,8 @@ def _lines(content: str) -> list[str]:
     return [line.rstrip("\r") for line in content.split("\n")]
 
 
-#: T37: the value of an assignment whose name looks like a secret (`API_TOKEN = "..."`,
-#: `"password": "..."`), and the shape of the well-known keys wherever they are in the line.
-_SECRET_ASSIGN = re.compile(
-    r"(?i)([\w.-]*(?:token|key|secret|passw(?:or)?d|pwd|auth|bearer|credential)[\w.-]*"
-    r"[\"']?\s*[:=]\s*)(\S.*)"
-)
-_SECRET_SHAPE = re.compile(
-    r"\bsk-[A-Za-z0-9_-]{8,}|\bgh[pousr]_[A-Za-z0-9]{16,}|\bAKIA[0-9A-Z]{12,}"
-    r"|\bxox[abprs]-[A-Za-z0-9-]{8,}|\bAIza[0-9A-Za-z_-]{20,}"
-)
-_HIDDEN = "***"
-
-
-def _hide_secrets(line: str) -> str:
-    """The line with the value of what looks like a secret hidden; the name stays (T37)."""
-    line = _SECRET_ASSIGN.sub(lambda m: m.group(1) + _HIDDEN, line)
-    return _SECRET_SHAPE.sub(_HIDDEN, line)
-
-
 def _trim(line: str) -> str:
-    line = _hide_secrets(line.strip())
+    line = secrets_mask.hide_line(line.strip())
     return line if len(line) <= MAX_TEXT else line[: MAX_TEXT - 1] + "…"
 
 
