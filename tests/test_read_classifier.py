@@ -882,7 +882,7 @@ def test_classify_config_is_the_classifier_data(tmp_path):
         "min_bytes": 8192,
         "harmless_first": list(classifier.HARMLESS_FIRST),
         "text_keep_verbs": sorted(classifier.TEXT_KEEP_VERBS),
-        "text_keep_flags": sorted(classifier.TEXT_KEEP_FLAGS),
+        "text_drop_flags": sorted(classifier.TEXT_DROP_FLAGS),
     }
     assert answer == classifier.prefilter_config({})
     # El umbral sigue a la variable del hook de lectura, como `summarizable`.

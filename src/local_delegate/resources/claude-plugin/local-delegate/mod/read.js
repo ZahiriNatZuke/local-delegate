@@ -425,12 +425,12 @@ function readPlainWords(text) {
  * The words of a shell command the prefilter looks at, without the text of heredocs and without the
  * quoted values of options that carry spaces (`-m "…"`, `--body "…"`): a commit message or a PR body
  * that quotes `CHANGELOG.md` names no file that is read. A quoted argument that is a path
- * (`cat "a.md"`), the value of a path option (`keepFlags`) and the whole command when a segment runs
+ * (`cat "a.md"`, `cat -n "My Docs/a.md"`) and the whole command when a segment runs
  * code (`keepVerbs`: `python -c "open('a.md')"`, `python - <<'EOF'`) stay. Without those two lists
  * (an older Python) nothing is dropped, as before.
  */
-export function readShellWords(command, keepVerbs, keepFlags) {
-  if (!Array.isArray(keepVerbs) || !Array.isArray(keepFlags)) {
+export function readShellWords(command, keepVerbs, dropFlags) {
+  if (!Array.isArray(keepVerbs) || !Array.isArray(dropFlags)) {
     return readPlainWords(command)
   }
   const segments = readShellItems(readStripHeredocs(command))
@@ -448,7 +448,7 @@ export function readShellWords(command, keepVerbs, keepFlags) {
     for (const [text, quoted] of segment) {
       if (quoted) {
         const afterFlag = previous.length > 1 && previous[0] === '-' && previous !== '--'
-        if (!(afterFlag && !keepFlags.includes(previous.toLowerCase()) && /\s/.test(text))) {
+        if (!(afterFlag && dropFlags.includes(previous.toLowerCase()) && /\s/.test(text))) {
           words.push(...readPlainWords(text))
         }
         previous = '"'
@@ -468,7 +468,7 @@ export function readShellWords(command, keepVerbs, keepFlags) {
 function readWords(e) {
   if (READ_SHELL_TOOLS.includes(e.tool)) {
     const config = READ_STATE.config
-    return readShellWords(typeof e.command === 'string' ? e.command : '', config && config.keepVerbs, config && config.keepFlags)
+    return readShellWords(typeof e.command === 'string' ? e.command : '', config && config.keepVerbs, config && config.dropFlags)
   }
   return Object.values(readToolInput(e)).filter(readText)
 }
@@ -935,7 +935,7 @@ function readParseConfig(stdout) {
     // The text a command may keep for the prefilter (`prefilter_words`); an older Python sends none
     // and then nothing is dropped from a command's words.
     keepVerbs: list(parsed.text_keep_verbs),
-    keepFlags: Array.isArray(parsed.text_keep_flags) ? list(parsed.text_keep_flags).map(word => word.toLowerCase()) : null,
+    dropFlags: Array.isArray(parsed.text_drop_flags) ? list(parsed.text_drop_flags).map(word => word.toLowerCase()) : null,
     // Truncated, as `read_classifier._suggest_bytes` does: both sides decide with `bytes > minBytes`.
     minBytes: Math.trunc(minBytes),
   }

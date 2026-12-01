@@ -780,7 +780,7 @@ def prefilter_config(environ=None) -> dict:
         "min_bytes": _suggest_bytes(env),
         "harmless_first": list(HARMLESS_FIRST),
         "text_keep_verbs": sorted(TEXT_KEEP_VERBS),
-        "text_keep_flags": sorted(TEXT_KEEP_FLAGS),
+        "text_drop_flags": sorted(TEXT_DROP_FLAGS),
     }
 
 
@@ -794,8 +794,15 @@ TEXT_KEEP_VERBS = frozenset(
         "pwsh", "powershell", "bash", "sh", "zsh", "cmd", "awk", "eval",
     }
 )  # fmt: skip
-#: Opciones cuyo valor entrecomillado es una ruta aunque lleve espacios (`Get-Content -Path "a b.md"`).
-TEXT_KEEP_FLAGS = frozenset({"-path", "-literalpath", "-filepath", "-file", "-lp"})
+#: Opciones de texto libre: su valor entrecomillado con espacios es un mensaje, no una ruta
+#: (`git commit -m "…"`, `gh pr create --body "…"`). Solo detrás de estas se descarta; detrás de
+#: cualquier otra opción (`cat -n "My Docs/big.md"`, `Get-Content -Raw "a b.md"`) el argumento se mantiene.
+TEXT_DROP_FLAGS = frozenset(
+    {
+        "-m", "-b", "-t", "--message", "--msg", "--body", "--title", "--description", "--notes",
+        "--subject", "--comment", "--text", "--reason", "--grep",
+    }
+)  # fmt: skip
 
 _WORD_SPLIT = re.compile(r"[\s|;&<>()]+")
 _WORD_EDGE_START = re.compile(r"^['\"`]+")
@@ -870,7 +877,7 @@ def _verb_of(word: str) -> str:
 def prefilter_words(
     command: str,
     keep_verbs: Sequence[str] | None = None,
-    keep_flags: Sequence[str] | None = None,
+    drop_flags: Sequence[str] | None = None,
 ) -> list[str]:
     """Las palabras de un comando de shell que el prefiltro del mod mira (REQ-066).
 
@@ -883,7 +890,7 @@ def prefilter_words(
     ata las dos con el corpus.
     """
     verbs = TEXT_KEEP_VERBS if keep_verbs is None else frozenset(keep_verbs)
-    flags = TEXT_KEEP_FLAGS if keep_flags is None else frozenset(keep_flags)
+    flags = TEXT_DROP_FLAGS if drop_flags is None else frozenset(drop_flags)
     stripped, _bodies = strip_heredocs(command)
     segments = _shell_items(stripped)
     for segment in segments:
@@ -895,7 +902,7 @@ def prefilter_words(
         for text, quoted in segment:
             if quoted:
                 after_flag = len(previous) > 1 and previous[0] == "-" and previous != "--"
-                if after_flag and previous.lower() not in flags and any(c.isspace() for c in text):
+                if after_flag and previous.lower() in flags and any(c.isspace() for c in text):
                     previous = '"'
                     continue
                 words += _plain_words(text)

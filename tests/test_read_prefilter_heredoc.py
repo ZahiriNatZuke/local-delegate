@@ -45,6 +45,11 @@ CASES = [
     ("python - <<'EOF'\nprint(open('b.md').read())\nEOF", "b.md", None),
     ("sudo env A=1 python -c \"open('c.md')\"", "c.md", None),
     ('git log --grep="the X.md story" -- f.txt', "f.txt", "X.md"),
+    ('cat -n "My Docs/big.md"', "big.md", None),
+    ('Get-Content -Raw "C:/My Files/x.log"', "x.log", None),
+    ('tail -f "app logs/x.log"', "x.log", None),
+    ('git commit -m "see CHANGELOG.md here"', None, "CHANGELOG.md"),
+    ('gh pr create --body "see X.md here"', None, "X.md"),
     ("cat it's.md", "it's.md", None),
     ('cat unterminated "CHANGELOG.md', "CHANGELOG.md", None),
     ("PowerShell: @'\nCHANGELOG.md\n'@ | Set-Content out.txt", "out.txt", "CHANGELOG.md"),
@@ -58,9 +63,9 @@ def _py(command: str) -> list[str]:
 HARNESS = r"""
 import { readShellWords } from './read.js'
 import { readFileSync } from 'node:fs'
-const { commands, keepVerbs, keepFlags, legacy } = JSON.parse(readFileSync('input.json', 'utf8'))
+const { commands, keepVerbs, dropFlags, legacy } = JSON.parse(readFileSync('input.json', 'utf8'))
 const started = Date.now()
-const words = commands.map(c => readShellWords(c, legacy ? null : keepVerbs, legacy ? null : keepFlags))
+const words = commands.map(c => readShellWords(c, legacy ? null : keepVerbs, legacy ? null : dropFlags))
 console.log(JSON.stringify({ words, ms: Date.now() - started }))
 """
 
@@ -79,7 +84,7 @@ def _js(tmp: Path, commands: list[str], *, legacy: bool = False) -> dict:
             {
                 "commands": commands,
                 "keepVerbs": config["text_keep_verbs"],
-                "keepFlags": config["text_keep_flags"],
+                "dropFlags": config["text_drop_flags"],
                 "legacy": legacy,
             }
         ),
@@ -149,6 +154,17 @@ def test_nothing_of_the_corpus_is_lost():
     assert not lost, lost[:3]
 
 
+def test_js_keeps_a_quoted_path_after_a_flag_and_drops_free_text(tmp_path):
+    """`cat -n "My Docs/big.md"` keeps its path in the mod too; `-m "…"` and `--body "…"` still go."""
+    cases = [case for case in CASES if case[1] or case[2]]
+    got = _js(tmp_path, [case[0] for case in cases])["words"]
+    for (command, stays, goes), words in zip(cases, got):
+        if stays:
+            assert any(stays in word for word in words), (command, words)
+        if goes:
+            assert not any(goes in word for word in words), (command, words)
+
+
 def test_without_the_lists_nothing_is_dropped(tmp_path):
     """An older Python sends no lists: the mod keeps every word, as before the prefilter change."""
     got = _js(tmp_path, [COMMIT, PR], legacy=True)["words"]
@@ -159,8 +175,9 @@ def test_without_the_lists_nothing_is_dropped(tmp_path):
 def test_the_config_carries_the_lists_and_they_are_plain_names():
     config = classifier.prefilter_config({})
     assert {"python", "bash", "powershell"} <= set(config["text_keep_verbs"])
-    assert "-path" in config["text_keep_flags"]
-    assert all(flag.startswith("-") and flag == flag.lower() for flag in config["text_keep_flags"])
+    assert {"-m", "--message", "--body"} <= set(config["text_drop_flags"])
+    assert "-path" not in config["text_drop_flags"]
+    assert all(flag.startswith("-") and flag == flag.lower() for flag in config["text_drop_flags"])
     json.dumps(config)
 
 
