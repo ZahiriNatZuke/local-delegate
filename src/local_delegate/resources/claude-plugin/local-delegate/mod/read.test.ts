@@ -32,7 +32,7 @@ const CONFIG = {
   min_bytes: 8192,
   harmless_first: ['cd', 'date', 'echo', 'git', 'ls', 'printf', 'pwd'],
   text_keep_verbs: ['bash', 'node', 'powershell', 'python', 'python3', 'sh'],
-  text_keep_flags: ['-file', '-filepath', '-literalpath', '-path'],
+  text_drop_flags: ['--body', '--comment', '--description', '--grep', '--message', '--msg', '--notes', '--reason', '--subject', '--text', '--title', '-b', '-m', '-t'],
 }
 const CLASSIFY_ARGS = ['-I', '-m', 'local_delegate.hook', 'classify']
 const RECORD_ARGS = ['-I', '-m', 'local_delegate.hook', 'record-read']
