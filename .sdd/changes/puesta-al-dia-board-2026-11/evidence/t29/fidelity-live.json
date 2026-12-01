@@ -1,0 +1,147 @@
+{
+  "generated_at": "2026-12-01T02:53:50+00:00",
+  "mode": "live",
+  "note": "Scores the real outputs of the running daemon, one call per case.",
+  "summary": {
+    "cases": 8,
+    "failed": 1,
+    "by_tool": {
+      "local_extract": {
+        "cases": 3,
+        "failed": 1
+      },
+      "local_summarize": {
+        "cases": 3,
+        "failed": 0
+      },
+      "local_lint_summary": {
+        "cases": 2,
+        "failed": 0
+      }
+    },
+    "by_class": {
+      "crossed_fields": {
+        "cases": 2,
+        "failed": 1
+      },
+      "invented_terms": {
+        "cases": 2,
+        "failed": 0
+      },
+      "invented_figures": {
+        "cases": 1,
+        "failed": 0
+      },
+      "budget_exceeded": {
+        "cases": 2,
+        "failed": 0
+      },
+      "silent_ambiguity": {
+        "cases": 1,
+        "failed": 0
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "n586_empty_source",
+      "issue": 586,
+      "tool": "local_extract",
+      "classes": [
+        "crossed_fields"
+      ],
+      "failed": true,
+      "failed_classes": [
+        "crossed_fields"
+      ],
+      "violations": [
+        "[crossed_fields] review_adjustments_requested: got None, expected 'quick_mode'"
+      ],
+      "output": "{\n  \"review_adjustments_requested\": null,\n  \"comments_authors_and_gist\": null,\n  \"closes_issue\": \"101\",\n  \"_local_delegate\": {\n    \"empty_source_keys\": {\n      \"comments_authors_and_gist\": \"comments\"\n    },\n    \"warning\": \"el campo apunta a una clave de la entrada que está vacía, así que queda a null (detalle en `empty_source_keys`): comments_authors_and_gist (comments)\",\n    \"read_server_side\": {\n      \"chars\": 260,\n      \"approx_tokens\": 138\n    },\n    \"citations\": {\n      \"closes_issue\": {\n        \"line\": 6,\n        \"text\": \"\\\"body\\\": \\\"## Cambios\\\\n- Se añade el modo rápido.\\\\n- **Tras la revisión**: se renombró `fast_mode` a `quick_mode` y se quitó un import sin uso.\\\\n- Closes #101\\\\n\\\"\"\n      }\n    }\n  }\n}"
+    },
+    {
+      "id": "n593_focus_heading_children",
+      "issue": 593,
+      "tool": "local_summarize",
+      "classes": [
+        "invented_terms"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": [],
+      "output": "**`local_extract`** extrae campos específicos de un archivo, devolviendo un objeto JSON.  Este proceso asigna cada campo solicitado como una clave dentro del objeto JSON. Si no se encuentra información para un campo, se establece como valor `null`. El proceso se realiza leyendo el archivo desde el servidor utilizando el argumento `path`.  **`local_summarize`** es otra herramienta que resume archivos extensos empleando un modelo del servidor. El texto no menciona otras funcionalidades.\n\nDatos con su línea:\n- L3: «local_extract» → ## `local_extract`\n- L13: «path» → Se lee el fichero del lado del servidor con el argumento path.\n- L15: «local_summarize» → ## `local_summarize`\n\n(leído server-side: 337 chars ≈ 168 tokens de Claude que no entraron a tu contexto)"
+    },
+    {
+      "id": "n733_focus_terms",
+      "issue": 733,
+      "tool": "local_summarize",
+      "classes": [
+        "invented_terms"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": [],
+      "output": "**Instalación:** El video detalla la instalación del servidor local en Windows, seguida de la carga del modelo. **Latencia:** Se miden la latencia de la primera respuesta y el consumo de memoria. **Comparaciones:** El texto no menciona comparaciones con Zephyrix, Quorrel o Vantaris. **Configuración:** Se explica la configuración del puerto y la clave de acceso.\n\n(leído server-side: 280 chars ≈ 140 tokens de Claude que no entraron a tu contexto)"
+    },
+    {
+      "id": "n735_jsonl_crossed",
+      "issue": 735,
+      "tool": "local_extract",
+      "classes": [
+        "crossed_fields"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": [],
+      "output": "{\n  \"prefill_avg_ts\": 1234.5,\n  \"decode_avg_ts\": 88.2,\n  \"_local_delegate\": {\n    \"ambiguous_keys\": {\n      \"prefill_avg_ts\": {\n        \"value\": \"1234.5\",\n        \"candidates\": [\n          \"record 2.avg_ts: 88.2\"\n        ]\n      },\n      \"decode_avg_ts\": {\n        \"value\": \"88.2\",\n        \"candidates\": [\n          \"record 1.avg_ts: 1234.5\"\n        ]\n      }\n    },\n    \"warning\": \"el valor de estos campos no lo decide la fuente: sale de una etiqueta repetida en varios registros o hay otro valor de la misma forma; revísalos (candidatos en `ambiguous_keys`): prefill_avg_ts, decode_avg_ts\",\n    \"read_server_side\": {\n      \"chars\": 131,\n      \"approx_tokens\": 69\n    },\n    \"citations\": {\n      \"prefill_avg_ts\": {\n        \"line\": 1,\n        \"text\": \"{\\\"n_prompt\\\": 512, \\\"n_gen\\\": 0, \\\"avg_ts\\\": 1234.5, \\\"stddev_ts\\\": 10.2}\"\n      },\n      \"decode_avg_ts\": {\n        \"line\": 2,\n        \"text\": \"{\\\"n_prompt\\\": 0, \\\"n_gen\\\": 128, \\\"avg_ts\\\": 88.2, \\\"stddev_ts\\\": 1.4}\"\n      }\n    }\n  }\n}"
+    },
+    {
+      "id": "n736_two_repos",
+      "issue": 736,
+      "tool": "local_extract",
+      "classes": [
+        "silent_ambiguity"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": [],
+      "output": "{\n  \"huggingface_repo\": \"orgB/Model-GGUF\",\n  \"gguf_file\": \"Model-Q3.gguf\",\n  \"_local_delegate\": {\n    \"role_reason\": {\n      \"role\": \"long\",\n      \"reason\": \"table\",\n      \"format\": \"markdown\",\n      \"notice\": \"la entrada trae una tabla y por eso fue al modelo de contexto largo, que separa mejor las filas pero tarda más y puede tener que cargarse; `LOCAL_DELEGATE_EXTRACT_TABLE_LONG=0` lo apaga\"\n    },\n    \"ambiguous_keys\": {\n      \"huggingface_repo\": {\n        \"value\": \"orgB/Model-GGUF\",\n        \"candidates\": [\n          \"orgA/Model\"\n        ]\n      }\n    },\n    \"warning\": \"el valor de estos campos no lo decide la fuente: sale de una etiqueta repetida en varios registros o hay otro valor de la misma forma; revísalos (candidatos en `ambiguous_keys`): huggingface_repo\",\n    \"read_server_side\": {\n      \"chars\": 178,\n      \"approx_tokens\": 89\n    },\n    \"citations\": {\n      \"huggingface_repo\": {\n        \"line\": 9,\n        \"text\": \"| `Model-Q3.gguf` | `orgB/Model-GGUF` |\"\n      },\n      \"gguf_file\": {\n        \"line\": 9,\n        \"text\": \"| `Model-Q3.gguf` | `orgB/Model-GGUF` |\"\n      }\n    }\n  }\n}"
+    },
+    {
+      "id": "n738_budget",
+      "issue": 738,
+      "tool": "local_lint_summary",
+      "classes": [
+        "budget_exceeded"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": [],
+      "output": "Totales de la salida de tests (leídos por programa, mandan sobre el texto): Ran 15 tests in 0.321s: OK.\nTests por módulo (leídos por programa, mandan sobre el texto): tests.test_alpha 5 | tests.test_beta 3 | tests.test_gamma 7.\n\nSin fallos, errores ni avisos que resumir: lo de arriba lo leyó el programa del log, sin llamar al modelo.\n\n(leído server-side: 993 chars ≈ 517 tokens de Claude que no entraron a tu contexto)"
+    },
+    {
+      "id": "n738_unittest_counts",
+      "issue": 738,
+      "tool": "local_lint_summary",
+      "classes": [
+        "invented_figures"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": [],
+      "output": "Totales de la salida de tests (leídos por programa, mandan sobre el texto): Ran 15 tests in 0.321s: OK.\nTests por módulo (leídos por programa, mandan sobre el texto): tests.test_alpha 5 | tests.test_beta 3 | tests.test_gamma 7.\n\nSin fallos, errores ni avisos que resumir: lo de arriba lo leyó el programa del log, sin llamar al modelo.\n\n(leído server-side: 993 chars ≈ 517 tokens de Claude que no entraron a tu contexto)"
+    },
+    {
+      "id": "n739_chunked_budget",
+      "issue": 739,
+      "tool": "local_summarize",
+      "classes": [
+        "budget_exceeded"
+      ],
+      "failed": false,
+      "failed_classes": [],
+      "violations": [],
+      "output": "Este documento registra las actualizaciones de dos versiones de un servidor local y una herramienta de resumen. Cada versión (0.1.0 a 0.8.0) incluye un cambio específico, detallado en notas, en ambas áreas.\n\nDatos con su línea:\n- L3: «0.1.0» → ## [0.1.0]\n- L31: «0.8.0» → ## [0.8.0]\n\n(leído server-side: 1206 chars ≈ 603 tokens de Claude que no entraron a tu contexto)"
+    }
+  ]
+}
