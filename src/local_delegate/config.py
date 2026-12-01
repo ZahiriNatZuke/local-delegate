@@ -464,9 +464,11 @@ MODEL_MECHANICAL = _env_model(
     "LOCAL_DELEGATE_MODEL_MECHANICAL", "gemma3-4b"
 )  # clasificar, extraer, resumen corto
 # Defectos de largo, código y visión: los ganadores de la medición de F2 (P-16, 2026-09-15).
-MODEL_LONG = _env_model(
-    "LOCAL_DELEGATE_MODEL_LONG", "gemma4-26b-a4b"
-)  # documentos largos (ctx amplio)
+# El largo pasó a Qwen3.8 27B (UD-IQ3_XXS) en la 0.57.0: ganó a ciegas el laboratorio del
+# 2026-11-30 (`benchmarks/modelos-2026-11/verdict.md`); el 26B anterior queda de respaldo.
+MODEL_LONG = _env_model("LOCAL_DELEGATE_MODEL_LONG", "qwen38-27b")  # documentos largos (ctx amplio)
+#: El defecto anterior del rol `long`: segundo paso de su cadena de respaldo (`chains.py`).
+MODEL_LONG_PREVIOUS = "gemma4-26b-a4b"
 # Código / boilerplate. Por defecto Inkling 2 Mini (SDD code-role-inkling, 2026-11-29, llama.cpp
 # b12845): explicar código 10 de 11 frente a 3 de 11 de Qwen3.6 35B-A3B. Razona siempre: sus
 # valores de razonamiento viajan con el modelo (`backend_params.MODEL_DEFAULTS`).
@@ -483,7 +485,13 @@ MODEL_VISION = _env_model("LOCAL_DELEGATE_MODEL_VISION", "qwen36-35b-a3b-vision"
 MODEL_VISION_LIGHT = "gemma4-12b"
 # The previous `code` default stays allowed (code-role-inkling): `local_delegate(model=...)`, the
 # affinity of `local_translate` and a fallback chain that name it keep working after the change.
-ALLOWED_MODELS: set[str] = {MODEL_MECHANICAL, MODEL_LONG, MODEL_CODE, MODEL_CODE_PREVIOUS}
+ALLOWED_MODELS: set[str] = {
+    MODEL_MECHANICAL,
+    MODEL_LONG,
+    MODEL_LONG_PREVIOUS,
+    MODEL_CODE,
+    MODEL_CODE_PREVIOUS,
+}
 
 # --- Variables con nombre obsoleto ------------------------------------------
 # Se leen por la puerta registrada (constan en el inventario y la suite las aísla) para que el

@@ -86,6 +86,13 @@
       "sha256": "babd1e389d386352f71600765d37390f7dc993fbfad6725caccf996ffe34aecf",
       "url_verified": true
     },
+    "qwen38-27b": {
+      "url": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-IQ3_XXS.gguf",
+      "filename": "Qwen3.8-27B-UD-IQ3_XXS.gguf",
+      "kind": "model",
+      "sha256": "c0b7c3038681ed2e3040456c1dd45f9858b6c2290bed172c70388a94874f3eee",
+      "url_verified": true
+    },
     "inkling2-mini": {
       "url": "https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/main/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
       "filename": "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
@@ -150,9 +157,8 @@
           "ctx_size": 8192
         },
         "long": {
-          "model": "gemma4-26b-a4b",
-          "ctx_size": 38400,
-          "n_cpu_moe": 10
+          "model": "qwen38-27b",
+          "ctx_size": 38400
         },
         "code": {
           "model": "inkling2-mini",
@@ -178,9 +184,8 @@
           "ctx_size": 8192
         },
         "long": {
-          "model": "gemma4-26b-a4b",
-          "ctx_size": 32768,
-          "n_cpu_moe": 4
+          "model": "qwen38-27b",
+          "ctx_size": 32768
         },
         "code": {
           "model": "inkling2-mini",
@@ -206,9 +211,8 @@
           "ctx_size": 8192
         },
         "long": {
-          "model": "gemma4-26b-a4b",
-          "ctx_size": 65536,
-          "n_cpu_moe": 0
+          "model": "qwen38-27b",
+          "ctx_size": 65536
         },
         "code": {
           "model": "inkling2-mini",

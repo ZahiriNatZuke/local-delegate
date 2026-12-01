@@ -375,9 +375,9 @@ _REFERENCE_SWAP_CONFIG = """models:
   gemma3-4b:
     cmd: 'llama-server --port ${PORT} --host 127.0.0.1 --model m/gemma3.gguf --fit off -ngl 99
       --ctx-size 8192 --jinja --reasoning off'
-  gemma4-26b-a4b:
-    cmd: 'llama-server --port ${PORT} --host 127.0.0.1 --model m/gemma4.gguf
-      --fit off -ngl 99 -ncmoe 10 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja
+  qwen38-27b:
+    cmd: 'llama-server --port ${PORT} --host 127.0.0.1 --model m/qwen38.gguf
+      --fit off -ngl 99 --ctx-size 38400 --batch-size 2048 --ubatch-size 2048 --jinja
       --reasoning off --load-mode mmap --cache-ram 1024 -np 1'
   qwen36-35b-a3b-vision:
     cmd: 'llama-server --port ${PORT} --host 127.0.0.1 --model m/qwen.gguf --mmproj m/mmproj.gguf

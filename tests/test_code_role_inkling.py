@@ -127,6 +127,7 @@ def test_the_previous_default_is_one_constant(no_code_variable):
     assert config.ALLOWED_MODELS == {
         config.MODEL_MECHANICAL,
         config.MODEL_LONG,
+        config.MODEL_LONG_PREVIOUS,
         config.MODEL_CODE,
         config.MODEL_CODE_PREVIOUS,
     }

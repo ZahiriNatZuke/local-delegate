@@ -971,7 +971,7 @@ def claude_mcp_disabled(environ: Mapping[str, str] | None = None) -> bool:
 # un `LOCAL_DELEGATE_MODEL_*` distinto en el lanzador del daemon y no en el cliente, el hook mira el
 # defecto: ante la duda no se entera del enfriamiento y sigue bloqueando, como antes de esta guarda.
 
-DEFAULT_MODELS = {"long": "gemma4-26b-a4b", "mechanical": "gemma3-4b"}
+DEFAULT_MODELS = {"long": "qwen38-27b", "mechanical": "gemma3-4b"}
 LONG_THRESHOLD_CHARS = 6000
 
 

@@ -25,6 +25,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import config
 from . import footprint as footprint_mod
 
 #: Tools del rol mecánico (REQ-011). `local_summarize` queda fuera de la evaluación (Non-goals).
@@ -147,7 +148,7 @@ def joined_prompt(systems: Collection[str]) -> str:
 def allowed_direction(cell: Cell, role_name: str | None, roles: Mapping[str, str]) -> bool:
     """REQ-011: solo estas direcciones existen; las demás celdas no se evalúan.
 
-    - tools del rol mecánico, usadas en el rol mecánico → modelo del rol largo o de código;
+    - tools del rol mecánico, usadas en el rol mecánico → modelo del rol largo (o el largo anterior, el 26B de las celdas medidas) o de código;
     - `local_commit_msg` (rol de código) → modelo del rol largo;
     - nunca una tool de código o de largo hacia el modelo mecánico.
 
@@ -161,7 +162,8 @@ def allowed_direction(cell: Cell, role_name: str | None, roles: Mapping[str, str
         return (
             role_name == "mechanical"
             and cell.compared_role == mechanical
-            and cell.alternative in (roles.get("long"), roles.get("code"))
+            and cell.alternative
+            in (roles.get("long"), config.MODEL_LONG_PREVIOUS, roles.get("code"))
         )
     if cell.tool == COMMIT_TOOL:
         return (

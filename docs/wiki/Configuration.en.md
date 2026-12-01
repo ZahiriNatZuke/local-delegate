@@ -26,7 +26,8 @@ The defaults point to a reference setup with llama-swap; change them to your bac
 
 Long, code, and vision are the models that won the September 2026 measurement (formerly
 `llama31-8b`, `qwen25-coder-14b`, and `qwen3-vl-8b`). On a 16 GB GPU, measured with `gemma3-4b` loaded
-alongside, the reference configuration is: Gemma 4 26B-A4B with `-ncmoe 12 --ctx-size 38400`, Qwen3.6-35B-A3B
+alongside, the reference configuration is: Qwen3.8 27B (`UD-IQ3_XXS`, dense, no `-ncmoe`, since 0.57.0; formerly
+Gemma 4 26B-A4B with `-ncmoe 12`, which stays as the fallback) with `--ctx-size 38400`, Qwen3.6-35B-A3B
 with `-ncmoe 20 --ctx-size 16384`, both with `--reasoning off`, and Gemma 4 12B with its `--mmproj`,
 `--batch-size 2048 --ubatch-size 2048` (without that, it aborts when processing an image). With fewer experts in
 RAM, they run faster, but Windows evicts the small model from VRAM to make room for them.
@@ -34,7 +35,7 @@ RAM, they run faster, but Windows evicts the small model from VRAM to make room 
 | Variable | Default | Role |
 |---|---|---|
 | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | classify, extract, short summary |
-| `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | long documents |
+| `LOCAL_DELEGATE_MODEL_LONG` | `qwen38-27b` (fallback: `gemma4-26b-a4b`) | long documents |
 | `LOCAL_DELEGATE_MODEL_CODE` | `inkling2-mini` | code: Inkling 2 Mini IQ3_S, which always reasons (llama.cpp ≥ b12828, ~10 GB RAM and ~13 GB peak VRAM). Brings its [model values](#model-values). Without that entry in your catalog, the previous one: `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b`; `doctor` proposes it if your backend serves it and not the other |
 | `LOCAL_DELEGATE_MODEL_VISION` | `qwen36-35b-a3b-vision` | vision (image→text, `local_describe_image`): Qwen3.6 35B-A3B with `--mmproj`, ~14 GB RAM and ~11 GB VRAM. Lightweight alternative (~10 GB RAM, ~9 GB VRAM) for machines with less VRAM: `LOCAL_DELEGATE_MODEL_VISION=gemma4-12b`; `doctor` proposes it if your backend serves it and not the other |
 | `LOCAL_DELEGATE_LONG_INPUT_CHARS` | `6000` | mechanical↔long threshold |

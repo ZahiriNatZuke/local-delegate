@@ -682,7 +682,7 @@ Cuatro perfiles, todos cambiables por entorno (ver [Configuration](Configuration
 | Perfil | Variable | Por defecto | Lo usan |
 |---|---|---|---|
 | mecánico | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | resumir, clasificar, extraer, traducir, delegar |
-| contexto largo | `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | los mismos, cuando la entrada es grande |
+| contexto largo | `LOCAL_DELEGATE_MODEL_LONG` | `qwen38-27b` (respaldo: `gemma4-26b-a4b`) | los mismos, cuando la entrada es grande |
 | código | `LOCAL_DELEGATE_MODEL_CODE` | `inkling2-mini` (anterior: `qwen36-35b-a3b`) | boilerplate, commit-msg, explicar código, campos de líneas de `local_extract` en código |
 | visión | `LOCAL_DELEGATE_MODEL_VISION` | `qwen36-35b-a3b-vision` (ligera: `gemma4-12b`) | describir imágenes |
 

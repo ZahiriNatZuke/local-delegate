@@ -359,7 +359,7 @@ Four profiles, all changeable by environment (see [Configuration](Configuration.
 | Profile | Variable | Default | Used by |
 |---|---|---|---|
 | mechanical | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | summarize, classify, extract, translate, delegate |
-| long context | `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | the same, when the input is large |
+| long context | `LOCAL_DELEGATE_MODEL_LONG` | `qwen38-27b` (fallback: `gemma4-26b-a4b`) | the same, when the input is large |
 | code | `LOCAL_DELEGATE_MODEL_CODE` | `inkling2-mini` (previous: `qwen36-35b-a3b`) | boilerplate, commit-msg, explain code, `local_extract` line fields in code |
 | vision | `LOCAL_DELEGATE_MODEL_VISION` | `qwen36-35b-a3b-vision` (light: `gemma4-12b`) | describe images |
 

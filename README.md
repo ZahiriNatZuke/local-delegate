@@ -256,7 +256,7 @@ cámbialos por los de tu backend.
 | `LOCAL_DELEGATE_LOG` | *(vacío = rotación activa)* | Si se fija, ruta de un `usage.jsonl` explícito sin rotar (compatibilidad) |
 | `LOCAL_DELEGATE_MACHINE_NAME` | *(nombre corto del equipo)* | Nombre de esta máquina en el log de uso (`host`) y en la cabecera `X-Local-Delegate-Host` que va al backend; útil si dos equipos se llaman igual |
 | `LOCAL_DELEGATE_MODEL_MECHANICAL` | `gemma3-4b` | Modelo para clasificar/extraer/resumen corto |
-| `LOCAL_DELEGATE_MODEL_LONG` | `gemma4-26b-a4b` | Modelo para documentos largos |
+| `LOCAL_DELEGATE_MODEL_LONG` | `qwen38-27b` (respaldo: `gemma4-26b-a4b`) | Modelo para documentos largos |
 | `LOCAL_DELEGATE_MODEL_CODE` | `inkling2-mini` | Modelo para código: Inkling 2 Mini, que razona siempre (llama.cpp ≥ b12828, ~10 GB de RAM y ~13 GB de VRAM de pico). Trae sus valores de razonamiento (fuente `model` en `backend-params show`). Sin esa entrada en tu catálogo, el anterior: `LOCAL_DELEGATE_MODEL_CODE=qwen36-35b-a3b`; `doctor` lo propone si tu backend lo sirve |
 | `LOCAL_DELEGATE_MODEL_VISION` | `qwen36-35b-a3b-vision` | Modelo de visión para `local_describe_image`: Qwen3.6 35B-A3B con `--mmproj` (~14 GB de RAM, ~11 GB de VRAM). Con menos VRAM o sin esa entrada en tu catálogo, la alternativa ligera: `LOCAL_DELEGATE_MODEL_VISION=gemma4-12b` |
 | `LOCAL_DELEGATE_MAX_IMAGE_MB` | `8` | Tope de tamaño de imagen para `local_describe_image` |

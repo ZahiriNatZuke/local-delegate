@@ -9,7 +9,7 @@ Defectos (REQ-020), con `loaded` = los alternativos con celda aprobada para la t
 cargados, resueltos **en el momento del salto** (REQ-019):
 
 - código   -> loaded -> largo
-- largo    -> loaded -> código
+- largo    -> loaded -> modelo anterior del largo (el 26B) -> código
 - mecánico -> loaded -> largo
 - visión   -> ninguna
 
@@ -46,7 +46,7 @@ _NO_FALLBACK_VALUES = {"", "none"}
 
 DEFAULT_CHAINS: dict[str, tuple[str, ...]] = {
     "code": (LOADED, "long"),
-    "long": (LOADED, "code"),
+    "long": (LOADED, config.MODEL_LONG_PREVIOUS, "code"),
     "mechanical": (LOADED, "long"),
 }
 

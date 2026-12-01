@@ -177,7 +177,7 @@ def test_the_installer_registers_the_hook_for_reads_from_other_mcps():
 
 def test_with_the_long_model_cooling_down_prose_is_not_blocked(hook_env, monkeypatch, capsys):
     dest = _prose(hook_env)  # 40 KB > 6000 chars: el resumen iria al modelo largo
-    _cool_down(hook_env, "gemma4-26b-a4b", 100)
+    _cool_down(hook_env, "qwen38-27b", 100)
     output = _run(read_hook, monkeypatch, capsys, {"tool_input": {"file_path": str(dest)}})
     assert "deny" not in output
     assert any(e.get("reason") == "model_cooled" for e in _events(hook_env))
@@ -185,7 +185,7 @@ def test_with_the_long_model_cooling_down_prose_is_not_blocked(hook_env, monkeyp
 
 def test_an_expired_cooldown_does_not_lift_the_block(hook_env, monkeypatch, capsys):
     dest = _prose(hook_env)
-    _cool_down(hook_env, "gemma4-26b-a4b", -5)
+    _cool_down(hook_env, "qwen38-27b", -5)
     output = _run(read_hook, monkeypatch, capsys, {"tool_input": {"file_path": str(dest)}})
     assert "deny" in output
 
@@ -217,7 +217,7 @@ def test_the_shell_dump_also_respects_the_cooldown(hook_env, monkeypatch, capsys
     dest = _prose(hook_env)
     payload = {"tool_input": {"command": f"cat {dest}"}}
     assert "deny" in _run(shell_hook, monkeypatch, capsys, payload), "control: sin enfriar bloquea"
-    _cool_down(hook_env, "gemma4-26b-a4b", 100)
+    _cool_down(hook_env, "qwen38-27b", 100)
     assert "deny" not in _run(shell_hook, monkeypatch, capsys, payload)
     assert _events(hook_env)[-1]["reason"] == "model_cooled"
 
