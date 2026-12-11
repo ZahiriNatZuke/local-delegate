@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 
 from fastapi.testclient import TestClient
 from filelock import FileLock
@@ -339,6 +341,18 @@ def test_handshake_declares_the_package_version():
 
 def test_serve_writes_state_holds_singleton_and_cleans_up(tmp_path, monkeypatch):
     observed = {}
+    old_pid = os.getpid() + 10_000
+    inflight = tmp_path / "inflight.json"
+    inflight.write_text(
+        json.dumps(
+            {
+                f"{old_pid}:1": {"pid": old_pid, "started_at": time.time(), "tool": "old"},
+                f"{old_pid}:2": {"pid": old_pid, "started_at": "invalid", "tool": "broken"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(server, "_pid_alive", lambda pid: pid != old_pid)
 
     class FakeUvicornServer:
         def __init__(self, uvicorn_config):
@@ -348,6 +362,8 @@ def test_serve_writes_state_holds_singleton_and_cleans_up(tmp_path, monkeypatch)
         def run(self):
             observed["state"] = json.loads((tmp_path / "daemon.json").read_text(encoding="utf-8"))
             observed["lock_exists"] = (tmp_path / "daemon.lock").exists()
+            # The former process is gone before any HTTP request has reached the daemon.
+            observed["inflight"] = json.loads(inflight.read_text(encoding="utf-8"))
             self.started = True
 
     monkeypatch.setattr(config, "LOG_DIR", tmp_path)
@@ -359,6 +375,7 @@ def test_serve_writes_state_holds_singleton_and_cleans_up(tmp_path, monkeypatch)
     assert observed["state"]["pid"] > 0
     assert observed["state"]["mcp_url"] == "http://127.0.0.1:19393/mcp"
     assert observed["lock_exists"] is True
+    assert observed["inflight"] == {}
     assert not (tmp_path / "daemon.json").exists()
 
 

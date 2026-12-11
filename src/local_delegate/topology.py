@@ -383,6 +383,13 @@ class Snapshot:
         real = self.resolve(model)
         return None if real is None else self._ttl[real]
 
+    def single_slot_model(self, model: str) -> str | None:
+        """Resolve aliases only when the command explicitly gives the model one slot."""
+        real = self.resolve(model)
+        if real is None:
+            return None
+        return real if footprint.parallel_slots(self._cmd.get(real, "")) == 1 else None
+
     def cmd(self, model: str) -> str | None:
         """El `cmd` de un modelo (id o alias) tal como está en la config; `None` si no tiene."""
         real = self.resolve(model)

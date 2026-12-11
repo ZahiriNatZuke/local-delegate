@@ -24,6 +24,7 @@ import time
 import anyio
 import httpx2
 import pytest
+from filelock import FileLock
 from mcp import Client
 from test_desktop_bridge import (
     _HTTP_TIMEOUT,
@@ -351,3 +352,23 @@ def test_inflight_end_drops_the_live_key_even_if_the_write_fails(monkeypatch, tm
     # the conftest's isolation of `LOG_DIR` and point the write at the real log directory.
     monkeypatch.setattr(server, "_inflight_mutate", real_mutate)
     server._inflight_end(entry_id)
+
+
+def test_snapshot_reaps_a_completed_call_even_if_end_missed_disk_lock(monkeypatch):
+    completed = server._inflight_start(
+        tool="local_describe_image", model="m", source="path", chars_in=1
+    )
+    running = server._inflight_start(tool="local_summarize", model="m", source="path", chars_in=2)
+    path = server._inflight_file()
+    monkeypatch.setattr(server, "_INFLIGHT_LOCK_TIMEOUT_S", 0)
+    try:
+        with FileLock(str(path) + ".lock", timeout=0):
+            server._inflight_end(completed)
+            # The real completion cannot write; the read-only fallback already hides the ghost.
+            assert len(json.loads(path.read_text(encoding="utf-8"))) == 2
+            assert [entry["tool"] for entry in server.inflight_snapshot()] == ["local_summarize"]
+        assert [entry["tool"] for entry in server.inflight_snapshot()] == ["local_summarize"]
+        assert len(json.loads(path.read_text(encoding="utf-8"))) == 1
+    finally:
+        server._inflight_end(completed)
+        server._inflight_end(running)

@@ -16,7 +16,7 @@ import backend_mock
 import httpx2
 import pytest
 
-from local_delegate import autostart, config, questions, server
+from local_delegate import autostart, config, keychain, questions, server
 from local_delegate.server import ChatResult
 
 URL = "http://test-backend/v1/chat/completions"
@@ -168,4 +168,37 @@ def test_the_path_list_covers_every_branch():
     assert exits == 7, (
         f"`_post_chat_once` tiene {exits} salidas y esta lista se escribio para 7. Si has anadido "
         "una, enumera aqui el camino que la produce; si has quitado otra, baja el numero."
+    )
+
+
+@pytest.mark.parametrize(
+    "api_key,diagnosis",
+    [
+        ("", "no envió una cabecera Authorization"),
+        ("fixture-credential", "aunque esta petición envió una cabecera Authorization"),
+    ],
+)
+@backend_mock.mock
+def test_local_translate_explains_backend_401_without_echoing_secrets(
+    monkeypatch, api_key, diagnosis
+):
+    monkeypatch.setattr(config, "BASE_URL", "http://test-backend/v1")
+    monkeypatch.setattr(config, "API_KEY", api_key)
+    monkeypatch.setattr(keychain, "read", lambda _service: None)
+    route = backend_mock.post(URL).mock(
+        return_value=httpx2.Response(401, text="fixture-backend-echo fixture-credential")
+    )
+
+    result = server.local_translate("English", text="hola")
+
+    assert result.startswith(server.ERROR_PREFIX)
+    assert "test-backend respondió HTTP 401" in result
+    assert diagnosis in result
+    assert "fixture-backend-echo" not in result
+    assert "fixture-credential" not in result
+    if not api_key:
+        assert "LOCAL_DELEGATE_API_KEY" in result
+    assert route.call_count == 1
+    assert route.calls.last.request.headers.get("authorization") == (
+        f"Bearer {api_key}" if api_key else None
     )

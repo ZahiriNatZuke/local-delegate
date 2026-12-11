@@ -125,6 +125,16 @@ def cmd_flags(cmd: str | Sequence[str]) -> dict[str, Any]:
     return output
 
 
+def parallel_slots(cmd: str) -> int | None:
+    """Return the explicitly configured llama-server slot count, or None."""
+    values = _values_by_flag(_tokens(cmd))
+    value = next((v for flag, v in reversed(values.items()) if flag in {"-np", "--parallel"}), None)
+    if value is None or not _INTEGER.fullmatch(value):
+        return None
+    count = int(value)
+    return count if count > 0 else None
+
+
 def _size(path: str | None) -> int | None:
     if not path:
         return None

@@ -733,6 +733,8 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
         if config.AUTOSTART:
             autostart.ensure_backend(wait=0)
 
+        # #777: reap marks left by a previous process at startup, not only when a panel polls.
+        server.inflight_snapshot()
         payload = _daemon_payload(host, port)
         payload["started_at"] = int(time.time())
         _write_state(payload)

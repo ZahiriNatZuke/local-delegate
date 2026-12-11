@@ -251,6 +251,12 @@ Dos cosas que conviene saber y solo estaban en el código:
   con aviso. Una cifra menor se respeta. No se recuenta si el JSON ya trae un número cuyo nombre
   nombra la lista (`total_comments`, `meta.file_count`) o un total genérico (`total_count`,
   `total`, `count`), si la lista está anidada o si dos claves encajan.
+- **El programa cuenta la longitud de una lista JSON raíz** (#773). Un campo sin calificadores
+  como `number_of_items` (o `number_of_rules` cuando cada registro declara el tipo `rule`) se
+  recuenta aunque el modelo se quede corto; `recounted_keys` registra la corrección con
+  `source: "$"`. Si otro recuento difiere de la longitud y podría referirse a un subconjunto,
+  se conserva con un aviso y una entrada en `_local_delegate.unverified_count_keys` con la
+  respuesta del modelo y `root_length`.
 - **Tipo por campo** (desde la 0.54.0, #692). Cada campo tiene su tipo en el esquema JSON según
   su nombre: una pregunta (`tiene_tests`, `is_public`, o un nombre que acaba en `?`) es sí/no; un
   recuento (`number_of_comments`, `total_lines`, `commentCount`) es un número; un nombre que pide
