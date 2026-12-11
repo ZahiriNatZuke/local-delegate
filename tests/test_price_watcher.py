@@ -140,6 +140,14 @@ def test_the_intact_page_gives_the_frozen_table():
     assert table == EXPECTED
 
 
+def test_the_current_web_search_wording_gives_the_same_table():
+    old = "Web search is available on the Claude API for"
+    html = _prices_page()
+    assert old in html
+    html = html.replace(old, "On the Claude API, web search costs")
+    assert _v().extract_price_table(html) == EXPECTED
+
+
 def test_the_saved_copy_has_rows_to_ignore():
     """Guarda del test anterior: sin filas «Retired» no probaría que se ignoran."""
     html = _prices_page()

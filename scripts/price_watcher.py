@@ -85,7 +85,8 @@ COLUMNS = {
 }
 FIELDS = ("input", "w5m", "w1h", "cache_read", "output")
 _WEB_SEARCH = re.compile(
-    r"Web search is available on the Claude API for \$(\d+(?:\.\d+)?)(?: USD)? per 1,000 searches"
+    r"(?:Web search is available on the Claude API for|On the Claude API, web search costs)"
+    r" \$(\d+(?:\.\d+)?)(?: USD)? per 1,000 searches"
 )
 # Lo que se pone a un modelo nuevo hasta que una persona lo revise; el cuerpo del PR lo pide.
 NEW_PLACEHOLDER = {"family": "new", "supports_effort": True}
