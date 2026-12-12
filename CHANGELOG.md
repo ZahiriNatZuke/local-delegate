@@ -22,6 +22,11 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - **El panel depura llamadas locales terminadas que quedaron en el archivo por contención**
   y el daemon descarta entradas huérfanas al arrancar (#777).
 
+### Dependencias
+
+- `httpx2` 2.17.1 (con `httpcore2` 2.17.1), `uvicorn` 0.55.0, `opentelemetry-api` 1.45.3 y
+  `platformdirs` 4.14.9; de desarrollo, `playwright` 1.65.3 (#778, #779, #780, #781, #782).
+
 ## [0.57.4] - 2026-12-01
 
 ### Corregido
