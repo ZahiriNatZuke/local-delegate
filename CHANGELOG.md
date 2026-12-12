@@ -6,6 +6,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.57.5] - 2026-12-11
+
 ### Corregido
 
 - **`local_summarize` reconoce cifras equivalentes** como `80`, `80,00` y `80.00`, sin asumir
@@ -5695,7 +5697,8 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.4...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.5...HEAD
+[0.57.5]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.4...v0.57.5
 [0.57.4]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.3...v0.57.4
 [0.57.3]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.2...v0.57.3
 [0.57.2]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.1...v0.57.2
