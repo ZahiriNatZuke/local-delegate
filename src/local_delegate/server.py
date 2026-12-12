@@ -309,6 +309,8 @@ _INFLIGHT_STALE_S = 1800  # red de seguridad: entrada huérfana (proceso muerto 
 #: went past 1800 s vanished from `/api/inflight` while it still held its place in the turn's
 #: queue, and the ones behind it showed a `turn_position` with nobody visible ahead.
 _inflight_live: set[str] = set()
+#: Completed local calls whose deletion could not be persisted (under _inflight_lock).
+_inflight_finished: set[str] = set()
 
 
 def _call_status(**changes: Any) -> None:
@@ -424,7 +426,7 @@ _INFLIGHT_LOCK_TIMEOUT_S = 2
 _inflight_flags = {"broken_warned": False}
 
 
-def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
+def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> bool:
     """Aplica mutate_fn(dict) al archivo compartido de inflight bajo lock exclusivo.
 
     Solo escribe si mutate_fn cambió algo: el dashboard sondea cada 2 s y antes reescribía el
@@ -434,7 +436,8 @@ def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
     SIEMPRE con el lock, que se espera `_INFLIGHT_LOCK_TIMEOUT_S` (2 s) como mucho: si no llega,
     se salta la escritura (T86, M-1; una marca que falta se nota menos que una pisada: la de otro
     proceso se perdería, y esperar más frenaba cada alta y baja). Con `write_on_timeout=False`
-    (lectura/poda), si no llega, lee y aplica sin escribir.
+    (lectura/poda), si no llega, lee y aplica sin escribir. Devuelve True solo si pudo aplicar
+    la mutación con el lock (incluido si no hacía falta escribir).
 
     Un fichero roto (ilegible o que no es un objeto JSON) NO se toma por vacío: no se funde ni se
     reescribe, y queda como está para que alguien lo mire; el daemon deja una línea de aviso. Uno
@@ -455,19 +458,21 @@ def _inflight_mutate(mutate_fn, *, write_on_timeout: bool = True) -> None:
                             state.status,
                             "the «in progress» marks are not written until it is fixed or deleted",
                         )
-                    return
+                    return False
                 _inflight_flags["broken_warned"] = False
                 data = state.data
                 before = json.dumps(data, sort_keys=True)
                 mutate_fn(data)
                 if json.dumps(data, sort_keys=True) != before:
                     _atomic_write_json(path, data)
+                return True
         except Timeout:
             if not write_on_timeout:  # read/prune: apply without writing
                 mutate_fn(json_state.read_json_state(path).data)
             # else the lock is busy: skip the write
     except OSError:
         pass  # el tracking de inflight es best-effort; jamás rompe una delegación
+    return False
 
 
 def _inflight_start(
@@ -845,13 +850,18 @@ def _inflight_end(entry_id: int) -> None:
     def _remove(data: dict) -> None:
         data.pop(key, None)
 
+    saved = False
     try:
-        _inflight_mutate(_remove)
+        saved = _inflight_mutate(_remove)
     finally:
         # Issue #479: whatever the file write does, the call is no longer live: a key left here
         # would keep its entry safe from the orphan TTL for as long as the process runs.
         with _inflight_lock:
             _inflight_live.discard(key)
+            if saved:
+                _inflight_finished.discard(key)
+            else:
+                _inflight_finished.add(key)
             _backend_waits.pop(key, None)
             _entry_beat.pop(key, None)
 
@@ -913,21 +923,31 @@ def inflight_snapshot() -> list[dict]:
     """
     now = time.time()
     result: list[dict] = []
-    with _inflight_lock:
-        live = frozenset(_inflight_live)
+    finished: frozenset[str] = frozenset()
 
     def _collect_and_prune(data: dict) -> None:
+        nonlocal finished
         result.clear()  # el fallback sin lock puede reejecutar esta función
+        with _inflight_lock:
+            live = frozenset(_inflight_live)
+            finished = frozenset(_inflight_finished)
         stale = []
         for key, v in data.items():
             if not isinstance(v, dict):
                 stale.append(key)
                 continue
-            age = now - v.get("started_at", 0)
+            started_at = v.get("started_at", 0)
+            if not isinstance(started_at, int | float):
+                stale.append(key)
+                continue
+            age = now - started_at
             pid = v.get("pid")
-            # Issue #479: a call of this process that is still running stays, however old.
+            # #777: a missed deletion can leave a live PID. Only prune calls known to have
+            # completed; unknown entries still follow the age/process checks from #479.
             if key not in live and (
-                age > _INFLIGHT_STALE_S or (pid is not None and not _pid_alive(pid))
+                key in finished
+                or age > _INFLIGHT_STALE_S
+                or (pid is not None and not _pid_alive(pid))
             ):
                 stale.append(key)
                 continue
@@ -997,7 +1017,9 @@ def inflight_snapshot() -> list[dict]:
 
     # write_on_timeout=False: sondear el panel jamás debe reescribir el archivo con una
     # foto vieja; si hay contención se pospone la poda al siguiente sondeo.
-    _inflight_mutate(_collect_and_prune, write_on_timeout=False)
+    if _inflight_mutate(_collect_and_prune, write_on_timeout=False):
+        with _inflight_lock:
+            _inflight_finished.difference_update(finished)
     result.sort(key=lambda e: -e["elapsed_s"])
     return result
 
@@ -2955,7 +2977,16 @@ def _post_chat_once(model: str, payload: dict) -> ChatResult:
                     if status == 429
                     else None
                 )
-                if status == 402:
+                if status == 401:
+                    # Diagnose the actual request, not a second read of the environment or
+                    # keychain. A backend's error body may contain the credential it rejected.
+                    key = (
+                        "mcp.error.backend_auth_rejected"
+                        if e.request.headers.get("authorization")
+                        else "mcp.error.backend_auth_missing"
+                    )
+                    text = i18n.t(key, host=config.backend_host())
+                elif status == 402:
                     text = i18n.t(
                         "mcp.error.payment_required",
                         host=config.backend_host(),
@@ -2984,7 +3015,7 @@ def _post_chat_once(model: str, payload: dict) -> ChatResult:
                     ok=False,
                     error=f"http_{status}",
                     error_class=error_class,
-                    error_body=e.response.text[:2000],
+                    error_body=text if status == 401 else e.response.text[:2000],
                     retry_after_s=retry_after,
                 )
             if isinstance(e, httpx2.ReadTimeout):
@@ -3979,52 +4010,60 @@ class _OperationTurn:
         return fields
 
 
-@contextmanager
-def _slot(entry_id: int | None) -> Generator[None, None, None]:
-    """Una plaza de `_chat_slots` para UNA llamada, con la marca de REQ-004 mientras se tiene.
-
-    Si no hay plaza libre, la espera se publica como `local_wait: "slot"` y se borra al
-    conseguirla (REQ-022). Con plaza libre no se escribe nada de más.
-    """
-    slots = _chat_slots
+def _take_slot(
+    slots: threading.BoundedSemaphore,
+    entry_id: int | None,
+    waiters: _WaiterCount,
+    capacity: int,
+) -> None:
     token = cancellation.current()
     if token is not None:
-        # Cada trozo pasa por aquí: una llamada cancelada no manda ni uno más.
         token.check()
-    with concurrency.phase("slot"):
-        if not slots.acquire(blocking=False):
-            if entry_id is not None:
-                _inflight_local_wait(entry_id, "slot")
-            limit = _queue_limit_s()
-            t0 = time.monotonic()
-            _slot_waiters.enter()
-            try:
-                if token is None and limit <= 0:
-                    slots.acquire()
-                else:
-                    while not slots.acquire(timeout=cancellation.POLL_S):
-                        if token is not None:
-                            token.check()
-                        stalled = _queue_stalled_s(t0)
-                        if limit > 0 and stalled > limit:
-                            # Issue #476: the queue does not move; say so now, not at the deadline.
-                            others = _slot_waiters.others()
-                            raise QueueSaturated(
-                                i18n.t(
-                                    "mcp.error.queue_saturated_slot",
-                                    stalled=round(stalled),
-                                    waited=round(time.monotonic() - t0),
-                                    busy=getattr(slots, "_initial_value", None)
-                                    or config.MAX_CONCURRENT_REQUESTS,
-                                    waiting=others,
-                                )
-                            )
-            finally:
-                _slot_waiters.leave()
+    if slots.acquire(blocking=False):
+        return
+    if entry_id is not None:
+        _inflight_local_wait(entry_id, "slot")
+    t0 = time.monotonic()
+    limit = _queue_limit_s()
+    waiters.enter()
+    try:
+        if token is None and limit <= 0:
+            slots.acquire()
+        else:
+            while not slots.acquire(timeout=cancellation.POLL_S):
                 if token is not None:
-                    token.slot_wait_ms += int((time.monotonic() - t0) * 1000)
-                if entry_id is not None:
-                    _inflight_local_wait(entry_id, None)
+                    token.check()
+                stalled = _queue_stalled_s(t0)
+                if limit > 0 and stalled > limit:
+                    raise QueueSaturated(
+                        i18n.t(
+                            "mcp.error.queue_saturated_slot",
+                            stalled=round(stalled),
+                            waited=round(time.monotonic() - t0),
+                            busy=capacity,
+                            waiting=waiters.others(),
+                        )
+                    )
+    finally:
+        waiters.leave()
+        if token is not None:
+            token.slot_wait_ms += int((time.monotonic() - t0) * 1000)
+        if entry_id is not None:
+            _inflight_local_wait(entry_id, None)
+
+
+@contextmanager
+def _slot(entry_id: int | None) -> Generator[None, None, None]:
+    """Hold one global backend slot and publish the local wait until it is acquired."""
+    slots = _chat_slots
+    token = cancellation.current()
+    with concurrency.phase("slot"):
+        _take_slot(
+            slots,
+            entry_id,
+            _slot_waiters,
+            getattr(slots, "_initial_value", None) or config.MAX_CONCURRENT_REQUESTS,
+        )
     # Concurrency PC+Mac, lot 1: the sends made with this place, so `_send` knows its entry and
     # the place can stop their `waiting_backend` watches when it is let go (REQ-002).
     watches: list[concurrency.SendWatch] = []
@@ -4102,6 +4141,52 @@ _SEND_WATCH: contextvars.ContextVar[concurrency.SendWatch | None] = contextvars.
 )
 
 
+@dataclass
+class _ModelSendLane:
+    slot: threading.BoundedSemaphore = field(default_factory=lambda: threading.BoundedSemaphore(1))
+    waiters: _WaiterCount = field(default_factory=_WaiterCount)
+    users: int = 0
+
+
+_model_send_lanes: dict[str, _ModelSendLane] = {}
+_model_send_lanes_lock = threading.Lock()
+
+
+@contextmanager
+def _model_send_slot(model: str) -> Generator[None, None, None]:
+    """#775: queue before POST when local llama-swap explicitly has one slot for this model.
+
+    No guessing upstream capacity for unknown or remote models. This lives inside the actual
+    sender so cancellation cannot give the slot away before the interrupted POST unwinds.
+    """
+    held = _SLOT_SENDS.get()
+    real = None
+    if held is not None and _backend_on_loopback() and config.backend_is_llamaswap():
+        snapshot = topology.snapshot()
+        if isinstance(snapshot, topology.Snapshot):
+            real = snapshot.single_slot_model(model)
+    if real is None or held is None:
+        yield
+        return
+    with _model_send_lanes_lock:
+        lane = _model_send_lanes.setdefault(real, _ModelSendLane())
+        lane.users += 1
+    try:
+        with concurrency.phase("slot"):
+            _take_slot(lane.slot, held[0], lane.waiters, 1)
+        try:
+            cancellation.checkpoint()
+            yield
+        finally:
+            lane.slot.release()
+            _note_queue_progress()
+    finally:
+        with _model_send_lanes_lock:
+            lane.users -= 1
+            if not lane.users:
+                _model_send_lanes.pop(real, None)
+
+
 def _send(model: str, body: dict) -> ChatResult:
     """UN envío al backend, dentro de `in_flight()` y contado como llamada propia.
 
@@ -4116,6 +4201,7 @@ def _send(model: str, body: dict) -> ChatResult:
     token = cancellation.current()
     if token is None:
         with (
+            _model_send_slot(model),
             turn_state.in_flight(),
             _own_call(model),
             concurrency.backend_phase(model, _real_model_name),
@@ -4130,6 +4216,7 @@ def _send(model: str, body: dict) -> ChatResult:
         _SEND_CLIENT.set(own)
         try:
             with (
+                _model_send_slot(model),
                 turn_state.in_flight(),
                 _own_call(model),
                 concurrency.backend_phase(model, _real_model_name),
@@ -9584,18 +9671,72 @@ def _count_target(name: str) -> str | None:
     return match.group("a") or match.group("b")
 
 
-def _recount_lists(data: dict, fields: list[str], content: str) -> dict[str, dict[str, Any]]:
-    """#586: a count key of a JSON input's top-level list gets the list's length, in place.
+# Names that directly express an entire array's length, without a type or subset qualifier.
+_ROOT_ARRAY_ITEMS = frozenset({"item", "entry", "element", "arrayitem", "arrayelement"})
+_ROOT_ARRAY_RECORDS = frozenset({"record", "object"})
 
-    Only when the whole input is a JSON object and exactly one top-level key matches the counted
+
+def _root_array_type(document: list) -> str | None:
+    """A homogeneous type explicitly declared on every record; never infer from field names."""
+    common: str | None = None
+    for row in document:
+        if not isinstance(row, dict):
+            return None
+        labels = {row[key] for key in ("type", "kind") if isinstance(row.get(key), str)}
+        if len(labels) != 1:
+            return None
+        label = _key_shape(labels.pop())
+        if not label or (common is not None and label != common):
+            return None
+        common = label
+    return common
+
+
+def _recount_root_array(
+    data: dict, targets: dict[str, str], document: list
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Correct whole-array counts; report differences for a name that may count a subset."""
+    length = len(document)
+    records = all(isinstance(row, dict) for row in document)
+    declared_type = _root_array_type(document) if records else None
+    changed: dict[str, dict[str, Any]] = {}
+    unverified: dict[str, dict[str, Any]] = {}
+    for name, target in targets.items():
+        shape = _key_shape(target)
+        # Match plural forms explicitly: “entry” ends in “ies”, not “ys”.
+        stem = shape[:-3] + "y" if shape.endswith("ies") else shape.removesuffix("s")
+        whole_array = (
+            stem in _ROOT_ARRAY_ITEMS
+            or (records and stem in _ROOT_ARRAY_RECORDS)
+            or declared_type in {shape, stem}
+        )
+        value = data.get(name)
+        figure = _as_figure(value)
+        if figure == length:
+            continue
+        if whole_array and (value is None or figure is not None):
+            changed[name] = {"model": value, "count": length, "source": "$"}
+            data[name] = length
+        elif figure is not None:
+            unverified[name] = {"model": value, "root_length": length}
+    return changed, unverified
+
+
+def _recount_lists(
+    data: dict, fields: list[str], content: str
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Recount JSON lists in place; return corrections and unverified root-array counts.
+
+    For a root array (#773), count only an explicit whole-array count, and warn on other
+    numeric counts that disagree with the root length without assuming they count every item.
+    For a JSON object (#586), exactly one top-level key must match the counted
     name (itself or with an `s`, `_key_shape`) and holds a list. Two guards keep a legitimate
     total: (a) no recount if the JSON already holds a number under a key that names that list
     (`total_comments`, `commentCount`, `meta.file_count`) or a generic total (`total_count`,
     `total`, `count`), at the top level or in a top-level object: the list may be one page of a
     longer one; (b) only when the model gave nothing (or a marker) or a figure GREATER than the
     list's length, as in the issue (the comments of `"comments": []` counted as the 2 reviews);
-    a smaller figure is kept. Returns {key: {"model": v, "count": n, "source": list key}} for the
-    values it changed.
+    a smaller figure is kept. Corrections have {key: {"model": v, "count": n, "source": list key}}.
     """
     targets = {
         name: target
@@ -9603,14 +9744,16 @@ def _recount_lists(data: dict, fields: list[str], content: str) -> dict[str, dic
         if isinstance(name, str) and name != _EXTRACT_META_KEY and (target := _count_target(name))
     }
     body = content.lstrip(chr(0xFEFF) + " \t\r\n")  # a leading BOM too
-    if not targets or not body.startswith("{"):
-        return {}
+    if not targets or not body.startswith(("{", "[")):
+        return {}, {}
     try:
         document = json.loads(body)
     except (ValueError, RecursionError):  # ValueError: also a >4300-digit integer (3.11+)
-        return {}
+        return {}, {}
+    if isinstance(document, list):
+        return _recount_root_array(data, targets, document)
     if not isinstance(document, dict):
-        return {}
+        return {}, {}
     numeric_shapes = _numeric_key_shapes(document)
     changed: dict[str, dict[str, Any]] = {}
     for name, target in targets.items():
@@ -9628,7 +9771,7 @@ def _recount_lists(data: dict, fields: list[str], content: str) -> dict[str, dic
             continue  # (b) only an absent value or an inflated figure is corrected
         changed[name] = {"model": value, "count": count, "source": sources[0]}
         data[name] = count
-    return changed
+    return changed, {}
 
 
 #: Key shapes (`_key_shape`) of a generic total next to a list: `total_count`, `total`, `count`.
@@ -10057,6 +10200,10 @@ def local_extract(
     `placeholder_keys`. With a JSON object as input, a field that counts one of its top-level
     lists (`number_of_comments`) left empty or ABOVE the list's length is counted by the program,
     unless the JSON already holds a total for it; the model's figure is in `recounted_keys`.
+    For a root JSON array, an explicit whole-array count (`number_of_items`, or a count of
+    the type declared on every record) is corrected in either direction, with `source: "$"`.
+    Other counts differing from the array length are kept and flagged in `unverified_count_keys`
+    (`{key: {"model", "root_length"}}`), since they could refer to a subset.
     A value found only in the row of another requested key (a table row, a JSON key or a `label:
     value` line) is kept but reported in `cross_filled_keys` (`{key: {"row", "other_key"}}`), with
     a warning: the model may have handed out the rows by position.
@@ -10503,7 +10650,9 @@ def local_extract(
     # #586: a "no data" marker is null (and counts as missing); a count of a JSON input's list is
     # the program's, not the model's.
     placeholders = _null_placeholders(data, [f for f in fields if f not in location_fields])
-    recounted = _recount_lists(data, fields, content)
+    recounted, unverified_counts = _recount_lists(
+        data, [f for f in fields if f not in location_fields], content
+    )
     for name in recounted:
         if name in placeholders:
             # What the model wrote, not the null it was turned into a line above.
@@ -10570,6 +10719,13 @@ def local_extract(
             f"{name} = {info['count']} ({info['source']})" for name, info in recounted.items()
         )
         late_notices.append(i18n.t("mcp.warning.extract_recounted_keys", pairs=pairs))
+    if unverified_counts:
+        meta["unverified_count_keys"] = unverified_counts
+        pairs = ", ".join(
+            f"{name} = {info['model']} ({info['root_length']})"
+            for name, info in unverified_counts.items()
+        )
+        late_notices.append(i18n.t("mcp.warning.extract_unverified_count_keys", pairs=pairs))
     if section_only:
         meta["section_only_keys"] = section_only
         late_notices.append(
@@ -11651,6 +11807,21 @@ _MEASUREMENT_TERMS = re.compile(
 )
 
 
+#: #774: localized warnings for visually ambiguous interface claims. Keep alternatives bounded
+#: and use word boundaries: the output of the vision model is untrusted.
+_IMAGE_CONFIDENCE_TERMS = re.compile(
+    r"\b(?:tema|modo|paleta)\s+(?:clar[oa]|oscur[oa])\b"
+    r"|\b(?:light|dark)[ -](?:theme|mode|palette)\b"
+    r"|\b(?:truncad[oa]s?|cortad[oa]s?|ilegibles?|truncated|cropped|clipped|illegible|unreadable)\b"
+    r"|\b(?:cut|clipped) off\b",
+    re.IGNORECASE,
+)
+_IMAGE_UI_QUESTION = re.compile(
+    r"\b(?:interfaz|interface|accesibilidad|accessibility|ui audit)\b",
+    re.IGNORECASE,
+)
+
+
 @mcp.tool(annotations=_annotations(TOOL_TITLES["local_describe_image"]))
 def local_describe_image(
     path: str,
@@ -11673,6 +11844,10 @@ def local_describe_image(
     `getBoundingClientRect` or `Range.getClientRects`). When the question or the answer uses the
     usual words for that (Spanish or English), a warning follows the model's answer.
 
+    Light/dark theme and apparently clipped or unreadable text are visual estimates, not verified
+    accessibility or layout defects. Check the main content background and the original UI before
+    acting on them.
+
     Args:
         path: Path to the image (png/jpg/jpeg/webp/gif), read server-side.
         question: Concrete question or focus about the image (optional; by default it describes
@@ -11687,6 +11862,11 @@ def local_describe_image(
     raw_len = len(raw_bytes)
     b64 = base64.b64encode(raw_bytes).decode("ascii")
     prompt = question or "Describe esta imagen con detalle."
+    # Keep the established multimodal system prompt; add guidance only for a UI-specific question.
+    if question and (
+        _IMAGE_UI_QUESTION.search(question) or _IMAGE_CONFIDENCE_TERMS.search(question)
+    ):
+        prompt += "\n\n" + i18n.t("mcp.vision.ui_grounding")
     system = (
         _guard("una respuesta en prosa clara sobre la imagen", max_words)
         + _response_language_clause()
@@ -11696,12 +11876,15 @@ def local_describe_image(
         {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
     ]
 
-    def _measurement_notice(answer: str, _truncated: bool) -> str:
-        # #663: a guard by program, the prompt does not change (a prompt change broke live before).
-        if not (_MEASUREMENT_TERMS.search(question or "") or _MEASUREMENT_TERMS.search(answer)):
+    def _vision_notices(answer: str, _truncated: bool) -> str:
+        notices = []
+        if _MEASUREMENT_TERMS.search(question or "") or _MEASUREMENT_TERMS.search(answer):
+            notices.append(i18n.t("mcp.warning.image_not_a_measurement"))
+        if _IMAGE_CONFIDENCE_TERMS.search(question or "") or _IMAGE_CONFIDENCE_TERMS.search(answer):
+            notices.append(i18n.t("mcp.warning.image_low_confidence"))
+        if not notices:
             return answer
-        notice = i18n.t("mcp.warning.image_not_a_measurement")
-        return f"{answer.rstrip()}\n\n{WARNING_MARKER}{notice}]"
+        return answer.rstrip() + "".join(f"\n\n{WARNING_MARKER}{notice}]" for notice in notices)
 
     return _chat(
         config.MODEL_VISION,
@@ -11716,7 +11899,7 @@ def local_describe_image(
         path=path,
         feedback_label="image_bytes",
         input_unit="bytes",
-        postprocess=_measurement_notice,
+        postprocess=_vision_notices,
     )
 
 
@@ -12611,7 +12794,7 @@ _RECEIPT_FIELDS = ("amount", "unit", "tokens", "calls", "parts", "files", "chars
 
 
 def _add_turn_wait_notice(result: Any) -> Any:
-    """The tool's result with the turn wait notice, if any (issue #537).
+    """Add a notice for a long turn wait or a call lasting at least 20 minutes (#537, #775).
 
     Text: a `WARNING_MARKER` paragraph with the other notices, before the trailing receipt lines
     (`_RECEIPT_KEYS`). A dict (`local_extract`): `_local_delegate.turn_wait`, and `warning` only if
@@ -12626,16 +12809,27 @@ def _add_turn_wait_notice(result: Any) -> Any:
         if isinstance(result, str) and result.startswith(ERROR_PREFIX):
             return result
         found = _turn_wait_notice()
-        if found is None:
+        token = cancellation.current()
+        elapsed = time.monotonic() - token.started if token is not None else 0
+        slow = (
+            (round(elapsed), i18n.t("mcp.warning.long_call", seconds=round(elapsed)))
+            if elapsed >= 1200
+            else None
+        )
+        notices = [
+            (name, data) for name, data in (("turn_wait", found), ("long_call", slow)) if data
+        ]
+        if not notices:
             return result
-        seconds, notice = found
         if isinstance(result, str):
-            return _before_receipt_lines(result, f"{WARNING_MARKER}{notice}]")
+            warning = "\n\n".join(f"{WARNING_MARKER}{notice}]" for _, (_, notice) in notices)
+            return _before_receipt_lines(result, warning)
         if isinstance(result, dict):
             meta = result.get("_local_delegate")
             meta = dict(meta) if isinstance(meta, dict) else {}
-            meta["turn_wait"] = {"seconds": seconds, "notice": notice}
-            meta.setdefault("warning", notice)
+            for name, (seconds, notice) in notices:
+                meta[name] = {"seconds": seconds, "notice": notice}
+                meta.setdefault("warning", notice)
             return {**result, "_local_delegate": meta}
     except Exception:
         pass  # a notice never breaks the answer

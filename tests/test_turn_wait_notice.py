@@ -237,3 +237,13 @@ def test_mcp_extract_gets_it_inside_local_delegate(monkeypatch):
     assert data["_local_delegate"]["warning"] == _notice(150)
     # The JSON text block says the same as the structured content.
     assert json.loads(_text(result)) == data
+
+
+def test_long_duration_noticed_even_without_any_turn_wait():
+    def notice():
+        cancellation.current().started = server.time.monotonic() - 1254
+        return server._add_turn_wait_notice("translation")
+
+    out = _in_call(0, notice)
+    expected = i18n.t("mcp.warning.long_call", seconds=1254)
+    assert out == f"translation\n\n{server.WARNING_MARKER}{expected}]"

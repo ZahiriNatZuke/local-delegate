@@ -177,6 +177,12 @@ Two things worth knowing that were only in the code:
   with a notice. A smaller figure is respected. It is not recounted if the JSON already contains a number whose name
   matches the list (`total_comments`, `meta.file_count`) or a generic total (`total_count`,
   `total`, `count`), if the list is nested, or if two keys match.
+- **A root JSON array has a program-counted length** (#773). An unqualified field such as
+  `number_of_items` (or `number_of_rules` when every record declares the type `rule`) is recounted
+  even if the model gave too few; `recounted_keys` records the correction with `source: "$"`.
+  If a different count disagrees with the array length and could refer to a subset, its value is
+  kept with a warning and an entry in `_local_delegate.unverified_count_keys` containing the
+  model's answer and `root_length`.
 - **Type by field** (since 0.54.0, #692). Each field has its type in the JSON schema according
   to its name: a question (`tiene_tests`, `is_public`, or a name ending in `?`) is yes/no; a
   count (`number_of_comments`, `total_lines`, `commentCount`) is a number; a name that asks for

@@ -316,6 +316,74 @@ def test_no_recount(backend, text, fields, answer):
     assert data == answer
 
 
+@pytest.mark.parametrize("field", ["number_of_items", "entryCount", "num_records"])
+@pytest.mark.parametrize("model", [42, 50, "N/A"])
+def test_root_array_total_is_recounted_via_path(backend, tmp_path, field, model):
+    _calls, state = backend
+    state["answer"] = lambda call: _ok(json.dumps({field: model}))
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps([{"id": i, "enabled": True} for i in range(47)]), encoding="utf-8")
+
+    data = server.local_extract(fields=[field], path=str(path))
+
+    assert data[field] == 47
+    meta = data["_local_delegate"]
+    assert meta["recounted_keys"] == {field: {"model": model, "count": 47, "source": "$"}}
+    assert "unverified_count_keys" not in meta
+    assert "missing_keys" not in meta
+
+
+def test_short_count_for_root_without_type_is_warned_and_kept(backend, tmp_path):
+    _calls, state = backend
+    state["answer"] = lambda call: _ok('{"number_of_rules": 42}')
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps([{"id": f"rule-{i}"} for i in range(47)]), encoding="utf-8")
+
+    data = server.local_extract(fields=["number_of_rules"], path=str(path))
+
+    assert data["number_of_rules"] == 42
+    meta = data["_local_delegate"]
+    assert meta["unverified_count_keys"] == {"number_of_rules": {"model": 42, "root_length": 47}}
+    assert meta["warning"].endswith(
+        i18n.t("mcp.warning.extract_unverified_count_keys", pairs="number_of_rules = 42 (47)")
+    )
+    assert "recounted_keys" not in meta
+
+
+def test_only_total_count_is_recounted_when_root_declares_type(backend):
+    _calls, state = backend
+    state["answer"] = lambda call: _ok('{"number_of_rules": 1, "number_of_enabled_rules": 1}')
+    content = '[{"type": "rule", "enabled": true}, {"type": "rule", "enabled": false}]'
+
+    data = server.local_extract(fields=["number_of_rules", "number_of_enabled_rules"], text=content)
+
+    assert data["number_of_rules"] == 2
+    assert data["number_of_enabled_rules"] == 1
+    meta = data["_local_delegate"]
+    assert meta["recounted_keys"] == {"number_of_rules": {"model": 1, "count": 2, "source": "$"}}
+    assert meta["unverified_count_keys"] == {
+        "number_of_enabled_rules": {"model": 1, "root_length": 2}
+    }
+
+
+def test_mixed_types_are_not_recounted_as_one_type(backend):
+    _calls, state = backend
+    state["answer"] = lambda call: _ok('{"number_of_rules": 1}')
+    data = server.local_extract(
+        fields=["number_of_rules"], text='[{"type": "rule"}, {"type": "other"}]'
+    )
+    assert data["number_of_rules"] == 1
+    assert "recounted_keys" not in data["_local_delegate"]
+
+
+def test_bom_and_empty_root_array_are_recounted(backend):
+    _calls, state = backend
+    state["answer"] = lambda call: _ok('{"number_of_items": 2}')
+    data = server.local_extract(fields=["number_of_items"], text=chr(0xFEFF) + "[]")
+    assert data["number_of_items"] == 0
+    assert data["_local_delegate"]["recounted_keys"]["number_of_items"]["source"] == "$"
+
+
 def test_a_json_with_bom_is_recounted(backend):
     _calls, state = backend
     state["answer"] = lambda call: _ok('{"number_of_comments": 2}')

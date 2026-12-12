@@ -119,6 +119,46 @@ def test_figures_in_other_spellings_and_list_markers_are_not_reported():
     assert grounding.check(GOOD_SUMMARY, SOURCE, language="es").numbers == []
 
 
+@pytest.mark.parametrize(
+    ("source_figure", "summary_figure"),
+    [
+        ("80,00", "80"),
+        ("80", "80.00"),
+        ("12,2500", "12.25"),
+        ("0,125", "0.125"),
+        ("12.345,00", "12345"),
+        ("1,234.50", "1234,5"),
+        ("1.234.567", "1234567"),
+        ("2\u202f862,50", "2862.5"),
+        ("1,234", "1,234"),
+    ],
+)
+def test_equivalent_numeric_spellings_match(source_figure, summary_figure):
+    found = grounding.check(
+        f"La medida fue {summary_figure} GB.", f"La medida fue {source_figure} GB.", language="es"
+    )
+    assert found.numbers == []
+
+
+@pytest.mark.parametrize(
+    ("source_figure", "summary_figure"),
+    [
+        ("80,01", "80"),
+        ("1,234", "1234"),
+        ("1,230", "1.23"),
+        ("1234", "1.234"),
+        ("12.34,00", "1234"),
+        ("2 862,50", "862,50"),
+        ("9007199254740993,00", "9007199254740992"),
+    ],
+)
+def test_different_or_ambiguous_numbers_do_not_become_evidence(source_figure, summary_figure):
+    found = grounding.check(
+        f"La medida fue {summary_figure} GB.", f"La medida fue {source_figure} GB.", language="es"
+    )
+    assert found.numbers == [summary_figure]
+
+
 def test_a_number_written_as_a_word_in_the_input_holds_its_figure():
     source = "| Prueba | Nota |\n|---|---|\n| ttl | tres fixtures eran privados |\n"
     assert grounding.check("Hubo 3 fixtures privados.", source, language="es").numbers == []
@@ -225,6 +265,19 @@ def test_a_faithful_summary_comes_without_a_warning(monkeypatch, tmp_path):
     path = _write(tmp_path, SOURCE)
     output = _summarize(monkeypatch, tmp_path, GOOD_SUMMARY, path=str(path), max_words=300)
     assert server.WARNING_MARKER not in output
+
+
+def test_summarize_a_table_with_decimal_comma_does_not_warn_on_the_same_value(
+    monkeypatch, tmp_path
+):
+    path = _write(tmp_path, "| Dato | Valor |\n|---|---|\n| Almacenamiento | **80,00 GB** |\n")
+    summary = "El almacenamiento es de 80 GB."
+    output = _summarize(monkeypatch, tmp_path, summary, path=str(path))
+    assert summary in output
+    assert server.WARNING_MARKER not in output
+
+    changed = _summarize(monkeypatch, tmp_path, "El almacenamiento es de 81 GB.", path=str(path))
+    assert "«81»" in changed[changed.index(server.WARNING_MARKER) :]
 
 
 def test_figures_are_judged_only_on_an_input_with_a_table(monkeypatch, tmp_path):

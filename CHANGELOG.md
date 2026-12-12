@@ -6,6 +6,27 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Corregido
+
+- **`local_summarize` reconoce cifras equivalentes** como `80`, `80,00` y `80.00`, sin asumir
+  qué significa un separador ambiguo (#772).
+- **`local_extract` comprueba los recuentos de un array en la raíz del JSON.** Corrige los totales
+  inequívocos y avisa si no puede verificar un recuento más específico en vez de adivinarlo (#773).
+- **`local_describe_image` pide evidencia visual antes de afirmar que la interfaz es oscura o
+  que hay texto recortado**, y avisa cuando esas conclusiones no se han verificado (#774).
+- **Las delegaciones esperan turno antes del envío si el modelo local declara una sola plaza.**
+  Una llamada exitosa de al menos 20 minutos incluye un aviso de duración incluso si se
+  desconoce la capacidad del backend (#775).
+- **Los HTTP 401 del backend distinguen una cabecera de autorización ausente de una petición
+  que el backend rechazó pese a llevarla**, sin exponer la credencial (#776).
+- **El panel depura llamadas locales terminadas que quedaron en el archivo por contención**
+  y el daemon descarta entradas huérfanas al arrancar (#777).
+
+### Dependencias
+
+- `httpx2` 2.17.1 (con `httpcore2` 2.17.1), `uvicorn` 0.55.0, `opentelemetry-api` 1.45.3 y
+  `platformdirs` 4.14.9; de desarrollo, `playwright` 1.65.3 (#778, #779, #780, #781, #782).
+
 ## [0.57.4] - 2026-12-01
 
 ### Corregido

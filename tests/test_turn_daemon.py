@@ -39,6 +39,8 @@ def _today_with_the_code_model() -> str:
         TODAY.read_text(encoding="utf-8")
         .replace("qwen36-35b-a3b", CODE)
         .replace("gemma4-26b-a4b", LONG)
+        # The mock has two inference slots. The local single-slot path is covered separately.
+        .replace("-np 1", "-np 2")
     )
 
 

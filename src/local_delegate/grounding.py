@@ -10,8 +10,10 @@ So, after the answer, with the whole input at hand, three things are looked for 
 - an acronym written next to an expansion in parentheses (`ACR (Words)` or `Words (ACR)`), whose
   words spell the acronym, when the input does not hold that expansion;
 - a figure (a run of digits, with decimals or thousands groups) that the input does not hold in
-  any spelling: `2 862`, `2862`, `2,5`, `2.5` and the small numbers written as words (`tres`)
-  count as the same figure; digits glued to a letter or a hyphen (`gemma3-4b`, `M1`, `E501`, a
+  any spelling: `2 862` and `2862`, `2,5` and `2.5`, or `80,00` and `80` represent the same
+  value; small numbers written as words (`tres`) count too. A lone separator with three digits
+  after it (`1,234`) is ambiguous and does not on its own ground a reformatted figure. Digits
+  glued to a letter or a hyphen (`gemma3-4b`, `M1`, `E501`, a
   date) are names, not figures, and a list marker (`1.` at the start of a line) is not one;
 - a word with a letter outside the alphabet of the summary's language (`ç`, `ã`, `ê`… in a Spanish
   summary; any accent in an English one) that the input does not hold.
@@ -77,11 +79,20 @@ _CODE_SPAN = re.compile(r"`[^`\n]*`")
 _LIST_MARKER = re.compile(r"^[ \t]*\d+[.)][ \t]", re.MULTILINE)
 #: A figure: digits with decimals or groups, not glued to a letter, a digit, `_` or `-`.
 _FIGURE = re.compile(r"(?<![\w.,-])\d+(?:[.,]\d+)*(?![\w-])")
-#: Digits grouped by thousands with a blank (`2 862`, also the narrow no-break space).
-_GROUPED = re.compile(r"(?<![\w.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\w.,])")
+#: Digits grouped by thousands with a blank (including non-breaking spaces), optionally decimal.
+_GROUPED_PATTERN = r"(?<![\w.,-])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?(?![\w-]|[.,]\d)"
+_GROUPED = re.compile(_GROUPED_PATTERN)
 _BLANKS = re.compile(r"[ \u00a0\u202f]")
-#: Any run of digits in the input, glued to a name or not (`v0.2`, `gemma3`): what it holds.
-_DIGITS = re.compile(r"\d+(?:[.,]\d+)*")
+#: As before, the input also holds numbers glued to a name (`v0.2`, `gemma3`). Try the whole
+#: space-grouped figure first so its component groups do not also become evidence on their own.
+_SOURCE_FIGURE = re.compile(rf"{_GROUPED_PATTERN}|\d+(?:[.,]\d+)*")
+_DECIMAL = re.compile(r"(\d+)[.,](\d+)")
+_AMBIGUOUS_FIGURE = re.compile(r"[1-9]\d{0,2}[.,]\d{3}")
+_PUNCT_GROUPED = re.compile(r"\d{1,3}([.,])\d{3}(?:\1\d{3})+")
+_MIXED_GROUPED = (
+    re.compile(r"(\d{1,3}(?:\.\d{3})+),(\d+)"),
+    re.compile(r"(\d{1,3}(?:,\d{3})+)\.(\d+)"),
+)
 _WORD = re.compile(r"[^\W\d_]+")
 #: `ACR (words)`: the acronym, then its expansion in parentheses.
 _ACRONYM_FIRST = re.compile(r"\b([A-Z][A-Z0-9]{1,7})s?[ \t]*\(([^()\n]{3,120})\)")
@@ -234,21 +245,44 @@ def _ungrounded_acronyms(text: str, source_joined: str) -> list[str]:
     return found
 
 
-def _figure_forms(raw: str) -> set[str]:
-    """The spellings a figure is the same figure in: `2,5` and `2.5`; `2 862`, `2.862`, `2862`."""
-    compact = _BLANKS.sub("", raw)
-    forms = {compact, compact.replace(",", ".")}
-    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", compact):
-        forms.add(re.sub(r"[.,]", "", compact))
+def _figure_value(raw: str) -> str | None:
+    """Canonical digits, with no rounding and no guessed decimal/thousands convention."""
+    if _BLANKS.search(raw):
+        raw = _BLANKS.sub("", raw)
+        # A space already gives us the thousands grouping. The punctuation can only be decimal.
+    else:
+        if _AMBIGUOUS_FIGURE.fullmatch(raw):
+            return None
+        if _PUNCT_GROUPED.fullmatch(raw):
+            return raw.replace(",", "").replace(".", "")
+        for pattern in _MIXED_GROUPED:
+            if match := pattern.fullmatch(raw):
+                integer, decimal = match.groups()
+                raw = f"{integer.replace(',', '').replace('.', '')}.{decimal}"
+                break
+    if raw.isdecimal():
+        return raw
+    if match := _DECIMAL.fullmatch(raw):
+        integer, decimal = match.groups()
+        decimal = decimal.rstrip("0")
+        return f"{integer}.{decimal}" if decimal else integer
+    return None
+
+
+def _figure_forms(raw: str) -> set[tuple[str, str]]:
+    # Exact text still grounds an ambiguous or malformed value, but cannot masquerade as a
+    # separate known value. In particular, 1,230 is not two pieces of evidence (1.23 and 1230).
+    forms = {("raw", raw)}
+    if (value := _figure_value(raw)) is not None:
+        forms.add(("value", value))
     return forms
 
 
 def _ungrounded_figures(text: str, source: str, source_words: list[str]) -> list[str]:
-    held: set[str] = set()
-    for pattern in (_DIGITS, _GROUPED):
-        for match in pattern.finditer(source):
-            held |= _figure_forms(match.group())
-    held.update(_NUMBER_WORDS[w] for w in source_words if w in _NUMBER_WORDS)
+    held: set[tuple[str, str]] = set()
+    for match in _SOURCE_FIGURE.finditer(source):
+        held.update(_figure_forms(match.group()))
+    held.update(("value", _NUMBER_WORDS[w]) for w in source_words if w in _NUMBER_WORDS)
     text = _LIST_MARKER.sub(" ", text)
     grouped = [(m.start(), m.end(), m.group()) for m in _GROUPED.finditer(text)]
     starts = [start for start, _end, _raw in grouped]
