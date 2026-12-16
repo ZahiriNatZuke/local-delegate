@@ -104,7 +104,22 @@ def test_the_english_text(monkeypatch, capsys):
     monkeypatch.setenv("LOCAL_DELEGATE_LANG", "en")
     out = json.loads(_run(monkeypatch, capsys, _payload()))
     prompt = out["hookSpecificOutput"]["updatedInput"]["prompt"]
-    assert "Step 1" in prompt and hook_common.NUDGE_MARKER in prompt
+    assert "~200 lines" in prompt and hook_common.NUDGE_MARKER in prompt
+
+
+@pytest.mark.parametrize(
+    ("lang", "condition", "skip"),
+    [("es", "~200 lineas", "salta este paso"), ("en", "~200 lines", "skip this step")],
+)
+def test_the_step_depends_on_reading_something_large(lang, condition, skip):
+    """Issue #792: a subagent that reads nothing large does not pay for the step.
+
+    The condition is a checkable fact (a file over ~200 lines or a long output), not an
+    "if it helps", and the text says what to do when it does not hold.
+    """
+    text = hook_common.hook_text("subagent.nudge", lang=lang, marker=hook_common.NUDGE_MARKER)
+    assert condition in text and skip in text
+    assert not text.startswith(("Paso 1", "Step 1"))
 
 
 @pytest.mark.parametrize("off", ["0", "false", "off", "no"])

@@ -257,6 +257,19 @@ def bound_key(base_url: str | None) -> str | None:
     return None
 
 
+def legacy_bound_elsewhere(base_url: str | None) -> str | None:
+    """El otro origen al que está atada la entrada vieja, si la hay y no es el de `base_url`.
+
+    Sin escribir nada. Es el caso del issue #791: la clave vieja existe, pero no vale para este
+    backend, y reescribirla con `-s local-delegate-remote` no lo arregla.
+    """
+    bound = origin(base_url)
+    if bound is None or not read(API_KEY_SERVICE):
+        return None
+    host = read(API_KEY_HOST_SERVICE)
+    return host if host is not None and host != bound else None
+
+
 def stored_backend_service(base_url: str | None) -> str | None:
     """Sin escribir nada: el servicio que daría la clave de `base_url` (el suyo o el viejo)."""
     bound = origin(base_url)

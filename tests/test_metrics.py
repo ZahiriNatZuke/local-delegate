@@ -1041,6 +1041,24 @@ def test_stats_ok_null_does_not_count_as_error():
     assert j["by_tool"][0]["errors"] == 0
 
 
+def test_stats_counts_the_image_delegations_apart(tmp_path):
+    """Issue #793: the image calls that answered, whose saving is not measured (REQ-038).
+
+    The band says how many there are instead of a bare «0 tokens saved». A failed image call
+    and a text call do not count; an old row without `input_unit` is recognized by its tool.
+    """
+    rows = [
+        _ev(tool="local_describe_image", input_unit="bytes", chars_in=504780, tokens_in=2758),
+        _ev(tool="local_describe_image", chars_in=250000),
+        _ev(tool="local_describe_image", input_unit="bytes", chars_in=9000, ok=False),
+        _ev(),
+    ]
+    j = metrics._aggregate([_resolved(r) for r in rows])
+    assert j["total"]["image_calls"] == 2
+    assert j["total"]["calls"] == 4 and j["total"]["errors"] == 1
+    assert metrics._aggregate([_resolved(_ev())])["total"]["image_calls"] == 0
+
+
 def test_stats_exposes_the_breakdown_in_characters(tmp_path, monkeypatch):
     j = _stats_of(
         tmp_path,

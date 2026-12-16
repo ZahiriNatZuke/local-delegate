@@ -117,6 +117,15 @@ def keychain_hint(service: str) -> str:
     return i18n.t("doctor.hint.keychain", service=service)
 
 
+def _backend_keychain_service() -> str:
+    """El servicio del Llavero donde guardar la clave del backend de `BASE_URL` (issue #791).
+
+    Es el atado a su origen, el mismo que escriben `install --provider` y `setup --join`: la
+    entrada vieja sin host puede estar atada a OTRO origen, y reescribirla no arregla nada.
+    """
+    return keychain.api_key_service(config.BASE_URL) or keychain.API_KEY_SERVICE
+
+
 def daemon_token_hint() -> str:
     return i18n.t("doctor.hint.daemon_token")
 
@@ -1690,7 +1699,7 @@ def _probe_mcp_credential(ctx: Context) -> Result:
         # T91, H1: the key that counts is the one bound to this backend's host (or the old one
         # without a host, which the MCP adopts for it); another host's key is not this one.
         stored = keychain.stored_backend_service(config.BASE_URL)
-        service = stored or token_source.KEYCHAIN_SERVICES[token_source.API_KEY_VARIABLE]
+        service = stored or _backend_keychain_service()
         if stored:
             key = (
                 "doctor.probe.credential.in_env_and_keychain"
@@ -1699,9 +1708,15 @@ def _probe_mcp_credential(ctx: Context) -> Result:
             )
             return Result(OK, i18n.t(key, service=service))
         if in_env:
-            return Result(
-                WARN, i18n.t("doctor.probe.credential.shell_only"), keychain_hint(service)
-            )
+            detail = i18n.t("doctor.probe.credential.shell_only")
+            elsewhere = keychain.legacy_bound_elsewhere(config.BASE_URL)
+            if elsewhere:
+                detail += i18n.t(
+                    "doctor.probe.credential.legacy_other_host",
+                    legacy=keychain.API_KEY_SERVICE,
+                    host=elsewhere,
+                )
+            return Result(WARN, detail, keychain_hint(service))
     elif in_env:
         return Result(OK, i18n.t("doctor.probe.credential.in_env"))
     elif keychain.stored_backend_service(config.BASE_URL):
@@ -1742,9 +1757,7 @@ def _probe_mcp_credential(ctx: Context) -> Result:
     # En macOS el daemon (LaunchAgent) tampoco tiene la clave si no está en el Llavero, así que el
     # arreglo de `credential_hint` (pasar por el daemon) no lo es: lo es guardarla en el Llavero.
     hint = (
-        keychain_hint(token_source.KEYCHAIN_SERVICES[token_source.API_KEY_VARIABLE])
-        if token_source.is_macos()
-        else credential_hint()
+        keychain_hint(_backend_keychain_service()) if token_source.is_macos() else credential_hint()
     )
     return Result(WARN, i18n.t(key, clients=clients), hint)
 

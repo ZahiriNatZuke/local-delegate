@@ -1876,8 +1876,8 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
         "read.target.any": "una tool local_* con path",
         "read.target.data": "local_extract con path, si lo que buscas son campos concretos",
         "subagent.start": (
-            "Si tienes las tools `local_*` del MCP `local-delegate`, son diferidas: cargalas antes "
-            'de leer archivos grandes con `ToolSearch("select:mcp__local-delegate__local_extract,'
+            "Si tienes las tools `local_*` del MCP `local-delegate`, son diferidas: cargalas solo "
+            'si vas a leer archivos grandes (mas de ~200 lineas), con `ToolSearch("select:mcp__local-delegate__local_extract,'
             'mcp__local-delegate__local_explain_code,mcp__local-delegate__local_summarize")`. '
             "Ante un archivo grande, pide a `local_extract` o `local_explain_code` (con `path`) las "
             "lineas que necesitas y lee solo ese rango con `offset` y `limit`."
@@ -1897,11 +1897,12 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "`head -n`, `Get-Content -TotalCount`), que no se bloquean."
         ),
         "subagent.nudge": (
-            "Paso 1 (antes de leer ficheros grandes): carga las tools `local_*` del MCP "
-            '`local-delegate` con `ToolSearch("select:mcp__local-delegate__local_extract,'
+            "Si vas a leer un fichero de mas de ~200 lineas o una salida larga, antes carga las "
+            "tools `local_*` del MCP `local-delegate` con "
+            '`ToolSearch("select:mcp__local-delegate__local_extract,'
             'mcp__local-delegate__local_explain_code,mcp__local-delegate__local_summarize")` y '
-            "pasa por ellas, con `path`, lo que sea resumir, extraer campos o explicar un fichero "
-            "grande. {marker}"
+            "pasa por ellas, con `path`, lo que sea resumir, extraer campos o explicar ese "
+            "fichero. Si no lees nada grande, salta este paso. {marker}"
         ),
     },
     "en": {
@@ -1996,7 +1997,7 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
         "read.target.data": "local_extract with path, if what you need are specific fields",
         "subagent.start": (
             "If you have the `local_*` tools of the MCP `local-delegate`, they are deferred: load "
-            'them before reading large files with `ToolSearch("select:mcp__local-delegate__'
+            'them only if you are going to read large files (over ~200 lines), with `ToolSearch("select:mcp__local-delegate__'
             'local_extract,mcp__local-delegate__local_explain_code,mcp__local-delegate__local_summarize")`. '
             "For a large file, ask `local_extract` or `local_explain_code` (with `path`) for the "
             "lines you need and read only that range with `offset` and `limit`."
@@ -2016,11 +2017,12 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "`head -n`, `Get-Content -TotalCount`), which are not blocked."
         ),
         "subagent.nudge": (
-            "Step 1 (before reading large files): load the `local_*` tools of the MCP "
-            '`local-delegate` with `ToolSearch("select:mcp__local-delegate__local_extract,'
+            "If you are going to read a file of more than ~200 lines or a long output, first "
+            "load the `local_*` tools of the MCP `local-delegate` with "
+            '`ToolSearch("select:mcp__local-delegate__local_extract,'
             'mcp__local-delegate__local_explain_code,mcp__local-delegate__local_summarize")` and '
             "route through them, with `path`, anything that is summarizing, extracting fields or "
-            "explaining a large file. {marker}"
+            "explaining that file. If you read nothing large, skip this step. {marker}"
         ),
     },
 }

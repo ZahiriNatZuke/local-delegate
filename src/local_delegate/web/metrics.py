@@ -353,6 +353,9 @@ def _aggregate(rows: list[dict]) -> dict:
         "chars_returned": 0,
         "estimated_events": 0,  # cuántos no traían token real y hubo que estimar
         "fallback_events": 0,  # respondió un respaldo: la medición pudo contaminarla un swap
+        # Issue #793: delegaciones de imagen que respondieron. Su ahorro no se mide (REQ-038), y
+        # la banda lo dice en vez de enseñar un 0 a secas.
+        "image_calls": 0,
         **dict.fromkeys(_CALLER_FIELDS.values(), 0),
     }
     # Causa de cada fallo o salto (`configuration`, `model`, `cooldown`…): una de configuración
@@ -448,6 +451,8 @@ def _aggregate(rows: list[dict]) -> dict:
             total["errors"] += 1
         if acc["connection_failed"]:
             total["connection_failures"] += 1
+        if not failed and cost.is_image(r):
+            total["image_calls"] += 1
         if is_path:
             total["chars_in_path"] += ci
 

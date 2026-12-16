@@ -246,6 +246,8 @@ export function statusSnapshot(stats, backend, inflight) {
   const attempts = statusNumber(stats.total && stats.total.calls) ?? 0
   const failed = Math.min(attempts, Math.max(0, statusNumber(stats.total && stats.total.errors) ?? 0))
   const calls = attempts - failed
+  // Issue #793: the image delegations that answered; their saving is not measured (REQ-038).
+  const images = Math.min(calls, Math.max(0, statusNumber(stats.total && stats.total.image_calls) ?? 0))
   const figure = stats.cost && stats.cost.figure
   const cost = figure ? statusNumber(figure.estimate) : null
   const running = backend && Array.isArray(backend.running) ? backend.running : []
@@ -277,7 +279,7 @@ export function statusSnapshot(stats, backend, inflight) {
   // While loading, the model named is the one that is starting, not one already mounted.
   const mounted = state === 'loading' ? statusModelName([starting]) : statusModelName(running)
   const model = waitingBackend || mounted || (task && task.model) || null
-  return { daemon: 'up', calls, failed, net, cost, backend: state, model, loading, task }
+  return { daemon: 'up', calls, failed, images, net, cost, backend: state, model, loading, task }
 }
 
 /** `asks`, `auto`, or `null` when the mod does not steer the reads. */
@@ -357,6 +359,12 @@ function statusFigures(snapshot, lang, joint, separator = STATUS_SEPARATOR) {
   const parts = [
     { ...statusPart(2, joint, { text: String(snapshot.calls), bold: true }, { text: ` ${label}`, dim: true }), kind: 'calls' },
   ]
+  // Issue #793: a session that only describes images would show «0 tokens saved» and nothing
+  // else; say how many of the delegations are images, whose saving is not measured.
+  const images = snapshot.images > 0 ? Math.min(snapshot.images, snapshot.calls) : 0
+  if (images > 0) {
+    parts.push({ ...statusPart(3, ' ', { text: t('status.images_unmeasured', { n: images }), dim: true }), kind: 'images' })
+  }
   if (failed > 0) {
     const failedLabel = failed === 1 ? t('status.failed_label_one') : t('status.failed_label')
     parts.push({ ...statusPart(3, separator, { text: String(failed), bold: true }, { text: ` ${failedLabel}`, dim: true }), kind: 'failed' })

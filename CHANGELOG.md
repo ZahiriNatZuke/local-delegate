@@ -6,6 +6,24 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Corregido
+
+- **`doctor` y `update` proponen en macOS el servicio del Llavero atado al backend actual**
+  (`local-delegate-remote@<origen>`) y avisan si la entrada vieja está atada a otro host. Antes
+  proponían reescribir `local-delegate-remote`, que seguía atada al backend anterior y no
+  arreglaba el aviso (#791).
+- **La línea de estado y el panel de Claude Desktop dicen cuántas delegaciones son de imagen**,
+  cuyo ahorro no se mide: «29 delegaciones (29 de imagen, sin ahorro medido) · 0 tokens
+  ahorrados» en vez de un 0 a secas. `/api/stats` lo expone en `total.image_calls` (#793).
+- **La suite del mod pasa también con Claude Code 2.1.348**, que dibuja su propia banda debajo de
+  la del mod (#794).
+
+### Cambiado
+
+- **El paso de delegación de cada subagente depende de un hecho comprobable**: solo se añade si el
+  encargo exige leer un fichero de más de ~200 líneas o una salida larga. Cambian el bloque de
+  memoria, la skill `local-delegation` y los textos de los hooks de subagente (#792).
+
 ## [0.57.5] - 2026-12-11
 
 ### Corregido

@@ -63,6 +63,7 @@
   "status.failed_label": "failed",
   "status.failed_label_one": "failed",
   "status.saved_label": "tokens saved",
+  "status.images_unmeasured": "({n} of them images, saving not measured)",
   "status.seconds": "{n} s",
   "status.minutes": "{m}m {s}s",
   "status.more": "+{n}",
@@ -88,6 +89,8 @@
   "desktop.calls": "Delegations",
   "desktop.failed": "Failed",
   "desktop.saved": "Tokens saved",
+  "desktop.images": "Images",
+  "desktop.images_value": "{n} (saving not measured)",
   "desktop.cost": "Equivalent cost",
   "desktop.panel": "Panel"
 }

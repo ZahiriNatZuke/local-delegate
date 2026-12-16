@@ -108,7 +108,13 @@ security add-generic-password -U -a "$USER" -s local-delegate-remote -w
 security add-generic-password -U -a "$USER" -s local-delegate-web-token -w   # if the daemon uses a token
 ```
 
-`-w` at the end makes `security` prompt for the value via keyboard (it won't remain in history); `-U` replaces it if it already existed. To verify it is there **without printing it**:
+`-w` at the end makes `security` prompt for the value via keyboard (it won't remain in history); `-U` replaces it if it already existed.
+
+**If you switch backends** (for example, from `http://127.0.0.1:9292` to another machine), the
+`local-delegate-remote` entry stays bound to the previous origin (`local-delegate-remote-host`)
+and does not work for the new one. Store the key under the service bound to the new origin, the
+one `local-delegate doctor` suggests: `security add-generic-password -U -a "$USER" -s
+"local-delegate-remote@https://<host>:9292" -w` (#791). To verify it is there **without printing it**:
 
 ```bash
 security find-generic-password -a "$USER" -s local-delegate-remote >/dev/null && echo KEYCHAIN_OK

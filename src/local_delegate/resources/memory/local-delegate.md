@@ -13,9 +13,11 @@ varias fuentes, **hazlo tú**.
 primero — el MCP los lee del lado del servidor y el contenido nunca entra al contexto.
 
 **Subagentes:**
-- **Al lanzar uno**, su prompt lleva como paso 1 una delegación concreta (tool, `path` y
+- **Al lanzar uno cuyo encargo exige leer un fichero de más de ~200 líneas o una salida larga**
+  (lint, tests, CI, logs), su prompt lleva como paso 1 una delegación concreta (tool, `path` y
   pregunta) y la carga de las tools con `ToolSearch("select:mcp__local-delegate__local_extract,mcp__local-delegate__local_explain_code")`.
-  Nada de «si te conviene»: un condicional se lee como permiso para no delegar.
+  La condición es un hecho que se cumple o no, nunca un «si te conviene». Si el encargo no lee
+  nada grande (un diff corto, tres ficheros pequeños, correr un comando), no se añade el paso.
 - **Si eres un subagente**, ante un archivo grande localiza primero: pide a
   `local_extract` o `local_explain_code` (con `path`; a `local_extract`, con un campo que
   pida líneas: `…_con_lineas`, que vuelve como `{name, start, end}` calculados por programa)

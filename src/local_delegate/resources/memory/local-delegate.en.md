@@ -13,9 +13,11 @@ yourself**.
 first — the MCP reads them server-side and the content never enters the context.
 
 **Subagents:**
-- **When you launch one**, its prompt has as step 1 a concrete delegation (tool, `path` and
-  question) and loading the tools with `ToolSearch("select:mcp__local-delegate__local_extract,mcp__local-delegate__local_explain_code")`.
-  No «if it helps»: a conditional reads as permission not to delegate.
+- **When you launch one whose task requires reading a file of more than ~200 lines or a long
+  output** (lint, tests, CI, logs), its prompt has as step 1 a concrete delegation (tool, `path`
+  and question) and loading the tools with `ToolSearch("select:mcp__local-delegate__local_extract,mcp__local-delegate__local_explain_code")`.
+  The condition is a fact that holds or not, never an «if it helps». If the task reads nothing
+  large (a short diff, three small files, running a command), the step is not added.
 - **If you are a subagent**, for a large file locate first: ask `local_extract` or
   `local_explain_code` (with `path`; `local_extract` with a field that asks for lines:
   `…_with_lines`, which comes back as `{name, start, end}` computed by program) for the lines
