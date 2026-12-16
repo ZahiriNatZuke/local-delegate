@@ -98,8 +98,11 @@ de la sesión (`disallowedTools` en vez de `tools:` para quitarle la escritura) 
 informe, sin insistir. Los hooks lo reconocen por su definición (`agent_type` → `.claude/agents/`)
 y ni le recuerdan cargar las tools ni le bloquean la lectura.
 
-**Si orquestas**, el paso 1 del prompt de cada subagente es una delegación concreta, no un
-«si te conviene»:
+**Si orquestas** y el encargo de un subagente exige leer un fichero de más de ~200 líneas o una
+salida larga (lint, tests, CI, logs), el paso 1 de su prompt es una delegación concreta. La
+condición es un hecho que se cumple o no, no un «si te conviene»; si no se cumple (un diff corto,
+unos pocos ficheros pequeños, correr un comando), no añadas el paso: no ahorra nada y alarga el
+encargo.
 
 1. Cargar las tools: `ToolSearch("select:mcp__local-delegate__local_extract,mcp__local-delegate__local_explain_code")`.
 2. Una llamada con tool, `path` y pregunta.

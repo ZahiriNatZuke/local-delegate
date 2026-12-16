@@ -96,8 +96,11 @@ that names the `local_*` tools. A subagent that finds itself like this reads by 
 definition (`agent_type` → `.claude/agents/`) and neither remind it to load the tools nor block its
 read.
 
-**If you orchestrate**, step 1 of each subagent's prompt is a concrete delegation, not an
-«if it helps»:
+**If you orchestrate** and a subagent's task requires reading a file of more than ~200 lines or
+a long output (lint, tests, CI, logs), step 1 of its prompt is a concrete delegation. The
+condition is a fact that holds or not, not an «if it helps»; when it does not hold (a short diff,
+a few small files, running a command), do not add the step: it saves nothing and lengthens the
+task.
 
 1. Load the tools: `ToolSearch("select:mcp__local-delegate__local_extract,mcp__local-delegate__local_explain_code")`.
 2. One call with tool, `path` and question.

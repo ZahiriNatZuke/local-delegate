@@ -887,10 +887,38 @@ def test_credential_on_macos_warns_when_the_key_is_only_in_the_shell(
 
     assert result.status == checks.WARN
     assert "shell" in result.detail
-    assert 'security add-generic-password -U -a "$USER" -s local-delegate-remote -w' in (
-        result.fix_hint
-    )
+    # Issue #791: the service bound to this backend's origin, the one the MCP reads first.
+    assert (
+        'security add-generic-password -U -a "$USER" '
+        '-s "local-delegate-remote@http://127.0.0.1:9292" -w'
+    ) in result.fix_hint
     assert "shell-only-secret" not in result.detail + result.fix_hint
+
+
+def test_credential_on_macos_legacy_key_bound_to_another_host_points_to_this_one(
+    tmp_path, monkeypatch, mac_keychain
+):
+    """Issue #791: the old entry is bound to the old local backend and BASE_URL is now remote.
+
+    Rewriting `-s local-delegate-remote` keeps it bound to 127.0.0.1, so the hint must name the
+    service bound to the remote origin, and the detail must say why the old one does not count.
+    """
+    monkeypatch.setattr(checks.config, "API_KEY", "shell-secret")
+    monkeypatch.setattr(checks.config, "BASE_URL", "https://backend.example:9292/v1")
+    mac_keychain["local-delegate-remote"] = "shell-secret"
+    mac_keychain["local-delegate-remote-host"] = "http://127.0.0.1:9292"
+
+    result = _credential(tmp_path)
+
+    assert result.status == checks.WARN
+    assert '-s "local-delegate-remote@https://backend.example:9292" -w' in result.fix_hint
+    assert "http://127.0.0.1:9292" in result.detail and "atada" in result.detail
+    assert "shell-secret" not in result.detail + result.fix_hint
+
+    # Following the hint fixes it: the bound service is read for that origin.
+    mac_keychain["local-delegate-remote@https://backend.example:9292"] = "shell-secret"
+    keychain.forget("local-delegate-remote@https://backend.example:9292")
+    assert _credential(tmp_path / "again").status == checks.OK
 
 
 def test_credential_on_macos_ok_from_the_keychain(tmp_path, mac_keychain):
@@ -920,7 +948,7 @@ def test_credential_on_macos_without_key_points_to_the_keychain(tmp_path, mac_ke
 
     assert result.status == checks.WARN
     assert "401" in result.detail
-    assert "-s local-delegate-remote" in result.fix_hint
+    assert '-s "local-delegate-remote@http://127.0.0.1:9292"' in result.fix_hint
 
 
 def test_credential_on_macos_in_english(tmp_path, monkeypatch, mac_keychain):

@@ -143,11 +143,21 @@ async function drawnAll($: any, props = band()) {
   const ui = await $.ui.mount(props)
   const pick = async (type: string) =>
     (await ui.findAll({ type })).map((n: any) => ({ type, text: n.text as string, props: n.props }))
-  const texts = await pick('Text')
-  const boxes = await pick('Box')
+  const all = await pick('Text')
+  let texts = all
+  let boxes = await pick('Box')
   const links = await pick('Link')
   await ui.unmount()
-  return { texts, boxes, links }
+  // Issue #794: with a newer engine (2.1.348) the engine's own band (the `engine` stand-in of
+  // `ui.render` above) is drawn BELOW the mod's band, in a column Box, instead of only when the mod
+  // passes. The reads of the mod's band leave both out; `all` keeps them for the tests that check
+  // that the mod yields (only `engine` drawn).
+  const engineText = (n: any) => n.text === 'engine' && Object.keys(n.props ?? {}).length === 0
+  if (all.length > 1 && all.some(engineText)) {
+    texts = all.filter((n: any) => !engineText(n))
+    boxes = boxes.filter((n: any) => !(n.text.endsWith('engine') && n.props.flexDirection === 'column' && Object.keys(n.props).length === 1))
+  }
+  return { texts, boxes, links, all }
 }
 
 /** The terminal bar: its own Box, the chip, the left side read as one string and the right side. */
@@ -306,6 +316,26 @@ test('line: failed attempts in English (issue #436)', { options: { ...LINE, lang
   engine(on, { LOCAL_DELEGATE_WEB_TOKEN: TOKEN }, () => ({ ...UP, stats: () => stats(3, 1500, null, 1) }))
   await $.session.measure(measureInput())
   expect((await line($)).line).toContain('· 2 delegations · 1 failed · 1.5k tokens saved')
+})
+
+test('bar: image delegations say their saving is not measured, instead of a bare zero (issue #793)', { options: QUIET }, async ($, on) => {
+  // The session of the issue: 29 delegations, all of them `local_describe_image`.
+  const images = () => json({ total: { calls: 29, image_calls: 29 }, tokens_context_net: 0, cost: { figure: null } })
+  engine(on, { LOCAL_DELEGATE_WEB_TOKEN: TOKEN }, () => ({ ...UP, stats: images }))
+  await $.session.measure(measureInput())
+  const { left, texts } = await bar($)
+  expect(left).toContain('29 delegaciones (29 de imagen, sin ahorro medido) · 0 tokens ahorrados')
+  expect(texts.find((t: any) => t.text === '(29 de imagen, sin ahorro medido)')?.props.dimColor).toBe(true)
+})
+
+test('line: no image note without image delegations, and the note in English (issue #793)', { options: { ...LINE, language: 'en' } }, async ($, on) => {
+  let body: any = { total: { calls: 3 }, tokens_context_net: 1500, cost: { figure: null } }
+  engine(on, { LOCAL_DELEGATE_WEB_TOKEN: TOKEN }, () => ({ ...UP, stats: () => json(body) }))
+  await $.session.measure(measureInput())
+  expect((await line($)).line).not.toContain('images')
+  body = { total: { calls: 5, image_calls: 2 }, tokens_context_net: 1500, cost: { figure: null } }
+  await $.session.measure(measureInput())
+  expect((await line($)).line).toContain('5 delegations (2 of them images, saving not measured) · 1.5k tokens saved')
 })
 
 // --- terminal, line --------------------------------------------------------------------------------

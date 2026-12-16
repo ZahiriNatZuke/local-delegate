@@ -45,6 +45,7 @@ export function dpanelModel(snapshot, off) {
     task: task ? { tool: task.tool, seconds: task.seconds, progress, more: task.more || 0 } : null,
     calls: snapshot.calls,
     failed: snapshot.failed,
+    images: snapshot.images || 0,
     net: snapshot.net,
     cost: snapshot.cost,
   }
@@ -92,6 +93,10 @@ export function dpanelTree($, e, model, view) {
     rows.push(dpanelRow($, e, dpanelLabel('calls'), String(model.calls)))
     if (model.failed > 0) {
       rows.push(dpanelRow($, e, dpanelLabel('failed'), String(model.failed)))
+    }
+    if (model.images > 0) {
+      // Issue #793: the image delegations, whose saving is not measured (REQ-038).
+      rows.push(dpanelRow($, e, dpanelLabel('images'), t('desktop.images_value', { n: model.images })))
     }
     rows.push(dpanelRow($, e, dpanelLabel('saved'), statusTokens(model.net, lang)))
     if (model.cost !== null && model.cost !== undefined) {

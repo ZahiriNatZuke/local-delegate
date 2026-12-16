@@ -63,6 +63,7 @@
   "status.failed_label": "fallidas",
   "status.failed_label_one": "fallida",
   "status.saved_label": "tokens ahorrados",
+  "status.images_unmeasured": "({n} de imagen, sin ahorro medido)",
   "status.seconds": "{n} s",
   "status.minutes": "{m} min {s} s",
   "status.more": "+{n}",
@@ -88,6 +89,8 @@
   "desktop.calls": "Delegaciones",
   "desktop.failed": "Fallidas",
   "desktop.saved": "Tokens ahorrados",
+  "desktop.images": "De imagen",
+  "desktop.images_value": "{n} (sin ahorro medido)",
   "desktop.cost": "Costo equivalente",
   "desktop.panel": "Panel"
 }

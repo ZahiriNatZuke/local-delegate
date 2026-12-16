@@ -133,7 +133,13 @@ security add-generic-password -U -a "$USER" -s local-delegate-web-token -w   # s
 ```
 
 `-w` al final hace que `security` pida el valor por teclado (no queda en el historial); `-U` lo
-sustituye si ya estaba. Para comprobar que está **sin imprimirlo**:
+sustituye si ya estaba.
+
+**Si cambias de backend** (por ejemplo, de `http://127.0.0.1:9292` a otra máquina), la entrada
+`local-delegate-remote` sigue atada al origen anterior (`local-delegate-remote-host`) y no vale
+para el nuevo. Guarda la clave en el servicio atado al origen nuevo, que es el que propone
+`local-delegate doctor`: `security add-generic-password -U -a "$USER" -s
+"local-delegate-remote@https://<host>:9292" -w` (#791). Para comprobar que está **sin imprimirlo**:
 
 ```bash
 security find-generic-password -a "$USER" -s local-delegate-remote >/dev/null && echo KEYCHAIN_OK
