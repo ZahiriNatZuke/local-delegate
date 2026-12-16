@@ -6,6 +6,12 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Dependencias
+
+- `filelock` 4.5.3, `uvicorn` 0.56.0, `opentelemetry-api` 1.46.1 y `platformdirs` 4.14.10; de
+  desarrollo, `pytest-xdist` 3.9.0, `playwright` 1.66.0 y `ruff` 0.17.7 (#787, #788, #789,
+  #790, #797).
+
 ## [0.57.6] - 2026-12-16
 
 ### Corregido
