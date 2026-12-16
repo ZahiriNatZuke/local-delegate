@@ -6,6 +6,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.57.6] - 2026-12-16
+
 ### Corregido
 
 - **`doctor` y `update` proponen en macOS el servicio del Llavero atado al backend actual**
@@ -5715,7 +5717,8 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.5...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.6...HEAD
+[0.57.6]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.5...v0.57.6
 [0.57.5]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.4...v0.57.5
 [0.57.4]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.3...v0.57.4
 [0.57.3]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.2...v0.57.3
