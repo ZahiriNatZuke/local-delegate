@@ -706,64 +706,14 @@ def _wrapped(verb: str, args: list[str]) -> str | None:
     ``-EncodedCommand`` (base64) is not looked into."""
     from .resources.hooks import read_classifier
 
-    lowered = [a.lower() for a in args]
-    rest: list[str] = []
-    if verb == "cmd":
-        index = next((i for i, a in enumerate(lowered) if a in {"/c", "/k"}), None)
-        rest = args[index + 1 :] if index is not None else []
-    elif verb in {"bash", "sh", "zsh", "dash"}:
-        index = next(
-            (
-                i
-                for i, a in enumerate(lowered)
-                if a.startswith("-") and not a.startswith("--") and "c" in a[1:]
-            ),
-            None,
-        )
-        rest = args[index + 1 : index + 2] if index is not None else []
-    elif verb in {"powershell", "pwsh"}:
-        index = next(
-            (i for i, a in enumerate(lowered) if len(a) >= 2 and "-command".startswith(a)),
-            None,
-        )
-        rest = args[index + 1 :] if index is not None else []
-    if not rest:
-        return None
-    if len(rest) == 1:
-        return read_classifier._unquote(rest[0])
-    return " ".join(rest)
+    return read_classifier.wrapped_command(verb, args)
 
 
 def _unbrace(text: str) -> str:
-    """``text`` with the braces of a script block or a group (``if (…) { Set-Content … }``,
-    ``& {Set-Content …}``, ``{ cmd; }``) turned into line breaks, so each command inside is a
-    command of its own for the classifier. A brace opens a block only after a blank, ``(``, ``;``,
-    ``&``, ``|`` or at the start; ``${p}``, ``@{…}``, ``{}``, ``file{,.bak}`` and braces inside
-    quotes stay, and each ``}`` closes the brace it pairs with. One pass."""
-    out = list(text)
-    quote = ""
-    blocks: list[bool] = []
-    i = 0
-    while i < len(text):
-        ch = text[i]
-        if quote:
-            if ch in "`\\" and quote == '"':
-                i += 2
-                continue
-            if ch == quote:
-                quote = ""
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "{":
-            prev = text[i - 1] if i else " "
-            block = (prev.isspace() or prev in "(;&|") and text[i + 1 : i + 2] != "}"
-            blocks.append(block)
-            if block:
-                out[i] = "\n"
-        elif ch == "}" and blocks and blocks.pop():
-            out[i] = "\n"
-        i += 1
-    return "".join(out)
+    """``read_classifier.unbrace``: the braces of a block or a group turned into line breaks."""
+    from .resources.hooks import read_classifier
+
+    return read_classifier.unbrace(text)
 
 
 def _inner_commands(command: str, depth: int = 0, piped: bool = False) -> list[tuple[str, bool]]:
@@ -1099,6 +1049,41 @@ def write_targets(tool: str, tool_input: dict, cwd: str | None, environ: Mapping
     return list(found)
 
 
+def policy_touches(payload: dict, environ: Mapping) -> list[tuple[str, str]]:
+    """The paths of a Codex call that `read_classifier.touched` does not find, for the policy gate:
+    the files of a patch, the writes of `shell_writes` and the reads of a variable set to a literal."""
+    from .resources.hooks import read_classifier
+
+    tool = str(payload.get("tool_name") or "")
+    tool_input = payload["tool_input"]
+    cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
+    found = [("write", p) for p in write_targets(tool, tool_input, cwd, environ)]
+    command = tool_input.get("command")
+    if tool != "Bash" or not isinstance(command, str):
+        return found
+    for text in _shell_texts(command):
+        variables = literal_variables(text)
+        for access in read_classifier.accesses(_shell_tool(), {"command": text}):
+            path = _substitute(access.path, variables) if access.kind == "read" else None
+            resolved = read_classifier.resolve(path, cwd, environ)
+            if resolved:
+                found.append(("read", resolved))
+    return found
+
+
+def policy_answered(payload: dict | None, load_hook_module: Callable[[str], ModuleType]) -> bool:
+    """Asks the policy gate (REQ-019) about a Codex call; whether it printed the hook's answer."""
+    seen = dict(payload or {})
+    if seen.get("tool_name") == "Bash":
+        seen["tool_name"] = _shell_tool()  # on Windows, PowerShell's own verbs count too
+    gate = load_hook_module("policy_gate")
+    return gate.run(
+        json.dumps(seen),
+        origin="codex",
+        extra=lambda _seen: policy_touches(payload or {}, os.environ),
+    )
+
+
 @dataclass
 class _Call:
     common: ModuleType
@@ -1180,7 +1165,7 @@ def decide(
 
     name = _shell_tool() if tool == "Bash" else tool
     request = {"tool_name": name, "tool_input": tool_input, "cwd": cwd}
-    classified = json.loads(hook_classify.classify_text(request, environ))
+    classified = json.loads(hook_classify.classify_text(request, environ, policy=False))
     path = classified.get("path")
     # An MCP read never lifts the guard: the hook cannot see which part of the file it returns.
     reads = literal_reads(tool_input, cwd, environ) if tool == "Bash" else []

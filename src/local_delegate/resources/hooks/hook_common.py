@@ -1846,6 +1846,27 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "esta sesion ya no quedan lineas de este fichero para leer literales: otro tramo "
             "tambien se resumiria. En una sesion nueva la cuenta empieza de cero."
         ),
+        # The policy gate (`policy_gate.py`, REQ-019).
+        "policy.block": (
+            "La politica {source} no permite leer `{path}` (regla: {rule}). No intentes llegar a su "
+            "contenido por otra via; si lo necesitas, pideselo a la persona."
+        ),
+        "policy.local_only": (
+            "La politica {source} solo deja procesar `{path}` con un modelo local (regla: {rule}): "
+            "no se puede leer directamente. Usa una tool `local_*` de `local-delegate` con `path`."
+        ),
+        "policy.write": (
+            "La politica {source} esta en vigor: `{path}` no se puede crear, cambiar ni borrar desde "
+            "aqui (regla: {rule}). Lo cambia una persona."
+        ),
+        "policy.failed": (
+            "`{path}` esta bajo una politica de local-delegate y no se pudo evaluar ({cause}): se "
+            "deniega. `local-delegate doctor` dice que falta."
+        ),
+        "policy.no_provider": (
+            "Hay una politica de local-delegate en {source} y ninguna extension instalada que la "
+            "evalue: no se esta aplicando."
+        ),
         "codex.guard.refused": (
             "`{path}` solo se ha leido resumido: antes de modificarlo, lee literal el tramo que "
             "vas a cambiar, por ejemplo con `sed -n '1,120p'` (con una lectura literal basta; si "
@@ -1963,6 +1984,27 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "Lines {first}-{last} you asked for did not come literally, only this summary, and "
             "this session has no lines of this file left to read literally: another range would "
             "be summarized too. A new session starts the count over."
+        ),
+        # The policy gate (`policy_gate.py`, REQ-019).
+        "policy.block": (
+            "The policy {source} does not allow reading `{path}` (rule: {rule}). Do not try to get "
+            "its content another way; if you need it, ask the person."
+        ),
+        "policy.local_only": (
+            "The policy {source} only allows processing `{path}` with a local model (rule: {rule}): "
+            "it cannot be read directly. Use a `local_*` tool of `local-delegate` with `path`."
+        ),
+        "policy.write": (
+            "The policy {source} is in force: `{path}` cannot be created, changed or deleted from "
+            "here (rule: {rule}). A person changes it."
+        ),
+        "policy.failed": (
+            "`{path}` is under a local-delegate policy that could not be evaluated ({cause}): "
+            "denied. `local-delegate doctor` says what is missing."
+        ),
+        "policy.no_provider": (
+            "There is a local-delegate policy in {source} and no installed extension to evaluate "
+            "it: it is not being applied."
         ),
         "codex.guard.refused": (
             "`{path}` has only been read as a summary: before modifying it, read literally the "

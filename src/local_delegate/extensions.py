@@ -36,6 +36,8 @@ POLICY_FILENAME = ".local-delegate-policy.toml"
 POLICY_REQUIRED_FILENAME = "policy-required"
 #: `rule` of the `allow` of a policy file that no installed extension can evaluate: a warning to show.
 RULE_NO_PROVIDER = "no_policy_provider"
+#: `rule` of a write on a policy file.
+RULE_POLICY_FILE = "policy_file"
 
 ADMIN = "admin"
 USER = "user"
@@ -480,6 +482,18 @@ class _PolicyFileError(Exception):
     never the file's text."""
 
 
+def is_policy_file(path: str | os.PathLike[str]) -> bool:
+    """Does `path` name a policy file, through a link too? Windows drops the dots and blanks at the
+    end of a name, and opens `name::$DATA` as `name`. The policy gate has the same function."""
+    written = os.fspath(path)
+    for name in (os.path.basename(written), os.path.basename(os.path.realpath(written))):
+        if os.name == "nt":
+            name = name.split(":", 1)[0].rstrip(". ")
+        if name.casefold() == POLICY_FILENAME:
+            return True
+    return False
+
+
 def policy_required() -> bool:
     """Is the marker `POLICY_REQUIRED_FILENAME` in the data folder?
 
@@ -493,8 +507,8 @@ def policy_required() -> bool:
     return any(_present(os.path.join(folder, POLICY_REQUIRED_FILENAME)) for folder in folders)
 
 
-def _check_policy_file(file: Path) -> None:
-    """Raises `_PolicyFileError` if `file` is not a readable TOML document."""
+def _check_policy_file(file: Path) -> dict[str, Any]:
+    """The document of `file`; raises `_PolicyFileError` if it is not a readable TOML."""
     import tomllib
 
     name = _system_path(str(file))
@@ -509,7 +523,7 @@ def _check_policy_file(file: Path) -> None:
     if len(raw) > _MAX_POLICY_BYTES:
         raise _PolicyFileError("too_large")
     try:
-        tomllib.loads(raw.decode("utf-8-sig"))
+        return tomllib.loads(raw.decode("utf-8-sig"))
     except UnicodeDecodeError as exc:
         line = exc.object[: exc.start].count(b"\n") + 1
         raise _PolicyFileError(f"not_utf8, line {line}") from exc
@@ -598,6 +612,43 @@ def decide(path: str | os.PathLike[str], *, tool: str, origin: str) -> PolicyDec
         decision = _evaluate(os.fspath(path), files)
     except (Exception, SystemExit) as exc:
         decision = _failed(f"evaluation_failed ({type(exc).__name__})", files[0] if files else None)
+    return _audited(decision, path, tool=tool, origin=origin)
+
+
+def decide_policy_write(path: str | os.PathLike[str], *, tool: str, origin: str) -> PolicyDecision:
+    """May a client create, change or delete the policy file `path`? Never raises.
+
+    `block` while any policy file that governs it, itself included, is in `enforce`; in `report` if
+    all of them say `mode = "report"`. A mode that is missing or odd, or a file that cannot be read,
+    counts as `enforce`: only a person relaxes a policy. With nobody to evaluate policies it is
+    `allow`, as in `decide`. Fails closed and is emitted like `decide`.
+    """
+    files: list[Path] = []
+    try:
+        files = policy_files(path)
+        if not files:
+            return _NO_OPINION
+        loaded = load()
+        if not loaded.registry.policy_providers and not loaded.broken and not policy_required():
+            return PolicyDecision("allow", "report", RULE_NO_PROVIDER, str(files[0]))
+        decision = PolicyDecision("block", "report", RULE_POLICY_FILE, str(files[0]))
+        for file in files:
+            try:
+                mode = _check_policy_file(file).get("mode")
+            except _PolicyFileError:
+                mode = None
+            if mode != "report":
+                decision = _failed(RULE_POLICY_FILE, file)
+                break
+    except (Exception, SystemExit) as exc:
+        decision = _failed(f"evaluation_failed ({type(exc).__name__})", files[0] if files else None)
+    return _audited(decision, path, tool=tool, origin=origin)
+
+
+def _audited(
+    decision: PolicyDecision, path: str | os.PathLike[str], *, tool: str, origin: str
+) -> PolicyDecision:
+    """`decision` once its event reached the sinks; `block` if one denies it in `enforce`."""
     if decision.action == "allow":
         return decision
     try:

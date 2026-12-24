@@ -17,8 +17,11 @@ The mod subcommands below are not hooks of `hooks.json`: a failed `classify`, `r
 (`record-read`: it then retries the decision and asks `record-failure` for the `ModRecordLost` line,
 so the mod never rewrites `hook-failures.jsonl` itself).
 
-Con la capa «activo» del hook de lectura apagada, `read`, `mcp-read` y `shell` salen después de
-importar solo `read_switch`: en la entrega por plugin esas entradas van siempre declaradas.
+`read`, `mcp-read` and `shell` ask the policy gate first (`policy_gate`, REQ-019), whatever the
+read switch says. Con la capa «activo» del hook de lectura apagada salen después, tras importar solo
+`read_switch`: en la entrega por plugin esas entradas van siempre declaradas.
+`policy-gate` is the gate alone, which `install` registers in `settings.json` when a policy
+provider is installed or a policy is required (`install.register_policy_gate`).
 
 Dos subcomandos más no son hooks de `hooks.json`: los llama el mod de lectura por `$.process.run`
 (plan, Ola 5, «Contrato de `hook classify`»):
@@ -64,6 +67,9 @@ HOOKS: dict[str, tuple[str, bool]] = {
     "subagent-stop": ("subagent_stop.py", False),
     "subagent-nudge": ("subagent_nudge.py", False),
 }
+
+#: The policy gate alone (REQ-019). Not in `HOOKS`: `hooks.json` of the plugin does not declare it.
+POLICY_GATE = "policy-gate"
 
 #: Prefix of the Codex hooks (`codex_hooks.NAMES`), written to `~/.codex/hooks.json` by `install`.
 #: They run in this process, not as scripts of `resources/hooks/` (#669).
@@ -149,6 +155,17 @@ def _run_script(script: Path, args: list[str]) -> None:
             raise
     finally:
         sys.argv, sys.path[:] = saved_argv, saved_path
+
+
+def _read_stdin() -> str:
+    """The whole input of the hook as text; a test may have put a plain text stream there."""
+    buffer = getattr(sys.stdin, "buffer", None)
+    return buffer.read().decode("utf-8", "replace") if buffer is not None else sys.stdin.read()
+
+
+def _policy_answered(raw: str, origin: str) -> bool:
+    """Asks the policy gate; whether it printed the answer of this hook."""
+    return _load_hook_module("policy_gate").run(raw, origin=origin)
 
 
 def _load_hook_module(name: str):
@@ -342,6 +359,13 @@ def main(argv: list[str]) -> int:
         except (Exception, SystemExit) as exc:  # incluye SystemExit(2): nunca bloquear
             _log_failure(name, exc)
         return 0
+    if name == POLICY_GATE:
+        try:
+            _utf8_streams()
+            _policy_answered(_read_stdin(), "claude-settings")
+        except (Exception, SystemExit) as exc:
+            _log_failure(name, exc)
+        return 0
     entry = HOOKS.get(name)
     if entry is None:
         return 0
@@ -349,7 +373,16 @@ def main(argv: list[str]) -> int:
     try:
         args: list[str] = []
         if gated:
+            import io
+
             from . import read_switch
+
+            _utf8_streams()
+            raw = _read_stdin()
+            if _policy_answered(raw, "claude-plugin"):
+                return 0
+            # The script reads the same input again.
+            sys.stdin = io.TextIOWrapper(io.BytesIO(raw.encode("utf-8")), encoding="utf-8")
 
             if not read_switch.enabled(environ=os.environ):
                 return 0

@@ -1137,6 +1137,9 @@ def _validate_target(target: str, overwrite: bool) -> Path:
     p = Path(target)
     if not p.is_absolute():
         raise InputError(i18n.t("mcp.input.target_not_absolute", target=target))
+    if extensions.is_policy_file(target):
+        # REQ-019: a model never writes the rules that hold it, whatever their mode says.
+        raise InputError(i18n.t("extensions.policy.target", target=target))
     _check_path(target, path_guard.WRITE)
     if p.is_dir():
         raise InputError(i18n.t("mcp.input.target_is_dir", target=target))
