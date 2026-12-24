@@ -157,7 +157,11 @@ episodios y 10 fallos que cuenten no hay datos para decidir).
 > **Qué cuenta:** solo los fallos del modelo (un 5xx que no es de carga, una respuesta rota) y un
 > timeout con el modelo **ya cargado**. No cuentan los errores de conexión, los 4xx, un modelo que no
 > se pudo cargar ni un razonamiento que agotó `max_tokens`; tampoco ponen el contador a cero. Un éxito
-> sí. Los números no están medidos todavía: son configurables a propósito.
+> sí.
+>
+> **Los valores por defecto (3 fallos, 120 s, tope 900 s) no están medidos.** La medición de 90 días
+> (del 2026-09-15 al 2026-12-14) salió «no concluyente»: hubo 1 episodio y el mínimo para decidir son
+> 5. Se quedan como punto de partida, y son configurables a propósito.
 >
 > El daemon lee estas variables al arrancar: para cambiarlas hay que reiniciarlo.
 

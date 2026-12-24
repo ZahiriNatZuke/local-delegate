@@ -1469,3 +1469,27 @@ dias del 2026-12-14, unico pendiente de este SDD.
 | REQ-018 | `test_fallback.py, test_failures_integration.py, test_failure_captures.py` | pass | pytest de los ficheros citados en `0253b630` (996 passed, 2026-11-23); detalle en las secciones F3 de arriba (tareas 22-31) |
 | REQ-019 | `test_fallback.py, test_chains.py, test_fallback_observability.py` | pass | pytest de los ficheros citados en `0253b630` (996 passed, 2026-11-23); detalle en las secciones F3 de arriba (tareas 22-31) |
 | REQ-020 | `test_failure_captures.py, test_failures.py, test_chains.py` | pass | pytest de los ficheros citados en `0253b630` (996 passed, 2026-11-23); detalle en las secciones F3 de arriba (tareas 22-31) |
+
+## P-4: corte de 90 dias y cierre (2026-12-23, hora de Uruguay)
+
+Comando, sobre los logs de esta PC:
+
+```
+uv run python scripts/measure_cooldown.py --since 2026-09-15T19:26:41 --until 2026-12-14T19:26:41 \
+  --exclude 2026-09-15T19:31:14,2026-09-15T19:35:14 --json
+```
+
+| Medida | Valor |
+| --- | --- |
+| Resultado | **no concluyente** (`inconclusive`) |
+| Delegaciones | 1540 |
+| Fallos que cuentan (minimo 10) | 17 |
+| Episodios (minimo 5) | 1 |
+| Filas fuera por version `>= 0.57.0` | 92 |
+| Fuera por ventanas de prueba | 2856 filas y 2 episodios |
+| Lectura parcial (`partial`) | `false` |
+
+Se llego al minimo de fallos, pero no al de episodios. Segun el criterio escrito el 2026-09-15 y la
+decision del usuario del 2026-10-27, **P-4 se cierra como no concluyente**: los defectos (3 fallos
+seguidos, 120 s, tope 900 s) se quedan como valores configurables y **no estan medidos**. Esto no los
+valida ni los retira. La documentacion (`docs/wiki/Configuration.md` y `.en.md`) lo dice.

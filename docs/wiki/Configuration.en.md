@@ -100,7 +100,9 @@ Every time a model **enters** cooldown, **re-enters**, or **recovers**, a line i
 | `LOCAL_DELEGATE_COOLDOWN_S` | `120` | wait time for the first time, in seconds |
 | `LOCAL_DELEGATE_COOLDOWN_MAX_S` | `900` | wait limit: after expiring, each failure doubles it up to this point |
 
-> **What counts:** only model failures (a 5xx that is not a load error, a broken response) and a timeout with the model **already loaded**. Connection errors, 4xx errors, a model that could not be loaded, or reasoning that exhausted `max_tokens` do not count; nor do they reset the counter to zero. A success does. The numbers are not measured yet: they are purposefully configurable.
+> **What counts:** only model failures (a 5xx that is not a load error, a broken response) and a timeout with the model **already loaded**. Connection errors, 4xx errors, a model that could not be loaded, or reasoning that exhausted `max_tokens` do not count; nor do they reset the counter to zero. A success does.
+>
+> **The default values (3 failures, 120 s, 900 s cap) are not measured.** The 90-day measurement (2026-09-15 to 2026-12-14) came out "inconclusive": there was 1 episode and the minimum to decide is 5. They stay as a starting point, and they are configurable on purpose.
 >
 > The daemon reads these variables at startup: to change them, it must be restarted.
 
