@@ -181,6 +181,10 @@ class Access:
     #: La salida de su tubería acaba en un fichero (`cat a | head > b`, `| Out-File b`): nada de
     #: la lectura entra al contexto. El guard de Codex no la cuenta como lectura literal (#707).
     to_file: bool = False
+    #: What `head`, `tail` or `Get-Content` asked for: `("head", N)`, `("tail", N)` (the last N) or
+    #: `("from", N)` (`tail -n +N`). For the Codex guard and the escape meter, which know how many
+    #: lines the file has; the scope of the read does not change with it.
+    count: tuple[str, int] | None = None
 
 
 # --- Trocear el comando ----------------------------------------------------------------------------
@@ -361,6 +365,33 @@ def _is_absolute(path: str) -> bool:
     return bool(_ABSOLUTE.match(path))
 
 
+def _line_count(family: str | None, verb: str, args: list[str]) -> tuple[str, int] | None:
+    """`Access.count` of a `head`, a `tail` or a `Get-Content`."""
+    if family == "cat":
+        for name, flags in (
+            ("tail", ("-tail", "-last")),
+            ("head", ("-totalcount", "-head", "-first")),
+        ):
+            n = _int(_flag_value(args, *flags))
+            if n is not None:
+                return name, n
+        return None
+    if family != "head_tail" or any(a.startswith(("-c", "--bytes")) for a in args):
+        return None
+    text = _flag_value(args, "-n", "--lines")
+    for arg in args if text is None else []:
+        if arg.startswith("--lines="):
+            text = arg[len("--lines=") :]
+        elif arg.startswith("-n") and len(arg) > 2:
+            text = arg[2:]
+        elif _NEGATIVE_NUMBER.fullmatch(arg):
+            text = arg[1:]
+    n = _int(text)
+    if n is None:
+        return None
+    return ("from" if verb == "tail" and str(text).startswith("+") else verb), n
+
+
 # --- Lecturas de shell -----------------------------------------------------------------------------
 
 
@@ -438,7 +469,7 @@ def _shell_read(
             return None
         path = positional[-1]
     via = f"shell_{family}" + ("_pipe" if piped else "")
-    return Access("read", via, scope, path, lines)
+    return Access("read", via, scope, path, lines, count=_line_count(_FAMILY.get(verb), verb, args))
 
 
 def _shell_writes(verb: str, args: list[str], tool: str) -> list[str]:
@@ -650,7 +681,9 @@ def _expand_home(path: str, environ) -> str:
     return home + path[1:]
 
 
-def resolve(path: str | None, cwd: str | None, environ=None) -> str | None:
+def resolve(
+    path: str | None, cwd: str | None, environ=None, *, normalize: bool = True
+) -> str | None:
     """La ruta absoluta en disco de un operando (con `~`, `/d/…` de Git Bash y el `cwd` de la
     llamada), o `None` si no se puede saber a qué fichero apunta."""
     if not path or any(c in path for c in _UNRESOLVABLE):
@@ -663,42 +696,16 @@ def resolve(path: str | None, cwd: str | None, environ=None) -> str | None:
         if not cwd:
             return None
         path = os.path.join(cwd, path)
-    return os.path.normpath(path)
+    return os.path.normpath(path) if normalize else path
 
 
-# --- Every path of a call, for the policy gate (REQ-019) --------------------------------------------
-# `accesses` answers «what is THE read of this call», so a doubt names nothing. The gate asks another
-# question, «which files could it touch», where a doubt adds a path: one that no policy rule matches
-# costs nothing. Hence a pass of its own: every stage of a pipe, every operand, the input of `<`, the
-# source of a copy, both folders when there is a `cd`, and the commands wrapped in a shell.
+# --- Commands inside a command ----------------------------------------------------------------------
 
-#: Readers that `_FAMILY` does not classify; every operand counts as a file they read.
-_MORE_READERS = frozenset(
-    {"base64", "column", "comm", "cut", "diff", "fmt", "fold", "iconv", "paste", "rev", "sort", "uniq"}
-)  # fmt: skip
-#: Words in front of a command that are not it.
-_KEYWORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}"})
-_RUNNERS = frozenset({"timeout", "nice", "stdbuf", "winpty", "builtin"})
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
-_MOVES = frozenset({"cd", "chdir", "pushd", "push-location", "set-location", "sl"})
-#: Verbs that create, empty or delete what they name.
-_FILE_VERBS = frozenset(
-    {
-        "clc", "clear-content", "del", "erase", "new-item", "ni", "remove-item", "rename-item", "ren",
-        "ri", "rm", "rni", "tee", "tee-object", "touch", "truncate", "unlink",
-    }
-)  # fmt: skip
-_PATH_FLAGS = frozenset({"-path", "-literalpath", "-filepath", "-destination"})
-_OPERATORS = frozenset(
-    {"&&", "||", ";", "\n", "&", "(", ")", "|", ">", ">>", "2>", "<", "<<", "<<-", "2>&1"}
-)
-_MAX_FOLDERS = 8
-_MAX_GLOB_MATCHES = 200
-_MAX_WRAPPED = 2
 
 
-def wrapped_command(verb: str, args: list[str]) -> str | None:
-    """The command that ``cmd /c``, ``bash -c`` or ``powershell -Command`` runs, or ``None``.
+def wrapped_words(verb: str, args: list[str]) -> list[str]:
+    """The words of the command that ``cmd /c``, ``bash -c`` or ``powershell -Command`` runs.
     ``-EncodedCommand`` (base64) is not looked into."""
     lowered = [a.lower() for a in args]
     rest: list[str] = []
@@ -721,6 +728,12 @@ def wrapped_command(verb: str, args: list[str]) -> str | None:
             None,
         )
         rest = args[index + 1 :] if index is not None else []
+    return rest
+
+
+def wrapped_command(verb: str, args: list[str]) -> str | None:
+    """The command of `wrapped_words`, or ``None``."""
+    rest = wrapped_words(verb, args)
     if not rest:
         return None
     if len(rest) == 1:
@@ -760,215 +773,16 @@ def unbrace(text: str) -> str:
     return "".join(out)
 
 
-def _joined_tokens(command: str, tool: str) -> tuple[list[str], list[str]]:
-    """``(tokens, texts a double-quoted token substitutes)``. Words glued together are one:
-    ``"my dir"/a.txt``, and ``my\\ dir/a.txt`` in Bash."""
-    tokens: list[str] = []
-    substitutions: list[str] = []
-    end = -1  # where the previous token ended, if it was a word
-    for match in _TOKEN.finditer(command):
-        token = match.group()
-        if token in _OPERATORS:
-            tokens.append(token)
-            end = -1
-            continue
-        if token[0] == '"' and ("$(" in token or "`" in token):
-            substitutions.append(token.strip('"'))
-        escaped = (
-            tool == "Bash" and end >= 0 and tokens[-1].endswith("\\") and match.start() == end + 1
-        )
-        if end == match.start():
-            tokens[-1] = _unquote(tokens[-1]) + _unquote(token)
-        elif escaped and command[end] == " ":
-            tokens[-1] = tokens[-1][:-1] + " " + _unquote(token)
-        else:
-            tokens.append(token)
-        end = match.end()
-    return tokens, substitutions
-
-
-def _bare_stage(stage: list[str]) -> list[str]:
-    """``stage`` from its command on: without keywords, ``timeout 5`` or PowerShell's ``$x =``."""
-    i = 0
-    while i < len(stage):
-        word = stage[i].lower()
-        if word in _KEYWORDS:
-            i += 1
-        elif word in _RUNNERS:
-            i += 1
-            while i < len(stage) and (stage[i].startswith("-") or stage[i][:1].isdigit()):
-                i += 1
-        elif word.startswith("$") and stage[i + 1 : i + 2] == ["="]:
-            i += 2
-        elif word.startswith("$") and "=" in word[1:]:
-            rest = stage[i].split("=", 1)[1]
-            return [*([rest] if rest else []), *stage[i + 1 :]]
-        else:
-            break
-    return stage[i:]
-
-
-def _flag_paths(args: list[str]) -> list[str]:
-    """The values of ``-Path x``, ``-LiteralPath:x`` and the like, all of them."""
-    found = []
-    for index, arg in enumerate(args):
-        name, colon, value = arg.partition(":")
-        if name.lower() in _PATH_FLAGS:
-            found += (
-                [_unquote(value)] if colon else [_unquote(a) for a in args[index + 1 : index + 2]]
-            )
-    return found
-
-
-def _stage_touches(verb: str, args: list[str], tool: str) -> list[tuple[str, str]]:
-    """``(kind, path as written)`` of one stage; the kinds are those of `touched`."""
-    if verb in _POWERSHELL_ONLY and tool == "Bash":
-        return []
-    family = _FAMILY.get(verb)
-    named = _flag_paths(args)
-    if family == "python":
-        return []  # what its code opens is not known without running it
-    if verb in _WRITE_COPY or verb == "ln":
-        operands = _operands(args, set(_PATH_FLAGS) | {"-t", "--target-directory"})
-        kind = "edit" if verb in {"mv", "mi", "move", "move-item"} else "read"
-        targets = _shell_writes(verb, args, tool) or operands[-1:]
-        sources = [p for p in [*named, *operands] if p not in targets]
-        return [*((kind, p) for p in sources), *(("write", p) for p in targets)]
-    if verb in _WRITE_CONTENT or verb in _FILE_VERBS:
-        operands = _operands(args, set(_PATH_FLAGS) | {"-value", "-encoding", "-itemtype", "-name"})
-        name = _flag_value(args, "-name")  # `New-Item -Path dir -Name file`
-        folders = [*named, *operands] or ["."]
-        whole = [os.path.join(folder, name) for folder in folders] if name else []
-        return [("write", p) for p in [*named, *operands, *whole]]
-    if family is None and verb not in _MORE_READERS:
-        return []
-    operands = _operands(args, _VALUE_FLAGS.get(family or "", set()))
-    if family == "sed":
-        if not {"-e", "-f", "--expression", "--file"} & set(args):
-            operands = operands[1:]
-        in_place = any(a.startswith(("-i", "--in-place")) for a in args)
-        return [("write" if in_place else "read", p) for p in operands]
-    if family == "awk" and "-f" not in args:
-        operands = operands[1:]
-    if family == "grep" and verb not in {"select-string", "sls", "findstr"}:
-        if not {"-e", "-f", "--regexp", "--file"} & set(args):
-            operands = operands[1:]
-        operands += [p for p in [_flag_value(args, "-f")] if p]
-    return [("read", p) for p in [*named, *operands]]
-
-
-def _shell_touches(
-    command: str, tool: str, depth: int = 0
-) -> tuple[list[tuple[str, str]], list[str]]:
-    """``([(kind, path as written)], [folder of each cd])`` of a command and of those it wraps."""
-    stripped, bodies = strip_heredocs(command)
-    stripped = unbrace(stripped)
-    found: list[tuple[str, str]] = []
-    folders: list[str] = []
-    inner: list[str] = []
-    tokens, substitutions = _joined_tokens(stripped, tool)
-    inner += substitutions
-    if tool == "Bash" and "`" in stripped:
-        inner.append(stripped.replace("`", "\n"))
-    for index, token in enumerate(tokens[:-1]):
-        if token == "<" and tokens[index + 1] not in _OPERATORS:
-            found.append(("read", _unquote(tokens[index + 1])))
-    for segment in segments(tokens):
-        found += [("write", t) for t in segment.targets or [] if t.lower() not in _NULL_TARGETS]
-        for stage in segment.stages:
-            verb, args, _ = _verb(_bare_stage(stage))
-            if verb in _MOVES:
-                folders += _flag_paths(args) or _operands(args, set())[:1]
-                continue
-            found += _stage_touches(verb, args, tool)
-            wrapped = wrapped_command(verb, args)
-            if wrapped:
-                inner.append(wrapped)
-            elif verb in _SHELLS and segment.heredoc:
-                inner += bodies
-    if depth < _MAX_WRAPPED:
-        for text in dict.fromkeys(inner):
-            more, moved = _shell_touches(text, tool, depth + 1)
-            found += more
-            folders += moved
-    return found, folders
-
-
-def _literal(path: str, cwd: str, environ) -> str:
-    """The absolute path of an argument that is a path as it is (`Read`'s), special characters
-    included: the tool opens that very name."""
-    if path[:7].lower() == "file://":
-        from urllib.parse import unquote
-
-        path = unquote(path[7:])
-        if os.name == "nt" and re.match(r"/[A-Za-z]:", path):
-            path = path[1:]
-    path = _expand_home(path, environ)
-    drive = _GIT_BASH_DRIVE.match(path) if os.name == "nt" else None
-    if drive:
-        path = f"{drive.group(1)}:/{drive.group(2)}"
-    return os.path.normpath(os.path.join(cwd, path))
-
-
-def _globbed(path: str) -> list[str]:
-    from glob import iglob
-    from itertools import islice
-
-    return list(islice(iglob(path), _MAX_GLOB_MATCHES))
-
-
 def touched(
     tool_name: str, tool_input: dict, cwd: str | None, environ=None
 ) -> list[tuple[str, str]]:
-    """``(kind, absolute path)`` of every file a call may touch, for the policy gate.
-
-    ``read``: its content may reach the assistant or leave its folder. ``write``: it is only
-    written, created or deleted. ``edit``: both. A path nobody can tell without running the command
-    (a variable, what a program opens) is not there, nor are the files under a folder that a
-    recursive command walks. Our own MCP tools give nothing: the server asks the policy itself.
-    """
-    cwd = cwd or os.getcwd()
-    if tool_name in SHELL_TOOLS or (not tool_name and "command" in tool_input):
-        command = tool_input.get("command")
-        if not isinstance(command, str):
-            return []
-        found, moved = _shell_touches(command, tool_name)
-        folders = [cwd]
-        for move in moved[:_MAX_FOLDERS]:
-            folders += [f for f in {resolve(move, base, environ) for base in folders} if f]
-            folders = list(dict.fromkeys(folders))[:_MAX_FOLDERS]
-        paths: list[tuple[str, str]] = []
-        for kind, raw in found:
-            pieces = [raw, *(raw.split(",") if tool_name != "Bash" and "," in raw else [])]
-            for piece in pieces:
-                pattern = "*" in piece or "?" in piece
-                # A pattern is resolved with its wildcards hidden, then looked up on the disk.
-                hidden = piece.replace("*", "\1").replace("?", "\2")
-                for folder in folders:
-                    path = resolve(hidden, folder, environ)
-                    if path is None:
-                        continue
-                    if pattern:
-                        glob_path = path.replace("\1", "*").replace("\2", "?")
-                        paths += [(kind, match) for match in _globbed(glob_path)]
-                    else:
-                        paths.append((kind, path))
-        return list(dict.fromkeys(paths))
-    if tool_name == "Read":
-        kind, names = "read", [tool_input.get("file_path")]
-    elif tool_name in WRITE_TOOLS:
-        # An edit answers with a piece of the file; a write only says it was written.
-        kind = "write" if tool_name == "Write" else "edit"
-        names = [tool_input.get("file_path"), tool_input.get("notebook_path")]
-    elif tool_name.startswith(MCP_PREFIX) and classify_tool(tool_name, tool_input):
-        kind = "read"
-        names = [tool_input.get(k) for k in ("path", "file_path", "filePath", "uri")]
-        several = tool_input.get("paths")
-        names += several if isinstance(several, list) else []
-        names = [n for n in names if isinstance(n, str) and ("://" not in n or n[:7] == "file://")]
-    else:
-        return []
-    return [(kind, _literal(n, cwd, environ)) for n in names if isinstance(n, str) and n]
+    """Every file a call may touch, for the policy gate: `policy_paths.touched`, a pass of its own
+    that shares nothing with what the read block counts. Loaded only when the gate asks."""
+    try:
+        from . import policy_paths
+    except ImportError:
+        import policy_paths
+    return policy_paths.touched(tool_name, tool_input, cwd, environ)
 
 
 def summarizable(path: str | None, size: int | None, environ=None) -> bool:

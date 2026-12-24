@@ -228,6 +228,26 @@ def coverage(ranges: Sequence[tuple[int, int | None]], total: int) -> float:
     return covered / total
 
 
+def counted_span(count: tuple[str, int] | None, total: int) -> tuple[int, int | None] | None:
+    """The lines of a file of ``total`` that a ``read_classifier.Access.count`` brings."""
+    if count is None:
+        return None
+    name, n = count
+    if name == "tail":
+        return max(1, total - n + 1), None
+    return (max(1, n), None) if name == "from" else (1, n)
+
+
+def reaches_whole(access, path: str) -> bool:
+    """Does the count of ``access`` (``tail -n 5000``, ``Get-Content -Tail 5000``) reach the share
+    that counts as reading ``path`` whole? Not through a pipe, which may keep only a part."""
+    if access.count is None or access.via.endswith("_pipe"):
+        return False
+    total = count_lines(path) or 0
+    span = counted_span(access.count, total)
+    return span is not None and coverage([span], total) >= WHOLE_SHARE
+
+
 def literal_budget(total: int) -> int:
     """The most lines of a file that can be read literally in a session (one short of the share)."""
     if total <= 0:
@@ -1024,8 +1044,10 @@ def literal_reads(tool_input: dict, cwd: str | None, environ: Mapping) -> list[L
             resolved = read_classifier.resolve(_substitute(access.path, variables), cwd, environ)
             if not resolved:
                 continue
-            span = _span(access.lines) if access.scope == "range" else None
-            found.append(LiteralRead(file_key(resolved), access.scope, span))
+            scope, span = access.scope, _span(access.lines) if access.scope == "range" else None
+            if scope != "whole" and reaches_whole(access, resolved):
+                scope, span = "range", counted_span(access.count, count_lines(resolved) or 0)
+            found.append(LiteralRead(file_key(resolved), scope, span))
     return found
 
 
@@ -1073,15 +1095,25 @@ def policy_touches(payload: dict, environ: Mapping) -> list[tuple[str, str]]:
 
 def policy_answered(payload: dict | None, load_hook_module: Callable[[str], ModuleType]) -> bool:
     """Asks the policy gate (REQ-019) about a Codex call; whether it printed the hook's answer."""
-    seen = dict(payload or {})
-    if seen.get("tool_name") == "Bash":
-        seen["tool_name"] = _shell_tool()  # on Windows, PowerShell's own verbs count too
-    gate = load_hook_module("policy_gate")
-    return gate.run(
-        json.dumps(seen),
-        origin="codex",
-        extra=lambda _seen: policy_touches(payload or {}, os.environ),
-    )
+    from . import hook
+
+    try:
+        seen = dict(payload or {})
+        if seen.get("tool_name") == "Bash":
+            seen["tool_name"] = _shell_tool()  # on Windows, PowerShell's own verbs count too
+        gate = load_hook_module("policy_gate")
+        return gate.run(
+            json.dumps(seen),
+            origin="codex",
+            extra=lambda _seen: policy_touches(payload or {}, os.environ),
+        )
+    except KeyboardInterrupt:
+        raise
+    except BaseException:
+        if not hook.denies_on_failure(NAME):
+            raise
+        hook.deny()
+        return True
 
 
 @dataclass

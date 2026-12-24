@@ -112,13 +112,14 @@ def test_healthy_extension_registers_every_hook(install_extensions):
 
 
 @pytest.mark.parametrize(
-    ("entry", "error"), [(MISSING, "a_module_that_is_not_installed"), (RAISING, "went wrong")]
+    ("entry", "error"), [(MISSING, "ModuleNotFoundError"), (RAISING, "RuntimeError")]
 )
 def test_extension_that_does_not_load_is_kept_as_broken(install_extensions, entry, error):
     loaded = install_extensions(entry, HEALTHY)
     assert loaded.broken == [entry.name]
     state = next(e for e in loaded.extensions if e["name"] == entry.name)
-    assert state["ok"] is False and error in state["error"]
+    # Only the type: the message is the extension's own text and this reaches `local_status`.
+    assert state["ok"] is False and state["error"] == error
     # The healthy one still counts, and nothing the broken one registered is left.
     assert {h.extension for h in loaded.registry.authenticators} == {"healthy"}
 
@@ -144,7 +145,7 @@ def test_unreadable_entry_points_are_not_no_extensions(install_extensions, monke
     monkeypatch.setattr(extensions, "_entry_points", fail)
     extensions.reset()
     loaded = extensions.load()
-    assert loaded.gate_required and "broken metadata" in loaded.extensions[0]["error"]
+    assert loaded.gate_required and loaded.extensions[0]["error"] == "OSError"
 
 
 def _lambda(*_args):
@@ -737,7 +738,7 @@ def test_local_status_lists_every_extension(install_extensions):
     assert server._describe_extensions() == []
     install_extensions(HEALTHY, RAISING)
     text = "\n".join(server._describe_extensions())
-    assert "healthy" in text and "raising" in text and "went wrong" in text
+    assert "healthy" in text and "raising" in text and "RuntimeError" in text
 
 
 # --- T9: the user of each row (REQ-018) ---------------------------------------------------------
@@ -931,4 +932,4 @@ def test_the_doctor_check_says_the_state(install_extensions):
     install_extensions(HEALTHY, RAISING)
     status, detail, hint = checks_extensions.extensions_state(PORT_TOKEN)
     assert status == checks.MISSING and "raising" in hint
-    assert "healthy" in detail and "went wrong" in detail
+    assert "healthy" in detail and "RuntimeError" in detail

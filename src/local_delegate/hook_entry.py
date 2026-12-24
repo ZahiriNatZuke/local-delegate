@@ -168,6 +168,18 @@ def _policy_answered(raw: str, origin: str) -> bool:
     return _load_hook_module("policy_gate").run(raw, origin=origin)
 
 
+def _denied_by_failure(name: str, exc: BaseException) -> bool:
+    """The hook `name` broke before the policy gate answered: whether that denies the call, with the
+    denial already printed (`hook.deny`)."""
+    from . import hook
+
+    if not hook.denies_on_failure(name):
+        return False
+    hook.deny()
+    _log_failure(name, exc)
+    return True
+
+
 def _load_hook_module(name: str):
     """Un módulo suelto de `resources/hooks/` (como lo importan los scripts entre sí)."""
     import importlib
@@ -351,7 +363,14 @@ def main(argv: list[str]) -> int:
         return 0
     if name.startswith(CODEX_PREFIX):
         try:
-            from . import codex_hooks
+            try:
+                from . import codex_hooks
+            except KeyboardInterrupt:
+                raise
+            except BaseException as exc:
+                if _denied_by_failure(name, exc):
+                    return 0
+                raise
 
             if name in codex_hooks.NAMES:
                 _utf8_streams()
@@ -363,8 +382,10 @@ def main(argv: list[str]) -> int:
         try:
             _utf8_streams()
             _policy_answered(_read_stdin(), "claude-settings")
-        except (Exception, SystemExit) as exc:
-            _log_failure(name, exc)
+        except KeyboardInterrupt:
+            raise
+        except BaseException as exc:  # whatever it is: this hook fails closed
+            _denied_by_failure(name, exc)
         return 0
     entry = HOOKS.get(name)
     if entry is None:
@@ -379,8 +400,15 @@ def main(argv: list[str]) -> int:
 
             _utf8_streams()
             raw = _read_stdin()
-            if _policy_answered(raw, "claude-plugin"):
-                return 0
+            try:
+                if _policy_answered(raw, "claude-plugin"):
+                    return 0
+            except KeyboardInterrupt:
+                raise
+            except BaseException as exc:
+                if _denied_by_failure(name, exc):
+                    return 0
+                raise
             # The script reads the same input again.
             sys.stdin = io.TextIOWrapper(io.BytesIO(raw.encode("utf-8")), encoding="utf-8")
 

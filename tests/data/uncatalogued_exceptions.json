@@ -1499,6 +1499,12 @@
       "text": "Bearer {}",
       "kind": "machine_name",
       "reason": "esquema de autenticación HTTP (RFC 6750) con el token, en la salida de `token --header`"
+    },
+    {
+      "file": "src/local_delegate/hook.py",
+      "text": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"The local-delegate policy gate failed and the call is denied. Run `local-delegate doctor`. / La puerta de politica de local-delegate ha fallado y la llamada se deniega. Ejecuta `local-delegate doctor`.\"}}\n",
+      "kind": "verbatim",
+      "reason": "denegación fija de la puerta de política (REQ-019): tiene que salir cuando el catálogo no se puede cargar (import roto, sin memoria), así que va ya hecha, en ASCII y en los dos idiomas"
     }
   ]
 }

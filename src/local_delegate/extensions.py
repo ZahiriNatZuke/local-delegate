@@ -21,7 +21,9 @@ import importlib.metadata
 import os
 import re
 import stat
+import sys
 import threading
+import unicodedata
 from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -38,6 +40,8 @@ POLICY_REQUIRED_FILENAME = "policy-required"
 RULE_NO_PROVIDER = "no_policy_provider"
 #: `rule` of a write on a policy file.
 RULE_POLICY_FILE = "policy_file"
+#: `decide_config_write`: the file turns the policy gate on or off.
+RULE_GATE_CONFIG = "policy_gate_config"
 
 ADMIN = "admin"
 USER = "user"
@@ -274,8 +278,9 @@ class Loaded:
 
 
 def _error_text(error: BaseException) -> str:
-    """One bounded line: the type and the message of a failure to load."""
-    return " ".join(f"{type(error).__name__}: {error}".split())[:_MAX_ERROR_CHARS]
+    """The type of a failure to load. Its message is the extension's own text (it may carry a path or
+    a credential) and this reaches `local_status`."""
+    return type(error).__name__[:_MAX_ERROR_CHARS]
 
 
 def _entry_points() -> list[importlib.metadata.EntryPoint]:
@@ -482,14 +487,62 @@ class _PolicyFileError(Exception):
     never the file's text."""
 
 
+def _plain_name(name: str) -> str:
+    """Windows drops the dots and blanks at the end of a name, and opens `name::$DATA` as `name`."""
+    return (name.split(":", 1)[0].rstrip(". ") if os.name == "nt" else name).casefold()
+
+
 def is_policy_file(path: str | os.PathLike[str]) -> bool:
-    """Does `path` name a policy file, through a link too? Windows drops the dots and blanks at the
-    end of a name, and opens `name::$DATA` as `name`. The policy gate has the same function."""
+    """Is `path` a policy file: by its name, through a link, or another name (a hard link) of one of
+    those that govern it? The policy gate has the same function."""
     written = os.fspath(path)
-    for name in (os.path.basename(written), os.path.basename(os.path.realpath(written))):
-        if os.name == "nt":
-            name = name.split(":", 1)[0].rstrip(". ")
-        if name.casefold() == POLICY_FILENAME:
+    real = os.path.realpath(written)
+    if POLICY_FILENAME in {_plain_name(os.path.basename(p)) for p in (written, real)}:
+        return True
+    try:
+        file = os.stat(_system_path(real))
+        if file.st_nlink < 2 or not stat.S_ISREG(file.st_mode):
+            return False
+    except (OSError, ValueError):
+        return False
+    for policy in policy_files(written):
+        try:
+            if os.path.samestat(file, os.stat(_system_path(str(policy)))):
+                return True
+        except OSError:
+            continue  # a dangling link
+    return False
+
+
+def gate_needed() -> bool:
+    """Must the clients have the policy gate? With a policy provider installed, an extension that
+    did not load (it may be the provider) or the «policy required» marker."""
+    loaded = load()
+    return bool(loaded.registry.policy_providers or loaded.broken) or policy_required()
+
+
+#: The files where the clients register the gate, or that turn it off: `(folder, names)`. Of any
+#: project, since the settings of one apply to the sessions opened there.
+CLIENT_CONFIGS = {
+    ".claude": frozenset({"settings.json", "settings.local.json"}),
+    ".codex": frozenset({"config.toml", "hooks.json"}),
+}
+
+
+def is_protected_config(path: str | os.PathLike[str]) -> bool:
+    """Is `path` one of `CLIENT_CONFIGS` or the «policy required» marker, through a link too?"""
+    from . import read_switch
+
+    raw = os.fspath(path)
+    data = {os.path.realpath(f) for f in (read_switch.log_dir(), read_switch.data_dir())}
+    for name in (os.path.abspath(raw), os.path.realpath(raw)):
+        folder, last = os.path.split(name)
+        last = _plain_name(last)
+        if last in CLIENT_CONFIGS.get(_plain_name(os.path.basename(folder)), ()):
+            return True
+        if last == POLICY_REQUIRED_FILENAME and any(
+            os.path.normcase(os.path.realpath(folder)) == os.path.normcase(d) for d in data
+        ):
             return True
     return False
 
@@ -557,6 +610,47 @@ def _ask_provider(hook: Hook, path: Path, file: Path) -> PolicyDecision:
     return replace(answer, source=str(file))
 
 
+#: Systems whose disk does not tell `A.txt` from `a.txt`.
+_IGNORES_CASE = sys.platform in {"darwin", "win32"}
+
+
+def _without_stream(path: str) -> str:
+    """`path` as Windows opens it: `file.txt:stream` and `folder::$INDEX_ALLOCATION` name another
+    stream of the same file. The colon of the drive stays."""
+    drive, rest = os.path.splitdrive(path)
+    parts = re.split(r"([\\/])", rest)
+    return drive + "".join(part.split(":", 1)[0] for part in parts)
+
+
+def _as_on_disk(path: str, folder: str) -> str:
+    """`path`, which is under `folder`, with the names below it spelled as the disk has them."""
+    found = folder
+    for part in [p for p in path[len(folder) :].split(os.sep) if p]:
+        try:
+            names = os.listdir(_system_path(found))
+        except OSError:
+            names = []
+        if part not in names:
+            wanted = unicodedata.normalize("NFC", part).casefold()
+            part = next(
+                (n for n in names if unicodedata.normalize("NFC", n).casefold() == wanted), part
+            )
+        found = os.path.join(found, part)
+    return found
+
+
+def _names_for(path: str, folder: str) -> list[str]:
+    """The names of `path` under `folder` that a rule may match: as written, as it really is (a link
+    inside the governed folder has two) and as the disk spells it."""
+    if os.name == "nt":
+        path = _without_stream(path)
+    names = list(dict.fromkeys((os.path.abspath(path), os.path.realpath(path))))
+    under = [name for name in names if _is_under(name, folder)]
+    if _IGNORES_CASE:
+        under += [_as_on_disk(name, folder) for name in under]
+    return list(dict.fromkeys(under)) or names
+
+
 def _evaluate(path: str, files: Sequence[Path]) -> PolicyDecision:
     """The strictest answer of every provider about every policy file. It stops at the first
     failure, since nothing is stricter than its `block`."""
@@ -573,11 +667,9 @@ def _evaluate(path: str, files: Sequence[Path]) -> PolicyDecision:
         if policy_required():
             return _failed(f"{RULE_NO_PROVIDER} (policy_required)", files[0])
         return PolicyDecision("allow", "report", RULE_NO_PROVIDER, str(files[0]))
-    # A link inside the governed folder has two names there, and a rule may match only one.
-    names = list(dict.fromkeys((os.path.abspath(path), os.path.realpath(path))))
     strictest = _NO_OPINION
     for file in files:
-        for name in [n for n in names if _is_under(n, str(file.parent))] or names:
+        for name in _names_for(path, str(file.parent)):
             for hook in providers:
                 try:
                     answer = _ask_provider(hook, Path(name), file)
@@ -642,6 +734,22 @@ def decide_policy_write(path: str | os.PathLike[str], *, tool: str, origin: str)
                 break
     except (Exception, SystemExit) as exc:
         decision = _failed(f"evaluation_failed ({type(exc).__name__})", files[0] if files else None)
+    return _audited(decision, path, tool=tool, origin=origin)
+
+
+def decide_config_write(path: str | os.PathLike[str], *, tool: str, origin: str) -> PolicyDecision:
+    """May a client write or delete `path`, if it is a file that turns the gate on or off
+    (`is_protected_config`)? Never raises.
+
+    `block` while the gate is needed: only a person, or `install` and `update`, change it. Fails
+    closed and is emitted like `decide`.
+    """
+    try:
+        if not is_protected_config(path) or not gate_needed():
+            return _NO_OPINION
+        decision = PolicyDecision("block", "enforce", RULE_GATE_CONFIG, str(path))
+    except (Exception, SystemExit) as exc:
+        decision = _failed(f"evaluation_failed ({type(exc).__name__})", None)
     return _audited(decision, path, tool=tool, origin=origin)
 
 

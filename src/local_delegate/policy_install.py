@@ -2,7 +2,7 @@
 
 The gate is `resources/hooks/policy_gate.py`. This module writes it where each client looks:
 
-- Claude Code, by either delivery: three `PreToolUse` groups in `settings.json` (`MATCHERS`) that
+- Claude Code, by either delivery: four `PreToolUse` groups in `settings.json` (`MATCHERS`) that
   run `<python> -I -m local_delegate.hook policy-gate`. The exec form (`args`), so no shell quotes
   the path. They do not depend on the plugin nor on `--enable-read-hook`.
 - Codex: the `codex-tool-guard` group of `hooks.json`, whose hook asks the gate first.
@@ -24,7 +24,9 @@ from .hook_entry import POLICY_GATE
 from .i18n import t
 
 CLIENTS = ("claude", "codex")
-MATCHERS = (install._READ_HOOK[2], install._SHELL_HOOK[2], "Edit|Write")
+#: Ours are left out: the server asks the policy for its own tools.
+MCP_MATCHER = "mcp__(?!local-delegate__).*"
+MATCHERS = (install._READ_HOOK[2], install._SHELL_HOOK[2], "Edit|Write", MCP_MATCHER)
 ARGS = ["-I", "-m", codex_hooks.HOOK_MODULE, POLICY_GATE]
 #: Above the gate's own budget (`policy_gate.BUDGET_S`): if the client cut the hook first, the call
 #: would go through.
@@ -43,10 +45,8 @@ class GateResult:
 
 
 def needed() -> bool:
-    """Must the clients have the gate? With a policy provider installed, an extension that did not
-    load (it may be the provider) or the «policy required» marker."""
-    loaded = extensions.load()
-    return bool(loaded.registry.policy_providers or loaded.broken) or extensions.policy_required()
+    """Must the clients have the gate? (`extensions.gate_needed`)"""
+    return extensions.gate_needed()
 
 
 # --- Claude Code ----------------------------------------------------------------------------------
@@ -136,6 +136,22 @@ def _claude_problem(home: Path, python: str) -> str | None:
     return _python_problem([found[m] for m in MATCHERS], python)
 
 
+def _project_problem(home: Path, folder: Path) -> str | None:
+    """Do the settings of the project of `folder` (or the local ones of the person) turn every hook
+    off? Claude Code adds them to those of `home`."""
+    places = [home / ".claude" / "settings.local.json"]
+    for parent in (folder, *folder.parents):
+        places += [parent / ".claude" / name for name in ("settings.json", "settings.local.json")]
+    for path in places:
+        try:
+            settings = json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {}
+        except (OSError, ValueError):
+            continue  # Claude Code does not load it either
+        if isinstance(settings, dict) and settings.get("disableAllHooks") is True:
+            return t("extensions.gate.hooks_disabled", path=path)
+    return None
+
+
 def _python_problem(registered: list[str], python: str) -> str | None:
     for command in registered:
         if not Path(command).is_file():
@@ -184,7 +200,8 @@ def problems(home: Path, python: str) -> list[tuple[str, str, bool]]:
     found = []
     for client in present_clients(home):
         if client == "claude":
-            problem, by_hand = _claude_problem(home, python), False
+            problem = _claude_problem(home, python) or _project_problem(home, Path.cwd())
+            by_hand = False
         else:
             problem, by_hand = _codex_problem(home, python)
         if problem:

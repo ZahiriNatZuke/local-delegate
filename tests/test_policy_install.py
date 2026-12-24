@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -138,7 +139,7 @@ def test_a_default_install_with_a_provider_registers_the_gate(home, with_extensi
         "args": ["-I", "-m", "local_delegate.hook", "policy-gate"],
         "timeout": 30,
     }
-    assert _gates(home) == [(m, handler) for m in ("Read", "Bash|PowerShell", "Edit|Write")]
+    assert _gates(home) == [(m, handler) for m in policy_install.MATCHERS]
     assert hook_entry.POLICY_GATE == handler["args"][-1]
     guards = codex_hooks.inspect(home / ".codex", home).found
     assert [codex_hooks.python_of(f.group) for f in guards if f.name == codex_reads.NAME]
@@ -167,7 +168,7 @@ def test_the_marker_or_a_broken_extension_also_ask_for_the_gate(
     else:
         (tmp_path / "log").mkdir(exist_ok=True)
         (tmp_path / "log" / extensions.POLICY_REQUIRED_FILENAME).touch()
-    assert _install(home) == 0 and len(_gates(home)) == 3
+    assert _install(home) == 0 and len(_gates(home)) == 4
 
 
 def test_an_install_with_no_stable_interpreter_fails_and_says_why(home, with_extensions):
@@ -182,7 +183,7 @@ def test_the_hooks_of_others_stay_and_uninstall_takes_only_ours(home, with_exten
     path = home / ".claude" / "settings.json"
     path.write_text(json.dumps({"hooks": {"PreToolUse": [mine]}, "model": "m"}), encoding="utf-8")
     assert _install(home) == 0
-    assert _settings(home)["hooks"]["PreToolUse"][0] == mine and len(_gates(home)) == 3
+    assert _settings(home)["hooks"]["PreToolUse"][0] == mine and len(_gates(home)) == 4
     install.apply(install.plan_uninstall(_options(home)), dry_run=False, out=lambda _line: None)
     assert _settings(home) == {"hooks": {"PreToolUse": [mine]}, "model": "m"}
 
@@ -194,7 +195,7 @@ def test_moving_to_the_plugin_keeps_the_gate(home, with_extensions):
     hooks_dir = home / ".claude" / "hooks" / install.HOOKS_SUBDIR
     settings, removed = install.strip_hook_settings(_settings(home), hooks_dir)
     assert removed == len(install._HOOK_EVENTS)
-    assert len(settings["hooks"]["PreToolUse"]) == 3
+    assert len(settings["hooks"]["PreToolUse"]) == 4
 
 
 # --- The public function --------------------------------------------------------------------------
@@ -329,7 +330,7 @@ def test_update_puts_the_gate_back_and_only_if_it_is_needed(home, with_extension
     planned = gates()
     assert [Path(a.target).name for a in planned] == [".claude", ".codex"]
     assert install.apply(planned, dry_run=False, out=lambda _line: None) == 0
-    assert len(_gates(home)) == 3 and gates() == []
+    assert len(_gates(home)) == 4 and gates() == []
 
 
 RECEIPT = """[tool]
@@ -392,3 +393,37 @@ def test_the_gate_answers_before_the_client_cuts_the_hook():
     gate = hook_entry._load_hook_module("policy_gate")
     assert os.path.basename(gate.__file__) == "policy_gate.py"
     assert policy_install.TIMEOUT_S > gate.BUDGET_S
+
+
+# --- The tools of other MCP servers, and what turns the hooks off ----------------------------------
+
+
+def test_the_gate_is_asked_for_the_tools_of_other_servers():
+    """The matcher of Claude Code is a regular expression over the whole name."""
+    assert policy_install.MATCHERS[:3] == ("Read", "Bash|PowerShell", "Edit|Write")
+    matches = re.compile(policy_install.MCP_MATCHER).fullmatch
+    for name in ("mcp__files__move_file", "mcp__local-delegate-team__x", "mcp__a__read"):
+        assert matches(name), name
+    for name in ("mcp__local-delegate__local_summarize", "Read", "Grep"):
+        assert not matches(name), name
+
+
+@pytest.mark.parametrize("name", ["settings.json", "settings.local.json"])
+def test_doctor_sees_the_project_that_turns_every_hook_off(
+    home, with_extensions, tmp_path, monkeypatch, name
+):
+    with_extensions(_provider)
+    _install(home)
+    _approve(home)
+    project = tmp_path / "project"
+    (project / ".claude").mkdir(parents=True)
+    (project / "sub").mkdir()
+    monkeypatch.chdir(project / "sub")
+    monkeypatch.setattr(policy_install, "stable_python", lambda _bin=None: (sys.executable, None))
+    assert _state(home)[0] == "ok"
+    file = project / ".claude" / name
+    file.write_text('{"disableAllHooks": true}', encoding="utf-8")
+    status, detail, _hint = _state(home)
+    assert status == "missing" and str(file) in detail
+    # It is not a reason to register the gate again.
+    assert policy_install.plan(home, {"claude"}, ld_bin=PYTHON) == []

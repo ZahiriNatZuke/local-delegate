@@ -22,23 +22,38 @@ import errno
 import io
 import json
 import os
+import stat
 import sys
 import threading
 from collections.abc import Callable, Mapping
 
 #: `extensions.POLICY_FILENAME`; a test keeps them the same.
 POLICY_FILENAME = ".local-delegate-policy.toml"
+#: `(name of the folder, names in it)` of the files of the clients that may turn the gate off, and
+#: the marker of the data folder; the same as `extensions` (a test keeps them equal).
+CLIENT_CONFIGS = {
+    ".claude": frozenset({"settings.json", "settings.local.json"}),
+    ".codex": frozenset({"config.toml", "hooks.json"}),
+}
+POLICY_REQUIRED_FILENAME = "policy-required"
 #: The whole budget of one call, under the `timeout` of every hook that runs the gate (30 s).
 BUDGET_S = 10.0
 #: In `LOG_DIR`: the sessions already told that nobody can evaluate a policy file.
 NOTED_FILE = "policy-gate-noted.json"
-_ACTION_TEXTS = {"block": "policy.block", "local_only": "policy.local_only"}
+#: The text of a denial, by what was asked or, for a read, by the action.
+_ACTION_TEXTS = {
+    "block": "policy.block",
+    "local_only": "policy.local_only",
+    "write": "policy.write",
+    "link": "policy.link",
+    "config": "policy.config",
+}
 _MAX_CAUSE_CHARS = 300
 
 _ABSENT_ERRNO = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG})
 _WINDOWS_LONG_PATH = 240
 
-#: `(kind, absolute path)`, as `read_classifier.touched` gives them.
+#: `(kind, absolute path)`, as `policy_paths.touched` gives them.
 Touch = tuple[str, str]
 #: `{"deny": message}` or `{"note": message}`.
 Verdict = dict[str, str]
@@ -82,13 +97,48 @@ def governed(path: str, seen: dict[str, bool] | None = None) -> bool:
     return False
 
 
+def _plain_name(name: str) -> str:
+    """Windows drops the dots and blanks at the end of a name, and opens `name::$DATA` as `name`."""
+    return (name.split(":", 1)[0].rstrip(". ") if os.name == "nt" else name).casefold()
+
+
 def is_policy_file(path: str) -> bool:
-    """Does `path` name a policy file, through a link too? Windows drops the dots and blanks at the
-    end of a name, and opens `name::$DATA` as `name`."""
-    for name in (os.path.basename(path), os.path.basename(os.path.realpath(path))):
-        if os.name == "nt":
-            name = name.split(":", 1)[0].rstrip(". ")
-        if name.casefold() == POLICY_FILENAME:
+    """Is `path` a policy file: by its name, through a link, or another name (a hard link) of one of
+    those above it?"""
+    real = os.path.realpath(path)
+    if POLICY_FILENAME in {_plain_name(os.path.basename(p)) for p in (path, real)}:
+        return True
+    try:
+        file = os.stat(_system_path(real))
+    except (OSError, ValueError):
+        return False
+    if file.st_nlink < 2 or not stat.S_ISREG(file.st_mode):
+        return False
+    for start in dict.fromkeys((os.path.abspath(path), real)):
+        folder = os.path.dirname(start)
+        while True:
+            try:
+                other = os.stat(_system_path(os.path.join(folder, POLICY_FILENAME)))
+                if os.path.samestat(file, other):
+                    return True
+            except OSError:
+                pass  # no policy file in this folder
+            parent = os.path.dirname(folder)
+            if parent == folder:
+                break
+            folder = parent
+    return False
+
+
+def may_be_config(path: str) -> bool:
+    """Could `path` be a file that turns the gate on or off? By its name alone, so that a call that
+    has nothing to do with them imports nothing; `extensions.is_protected_config` decides."""
+    for name in (path, os.path.realpath(path)):
+        folder, last = os.path.split(name)
+        last = _plain_name(last)
+        if last == POLICY_REQUIRED_FILENAME or last in CLIENT_CONFIGS.get(
+            _plain_name(os.path.basename(folder)), ()
+        ):
             return True
     return False
 
@@ -115,15 +165,18 @@ def _plain_touch(tool: str, tool_input: Mapping) -> list[Touch] | None:
         return None
     if os.name == "nt" and path[1:2] != ":":
         return None  # a share, or `/d/x` of Git Bash
-    return [(kind, os.path.normpath(path))]
+    normal = os.path.normpath(path)
+    if os.name != "nt" and ".." in path and normal != path:
+        return [(kind, normal), (kind, path)]  # `..` after a link leaves the target of the link
+    return [(kind, normal)]
 
 
 def _classifier():
     try:  # as `local_delegate.resources.hooks.policy_gate` (`hook classify`, the daemon)
-        from . import read_classifier
+        from . import policy_paths
     except ImportError:  # as a loose module of the hooks folder
-        import read_classifier
-    return read_classifier
+        import policy_paths
+    return policy_paths
 
 
 def _text(key: str, **values: object) -> str:
@@ -176,15 +229,20 @@ def _evaluate(
             asked.append(("read", path))
         if kind in {"write", "edit"} and is_policy_file(path) and governed(path, seen):
             asked.append(("write", path))
+        if kind == "link" and governed(path, seen):
+            asked.append(("link", path))
+        if kind in {"write", "edit"} and may_be_config(path):
+            asked.append(("config", path))
     if not asked:
         return
     state.path = asked[0][1]
 
     from local_delegate import extensions
 
+    decisions = {"read": extensions.decide, "config": extensions.decide_config_write}
     for kind, path in asked:
         state.path = path
-        decide = extensions.decide if kind == "read" else extensions.decide_policy_write
+        decide = decisions.get(kind, extensions.decide_policy_write)
         decision = decide(path, tool=tool, origin=origin)
         if decision.action == "allow":
             if decision.rule == extensions.RULE_NO_PROVIDER:
@@ -192,7 +250,7 @@ def _evaluate(
         elif decision.mode == "enforce":
             state.verdict = {
                 "deny": _text(
-                    "policy.write" if kind == "write" else _ACTION_TEXTS[decision.action],
+                    _ACTION_TEXTS.get(kind) or _ACTION_TEXTS[decision.action],
                     path=path,
                     rule=_one_line(decision.rule or "-"),
                     source=decision.source or "-",
@@ -221,9 +279,8 @@ def check(
             _evaluate(state, payload, origin, environ, extra)
         except BaseException as exc:  # an extension may raise anything, `SystemExit` too
             try:
-                found = state.path or next(
-                    (path for path in _fallback_paths(payload) if governed(path)), ""
-                )
+                places = [*getattr(exc, "paths", ()), *_fallback_paths(payload)]
+                found = state.path or next((path for path in places if governed(path)), "")
             except Exception:
                 found = "?"  # nobody can say that there is no policy file
             if found:

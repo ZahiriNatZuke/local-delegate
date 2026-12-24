@@ -1859,6 +1859,14 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "La politica {source} esta en vigor: `{path}` no se puede crear, cambiar ni borrar desde "
             "aqui (regla: {rule}). Lo cambia una persona."
         ),
+        "policy.link": (
+            "`{path}` esta bajo la politica {source}: desde aqui no se crean enlaces a sus ficheros "
+            "(regla: {rule}), porque daria otro nombre a lo que la politica protege."
+        ),
+        "policy.config": (
+            "Esta maquina tiene una politica de local-delegate y `{path}` decide si se consulta: no "
+            "se puede crear, cambiar ni borrar desde aqui (regla: {rule}). Lo cambia una persona."
+        ),
         "policy.failed": (
             "`{path}` esta bajo una politica de local-delegate y no se pudo evaluar ({cause}): se "
             "deniega. `local-delegate doctor` dice que falta."
@@ -1997,6 +2005,14 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
         "policy.write": (
             "The policy {source} is in force: `{path}` cannot be created, changed or deleted from "
             "here (rule: {rule}). A person changes it."
+        ),
+        "policy.link": (
+            "`{path}` is under the policy {source}: links to its files cannot be made from here "
+            "(rule: {rule}), since they would give another name to what the policy protects."
+        ),
+        "policy.config": (
+            "This machine has a local-delegate policy and `{path}` decides whether it is asked: it "
+            "cannot be created, changed or deleted from here (rule: {rule}). A person changes it."
         ),
         "policy.failed": (
             "`{path}` is under a local-delegate policy that could not be evaluated ({cause}): "
