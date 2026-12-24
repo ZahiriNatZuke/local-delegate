@@ -48,15 +48,21 @@ def real_home(tmp_path, monkeypatch) -> Path:
 class _Installer:
     """Writes in the profile of the child environment what a default install leaves there."""
 
-    def __init__(self, touch: Path | None = None, plugin: bool = True) -> None:
+    def __init__(
+        self,
+        touch: Path | None = None,
+        plugin: bool = True,
+        content: str = '{"mcpServers": {}}',
+    ) -> None:
         self.calls: list[tuple[list[str], dict]] = []
         self.touch = touch
+        self.content = content
         self.plugin = plugin
 
     def __call__(self, argv: list[str], env: dict[str, str]):
         self.calls.append((argv, env))
         if self.touch:
-            self.touch.write_text('{"mcpServers": {}}', encoding="utf-8")
+            self.touch.write_text(self.content, encoding="utf-8")
         if "--dry-run" not in argv:
             config = Path(env["CLAUDE_CONFIG_DIR"])
             settings = {"enabledPlugins": {cm.PLUGIN_ID: self.plugin}}
@@ -118,7 +124,27 @@ def test_a_change_in_the_real_profile_aborts(tmp_path, real_home, monkeypatch, c
     monkeypatch.setattr(cm, "run_installer", _Installer(touch=real_home / name))
     args = ["--bench", str(tmp_path / "bench"), "--install-command", "ld", "--dry-run"]
     assert cm.main(args) == 1
-    assert "huella" in capsys.readouterr().err
+    assert "perfil real" in capsys.readouterr().err
+
+
+def test_other_changes_of_an_open_session_are_not_an_error(tmp_path, real_home, monkeypatch):
+    """Any open Claude Code session rewrites `~/.claude.json`; only MCP, hooks and plugins count."""
+    same_servers = '{"mcpServers": {"x": 1}, "numStartups": 7, "projects": {"p": {"history": [1]}}}'
+    installer = _Installer(touch=real_home / ".claude.json", content=same_servers)
+    monkeypatch.setattr(cm, "run_installer", installer)
+    args = ["--bench", str(tmp_path / "bench"), "--install-command", "ld", "--dry-run"]
+    assert cm.main(args) == 0
+
+
+def test_an_mcp_server_added_to_a_project_of_the_real_profile_aborts(
+    tmp_path, real_home, monkeypatch, capsys
+):
+    changed = '{"mcpServers": {"x": 1}, "projects": {"p": {"mcpServers": {"local-delegate": {}}}}}'
+    installer = _Installer(touch=real_home / ".claude.json", content=changed)
+    monkeypatch.setattr(cm, "run_installer", installer)
+    args = ["--bench", str(tmp_path / "bench"), "--install-command", "ld", "--dry-run"]
+    assert cm.main(args) == 1
+    assert "projects.mcpServers" in capsys.readouterr().err
 
 
 def test_dry_run_mounts_the_bench_and_estimates(tmp_path, real_home, monkeypatch, capsys):

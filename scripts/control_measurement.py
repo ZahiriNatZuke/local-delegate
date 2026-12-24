@@ -23,8 +23,9 @@ completa, o un array JSON) los brazos con local-delegate usan ese MCP stdio en l
 instalada; sin esa opción se hereda el entorno. Esa orden corre con el perfil del brazo: si busca
 secretos en el perfil del usuario, tiene que fijar ella la carpeta. No se guardan variables de entorno.
 
-Antes y después de cada fase se comparan las huellas SHA-256 del `~/.claude.json` y del
-`~/.claude/settings.json` reales: si alguna cambia, sale con 1.
+Antes y después de cada fase se comparan, en el `~/.claude.json` y el `~/.claude/settings.json`
+reales, las partes que escribe una instalación (servidores MCP, también los de cada proyecto, hooks y
+plugins): si alguna cambia, sale con 1. Lo demás de esos ficheros lo reescribe cualquier sesión abierta.
 
     python scripts/control_measurement.py --bench D:\\ld-control --login-help
     python scripts/control_measurement.py --bench D:\\ld-control --check-auth
@@ -106,15 +107,31 @@ def _sections(path: Path) -> dict[str, str]:
         data = {}
     if not isinstance(data, dict):
         data = {}
-    return {
+    sections = {
         key: json.dumps(data.get(key), sort_keys=True)
         for key in ("mcpServers", "hooks", "enabledPlugins", "pluginConfigs")
     }
+    # `~/.claude.json` also keeps MCP servers per project, next to bookkeeping that changes all the time.
+    projects = data.get("projects") if isinstance(data.get("projects"), dict) else {}
+    sections["projects.mcpServers"] = json.dumps(
+        {
+            name: entry.get("mcpServers")
+            for name, entry in projects.items()
+            if isinstance(entry, dict) and entry.get("mcpServers")
+        },
+        sort_keys=True,
+    )
+    return sections
 
 
 @contextmanager
 def guard(phase: str) -> Iterator[None]:
-    """Fails the run if the real `~/.claude.json` or `settings.json` change during `phase`."""
+    """Fails the run if an install reaches the real `~/.claude.json` or `settings.json` in `phase`.
+
+    Only the parts an install writes count (MCP servers, hooks, plugins): every open Claude Code
+    session rewrites `~/.claude.json` with its own bookkeeping, and aborting on that would make the
+    bench impossible to run from a session.
+    """
     files = real_state_files()
     before = {f: (_digest(f), _sections(f)) for f in files}
     try:
@@ -125,13 +142,12 @@ def guard(phase: str) -> Iterator[None]:
             if _digest(path) != digest:
                 now = _sections(path)
                 parts = [k for k in sections if sections[k] != now[k]]
-                detail = ", ".join(parts) or "ni MCP, ni hooks, ni plugins"
-                changed.append(f"{path.name} (cambió: {detail})")
+                if parts:
+                    changed.append(f"{path.name} (cambió: {', '.join(parts)})")
         if changed:
             raise BenchError(
-                f"la huella del perfil real cambió en la fase {phase}: {'; '.join(changed)}. "
-                "Otra sesión de Claude Code abierta también escribe ahí: ciérralas y sigue con "
-                "--resume."
+                f"el perfil real cambió en la fase {phase}: {'; '.join(changed)}. "
+                "El banco no debe tocarlo: revisa qué lo escribió antes de seguir con --resume."
             )
 
 
