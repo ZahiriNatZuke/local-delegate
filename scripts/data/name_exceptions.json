@@ -952,26 +952,6 @@
       ]
     },
     {
-      "title": "Envoltorio de REQ-046",
-      "entries": [
-        {
-          "name": "medir_enfriamiento",
-          "file": "scripts/medir_enfriamiento.py",
-          "reason": "envoltorio de REQ-046: nombre del script y opciones `--desde`/`--hasta`/`--excluir` del comando de P-4; se retira tras la medición de los 90 días (~2026-12-14, backlog 1.6) (ola A10a-3)"
-        },
-        {
-          "name": "medir_enfriamiento",
-          "file": "tests/test_measure_cooldown.py",
-          "reason": "envoltorio de REQ-046: los dos tests que cargan el envoltorio; se retiran con él (ola A10a-3)"
-        },
-        {
-          "name": "medir_enfriamiento.py",
-          "file": "tests/test_measure_cooldown.py",
-          "reason": "envoltorio de REQ-046: ruta del envoltorio en esos dos tests (ola A10a-3)"
-        }
-      ]
-    },
-    {
       "title": "Dato de un tercero",
       "entries": [
         {

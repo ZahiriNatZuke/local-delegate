@@ -46,8 +46,7 @@ from local_delegate.cooldown import COUNTING_CLASSES, EVENTS_FILE, LEGACY_EVENTS
 MIN_EPISODES = 5
 MIN_FAILURES = 10
 
-#: Cómo se dice cada resultado en «RESULTADO:», en el idioma vigente (el envoltorio
-#: `medir_enfriamiento.py` de REQ-046 da la misma salida: llama a este `main`).
+#: Cómo se dice cada resultado en «RESULTADO:», en el idioma vigente.
 _RESULT_KEYS = {
     "inconclusive": "cli.script.measure_cooldown.result.inconclusive",
     "keep": "cli.script.measure_cooldown.result.keep",
@@ -347,6 +346,10 @@ def main() -> int:
         before_version=None if args.all_versions else args.before_version,
     )
     if args.json:
+        # JSON is UTF-8 by contract: a redirected cp1252 console would write bytes nobody can read back.
+        reconfigure = getattr(sys.stdout, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8")
         print(json.dumps(m, ensure_ascii=False, indent=2))
         return 0
 

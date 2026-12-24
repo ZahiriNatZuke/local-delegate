@@ -1,10 +1,6 @@
 {
   "files": [
     {
-      "path": "scripts/medir_enfriamiento.py",
-      "reason": "envoltorio de compatibilidad de REQ-046 que se retira tras la medición P-4 (ventana abierta desde 2026-09-15): no se traduce, se borra"
-    },
-    {
       "path": "src/local_delegate/legacy_names.py",
       "reason": "tabla de nombres y valores VIEJOS que se leen de disco para siempre (lectura dual, REQ-005/REQ-006): sus literales en español son datos ya escritos, nunca salida"
     }
