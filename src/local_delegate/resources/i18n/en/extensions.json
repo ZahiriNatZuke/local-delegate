@@ -15,6 +15,8 @@
   "extensions.http.broken": "a valid credential is needed; these extensions could not be loaded: {extensions}",
   "extensions.http.dev_refused": "An installed extension asks for a credential on the port and this manual mode does not. Use \"local-delegate serve\".",
   "extensions.http.forbidden": "this credential does not give access to this route",
+  "extensions.policy.block": "the policy {source} does not allow reading this file (rule: {rule}). Path: {path}",
+  "extensions.policy.local_only": "the policy {source} only allows processing this file with a local backend or one of your own (rule: {rule}), and the configured one is not known to be. If it is yours, declare it with LOCAL_DELEGATE_BACKEND_KIND=llama-swap. Path: {path}",
   "extensions.status.broken": "extension {name} {version}: does not load, the port asks for a credential ({error})",
   "extensions.status.failure": "extension {extension}: {count} failures of \"{hook}\" in this process (last: {last})",
   "extensions.status.ok": "extension {name} {version}: loaded"

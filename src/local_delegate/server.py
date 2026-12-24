@@ -1063,9 +1063,53 @@ def _check_protected(path: str, mode: str) -> None:
 
 
 def _check_path(path: str, mode: str) -> None:
-    """Every tool path goes through here: the protected list first, then `ALLOWED_DIRS`."""
+    """Every tool path goes through here: the protected list first, then `ALLOWED_DIRS` and, for a
+    read, the policy files that govern it (REQ-019)."""
     _check_protected(path, mode)
     _check_allowed_dir(path)
+    if mode == path_guard.READ:
+        _enforce_policy(path, _policy_decision(path))
+
+
+#: The tool call in course with its `path` already decided, so that it is asked, and audited, once.
+#: Only the wrapper of the call guards sets it.
+_CALL_POLICY: contextvars.ContextVar[tuple[str, str, extensions.PolicyDecision] | None] = (
+    contextvars.ContextVar("local_delegate_call_policy", default=None)
+)
+
+
+def _policy_decision(path: str) -> extensions.PolicyDecision:
+    known = _CALL_POLICY.get()
+    if known is not None and known[1] == path:
+        return known[2]
+    return extensions.decide(path, tool=known[0] if known else "", origin="mcp")
+
+
+def _backend_is_own() -> bool:
+    """May a `local_only` file go to the backend? A llama-swap, by its host or declared with
+    `LOCAL_DELEGATE_BACKEND_KIND` (a team server with a public domain). A loopback declared as
+    another kind may be a proxy to a paid API: it also needs `LOCAL_DELEGATE_BACKEND_ORIGIN=local`.
+    """
+    return config.backend_is_llamaswap() or (
+        config.BACKEND_ORIGIN_OVERRIDE == "local" and _backend_on_loopback()
+    )
+
+
+def _enforce_policy(path: str, decision: extensions.PolicyDecision) -> None:
+    """Raises if `decision` stops the read. In `report` it never does: its event is already out."""
+    if decision.mode != "enforce" or decision.action == "allow":
+        return
+    if decision.action == "local_only" and _backend_is_own():
+        return
+    key = "local_only" if decision.action == "local_only" else "block"
+    raise InputError(
+        i18n.t(
+            f"extensions.policy.{key}",
+            source=decision.source or "-",
+            rule=decision.rule or "-",
+            path=path,
+        )
+    )
 
 
 def _check_allowed_dir(path: str) -> None:
@@ -13080,27 +13124,38 @@ def _with_event_sinks(tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
 
 def _with_call_guards(tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
     """`fn` behind every call guard, outside the coalescing: each caller is asked about, also the
-    one that would only get the result of another. That one's own row is settled here too."""
+    one that would only get the result of another. That one's own row is settled here too.
+
+    The policy of its `path` is also decided and enforced here, for the same reason: the caller that
+    joins the work of another never reaches `_check_path`."""
 
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         if not extensions.load().watches_calls:
             return fn(*args, **kwargs)
+        path, target = _path_argument(kwargs), kwargs.get("target")
+        decision = extensions.decide(path, tool=tool, origin="mcp") if path else None
         intent = {
             "tool": tool,
-            "path": _path_argument(kwargs),
+            "path": path,
             "user": clients.current_user(),
             "backend": config.backend_origin(),
-            "policy": None,
+            "policy": decision,
         }
+        if isinstance(target, str):
+            intent["target"] = target  # the file the tool is going to write
         try:
             extensions.run_guards(intent)
         except extensions.Refused as refused:
             raise _refusal(refused, withheld=False) from refused
+        if path and decision:
+            _enforce_policy(path, decision)
         call = _CallEvents()
         scope = _CALL_EVENTS.set(call)
+        known = _CALL_POLICY.set((tool, path, decision) if path and decision else None)
         try:
             result = fn(*args, **kwargs)
         finally:
+            _CALL_POLICY.reset(known)
             _CALL_EVENTS.reset(scope)
         if call.joined:
             _settle_events(tool, kwargs, call, result)

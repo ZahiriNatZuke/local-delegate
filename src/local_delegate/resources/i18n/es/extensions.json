@@ -15,6 +15,8 @@
   "extensions.http.broken": "hace falta una credencial válida; no se pudieron cargar estas extensiones: {extensions}",
   "extensions.http.dev_refused": "Una extensión instalada exige credencial en el puerto y este modo manual no la pide. Usa «local-delegate serve».",
   "extensions.http.forbidden": "esta credencial no da acceso a esta ruta",
+  "extensions.policy.block": "la política {source} no permite leer este fichero (regla: {rule}). Ruta: {path}",
+  "extensions.policy.local_only": "la política {source} solo permite procesar este fichero con un backend local o propio (regla: {rule}) y el configurado no consta como tal. Si es tuyo, decláralo con LOCAL_DELEGATE_BACKEND_KIND=llama-swap. Ruta: {path}",
   "extensions.status.broken": "extensión {name} {version}: no carga, el puerto exige credencial ({error})",
   "extensions.status.failure": "extensión {extension}: {count} fallos de «{hook}» en este proceso (último: {last})",
   "extensions.status.ok": "extensión {name} {version}: cargada"

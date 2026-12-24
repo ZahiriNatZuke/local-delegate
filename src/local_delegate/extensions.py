@@ -10,8 +10,8 @@ raises, it registers something invalid) is not «no extension»: `Loaded.gate_re
 so the port asks for a credential even with no port token, and whatever it managed to register
 before failing is dropped whole.
 
-Only the standard library, and nothing of the package: a hook process imports this module and must
-not pay for the server. Everything here is synchronous; an authenticator runs in a worker thread.
+Only the standard library, and nothing of the package at import time: a hook process imports this
+module and must not pay for the server. Everything here is synchronous; an authenticator runs in a worker thread.
 """
 
 from __future__ import annotations
@@ -20,21 +20,29 @@ import errno
 import importlib.metadata
 import os
 import re
+import stat
 import threading
-from collections.abc import Callable, Iterable, Mapping, MutableMapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 #: Entry point group; each value is a callable `register(registry) -> None`.
 GROUP = "local_delegate.extensions"
 POLICY_FILENAME = ".local-delegate-policy.toml"
+#: Marker in the data folder: this machine must have a policy provider, so a policy file that nobody
+#: can evaluate blocks. Its presence is what counts, not its content.
+POLICY_REQUIRED_FILENAME = "policy-required"
+#: `rule` of the `allow` of a policy file that no installed extension can evaluate: a warning to show.
+RULE_NO_PROVIDER = "no_policy_provider"
 
 ADMIN = "admin"
 USER = "user"
 MACHINE = "machine"
 KINDS = (ADMIN, USER, MACHINE)
 
+#: From the loosest to the strictest.
 ACTIONS = ("allow", "local_only", "block")
 MODES = ("enforce", "report")
 
@@ -46,6 +54,8 @@ IDENTITY_SCOPE_KEY = "local_delegate.identity"
 #: call that wrote no row (`local_status`, an invalid input), so that every answer reaches the sinks.
 EVENT_USAGE = "usage"
 EVENT_CALL = "call"
+#: `policy`: a policy decision other than `allow` (`decide`).
+EVENT_POLICY = "policy"
 
 _COMMAND_NAME = re.compile(r"[a-z][a-z0-9-]{0,39}")
 #: `local-delegate hook` is dispatched before the CLI's parser (`local_delegate.main`).
@@ -456,3 +466,157 @@ def policy_files(path: str | os.PathLike[str]) -> list[Path]:
                 break
             folder = parent
     return found
+
+
+# --- Policy decision ----------------------------------------------------------------------------
+
+_NO_OPINION = PolicyDecision("allow", "report")
+_MAX_POLICY_BYTES = 1024 * 1024
+_TOML_LINE = re.compile(r"\(at line (\d{1,9}),")
+
+
+class _PolicyFileError(Exception):
+    """A policy file that cannot be read or is not TOML. The message has the cause and the line,
+    never the file's text."""
+
+
+def policy_required() -> bool:
+    """Is the marker `POLICY_REQUIRED_FILENAME` in the data folder?
+
+    Both the folder in force and the default one are looked at: `LOCAL_DELEGATE_LOG_DIR` may come
+    from the entry of one client, and it must not hide the marker. One that cannot be looked at
+    counts as present.
+    """
+    from . import read_switch
+
+    folders = (read_switch.log_dir(), read_switch.data_dir())
+    return any(_present(os.path.join(folder, POLICY_REQUIRED_FILENAME)) for folder in folders)
+
+
+def _check_policy_file(file: Path) -> None:
+    """Raises `_PolicyFileError` if `file` is not a readable TOML document."""
+    import tomllib
+
+    name = _system_path(str(file))
+    try:
+        # Asked before opening: opening a pipe would wait for a writer.
+        if not stat.S_ISREG(os.stat(name).st_mode):
+            raise _PolicyFileError("not_a_regular_file")
+        with open(name, "rb") as handle:
+            raw = handle.read(_MAX_POLICY_BYTES + 1)
+    except OSError as exc:
+        raise _PolicyFileError(type(exc).__name__) from exc
+    if len(raw) > _MAX_POLICY_BYTES:
+        raise _PolicyFileError("too_large")
+    try:
+        tomllib.loads(raw.decode("utf-8-sig"))
+    except UnicodeDecodeError as exc:
+        line = exc.object[: exc.start].count(b"\n") + 1
+        raise _PolicyFileError(f"not_utf8, line {line}") from exc
+    except tomllib.TOMLDecodeError as exc:
+        # Only the line: the parser's message may quote the file.
+        found = _TOML_LINE.search(str(exc))
+        line = int(found[1]) if found else raw.count(b"\n") + 1
+        raise _PolicyFileError(f"invalid_toml, line {line}") from exc
+
+
+def _is_under(path: str, folder: str) -> bool:
+    path, folder = os.path.normcase(path), os.path.normcase(folder)
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def _strictness(decision: PolicyDecision) -> tuple[bool, int]:
+    """The mode first and then the action: anything in `enforce` beats anything in `report`."""
+    return decision.mode == "enforce", ACTIONS.index(decision.action)
+
+
+def _failed(rule: str, source: Path | None) -> PolicyDecision:
+    return PolicyDecision("block", "enforce", rule, str(source) if source else None)
+
+
+def _ask_provider(hook: Hook, path: Path, file: Path) -> PolicyDecision:
+    answer = hook.fn(path, file)
+    if answer is None:
+        return _NO_OPINION
+    if not isinstance(answer, PolicyDecision) or not isinstance(answer.rule, str | None):
+        raise TypeError("not_a_policy_decision")
+    return replace(answer, source=str(file))
+
+
+def _evaluate(path: str, files: Sequence[Path]) -> PolicyDecision:
+    """The strictest answer of every provider about every policy file. It stops at the first
+    failure, since nothing is stricter than its `block`."""
+    for file in files:
+        try:
+            _check_policy_file(file)
+        except _PolicyFileError as exc:
+            return _failed(f"unreadable_policy_file ({exc})", file)
+    loaded = load()
+    if loaded.broken:
+        return _failed(f"extension_not_loaded ({', '.join(loaded.broken)})", files[0])
+    providers = loaded.registry.policy_providers
+    if not providers:
+        if policy_required():
+            return _failed(f"{RULE_NO_PROVIDER} (policy_required)", files[0])
+        return PolicyDecision("allow", "report", RULE_NO_PROVIDER, str(files[0]))
+    # A link inside the governed folder has two names there, and a rule may match only one.
+    names = list(dict.fromkeys((os.path.abspath(path), os.path.realpath(path))))
+    strictest = _NO_OPINION
+    for file in files:
+        for name in [n for n in names if _is_under(n, str(file.parent))] or names:
+            for hook in providers:
+                try:
+                    answer = _ask_provider(hook, Path(name), file)
+                except (Exception, SystemExit) as exc:
+                    loaded.record_failure(hook.extension, "policy_provider", exc)
+                    # Like a guard: only the message of a `Denied` is meant for the user.
+                    cause = str(exc) if isinstance(exc, Denied) else type(exc).__name__
+                    return _failed(f"provider_failed ({hook.extension}: {cause})", file)
+                if _strictness(answer) > _strictness(strictest):
+                    strictest = answer
+    return strictest
+
+
+def decide(path: str | os.PathLike[str], *, tool: str, origin: str) -> PolicyDecision:
+    """What the policy files that govern `path` say about reading it (REQ-019). Never raises.
+
+    `tool` is the tool that asks and `origin` the door it came through (`mcp`, a client's hook);
+    both only go to the event. With no policy file the answer is `allow` and nothing else is
+    loaded. **It fails closed**: with a policy file present, whatever stops the evaluation (an
+    unreadable file, a provider that raises, an extension that did not load) is `block` in
+    `enforce`, with the cause in `rule`. An `allow` whose rule is `RULE_NO_PROVIDER` means that
+    nobody could evaluate the file: the caller may warn.
+
+    A decision other than `allow` goes to the event sinks, without content; in `enforce`, a sink
+    that denies it turns it into `block`.
+    """
+    files: list[Path] = []
+    try:
+        files = policy_files(path)
+        if not files:
+            return _NO_OPINION
+        decision = _evaluate(os.fspath(path), files)
+    except (Exception, SystemExit) as exc:
+        decision = _failed(f"evaluation_failed ({type(exc).__name__})", files[0] if files else None)
+    if decision.action == "allow":
+        return decision
+    try:
+        refused = emit(
+            {
+                "event": EVENT_POLICY,
+                "ts": datetime.now(UTC).isoformat(timespec="seconds"),
+                "path": str(path),
+                "tool": tool,
+                "origin": origin,
+                "action": decision.action,
+                "mode": decision.mode,
+                "rule": decision.rule,
+                "policy_file": decision.source,
+            }
+        )
+        cause = f"{refused.extension}: {refused.reason}" if refused else None
+    except Exception as exc:
+        cause = type(exc).__name__
+    if cause is None or decision.mode != "enforce":
+        return decision
+    return replace(decision, action="block", rule=f"{decision.rule}; event_sink_denied ({cause})")
