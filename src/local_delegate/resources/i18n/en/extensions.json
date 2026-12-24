@@ -1,0 +1,22 @@
+{
+  "extensions.call.guard_failed": "the extension \"{extension}\" failed while checking the call ({cause}) and the tool did not run.",
+  "extensions.call.stopped": "the extension \"{extension}\" does not allow this call: {reason}",
+  "extensions.call.withheld": "the extension \"{extension}\" withholds the answer: {reason}",
+  "extensions.check.broken": "{name} {version}: does not load ({error})",
+  "extensions.check.failure": "{extension}: {count} failures of \"{hook}\" (last: {last})",
+  "extensions.check.hint.broken": "Fix or uninstall {extensions}: until it loads, the port asks for a credential. Then restart the daemon.",
+  "extensions.check.hint.no_port_token": "Set LOCAL_DELEGATE_WEB_TOKEN and restart the daemon: an extension asks for a credential on the port and, without a token, the panel and the clients of this machine cannot get in.",
+  "extensions.check.none": "no extensions installed",
+  "extensions.check.ok": "{name} {version}: loaded",
+  "extensions.check.title": "installed extensions",
+  "extensions.cli.broken": "the extension \"{extension}\" could not set up the command \"{command}\" ({cause}).",
+  "extensions.cli.help": "command of the extension \"{extension}\"",
+  "extensions.cli.name_taken": "the extension \"{extension}\" cannot use the command \"{command}\": it belongs to local-delegate.",
+  "extensions.http.authenticator_failed": "the extension \"{extension}\" failed while checking the credential",
+  "extensions.http.broken": "a valid credential is needed; these extensions could not be loaded: {extensions}",
+  "extensions.http.dev_refused": "An installed extension asks for a credential on the port and this manual mode does not. Use \"local-delegate serve\".",
+  "extensions.http.forbidden": "this credential does not give access to this route",
+  "extensions.status.broken": "extension {name} {version}: does not load, the port asks for a credential ({error})",
+  "extensions.status.failure": "extension {extension}: {count} failures of \"{hook}\" in this process (last: {last})",
+  "extensions.status.ok": "extension {name} {version}: loaded"
+}

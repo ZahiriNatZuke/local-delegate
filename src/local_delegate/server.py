@@ -55,6 +55,7 @@ from . import (
     cooldown,
     cost,
     cross_fill,
+    extensions,
     extract_schema,
     facts,
     failures,
@@ -1721,6 +1722,10 @@ def _log_event(
             caller = None
         if caller:
             rec["client"] = caller
+        # REQ-018: the user an extension's authenticator resolved; without one there is no field.
+        user = clients.current_user()
+        if user:
+            rec["user"] = user
         # Quién pidió la delegación por dentro: el `tool_use_id` que manda Claude Code y, con la
         # nota del hook y la cola del transcript, el modelo, el hilo y el esfuerzo de quien llama
         # (coste-api-y-cuota, REQ-001 y REQ-003). Su propio `try ... except Exception`: el general
@@ -1932,7 +1937,16 @@ def _log_event(
 
 
 def _write_event(rec: dict) -> None:
-    """Appends one built usage row to the active log and feeds the pace window. May raise OSError."""
+    """Appends one built usage row to the active log and gives it to the extensions' event sinks,
+    also when the log cannot be written. May raise OSError."""
+    try:
+        _append_event(rec)
+    finally:
+        _emit_event(extensions.EVENT_USAGE, rec)
+
+
+def _append_event(rec: dict) -> None:
+    """The row to the active log and to the pace window. May raise OSError."""
     log_path = _current_log_path()
     log_path.parent.mkdir(parents=True, exist_ok=True)
     _append_log_line(log_path, json.dumps(rec, ensure_ascii=False) + "\n")
@@ -1942,6 +1956,33 @@ def _write_event(rec: dict) -> None:
         # ventana se queda sin él (REQ-028).
         with suppress(Exception):
             _pace_references().record(rec)
+
+
+@dataclass
+class _CallEvents:
+    """What the event sinks answered to the events of the tool call in course (REQ-017 c)."""
+
+    count: int = 0
+    refused: extensions.Refused | None = None
+    #: This call got the result of an identical one (`coalesce`) and writes a row of its own.
+    joined: bool = False
+
+
+_CALL_EVENTS: contextvars.ContextVar[_CallEvents | None] = contextvars.ContextVar(
+    "local_delegate_call_events", default=None
+)
+
+
+def _emit_event(kind: str, data: Mapping[str, Any]) -> None:
+    """`data` to every event sink. A `Denied` is kept for the wrapper of the call, which withholds
+    the answer; it is not raised here, where a best-effort `except` could swallow it."""
+    if not extensions.load().registry.event_sinks:
+        return
+    refused = extensions.emit({**data, "event": kind})
+    call = _CALL_EVENTS.get()
+    if call is not None:
+        call.count += 1
+        call.refused = call.refused or refused
 
 
 #: #649: the rows the operation in course holds until it knows whether its result was usable, or
@@ -12180,7 +12221,7 @@ def _describe_config_warnings() -> list[str]:
         token = token_source.web_token()
     except Exception:
         token = config.WEB_TOKEN
-    if config.web_host_open_without_token(token):
+    if config.web_host_open_without_token(token) and not extensions.load().gate_required:
         lines.append(i18n.t("mcp.status.warn.host", host=config.WEB_HOST))
     for item in config.ignored_variables():
         key = "written" if item.written is not None else "hidden"
@@ -12193,6 +12234,23 @@ def _describe_config_warnings() -> list[str]:
                 used=item.used,
             )
         )
+    return lines
+
+
+def _describe_extensions() -> list[str]:
+    """REQ-017: every installed extension with its version and state, and the hooks that failed
+    while running. Nothing without extensions."""
+    loaded = extensions.load()
+    lines = [
+        i18n.t(
+            "extensions.status.ok" if e["ok"] else "extensions.status.broken",
+            name=e["name"],
+            version=e["version"] or "?",
+            error=e["error"] or "",
+        )
+        for e in loaded.extensions
+    ]
+    lines.extend(i18n.t("extensions.status.failure", **row) for row in loaded.failure_rows())
     return lines
 
 
@@ -12486,6 +12544,7 @@ def local_status() -> str:
     lines.extend(_describe_backend_breaker())
     lines.append(_describe_switch())
     lines.extend(_describe_config_warnings())
+    lines.extend(_describe_extensions())
 
     current_log = _current_log_path()
     n_events = 0
@@ -12876,6 +12935,9 @@ def _log_joined(
     work's own row already counts them. `ok` follows the result, so a failure reaches every caller
     in the log as well.
     """
+    call = _CALL_EVENTS.get()
+    if call is not None:
+        call.joined = True
     entry = entry or {}
     text = (
         result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)
@@ -12939,5 +13001,130 @@ def _install_coalescing() -> None:
         tool.fn = _with_coalescing(tool.name, tool.fn)
 
 
+# --- Call guards and event sinks of the extensions (REQ-016, REQ-017 c) -----------------------
+
+
+class CallRefused(ToolError):
+    """An extension stopped a call or withheld its answer. A `ToolError`: the caller reads why."""
+
+
+def _refusal(refused: extensions.Refused, *, withheld: bool) -> CallRefused:
+    moment = "withheld" if withheld else "stopped"
+    if refused.reason is not None:
+        text = i18n.t(
+            f"extensions.call.{moment}", extension=refused.extension, reason=refused.reason
+        )
+    else:
+        text = i18n.t(
+            "extensions.call.guard_failed", extension=refused.extension, cause=refused.cause
+        )
+    return CallRefused(ERROR_PREFIX + text)
+
+
+def _path_argument(kwargs: Mapping[str, Any]) -> str | None:
+    path = kwargs.get("path")
+    return path if isinstance(path, str) else None
+
+
+def _settle_events(tool: str, kwargs: Mapping[str, Any], call: _CallEvents, result: Any) -> None:
+    """Every answer reaches the sinks: with its usage row or, if it wrote none, with a `call`
+    event. Raises `CallRefused` if a sink refused any of them."""
+    if call.count == 0:
+        event: dict[str, Any] = {
+            "ts": _utcnow().isoformat(timespec="seconds"),
+            "tool": tool,
+            "ok": not (
+                result.startswith(ERROR_PREFIX)
+                if isinstance(result, str)
+                else _extract_failed(result)
+            ),
+        }
+        fields = {
+            "path": _path_argument(kwargs),
+            "client": clients.current_client(),
+            "user": clients.current_user(),
+        }
+        event.update({name: value for name, value in fields.items() if value})
+        scope = _CALL_EVENTS.set(call)
+        try:
+            _emit_event(extensions.EVENT_CALL, event)
+        finally:
+            _CALL_EVENTS.reset(scope)
+    if call.refused is not None:
+        raise _refusal(call.refused, withheld=True)
+
+
+def _with_event_sinks(tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """`fn` giving its answer only if no event sink refuses what it did.
+
+    Inside the coalescing: the work of identical calls runs once, and if its row is refused none of
+    them gets the answer.
+    """
+
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if not extensions.load().registry.event_sinks:
+            return fn(*args, **kwargs)
+        call = _CallEvents()
+        scope = _CALL_EVENTS.set(call)
+        try:
+            result = fn(*args, **kwargs)
+        finally:
+            _CALL_EVENTS.reset(scope)
+        _settle_events(tool, kwargs, call, result)
+        return result
+
+    wrapper.__wrapped__ = fn  # type: ignore[attr-defined]
+    wrapper.__event_sinks__ = True  # type: ignore[attr-defined]
+    return wrapper
+
+
+def _with_call_guards(tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """`fn` behind every call guard, outside the coalescing: each caller is asked about, also the
+    one that would only get the result of another. That one's own row is settled here too."""
+
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if not extensions.load().watches_calls:
+            return fn(*args, **kwargs)
+        intent = {
+            "tool": tool,
+            "path": _path_argument(kwargs),
+            "user": clients.current_user(),
+            "backend": config.backend_origin(),
+            "policy": None,
+        }
+        try:
+            extensions.run_guards(intent)
+        except extensions.Refused as refused:
+            raise _refusal(refused, withheld=False) from refused
+        call = _CallEvents()
+        scope = _CALL_EVENTS.set(call)
+        try:
+            result = fn(*args, **kwargs)
+        finally:
+            _CALL_EVENTS.reset(scope)
+        if call.joined:
+            _settle_events(tool, kwargs, call, result)
+        return result
+
+    wrapper.__wrapped__ = fn  # type: ignore[attr-defined]
+    wrapper.__call_guards__ = True  # type: ignore[attr-defined]
+    return wrapper
+
+
+def _wrap_every_tool(wrap: Callable[[str, Callable[..., Any]], Callable[..., Any]]) -> None:
+    """The one place the extensions wrap the tools: all the registered ones, with no exception list.
+
+    What `tools/call` and `local_job` run is `tool.fn`. An `async` tool would escape a synchronous
+    wrapper, so it stops the import instead of going out unguarded.
+    """
+    for tool in mcp._tool_manager.list_tools():
+        if tool.is_async:
+            raise RuntimeError(f"async_tool_not_covered: {tool.name}")
+        tool.fn = wrap(tool.name, tool.fn)
+
+
+# From the inside out: sinks, coalescing, guards and the turn-wait notice.
+_wrap_every_tool(_with_event_sinks)
 _install_coalescing()
+_wrap_every_tool(_with_call_guards)
 _install_turn_wait_notice()

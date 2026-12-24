@@ -61,6 +61,7 @@ from .. import (
     clients,
     config,
     cost,
+    extensions,
     failures,
     i18n,
     legacy_names,
@@ -1291,8 +1292,12 @@ def system():
 
 
 def _require_web_token(request: Request) -> None:
+    if auth.is_admin_request(request.scope):
+        return  # the port's gate already knows who it is (the port token or an extension)
     token = token_source.daemon_token()
     if not token:
+        if extensions.load().gate_required:  # REQ-017 a: served without the gate
+            raise HTTPException(status_code=401, detail=i18n.t("panel.token.missing"))
         return
     if auth.is_request_authorized(request.headers.get("authorization"), token):
         return
@@ -4351,6 +4356,9 @@ if __name__ == "__main__":
     if config.web_host_open_without_token(token_source.daemon_token()):
         # REQ-062: this entry point is for development; beyond loopback it needs a token.
         raise SystemExit(i18n.t("panel.dev.refuse_open_host", host=config.WEB_HOST))
+    if extensions.load().gate_required:
+        # REQ-017 a: this entry point has no gate, and an extension asks for one.
+        raise SystemExit(i18n.t("extensions.http.dev_refused"))
     print(f"local-delegate metrics -> http://{config.WEB_HOST}:{_port}  (reload={_reload})")
     if _reload:
         uvicorn.run(

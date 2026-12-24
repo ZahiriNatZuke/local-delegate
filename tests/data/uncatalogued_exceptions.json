@@ -29,6 +29,12 @@
       "reason": "valor de la cabecera WWW-Authenticate (RFC 7617); el navegador no lo muestra traducido"
     },
     {
+      "file": "src/local_delegate/web/auth.py",
+      "text": "Bearer realm=\"local-delegate\"",
+      "kind": "machine_name",
+      "reason": "valor de la cabecera WWW-Authenticate (RFC 6750) cuando el puerto exige credencial sin tener token propio"
+    },
+    {
       "file": "src/local_delegate/cli.py",
       "text": "sí",
       "kind": "machine_name",

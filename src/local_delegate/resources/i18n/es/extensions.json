@@ -1,0 +1,22 @@
+{
+  "extensions.call.guard_failed": "la extensión «{extension}» falló al revisar la llamada ({cause}) y la tool no se ejecutó.",
+  "extensions.call.stopped": "la extensión «{extension}» no permite esta llamada: {reason}",
+  "extensions.call.withheld": "la extensión «{extension}» retiene la respuesta: {reason}",
+  "extensions.check.broken": "{name} {version}: no carga ({error})",
+  "extensions.check.failure": "{extension}: {count} fallos de «{hook}» (último: {last})",
+  "extensions.check.hint.broken": "Corrige o desinstala {extensions}: mientras no cargue, el puerto exige credencial. Reinicia después el daemon.",
+  "extensions.check.hint.no_port_token": "Define LOCAL_DELEGATE_WEB_TOKEN y reinicia el daemon: una extensión exige credencial en el puerto y, sin token, el panel y los clientes de esta máquina no pueden entrar.",
+  "extensions.check.none": "no hay extensiones instaladas",
+  "extensions.check.ok": "{name} {version}: cargada",
+  "extensions.check.title": "extensiones instaladas",
+  "extensions.cli.broken": "la extensión «{extension}» no pudo preparar la orden «{command}» ({cause}).",
+  "extensions.cli.help": "orden de la extensión «{extension}»",
+  "extensions.cli.name_taken": "la extensión «{extension}» no puede usar la orden «{command}»: ya es de local-delegate.",
+  "extensions.http.authenticator_failed": "la extensión «{extension}» falló al comprobar la credencial",
+  "extensions.http.broken": "hace falta una credencial válida; no se pudieron cargar estas extensiones: {extensions}",
+  "extensions.http.dev_refused": "Una extensión instalada exige credencial en el puerto y este modo manual no la pide. Usa «local-delegate serve».",
+  "extensions.http.forbidden": "esta credencial no da acceso a esta ruta",
+  "extensions.status.broken": "extensión {name} {version}: no carga, el puerto exige credencial ({error})",
+  "extensions.status.failure": "extensión {extension}: {count} fallos de «{hook}» en este proceso (último: {last})",
+  "extensions.status.ok": "extensión {name} {version}: cargada"
+}

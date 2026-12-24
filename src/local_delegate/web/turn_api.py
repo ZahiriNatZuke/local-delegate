@@ -12,6 +12,7 @@ routes through (`auth.TURN_ROUTES`):
   (`LOCAL_DELEGATE_API_KEY`, the one the remote client already sends to `:9292`): whoever has the
   latter can already take the GPU directly, so the turn gives nothing new. Compared in constant
   time; never logged and never returned;
+- or a token an extension's authenticator knows, of any identity kind (`extensions`, REQ-017 e);
 - with neither configured, `403 {"error": "turn_needs_secret"}`: `tailscale serve` connects from
   127.0.0.1, so loopback authenticates nothing;
 - no `Origin` header and `Content-Type: application/json`, like `_require_hook_client`;
@@ -41,7 +42,7 @@ from pydantic import (
     ValidationError,
 )
 
-from .. import config, token_source, turn_leases
+from .. import config, extensions, token_source, turn_leases
 from .auth import TURN_ACQUIRE_PATH, TURN_HEARTBEAT_PATH, TURN_RELEASE_PATH
 
 #: Largest body accepted (REQ-017).
@@ -53,16 +54,20 @@ _MAX_ITEMS = 16
 class TurnError(Exception):
     """An answer with an error code and nothing else: no trace, no echo of the request."""
 
-    def __init__(self, status: int, code: str) -> None:
+    def __init__(self, status: int, code: str, extension: str | None = None) -> None:
         super().__init__(code)
         self.status = status
         self.code = code
+        #: The extension whose authenticator failed (REQ-017 b).
+        self.extension = extension
 
 
 def _error_body(error: TurnError) -> dict[str, str]:
     if error.status == 404:
         # The same body as a daemon without this endpoint (FastAPI's own 404).
         return {"detail": HTTPStatus.NOT_FOUND.phrase}
+    if error.extension is not None:
+        return {"error": error.code, "extension": error.extension}
     return {"error": error.code}
 
 
@@ -86,6 +91,13 @@ def _matches(presented: str, secrets_: list[str]) -> bool:
         # Every secret is compared, not only until the first match: same time either way.
         found |= hmac.compare_digest(given, secret.encode("utf-8"))
     return found
+
+
+def _known_to_extension(presented: str) -> bool:
+    try:
+        return extensions.authenticate(presented) is not None
+    except extensions.Refused as refused:
+        raise TurnError(401, "unauthorized", refused.extension) from None
 
 
 class _Serving:
@@ -119,10 +131,10 @@ def _require_turn_client(request: Request) -> None:
     if request.headers.get("origin") is not None:
         raise TurnError(403, "origin_not_allowed")
     secrets_ = [s for s in (_Serving.port_token, token_source.api_key()) if s]
-    if not secrets_:
+    if not secrets_ and not extensions.load().gate_required:
         raise TurnError(403, "turn_needs_secret")
     presented = _bearer(request)
-    if presented is None or not _matches(presented, secrets_):
+    if presented is None or not (_matches(presented, secrets_) or _known_to_extension(presented)):
         raise TurnError(401, "unauthorized")
     media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if media_type != "application/json":
