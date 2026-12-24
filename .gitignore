@@ -42,3 +42,6 @@ AGENTS.md
 # build de la rueda) desde mod/*.js. No se versiona.
 src/local_delegate/resources/claude-plugin/local-delegate/register.js
 !tests/fixtures/**/*.jsonl
+
+# Added by ggshield
+.cache_ggshield
