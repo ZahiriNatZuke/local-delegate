@@ -8,7 +8,6 @@
   "extensions.check.hint.no_port_token": "Define LOCAL_DELEGATE_WEB_TOKEN y reinicia el daemon: una extensión exige credencial en el puerto y, sin token, el panel y los clientes de esta máquina no pueden entrar.",
   "extensions.check.none": "no hay extensiones instaladas",
   "extensions.check.ok": "{name} {version}: cargada",
-  "extensions.check.title": "extensiones instaladas",
   "extensions.cli.broken": "la extensión «{extension}» no pudo preparar la orden «{command}» ({cause}).",
   "extensions.cli.help": "orden de la extensión «{extension}»",
   "extensions.cli.name_taken": "la extensión «{extension}» no puede usar la orden «{command}»: ya es de local-delegate.",

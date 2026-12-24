@@ -44,6 +44,7 @@
   "doctor.check.service.backend": "backend",
   "doctor.check.service.credential": "backend credential",
   "doctor.check.service.daemon": "daemon",
+  "doctor.check.extensions.state": "extensions",
   "doctor.check.service.daemon_auth": "daemon port token",
   "doctor.check.service.desktop_auth": "Claude Desktop token",
   "doctor.check.service.role_models": "model of each role",

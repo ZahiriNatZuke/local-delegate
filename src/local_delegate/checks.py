@@ -2,7 +2,7 @@
 
 Antes de este módulo cada subcomando sabía un pedazo del sistema: ``doctor`` solo miraba el
 backend, ``install`` escribía sin verificar y nadie miraba el daemon. Aquí vive **una sola
-definición de «estar a punto»**: los cuarenta y tres elementos del andamiaje, cada uno con un
+definición de «estar a punto»**: los cuarenta y cuatro elementos del andamiaje, cada uno con un
 ``probe`` que responde en qué estado está. Los cinco de la entrega por plugin de Claude Code
 viven en ``checks_plugin``, pero se registran aquí como los demás.
 
@@ -13,7 +13,7 @@ Tres reglas ordenan el módulo:
 2. **Lo que no se pudo comprobar es ``unknown``, nunca ``missing``.** Un cliente que no está
    instalado o un fichero ilegible por permisos no significan «falta»: si se reportaran así,
    un ``fix`` posterior sobrescribiría configuración ajena.
-3. **Es una lista, no un framework.** Cuarenta y tres checks son una tupla de objetos con una
+3. **Es una lista, no un framework.** Cuarenta y cuatro checks son una tupla de objetos con una
    función; no hay registro dinámico, ni entry points, ni herencia. Si hiciera falta algo de eso,
    el diseño se revisa antes de seguir.
 
@@ -43,6 +43,7 @@ from xml.parsers.expat import ExpatError
 from . import (
     attribution,
     backend_params,
+    checks_extensions,
     checks_plugin,
     claude_plugin,
     clients,
@@ -4021,7 +4022,7 @@ def _probe_config_warnings(ctx: Context) -> Result:
 
 
 # --- El registro --------------------------------------------------------------
-# Cuarenta y tres elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
+# Cuarenta y cuatro elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
 # solo, el problema no sería el registro sino el diseño.
 #
 # El número se dice en cinco sitios de este módulo y llegó a decir «once» con doce checks ya
@@ -4140,6 +4141,14 @@ CHECKS: tuple[Check, ...] = (
     # F4-hooks-swap (REQ-023): reads `settings.json` and `read-hook.json`, without launching `claude`.
     Check("mod.read_overlap", "scaffold", "doctor.check.mod.read_overlap", _probe_read_overlap),
     Check("service.daemon", "service", "doctor.check.service.daemon", _probe_daemon),
+    # REQ-017: every installed extension with its version and state; one that did not load is an
+    # error, because until it is fixed the port asks for a credential and a policy file blocks.
+    Check(
+        "extensions.state",
+        "service",
+        "doctor.check.extensions.state",
+        lambda ctx: Result(*checks_extensions.extensions_state(ctx.bridge_token())),
+    ),
     Check("service.backend", "service", "doctor.check.service.backend", _probe_backend_models),
     # Right after `service.backend`, and with its same view (`Context.backend_view`): one probe.
     Check("service.role_models", "service", "doctor.check.service.role_models", _probe_role_models),
@@ -4192,7 +4201,7 @@ CHECKS: tuple[Check, ...] = (
 
 
 def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tuple[Check, Result]]:
-    """Corre los cuarenta y tres probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
+    """Corre los cuarenta y cuatro probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
 
     Con ``groups`` se corren solo los de esos grupos, en el mismo orden del registro. Lo pide
     ``install``: su reporte final habla del andamiaje que acaba de escribir, y correr también
@@ -4206,7 +4215,7 @@ def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tupl
             continue
         try:
             result = check.probe(ctx)
-        except Exception as exc:  # un check roto no debe impedir ver los otros cuarenta y dos
+        except Exception as exc:  # un check roto no debe impedir ver los otros cuarenta y tres
             result = Result(UNKNOWN, i18n.t("doctor.probe.failed", error=exc))
         results.append((check, result))
     return results

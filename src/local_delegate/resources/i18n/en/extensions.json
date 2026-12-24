@@ -8,7 +8,6 @@
   "extensions.check.hint.no_port_token": "Set LOCAL_DELEGATE_WEB_TOKEN and restart the daemon: an extension asks for a credential on the port and, without a token, the panel and the clients of this machine cannot get in.",
   "extensions.check.none": "no extensions installed",
   "extensions.check.ok": "{name} {version}: loaded",
-  "extensions.check.title": "installed extensions",
   "extensions.cli.broken": "the extension \"{extension}\" could not set up the command \"{command}\" ({cause}).",
   "extensions.cli.help": "command of the extension \"{extension}\"",
   "extensions.cli.name_taken": "the extension \"{extension}\" cannot use the command \"{command}\": it belongs to local-delegate.",
