@@ -178,19 +178,19 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
 
 ### Ola 2 — Repo de equipos y scripts de medición (agente C = repo de equipos; agente D = scripts)
 
-- [ ] T12 — Crear el repo privado `local-delegate-team` en `D:\Projects\local-delegate-team`: esqueleto, licencia comercial, `uv`, CI, protección, README y wiki en dos idiomas, `.sdd/`, roles `client` y `server` y registro del entry point (REQ-020)
+- [x] T12 — Crear el repo privado `local-delegate-team` en `D:\Projects\local-delegate-team`: esqueleto, licencia comercial, `uv`, CI, protección, README y wiki en dos idiomas, `.sdd/`, roles `client` y `server` y registro del entry point (REQ-020)
   - Files or modules: repo nuevo completo
   - Verification: `gh repo view ZahiriNatZuke/local-delegate-team --json visibility,name`; CI del repo en verde con un test que carga la extensión contra el núcleo de la rama
   - Depends on: T11
-- [ ] T13 — Tokens por persona o máquina, su autenticador y la ruta de validación para el proxy del backend (REQ-021)
+- [x] T13 — Tokens por persona o máquina, su autenticador y la ruta de validación para el proxy del backend (REQ-021)
   - Files or modules: repo de equipos: `src/local_delegate_team/tokens.py`, `auth.py`, CLI `team token`, `tests/test_tokens.py`
   - Verification: `pytest tests/test_tokens.py -q` (alta, lista, hash en disco, tiempo constante, y revocación que da 401 en la petición siguiente al turno, a la recogida y a la validación de inferencia)
   - Depends on: T12
-- [ ] T14 — Auditoría encadenada con fila de intención y de resultado, verificador y ancla (REQ-022)
+- [x] T14 — Auditoría encadenada con fila de intención y de resultado, verificador y ancla (REQ-022)
   - Files or modules: repo de equipos: `src/local_delegate_team/audit.py`, CLI `team audit`, `tests/test_audit.py`
   - Verification: `pytest tests/test_audit.py -q` con mutantes (fila editada, borrada, reordenada, final truncado) y con escritura fallida: en `enforce` la tool no se ejecuta o la respuesta se retiene, y un evento `policy` de la puerta que no se puede escribir bloquea la lectura; en `report` sigue con aviso
   - Depends on: T12 (el modo viene en `PolicyDecision`, del contrato de T8)
-- [ ] T15 — Licencia Ed25519 sin conexión, límite de 5 usuarios y herramienta de emisión; nota de Socket de `cryptography` (REQ-026, REQ-027)
+- [x] T15 — Licencia Ed25519 sin conexión, límite de 5 usuarios y herramienta de emisión; nota de Socket de `cryptography` (REQ-026, REQ-027)
   - Files or modules: repo de equipos: `src/local_delegate_team/license.py`, `tools/issue_license.py`, `tests/test_license.py`, `pyproject.toml`
   - Verification: `pytest tests/test_license.py -q` (firma falsa, vencida, gracia de 30 días, reloj atrás, sexto usuario); depscore de Socket ≥ 0,7 (comprobado el 2026-12-23: `cryptography` 50.0.0 con 100 en todo)
   - Depends on: T13
@@ -218,15 +218,15 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
 
 ### Ola 3 — Resto del repo de equipos y paquete de confianza (agente C sigue; agente E = confianza)
 
-- [ ] T19 — Políticas `.local-delegate-policy.toml`, su proveedor, `team policy check` y `team policy export` (REQ-023)
+- [x] T19 — Políticas `.local-delegate-policy.toml`, su proveedor, `team policy check` y `team policy export` (REQ-023)
   - Files or modules: repo de equipos: `src/local_delegate_team/policy.py`, `tests/test_policy.py`
   - Verification: `pytest tests/test_policy.py -q` con tabla de políticas, combinación de ficheros de varios ancestros, fichero roto (bloquea siempre y dice la línea), rol ausente o inválido (la extensión no carga) y decisión escrita en la auditoría
   - Depends on: T14
-- [ ] T20 — Recogida central (usuario según el token, sin duplicados, con tope de tamaño) y panel del equipo con CSV, hoja de impresión y aviso de licencia (REQ-024)
+- [x] T20 — Recogida central (usuario según el token, sin duplicados, con tope de tamaño) y panel del equipo con CSV, hoja de impresión y aviso de licencia (REQ-024)
   - Files or modules: repo de equipos: `src/local_delegate_team/collector.py`, `forwarder.py`, `web/`, `tests/test_team_dashboard.py`
   - Verification: `pytest tests/test_team_dashboard.py -q` (fila con `user` falso → gana el del token; fila repetida → una; cuerpo grande → 413); capturas en claro y oscuro con Playwright sobre un daemon aislado
   - Depends on: T13, T14, T15
-- [ ] T21 — `team deploy init` (Compose, Caddy con validación de cada petición de inferencia, llama-swap con clave interna) y `team join` que declara el backend como propio y deja la marca de «política exigida» (REQ-025, REQ-021, REQ-023)
+- [x] T21 — `team deploy init` (Compose, Caddy con validación de cada petición de inferencia, llama-swap con clave interna) y `team join` que declara el backend como propio y deja la marca de «política exigida» (REQ-025, REQ-021, REQ-023)
   - Files or modules: repo de equipos: `src/local_delegate_team/deploy.py`, `join.py`, `resources/deploy/`, `tests/test_deploy.py`
   - Verification: `pytest tests/test_deploy.py -q`; `docker compose config` sobre lo generado; el daemon se niega a escuchar en `0.0.0.0` sin token; tras `team join`, `local_only` acepta el backend del equipo con dominio público; con el núcleo ya instalado y la extensión añadida después, `team join` registra la puerta y un `Read` de un fichero `block` se bloquea (y si no puede registrarla, `join` falla con error)
   - Depends on: T13
