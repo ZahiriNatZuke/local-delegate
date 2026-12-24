@@ -139,19 +139,39 @@ La puerta es un hook de Claude Code y de Codex que consulta la política antes d
 lea un fichero (`resources/hooks/policy_gate.py`, `policy_install.py`). La instalan `install` y
 `update`; en Codex hay que aprobarla además en `/hooks`. `local-delegate doctor` avisa si falta.
 
-**Lo que cubre, comprobado en `tests/test_policy_gate.py`**
+**Lo que cubre, comprobado en `tests/test_policy_gate.py`, `tests/test_policy_gate_escapes.py` y
+`tests/test_policy_paths.py`**
 
 - `Read`.
-- `Edit` y `Write` sobre el propio fichero de política. Además, `Edit` sobre un fichero bloqueado se
-  trata como una lectura (`policy_gate.py`).
-- Las rutas que se pueden resolver en una orden de shell: varios ficheros y tuberías, `<`, `cd`,
-  `$(…)`, `bash -c`, comodines y el origen de una copia (`cp`, `Copy-Item`).
-- Escribir, mover o borrar la política con órdenes directas como `>`, `rm`, `mv`, `sed -i` o
-  `Remove-Item`.
+- `Edit` y `Write` sobre el propio fichero de política, también por un enlace o por otro nombre del
+  mismo fichero (enlace duro). Además, `Edit` sobre un fichero bloqueado se trata como una lectura.
+- Las órdenes de shell que nombran el fichero (`policy_paths.py`): varios ficheros y tuberías,
+  redirecciones, `cd`, `$(…)`, comodines y llaves, envoltorios con opciones (`env -i`, `sudo -u`,
+  `timeout`), `eval`, `xargs`, `find -delete` o `-exec`, `bash -c`, `cmd /c`, `pwsh -c`, `git rm` y
+  `[IO.File]`. Con una orden que la puerta no conoce, cada palabra que sea un fichero cuenta como
+  lectura, y como escritura si nombra la política.
+- Escribir, mover, reemplazar o borrar la política con esas mismas formas, incluido copiar otra
+  encima (`cp otra/.local-delegate-policy.toml .`) y `2>`, `>|` o `&>`.
+- Crear un enlace hacia un fichero que está bajo una política en `enforce`, se pueda leer o no.
+- En Claude Code, las herramientas de otros servidores MCP: toda ruta de sus argumentos cuenta como
+  lectura, y como escritura si nombra la política. En Codex, solo las que por su nombre leen.
 - En Codex, además, `apply_patch` sobre la política y variables con un valor escrito en la misma
   orden.
-- Si la evaluación falla dentro de la puerta (extensión con error, fichero de política ilegible,
-  tiempo agotado), se deniega.
+- Si hay un evaluador instalado o la política es obligatoria, el asistente no puede cambiar ni borrar
+  la marca de «política obligatoria», ni los ficheros `settings.json` y `settings.local.json` de una
+  carpeta `.claude`, ni `hooks.json` y `config.toml` de una carpeta `.codex`. `install` y `update` sí
+  los escriben, y una persona también.
+
+**Qué pasa si la puerta se cae**
+
+- Si la evaluación falla (extensión con error, fichero de política ilegible, tiempo agotado) o la
+  orden pasa los topes del análisis (más de 200 ficheros en un comodín, demasiadas carpetas u órdenes
+  anidadas), se deniega cuando hay una política a la vista.
+- Si falla la propia puerta (una importación rota, sin memoria), la llamada se deniega con un mensaje
+  fijo. En Codex, solo si la carpeta de la sesión está bajo una política.
+- Si el intérprete registrado ya no existe, el paquete no llega a cargarse o el cliente corta el hook
+  por plazo, **la llamada pasa**. `doctor` da error si falta el intérprete, si falta la puerta o si
+  `disableAllHooks` está activo en los ajustes de la persona o del proyecto.
 
 **Lo que no cubre**
 
@@ -159,17 +179,17 @@ lea un fichero (`resources/hooks/policy_gate.py`, `policy_install.py`). La insta
 - La política controla la lectura: escribir con `Write` en una ruta bloqueada no se impide, salvo
   que sea el fichero de política.
 - Variables que no se pueden resolver sin ejecutar la orden.
-- Lo que abra un programa por sí mismo (`python`, `git show` y similares).
+- Lo que abra un programa por sí mismo (`python -c`, `git show` y similares).
 - Órdenes recursivas sobre una carpeta.
-- Formas de shell menos directas que las de la lista anterior, también al escribir o borrar la
-  política.
-- Herramientas de otros servidores MCP: no las des por cubiertas.
+- En Codex, las herramientas de otros servidores MCP que no leen según su nombre.
 - opencode.
-- Si el intérprete registrado se borra, el proceso de la puerta no llega a arrancar o el cliente
-  corta el hook por plazo, **la llamada pasa**. `doctor` solo puede avisar de ello.
-- Quien pueda editar la configuración del cliente puede quitar la puerta.
-- `local_only` depende de que el backend esté bien identificado como propio; no lo uses como única
-  garantía de que un contenido no sale de tu red.
+
+**Qué exige `local_only`.** Las herramientas de local-delegate solo procesan ese fichero si alguien
+declaró el backend como propio: `LOCAL_DELEGATE_BACKEND_KIND=llama-swap`, o
+`LOCAL_DELEGATE_BACKEND_ORIGIN=local` con el backend en esta misma máquina. Lo que se deduce de la
+dirección no basta, porque un proxy local puede reenviar a una API de pago, y con
+`LOCAL_DELEGATE_BACKEND_ORIGIN=remote` se niega siempre (`server.py`, `tests/test_extension_policy.py`).
+Es una declaración tuya: el programa no comprueba adónde reenvía ese backend.
 
 La puerta reduce los accidentes y las órdenes directas. No es un aislamiento del sistema: para
 ficheros que no deben leerse nunca, usa permisos del sistema operativo u otra cuenta.

@@ -138,18 +138,38 @@ The gate is a Claude Code and Codex hook that consults the policy before the ass
 (`resources/hooks/policy_gate.py`, `policy_install.py`). `install` and `update` put it in; in Codex
 you also have to approve it in `/hooks`. `local-delegate doctor` warns if it is missing.
 
-**What it covers, checked in `tests/test_policy_gate.py`**
+**What it covers, checked in `tests/test_policy_gate.py`, `tests/test_policy_gate_escapes.py` and
+`tests/test_policy_paths.py`**
 
 - `Read`.
-- `Edit` and `Write` on the policy file itself. Also, `Edit` on a blocked file is treated as a read
-  (`policy_gate.py`).
-- Paths that can be resolved in a shell command: several files and pipes, `<`, `cd`, `$(…)`,
-  `bash -c`, wildcards and the source of a copy (`cp`, `Copy-Item`).
-- Writing, moving or deleting the policy with direct commands such as `>`, `rm`, `mv`, `sed -i` or
-  `Remove-Item`.
+- `Edit` and `Write` on the policy file itself, also through a link or another name of the same file
+  (a hard link). Also, `Edit` on a blocked file is treated as a read.
+- Shell commands that name the file (`policy_paths.py`): several files and pipes, redirections, `cd`,
+  `$(…)`, wildcards and braces, wrappers with options (`env -i`, `sudo -u`, `timeout`), `eval`,
+  `xargs`, `find -delete` or `-exec`, `bash -c`, `cmd /c`, `pwsh -c`, `git rm` and `[IO.File]`. With a
+  command the gate does not know, every word that is a file counts as a read, and as a write if it
+  names the policy.
+- Writing, moving, replacing or deleting the policy in those same forms, including copying another
+  one over it (`cp other/.local-delegate-policy.toml .`) and `2>`, `>|` or `&>`.
+- Making a link to a file that is under a policy in `enforce`, whether or not it may be read.
+- In Claude Code, the tools of other MCP servers: every path in their arguments counts as a read, and
+  as a write if it names the policy. In Codex, only those whose name says that they read.
 - In Codex, also `apply_patch` on the policy and variables with a value written in the same command.
-- If the evaluation fails inside the gate (extension error, unreadable policy file, time budget
-  spent), the call is denied.
+- With an evaluator installed or a required policy, the assistant cannot change or delete the
+  "required policy" marker, the `settings.json` and `settings.local.json` files of a `.claude` folder,
+  or `hooks.json` and `config.toml` of a `.codex` folder. `install` and `update` do write them, and so
+  can a person.
+
+**What happens if the gate breaks**
+
+- If the evaluation fails (extension error, unreadable policy file, time budget spent) or the command
+  exceeds the limits of the analysis (more than 200 files in a wildcard, too many folders or nested
+  commands), the call is denied when there is a policy in sight.
+- If the gate itself fails (a broken import, no memory), the call is denied with a fixed message. In
+  Codex, only if the session folder is under a policy.
+- If the registered interpreter no longer exists, the package does not get to load or the client cuts
+  the hook for time, **the call goes through**. `doctor` reports an error if the interpreter or the
+  gate is missing, or if `disableAllHooks` is on in the settings of the person or of the project.
 
 **What it does not cover**
 
@@ -157,16 +177,18 @@ you also have to approve it in `/hooks`. `local-delegate doctor` warns if it is 
 - The policy governs reading: writing with `Write` into a blocked path is not prevented, unless it
   is the policy file.
 - Variables that cannot be resolved without running the command.
-- Whatever a program opens by itself (`python`, `git show` and the like).
+- Whatever a program opens by itself (`python -c`, `git show` and the like).
 - Recursive commands over a folder.
-- Less direct shell forms than the ones listed above, also when writing or deleting the policy.
-- Tools of other MCP servers: do not assume they are covered.
+- In Codex, the tools of other MCP servers that do not read according to their name.
 - opencode.
-- If the registered interpreter is deleted, the gate process does not start or the client cuts the
-  hook for time, **the call goes through**. `doctor` can only warn about it.
-- Whoever can edit the client configuration can remove the gate.
-- `local_only` relies on the backend being correctly identified as your own; do not use it as the
-  only guarantee that some content stays inside your network.
+
+**What `local_only` requires.** The local-delegate tools only process that file if somebody declared
+the backend as their own: `LOCAL_DELEGATE_BACKEND_KIND=llama-swap`, or
+`LOCAL_DELEGATE_BACKEND_ORIGIN=local` with the backend on this same machine. What is deduced from the
+address is not enough, because a local proxy may forward to a paid API, and with
+`LOCAL_DELEGATE_BACKEND_ORIGIN=remote` it is always denied (`server.py`,
+`tests/test_extension_policy.py`). It is your declaration: the program does not check where that
+backend forwards to.
 
 The gate reduces accidents and direct commands. It is not an operating system sandbox: for files that
 must never be read, use operating system permissions or a separate account.

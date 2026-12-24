@@ -40,7 +40,7 @@ Paths are relative to the repository root. "No" means the control does not exist
 | SSO, per-user accounts, roles | No in the core package. It offers extension points for authenticators. | `src/local_delegate/extensions.py`, `src/local_delegate/web/auth.py` |
 | Multi-factor authentication for the product | Not applicable. | — |
 | Restricting which files the tools can read | A protected list that is always on, plus optional allowed folders and denied paths. By default any other file the user can read is allowed. | `src/local_delegate/resources/hooks/path_rules.py`, `src/local_delegate/path_guard.py` |
-| Central policy enforcement | No policy evaluator ships with the package. There is an extension point and a client hook with documented limits. | `docs/wiki/Security.en.md` (policy gate and its limits) |
+| Central policy enforcement | No policy evaluator ships with the package. There is an extension point and a hook for Claude Code and Codex. It denies direct reads of blocked files, changes to the policy file and, while a policy evaluator is installed or policy is marked as required, changes by the assistant to the client settings that register the hook. It denies the call if the evaluation fails. It is not a sandbox: the call goes through if the interpreter is missing or the client cuts the hook for time, and what a program opens by itself is not covered. | `docs/wiki/Security.en.md` (policy gate and its limits), `tests/test_policy_gate.py`, `tests/test_policy_gate_escapes.py`, `tests/test_policy_paths.py` |
 | Secrets | The backend key is read from the environment or the system keychain and bound to its host. It is not written to the usage log. | `src/local_delegate/keychain.py`, `SECURITY.md` |
 
 ## 4. Application security
