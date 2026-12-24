@@ -72,6 +72,7 @@ from . import (
     llamaswap_config,
     locate,
     matrix,
+    output_loop,
     pace,
     path_guard,
     polarity,
@@ -2340,6 +2341,8 @@ class ChatResult:
     #: The start of the body of an HTTP error answer (never of an ok one), so the caller can tell WHY
     #: a 400 happened. `None` otherwise. It is not logged.
     error_body: str | None = None
+    #: Issue #807: what `_break_output_loop` did to this answer (one of `_LOOP_NOTICES`), or `None`.
+    loop: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2366,6 +2369,8 @@ class Attempt:
     detail: str | None = field(default=None, compare=False)
     #: `usage.cost` of this call (paid API), or `None`. It goes to the event as `backend_cost`.
     cost: float | None = field(default=None, compare=False)
+    #: Issue #807: `ChatResult.loop` of this call, for the operation's notice.
+    loop: str | None = field(default=None, compare=False)
 
 
 #: Las clases que permiten saltar (tabla de F3). Capacidad solo al residente (REQ-018).
@@ -4377,6 +4382,9 @@ def _call_model(
             json_schema_status = "fallback"
         else:
             json_schema_status = "error"
+    if result.ok and _LOOP_GUARD.get():
+        result, retried = _break_output_loop(model, request_body, result)
+        responses.extend(retried)
     counted = [r.reasoning_chars for r in responses if r.reasoning_chars is not None]
     if counted and sum(counted) != result.reasoning_chars:
         result = replace(result, reasoning_chars=sum(counted))
@@ -4384,6 +4392,66 @@ def _call_model(
     if costs and sum(costs) != result.cost:
         result = replace(result, cost=sum(costs))
     return result, json_schema_status, int((time.monotonic() - t0) * 1000)
+
+
+#: Issue #807: whether the answer of the call in progress is free text. `_run_chat` turns it off
+#: for JSON answers, which have their own validation.
+_LOOP_GUARD: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "local_delegate_loop_guard", default=True
+)
+_JSON_TOOLS = frozenset({"local_extract", "local_classify"})
+#: The brake of the one retry after a loop. `frequency_penalty` is the OpenAI field that llama.cpp
+#: and the paid APIs both take; if a backend rejects it, the trimmed answer is delivered.
+_LOOP_FREQUENCY_PENALTY = 0.5
+#: A loop that fills more than this share of an answer not cut by `max_tokens` is retried too.
+_LOOP_RETRY_SHARE = 1 / 3
+#: The values of `ChatResult.loop`, worst first: each is an `mcp.warning.<value>` notice.
+_LOOP_NOTICES = ("output_loop_retry_trimmed", "output_loop", "output_loop_retry_ok")
+
+
+def _break_output_loop(
+    model: str, body: dict, result: ChatResult
+) -> tuple[ChatResult, list[ChatResult]]:
+    """Issue #807: never hand out an answer that ends in a repetition loop.
+
+    Returns the answer to use and the responses of the extra POST, if any. The repetition is
+    trimmed; an answer cut by `max_tokens`, or mostly repetition, is asked once more with a
+    repetition penalty, and that one is used if it is free of loops.
+    """
+    source = "\n".join(_message_texts(body))
+    text = _strip_think(result.text)
+    loop = output_loop.find_loop(text, source)
+    if loop is None:
+        return result, []
+    trimmed = output_loop.trim(text, loop)
+    if result.finish_reason != "length" and loop.share <= _LOOP_RETRY_SHARE:
+        return replace(result, text=trimmed, loop="output_loop"), []
+    penalty = max(body.get("frequency_penalty", 0), _LOOP_FREQUENCY_PENALTY)
+    retry = _send(model, {**body, "frequency_penalty": penalty})
+    if retry.ok and output_loop.find_loop(_strip_think(retry.text), source) is None:
+        return replace(retry, loop="output_loop_retry_ok"), [retry]
+    return replace(result, text=trimmed, loop="output_loop_retry_trimmed"), [retry]
+
+
+def _message_texts(body: dict) -> Generator[str, None, None]:
+    """The text of the user messages of a request body (content blocks included)."""
+    for message in body.get("messages", ()):
+        content = message.get("content")
+        if message.get("role") != "user":
+            continue
+        if isinstance(content, str):
+            yield content
+        elif isinstance(content, list):
+            yield from (block["text"] for block in content if block.get("type") == "text")
+
+
+def _loop_notice(attempts: list[Attempt]) -> str:
+    """The notice of the worst loop among the calls of one operation, or ""."""
+    seen = {attempt.loop for attempt in attempts}
+    for kind in _LOOP_NOTICES:
+        if kind in seen:
+            return f"\n\n{WARNING_MARKER}{i18n.t(f'mcp.warning.{kind}')}]"
+    return ""
 
 
 #: What a 400 body says when the backend rejects the structured-output part of the request.
@@ -4425,6 +4493,7 @@ def _attempt(
         result.reasoning_chars,
         _failure_detail(result),
         result.cost,
+        result.loop,
     )
     attempts.append(attempt)
     token = cancellation.current()
@@ -4797,17 +4866,22 @@ def _run_chat(
         size = len(user) if isinstance(user, str) else 0
 
     t0 = time.monotonic()
-    result, json_schema_status, attempts = _with_fallback(
-        model,
-        payload,
-        role=role,
-        explicit=explicit,
-        size=size,
-        json_schema_fallback=json_schema_fallback,
-        op=op,
-        entry_id=entry_id,
-        role_params=role_params,
-    )
+    free_text = response_format is None and (op is None or op.tool not in _JSON_TOOLS)
+    guard = _LOOP_GUARD.set(free_text)
+    try:
+        result, json_schema_status, attempts = _with_fallback(
+            model,
+            payload,
+            role=role,
+            explicit=explicit,
+            size=size,
+            json_schema_fallback=json_schema_fallback,
+            op=op,
+            entry_id=entry_id,
+            role_params=role_params,
+        )
+    finally:
+        _LOOP_GUARD.reset(guard)
     return result, int((time.monotonic() - t0) * 1000), json_schema_status, attempts
 
 
@@ -5262,6 +5336,9 @@ def _chat(
         report["truncated_out"] = truncated_out
     elif truncated_out and write_to is None:
         text += truncation_notice
+    loop_notice = _loop_notice(attempts) if result.ok else ""
+    if write_to is None:
+        text += loop_notice
     fallback_info = _fallback_info(model, result, attempts, op.affinity_tried)
     # La afinidad (T15) no es un respaldo ni lleva aviso: queda en el log (REQ-016).
     served = fallback_info["answered_by"] if fallback_info else (op.affinity or model)
@@ -5342,7 +5419,8 @@ def _chat(
     if empty_write:
         return ERROR_PREFIX + i18n.t("mcp.error.empty_output", target=str(write_to))
     if receipt is not None:
-        return receipt + (truncation_notice if truncated_out else "") + fallback_notice
+        notices = (truncation_notice if truncated_out else "") + loop_notice
+        return receipt + notices + fallback_notice
     # `feedback=False` lo usa quien va a PARSEAR el resultado: anexar la línea de ahorro al texto
     # rompería un JSON válido. Ver `local_extract`, que la recoloca dentro de `_local_delegate`.
     if feedback and source == "path" and result.ok and config.FEEDBACK_ENABLED:
@@ -6333,6 +6411,7 @@ def _chat_chunked(
         finish_reason = "length" if truncated_out else "stop"
         if truncated_out:
             text += f"\n\n{WARNING_MARKER}{i18n.t('mcp.warning.output_truncated')}]"
+        text += _loop_notice(all_attempts)
         text += current.notice(len(chunks) > 1)
 
     _log_event(
@@ -7167,6 +7246,7 @@ def _chat_map_reduce(
                     total_chars=_machine(len(content)),
                 )
                 text += f"\n\n{WARNING_MARKER}{notice}]"
+            text += _loop_notice(all_attempts)
             text += current.notice(len(pieces) > 1)
 
     _log_event(
