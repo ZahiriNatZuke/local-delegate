@@ -256,12 +256,18 @@ _CGNAT = ipaddress.ip_network("100.64.0.0/10")  # Tailscale
 _LOCAL_SUFFIXES = (".local", ".lan", ".ts.net", ".internal", ".home.arpa", ".localdomain")
 
 
+def backend_declared_llamaswap() -> bool:
+    """Did somebody declare the backend as a llama-swap? What `auto` guesses from the host is not a
+    declaration: a `local_only` policy asks for this one."""
+    return BACKEND_KIND_OVERRIDE in {"llama-swap", "llamaswap"}
+
+
 def backend_is_llamaswap(url: str | None = None) -> bool:
     """True si el backend es (o se asume) un llama-swap; False para una API de pago.
 
     `LOCAL_DELEGATE_BACKEND_KIND=llama-swap|other` fuerza el valor; un valor inválido es `auto`.
     """
-    if BACKEND_KIND_OVERRIDE in {"llama-swap", "llamaswap"}:
+    if backend_declared_llamaswap():
         return True
     if BACKEND_KIND_OVERRIDE in {"other", "paid", "api"}:
         return False

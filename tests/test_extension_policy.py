@@ -393,8 +393,15 @@ def test_a_sink_that_denies_blocks_in_enforce(install, tmp_path, mode, error, ex
 # --- The server ---------------------------------------------------------------------------------
 
 BACKENDS = {
-    "local": (LOCAL, "auto", "auto", True),
-    "tailnet": ("http://pc.tail1.ts.net:9292/v1", "auto", "auto", True),
+    # What `auto` finds out from the host is not a declaration: it may be a proxy to a paid API.
+    "undeclared_loopback": (LOCAL, "auto", "auto", False),
+    "undeclared_tailnet": ("http://pc.tail1.ts.net:9292/v1", "auto", "auto", False),
+    "undeclared_private": ("http://192.168.1.5:9292/v1", "auto", "auto", False),
+    "undeclared_name": ("http://proxy:9292/v1", "auto", "auto", False),
+    "declared_tailnet": ("http://pc.tail1.ts.net:9292/v1", "llama-swap", "auto", True),
+    "declared_loopback": (LOCAL, "llama-swap", "auto", True),
+    "loopback_said_local": (LOCAL, "auto", "local", True),
+    "declared_remote": (LOCAL, "llama-swap", "remote", False),
     "own_public": (OWN_PUBLIC, "llama-swap", "auto", True),
     "undeclared_public": (OWN_PUBLIC, "auto", "auto", False),
     "paid": (PAID, "auto", "auto", False),
@@ -508,7 +515,7 @@ def body(monkeypatch):
 
 
 def test_the_intent_has_the_decision_of_its_path(team, tmp_path, monkeypatch, body):
-    _backend(monkeypatch, LOCAL)
+    _backend(monkeypatch, LOCAL, kind="llama-swap")
     file = _write_policy(tmp_path, **{"a.txt": "local_only"})
     target = str(_file(tmp_path / "a.txt"))
     tool = body(lambda text=None, path=None: server._read_input(text, path, 100)[0])
@@ -551,7 +558,7 @@ def test_a_guard_can_refuse_the_target_before_it_is_written(install, tmp_path, n
 def test_who_joins_the_work_of_another_is_checked_too(install, tmp_path, monkeypatch, body):
     """The audit refuses the event of one of the two callers: that one gets nothing, although the
     work it would have shared was allowed."""
-    _backend(monkeypatch, LOCAL)
+    _backend(monkeypatch, LOCAL, kind="llama-swap")
 
     def sink(event):
         if event["event"] == "policy" and clients.current_user() == "ben":

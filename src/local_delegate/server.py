@@ -1086,11 +1086,15 @@ def _policy_decision(path: str) -> extensions.PolicyDecision:
 
 
 def _backend_is_own() -> bool:
-    """May a `local_only` file go to the backend? A llama-swap, by its host or declared with
-    `LOCAL_DELEGATE_BACKEND_KIND` (a team server with a public domain). A loopback declared as
-    another kind may be a proxy to a paid API: it also needs `LOCAL_DELEGATE_BACKEND_ORIGIN=local`.
+    """May a `local_only` file go to the backend? Only if somebody declared it as their own: what
+    `auto` finds out from the host may be a proxy to a paid API that nobody declared.
+
+    `LOCAL_DELEGATE_BACKEND_KIND=llama-swap` does it (a team server with a public domain too), or
+    `LOCAL_DELEGATE_BACKEND_ORIGIN=local` for one on loopback. A declared `remote` origin denies.
     """
-    return config.backend_is_llamaswap() or (
+    if config.BACKEND_ORIGIN_OVERRIDE == "remote":
+        return False
+    return config.backend_declared_llamaswap() or (
         config.BACKEND_ORIGIN_OVERRIDE == "local" and _backend_on_loopback()
     )
 
