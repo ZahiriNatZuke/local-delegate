@@ -245,6 +245,10 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
 
 ### Ola 4 — Mediciones y decisiones (sesión principal)
 
+> Aplazada por orden del usuario (2026-12-24): T26, T27 y T28 necesitan su inicio de sesión y no se
+> corren en esta sesión. Condición previa nueva: el banco no puede lanzar nada que abra un navegador o una
+> aplicación del usuario con `HOME`, `USERPROFILE`, `APPDATA` o `LOCALAPPDATA` redirigidos (ver L7 del brief).
+
 - [ ] T26 — Correr la medición de control (necesita un inicio de sesión del usuario en el perfil limpio) y publicar el resultado (REQ-010)
   - Files or modules: `evidence/control-measurement.md`, `docs/wiki/Savings-and-metrics.md` y `.en.md`
   - Verification: evidencia con corridas válidas por brazo, adopción y ahorro; ventana `test-window` abierta y cerrada
