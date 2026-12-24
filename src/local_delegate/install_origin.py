@@ -104,14 +104,81 @@ UV_TOOL_INSTALL_LATEST = "uv tool install {target}"
 
 @dataclass(frozen=True)
 class UvToolPin:
-    """An exact pin found in the `uv tool` receipt: the version and the extras installed."""
+    """An exact pin found in the `uv tool` receipt: the version, the extras installed and the
+    packages added to the environment."""
 
     version: str
     extras: tuple[str, ...] = ()
+    #: `--with "…"` arguments that put the added packages back, ready for a command.
+    added: tuple[str, ...] = ()
+    #: Added packages that no safe command can put back (credentials in the address, a private
+    #: index, a shape this does not know): a reinstall would lose them.
+    lost: tuple[str, ...] = ()
 
 
 def _canonical(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
+
+
+_SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_SAFE_SPECIFIER = re.compile(r"[0-9A-Za-z.,<>=!~*+_ -]*")
+#: Goes between double quotes in any shell: no quote, `$`, backtick, `%`, `!` or `;`.
+_SAFE_LOCATION = re.compile(r"[A-Za-z0-9/.~\\][A-Za-z0-9 ._~:/\\@+=#&()-]*")
+_KNOWN_KEYS = frozenset(
+    {"name", "extras", "specifier", "url", "git", "path", "directory", "editable"}
+)
+#: Options of the receipt that change where packages come from: a command without them could take
+#: another package with the same name from PyPI.
+_INDEX_OPTIONS = frozenset(
+    {"index", "index-url", "extra-index-url", "default-index", "find-links", "no-index"}
+)
+
+
+def _with_argument(entry: dict) -> str | None:
+    """`--with "…"` (or `--with-editable`) for a requirement of the receipt, or `None`."""
+    name = entry.get("name")
+    if not isinstance(name, str) or not _SAFE_NAME.fullmatch(name) or set(entry) - _KNOWN_KEYS:
+        return None
+    extras = entry.get("extras", [])
+    if not isinstance(extras, list) or not all(_SAFE_EXTRA.match(str(e)) for e in extras):
+        return None
+    named = f"{name}[{','.join(map(str, extras))}]" if extras else name
+    sources = [k for k in ("url", "git", "path", "directory", "editable") if k in entry]
+    if not sources:
+        specifier = str(entry.get("specifier", ""))
+        return f'--with "{named}{specifier}"' if _SAFE_SPECIFIER.fullmatch(specifier) else None
+    if len(sources) > 1:
+        return None
+    [source] = sources
+    location = str(entry[source])
+    if source == "git":
+        location, _, query = location.partition("?")
+        key, _, reference = query.partition("=")
+        if query and key not in {"rev", "tag", "branch"}:
+            return None
+        location = f"git+{location}" + (f"@{reference}" if reference else "")
+    host = location.partition("://")[2].partition("/")[0]
+    if not _SAFE_LOCATION.fullmatch(location) or "@" in host:
+        return None  # a user or a token in the address is not printed
+    if source == "editable":
+        return f'--with-editable "{location}"'
+    return f'--with "{named} @ {location}"' if source in {"url", "git"} else f'--with "{location}"'
+
+
+def _added_packages(data: dict, others: list) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """`(arguments that keep the added packages, names no command can keep)`."""
+    options = data["tool"].get("options")
+    private = isinstance(options, dict) and bool(_INDEX_OPTIONS & set(options))
+    kept, lost = [], []
+    for entry in others:
+        argument = _with_argument(entry) if isinstance(entry, dict) else None
+        if argument is None or private:
+            name = entry.get("name") if isinstance(entry, dict) else None
+            safe = isinstance(name, str) and _SAFE_NAME.fullmatch(name)
+            lost.append(str(name) if safe else "?")
+        else:
+            kept.append(argument)
+    return tuple(kept), tuple(lost)
 
 
 def uv_tool_pin() -> UvToolPin | None:
@@ -151,7 +218,8 @@ def uv_tool_pin() -> UvToolPin | None:
         extras = tuple(str(extra) for extra in raw_extras)
         if not all(_SAFE_EXTRA.match(extra) for extra in extras):
             return None
-        return UvToolPin(version, extras)
+        added, lost = _added_packages(data, [e for e in requirements if e is not ours[0]])
+        return UvToolPin(version, extras, added, lost)
     except Exception:  # sin receipt, TOML roto, claves ausentes, tipos raros: nada que afirmar
         return None
 
@@ -160,8 +228,10 @@ def uv_tool_reinstall_command(pin: UvToolPin) -> str:
     """`uv tool install <paquete>[extras]@latest`: the command that moves a pinned install.
 
     The extras go in: dropping `[llamaswap]` would reinstall without the backend it was installed
-    with. Quoted only when there are extras, because the brackets are a glob in zsh.
+    with. Quoted only when there are extras, because the brackets are a glob in zsh. The packages
+    added to the environment go in too: without its extension a policy would not be evaluated.
     """
-    if not pin.extras:
-        return UV_TOOL_INSTALL_LATEST.format(target=f"{PACKAGE}@latest")
-    return UV_TOOL_INSTALL_LATEST.format(target=f'"{PACKAGE}[{",".join(pin.extras)}]@latest"')
+    target = f"{PACKAGE}@latest"
+    if pin.extras:
+        target = f'"{PACKAGE}[{",".join(pin.extras)}]@latest"'
+    return UV_TOOL_INSTALL_LATEST.format(target=" ".join([target, *pin.added]))

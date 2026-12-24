@@ -114,8 +114,8 @@ def test_registry_ids_are_unique_and_groups_are_known():
 
 
 def test_check_ids_exact():
-    """A6 (REQ-011), REQ-009 and #668: the 44 exact ids, in English. An id is a contract with its readers."""
-    assert len(checks.CHECKS) == 44
+    """A6 (REQ-011), REQ-009 and #668: the 45 exact ids, in English. An id is a contract with its readers."""
+    assert len(checks.CHECKS) == 45
     assert {check.id for check in checks.CHECKS} == {
         "cli.path",
         "cli.published",
@@ -148,6 +148,7 @@ def test_check_ids_exact():
         "mod.loaded",
         "mod.read_overlap",
         "service.daemon",
+        "extensions.policy_gate",
         "extensions.state",
         "service.backend",
         "service.role_models",
@@ -1452,6 +1453,7 @@ _NUMBER_WORDS = {
     42: "cuarenta y dos",
     43: "cuarenta y tres",
     44: "cuarenta y cuatro",
+    45: "cuarenta y cinco",
 }
 _NUMBER_WORDS_WITHOUT_NOUN = {
     **_NUMBER_WORDS,
@@ -1492,11 +1494,11 @@ def test_both_wiki_pages_state_how_many_checks_there_really_are():
     es = (wiki / "Integration-install.md").read_text(encoding="utf-8")
     en = (wiki / "Integration-install.en.md").read_text(encoding="utf-8")
     n = len(checks.CHECKS)
-    assert n == 44, "update the English number word below"
+    assert n == 45, "update the English number word below"
     assert f"las {_NUMBER_WORDS[n]} piezas" in es
     assert f"De las {_NUMBER_WORDS[n]} comprobaciones" in es
-    assert "checks all forty-four pieces" in en
-    assert "Of the forty-four checks" in en
+    assert "checks all forty-five pieces" in en
+    assert "Of the forty-five checks" in en
 
 
 # --- El token del puerto del daemon -------------------------------------------

@@ -44,6 +44,7 @@
   "doctor.check.service.backend": "backend",
   "doctor.check.service.credential": "credencial del backend",
   "doctor.check.service.daemon": "daemon",
+  "doctor.check.extensions.policy_gate": "puerta de política en los clientes",
   "doctor.check.extensions.state": "extensiones",
   "doctor.check.service.daemon_auth": "token del puerto del daemon",
   "doctor.check.service.desktop_auth": "token de Claude Desktop",
