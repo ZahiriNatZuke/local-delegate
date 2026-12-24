@@ -390,6 +390,8 @@
   "doctor.probe.config_warnings.number_written": "{name}={written} no es un número ({expected}); se usa {used}",
   "doctor.probe.config_warnings.number_hidden": "{name} no es un número ({expected}); se usa {used}",
   "doctor.hint.config_warnings.number": "escribe el número sin unidades ni texto (por ejemplo 30, no 30s)",
+  "doctor.probe.config_warnings.probe_timeout": "{name}={value} ({where}) no vale como plazo del sondeo del hook; se usa el plazo por defecto",
+  "doctor.hint.config_warnings.probe_timeout": "escribe un número de segundos entre {low} y {high} (por ejemplo 0.8), o quita la variable",
   "doctor.probe.deprecated_names.in_launcher": "en el lanzador del daemon ({path})",
   "doctor.probe.deprecated_names.in_project_env": "en el env de {path}",
   "doctor.probe.deprecated_names.in_settings_local_env": "en el env de settings.local.json",

@@ -6,12 +6,14 @@ calla, y con uno más lento solo lo espera quien tiene plazo mayor. Nada sale a 
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from local_delegate import checks
 from local_delegate.resources.hooks import hook_common
 
 
@@ -49,7 +51,11 @@ def slow_backend():
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for name in ("LOCAL_DELEGATE_BACKEND_KIND", "LOCAL_DELEGATE_BACKEND_ORIGIN"):
+    for name in (
+        "LOCAL_DELEGATE_BACKEND_KIND",
+        "LOCAL_DELEGATE_BACKEND_ORIGIN",
+        "LOCAL_DELEGATE_PROBE_TIMEOUT_S",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -169,3 +175,46 @@ def test_latency_script_counts_failures_apart(slow_backend, capsys):
         script.main(["--probe-url", "http://127.0.0.1:1/v1", "--samples", "1", "--timeout", "0.5"])
         == 1
     )
+
+
+# --- LOCAL_DELEGATE_PROBE_TIMEOUT_S (REQ-006) ------------------------------------------------------
+@pytest.mark.parametrize(
+    ("raw", "expected"), [("0.8", 0.8), (" 2 ", 2.0), ("0.1", 0.1), ("10", 10)]
+)
+def test_a_valid_override_wins_over_every_origin(raw, expected, monkeypatch):
+    monkeypatch.setenv("LOCAL_DELEGATE_PROBE_TIMEOUT_S", raw)
+    assert hook_common.probe_timeout_s("http://127.0.0.1:9292/v1") == expected
+    assert hook_common.probe_timeout_s("https://openrouter.ai/api/v1") == expected
+
+
+@pytest.mark.parametrize("raw", ["", "abc", "1s", "0", "0.05", "10.5", "-1", "nan", "inf", "1e9"])
+def test_an_invalid_override_keeps_the_default(raw, monkeypatch):
+    monkeypatch.setenv("LOCAL_DELEGATE_PROBE_TIMEOUT_S", raw)
+    assert hook_common.probe_timeout_s("http://127.0.0.1:9292/v1") == 0.3
+
+
+def test_the_override_lets_the_hook_wait_for_a_slow_local_backend(
+    slow_backend, tmp_path, monkeypatch
+):
+    url = slow_backend(0.8)
+    monkeypatch.setenv("LOCAL_DELEGATE_BASE_URL", url)
+    monkeypatch.setenv("LOCAL_DELEGATE_PROBE_TIMEOUT_S", "3")
+    assert _available(tmp_path, url) is True
+
+
+def _config_warnings(tmp_path, environ, settings_env=None):
+    claude = tmp_path / ".claude"
+    claude.mkdir(exist_ok=True)
+    (claude / "settings.json").write_text(json.dumps({"env": settings_env or {}}))
+    context = checks.Context(home=tmp_path, environ=environ, bridge_token=lambda: "token")
+    return checks._probe_config_warnings(context)
+
+
+def test_doctor_reports_an_invalid_override_from_the_shell_and_from_settings(tmp_path):
+    name = "LOCAL_DELEGATE_PROBE_TIMEOUT_S"
+    assert _config_warnings(tmp_path, {name: "2"}, {name: "0.5"}).status == checks.OK
+    shell = _config_warnings(tmp_path, {name: "30s"})
+    assert shell.status == checks.WARN and f"{name}=30s" in shell.detail
+    settings = _config_warnings(tmp_path, {}, {name: "99"})
+    assert settings.status == checks.WARN and f"{name}=99" in settings.detail
+    assert "settings.json" in settings.detail

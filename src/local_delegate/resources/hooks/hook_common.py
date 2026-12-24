@@ -688,6 +688,11 @@ def _health_path() -> Path:
 PROBE_TIMEOUT_LOCAL_S = 0.3
 PROBE_TIMEOUT_REMOTE_S = 1.5
 PROBE_TIMEOUT_PAID_S = 3.0
+# A user-set deadline (REQ-006) replaces the three above. Outside this range, or not a number, it is
+# ignored: under 0.1 s even a local backend times out, and over 10 s every read would hang on it.
+PROBE_TIMEOUT_VARIABLE = "LOCAL_DELEGATE_PROBE_TIMEOUT_S"
+PROBE_TIMEOUT_MIN_S = 0.1
+PROBE_TIMEOUT_MAX_S = 10.0
 _LOCAL_HOST_SUFFIXES = (".local", ".lan", ".ts.net", ".internal", ".home.arpa", ".localdomain")
 
 
@@ -713,13 +718,29 @@ def _host_is_local(host: str) -> bool:
     )
 
 
+def parse_probe_timeout(raw: str) -> float | None:
+    """The deadline written in `LOCAL_DELEGATE_PROBE_TIMEOUT_S`, or None if it is not usable."""
+    try:
+        value = float(raw.strip())
+    except ValueError:
+        return None
+    # NaN fails both comparisons and infinity the upper one: no separate check needed.
+    return value if PROBE_TIMEOUT_MIN_S <= value <= PROBE_TIMEOUT_MAX_S else None
+
+
 def probe_timeout_s(base_url: str | None = None) -> float:
     """Plazo de la sonda: corto para un backend local, mayor para uno remoto o de pago.
 
     `LOCAL_DELEGATE_BACKEND_ORIGIN=local|remote` (un túnel) y `LOCAL_DELEGATE_BACKEND_KIND=other`
     (una API de pago en un host que parece local) mandan sobre lo que dice el host, igual que en
     `config`.
+
+    A valid `LOCAL_DELEGATE_PROBE_TIMEOUT_S` wins over all of them.
     """
+    override = parse_probe_timeout(os.environ.get("LOCAL_DELEGATE_PROBE_TIMEOUT_S", ""))
+    if override is not None:
+        return override
+
     from urllib.parse import urlsplit
 
     url = base_url or os.environ.get("LOCAL_DELEGATE_BASE_URL", "http://127.0.0.1:9292/v1")

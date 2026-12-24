@@ -3949,10 +3949,34 @@ def _probe_delegation_switch(ctx: Context) -> Result:
     )
 
 
+def _invalid_probe_timeouts(ctx: Context) -> list[tuple[str, str]]:
+    """(where, value) of each unusable `LOCAL_DELEGATE_PROBE_TIMEOUT_S` (REQ-006).
+
+    The hook inherits it from the client, so both the shell and the `env` of `settings.json` count.
+    """
+    from .resources.hooks import hook_common
+
+    environ = os.environ if ctx.environ is None else ctx.environ
+    settings, _reason = read_json(ctx.claude_dir / "settings.json")
+    settings_env = settings.get("env") if settings else None
+    sources = [
+        ("doctor.probe.deprecated_names.in_shell", environ),
+        ("doctor.probe.deprecated_names.in_settings_env", settings_env),
+    ]
+    found: list[tuple[str, str]] = []
+    for where_key, env in sources:
+        if not isinstance(env, Mapping):
+            continue
+        raw = str(env.get(hook_common.PROBE_TIMEOUT_VARIABLE, "")).strip()
+        if raw and hook_common.parse_probe_timeout(raw) is None:
+            found.append((where_key, raw[:40]))
+    return found
+
+
 def _probe_config_warnings(ctx: Context) -> Result:
     """REQ-062, REQ-063 (T53): a panel open beyond loopback without a token, and numeric variables
     written badly that silently fell back to their default. Warns, never blocks; never prints a
-    value whose variable name says it may be a secret."""
+    value whose variable name says it may be a secret. Also an unusable probe deadline (REQ-006)."""
     notes: list[str] = []
     hints: list[str] = []
     if config.web_host_open_without_token(ctx.bridge_token()):
@@ -3967,6 +3991,26 @@ def _probe_config_warnings(ctx: Context) -> Result:
                 expected=item.expected,
                 written=item.written,
                 used=item.used,
+            )
+        )
+    probe_timeouts = _invalid_probe_timeouts(ctx)
+    if probe_timeouts:
+        from .resources.hooks import hook_common
+
+        for where_key, value in probe_timeouts:
+            notes.append(
+                i18n.t(
+                    "doctor.probe.config_warnings.probe_timeout",
+                    name=hook_common.PROBE_TIMEOUT_VARIABLE,
+                    value=value,
+                    where=i18n.t(where_key),
+                )
+            )
+        hints.append(
+            i18n.t(
+                "doctor.hint.config_warnings.probe_timeout",
+                low=hook_common.PROBE_TIMEOUT_MIN_S,
+                high=hook_common.PROBE_TIMEOUT_MAX_S,
             )
         )
     if not notes:

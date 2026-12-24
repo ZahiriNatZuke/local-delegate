@@ -449,6 +449,9 @@ HOOK_READ_BLOCK: bool = _env_flag("LD_HOOK_READ_BLOCK", False)
 #: hereda el entorno del lanzador; un fichero se lee en cada invocacion. Vacia = el defecto del hook.
 #: Its old name is retired with no effect since 0.38.0; `doctor` and `local_status` warn about it.
 HOOK_READ_SWITCH_FILE: str = _env("LD_HOOK_READ_SWITCH_FILE", "")
+#: Deadline, in seconds, of the read hook's backend probe (REQ-006). The hook reads and validates it
+#: (`hook_common.parse_probe_timeout`); declared here so the inventory of variables is complete.
+HOOK_PROBE_TIMEOUT: str = _env("LOCAL_DELEGATE_PROBE_TIMEOUT_S", "")
 
 
 # --- Raíces permitidas para 'path' en las tools (opt-in) ---------------------
