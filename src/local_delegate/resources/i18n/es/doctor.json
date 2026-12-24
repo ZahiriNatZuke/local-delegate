@@ -390,6 +390,8 @@
   "doctor.probe.config_warnings.number_written": "{name}={written} no es un número ({expected}); se usa {used}",
   "doctor.probe.config_warnings.number_hidden": "{name} no es un número ({expected}); se usa {used}",
   "doctor.hint.config_warnings.number": "escribe el número sin unidades ni texto (por ejemplo 30, no 30s)",
+  "doctor.probe.deprecated_names.in_launcher": "en el lanzador del daemon ({path})",
+  "doctor.probe.deprecated_names.in_project_env": "en el env de {path}",
   "doctor.probe.deprecated_names.in_settings_local_env": "en el env de settings.local.json",
   "doctor.probe.deprecated_names.in_claude_json_mcp_env": "en el env del MCP de ~/.claude.json",
   "doctor.probe.delegation_switch.legacy": "delegación encendida, pero queda una copia vieja del interruptor en {path} que ya no cuenta (el interruptor vive en {canonical})",

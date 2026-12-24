@@ -7,6 +7,18 @@
   ],
   "texts": [
     {
+      "file": "src/local_delegate/checks.py",
+      "text": "Command",
+      "kind": "machine_name",
+      "reason": "etiqueta XML de la tarea programada de Windows, que se lee de `schtasks /XML`"
+    },
+    {
+      "file": "src/local_delegate/checks.py",
+      "text": "Arguments",
+      "kind": "machine_name",
+      "reason": "etiqueta XML de la tarea programada de Windows, que se lee de `schtasks /XML`"
+    },
+    {
       "file": "src/local_delegate/config.py",
       "text": "Authorization",
       "kind": "machine_name",

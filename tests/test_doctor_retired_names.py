@@ -7,6 +7,8 @@ que `tests/test_checks.py`) para que la maquinaria quede probada.
 from __future__ import annotations
 
 import json
+import plistlib
+import subprocess
 
 from local_delegate import checks, config, deprecations
 
@@ -74,3 +76,111 @@ def test_unreadable_files_do_not_crash_the_probe(monkeypatch, tmp_path):
     (tmp_path / ".claude" / "settings.local.json").write_text("{no json")
     (tmp_path / ".claude.json").write_text("[1, 2]")
     assert _probe(tmp_path).status == checks.OK
+
+
+def test_old_name_in_a_project_settings_local_warns_with_path_and_new_name(monkeypatch, tmp_path):
+    _registry(monkeypatch, tmp_path)
+    project = tmp_path / "repo"
+    (project / ".claude").mkdir(parents=True)
+    settings = project / ".claude" / "settings.local.json"
+    settings.write_text(json.dumps({"env": {OLD: "1"}}))
+    (tmp_path / ".claude.json").write_text(json.dumps({"projects": {str(project): {}}}))
+    result = _probe(tmp_path)
+    assert result.status == checks.WARN
+    assert str(settings) in result.detail and OLD in result.detail
+    assert f"renombra {OLD} a {NEW}" in result.fix_hint
+
+
+def test_the_home_as_a_project_is_not_reported_twice(monkeypatch, tmp_path):
+    _registry(monkeypatch, tmp_path)
+    (tmp_path / ".claude" / "settings.local.json").write_text(json.dumps({"env": {OLD: "1"}}))
+    (tmp_path / ".claude.json").write_text(json.dumps({"projects": {str(tmp_path): {}}}))
+    assert _probe(tmp_path).detail.count(OLD) == _probe_without_projects(tmp_path).detail.count(OLD)
+
+
+def _probe_without_projects(tmp_path):
+    (tmp_path / ".claude.json").write_text("{}")
+    return _probe(tmp_path)
+
+
+def _launcher_probe(tmp_path, platform, runner=None):
+    context = checks.Context(
+        home=tmp_path,
+        launcher_sources=lambda home: checks._launcher_sources(
+            home, platform=platform, runner=runner
+        ),
+    )
+    return checks._probe_deprecated_names(context)
+
+
+def _write_unit(tmp_path, body):
+    unit = tmp_path / ".config" / "systemd" / "user" / "local-delegate.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text(body, encoding="utf-8")
+    return unit
+
+
+def test_old_name_in_the_script_a_systemd_unit_starts_warns(monkeypatch, tmp_path):
+    _registry(monkeypatch, tmp_path)
+    script = tmp_path / "run.sh"
+    script.write_text(f"#!/bin/sh\nexport {OLD}=1\n", encoding="utf-8")
+    _write_unit(tmp_path, "[Service]\nExecStart=/bin/sh %h/run.sh\n")
+    result = _launcher_probe(tmp_path, "linux")
+    assert result.status == checks.WARN
+    assert str(script) in result.detail and OLD in result.detail
+    assert f"renombra {OLD} a {NEW}" in result.fix_hint
+
+
+def test_old_name_in_an_environment_file_of_the_unit_warns(monkeypatch, tmp_path):
+    _registry(monkeypatch, tmp_path)
+    (tmp_path / "daemon.env").write_text(f"{OLD}=1\n", encoding="utf-8")
+    _write_unit(tmp_path, "[Service]\nEnvironmentFile=-%h/daemon.env\n")
+    assert _launcher_probe(tmp_path, "linux").status == checks.WARN
+
+
+def test_a_comment_or_longer_name_in_a_launcher_is_not_a_use(monkeypatch, tmp_path):
+    _registry(monkeypatch, tmp_path)
+    _write_unit(tmp_path, f"# Environment={OLD}=1\n[Service]\nEnvironment={OLD}_MORE=1\n")
+    assert _launcher_probe(tmp_path, "linux").status == checks.OK
+
+
+def test_old_name_in_a_launch_agent_warns(monkeypatch, tmp_path):
+    _registry(monkeypatch, tmp_path)
+    plist = tmp_path / "Library" / "LaunchAgents" / "com.local-delegate.daemon.plist"
+    plist.parent.mkdir(parents=True)
+    plist.write_bytes(plistlib.dumps({"EnvironmentVariables": {OLD: "1"}}))
+    result = _launcher_probe(tmp_path, "darwin")
+    assert result.status == checks.WARN
+    assert str(plist) in result.detail
+
+
+def test_old_name_in_the_script_of_the_windows_task_warns(monkeypatch, tmp_path):
+    _registry(monkeypatch, tmp_path)
+    script = tmp_path / "my launcher.ps1"
+    script.write_text(f"$env:{OLD} = '1'\n", encoding="utf-16")
+    xml = (
+        '<?xml version="1.0" encoding="UTF-16"?>\n'
+        '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Actions><Exec>'
+        "<Command>conhost.exe</Command>"
+        f'<Arguments>powershell -File "{script}"</Arguments>'
+        "</Exec></Actions></Task>"
+    )
+    calls = []
+
+    def runner(argv):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, xml, "")
+
+    result = _launcher_probe(tmp_path, "win32", runner)
+    assert result.status == checks.WARN
+    assert str(script) in result.detail
+    assert calls == [["schtasks", "/Query", "/TN", "LocalDelegateDaemon", "/XML"]]
+
+
+def test_a_foreign_home_does_not_ask_for_the_users_task(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(
+        checks, "_launcher_sources", lambda home, *, platform, runner: seen.append(runner) or []
+    )
+    checks._default_launcher_sources(tmp_path)
+    assert seen == [None]

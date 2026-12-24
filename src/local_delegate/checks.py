@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import plistlib
 import re
 import shutil
 import socket
@@ -36,6 +37,8 @@ from importlib import metadata
 from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
+from xml.parsers.expat import ExpatError
 
 from . import (
     attribution,
@@ -204,6 +207,108 @@ def _default_daemon_registration() -> dict | None:
     from . import daemon
 
     return daemon.registered_process()
+
+
+#: Scripts a service definition (Windows task, LaunchAgent, systemd unit) may start the daemon with.
+_LAUNCHER_SCRIPT_SUFFIXES = (".bat", ".cmd", ".ps1", ".sh", ".vbs")
+_LAUNCHER_MAX_BYTES = 256 * 1024
+_LAUNCHER_COMMENT_PREFIXES = ("#", "::", "'", "rem ")
+
+
+def _read_launcher(path: Path) -> str | None:
+    """The text of a launcher file, or None if it is missing, huge or unreadable."""
+    try:
+        if not path.is_file() or path.stat().st_size > _LAUNCHER_MAX_BYTES:
+            return None
+        raw = path.read_bytes()
+    except (OSError, ValueError):
+        return None
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    return raw.decode("utf-8-sig", errors="replace")
+
+
+def _script_paths(command: str) -> list[Path]:
+    """The launcher scripts named in a command line, quoted or not."""
+    tokens = (quoted or bare for quoted, bare in re.findall(r'"([^"]*)"|([^\s"]+)', command))
+    return [
+        Path(os.path.expandvars(token))
+        for token in tokens
+        if token.lower().endswith(_LAUNCHER_SCRIPT_SUFFIXES)
+    ]
+
+
+def _windows_task(runner, task: str) -> str:
+    """Command and arguments of the daemon's scheduled task; empty if there is none."""
+    done = runner(["schtasks", "/Query", "/TN", task, "/XML"])
+    if done.returncode != 0:
+        return ""
+    # schtasks declares UTF-16, but we already hold decoded text.
+    body = re.sub(r"^\s*<\?xml[^>]*\?>", "", done.stdout or "")
+    try:
+        root = ElementTree.fromstring(body)
+    except ElementTree.ParseError:
+        return ""
+    return "\n".join(
+        " ".join(
+            node.text
+            for tag in ("Command", "Arguments")
+            if (node := action.find("{*}" + tag)) is not None and node.text
+        )
+        for action in root.iterfind(".//{*}Exec")
+    )
+
+
+def _launcher_sources(home: Path, *, platform: str, runner) -> list[tuple[str, str]]:
+    """(where, text) of the daemon's service definition and of the scripts it starts (REQ-005).
+
+    On Windows the definition is the scheduled task, asked to `schtasks` through `runner`
+    (None: not asked). On macOS and Linux it is the plist or the unit under `home`.
+    """
+    from . import service
+
+    names = service.names()
+    sources: list[tuple[str, str]] = []
+    scripts: list[Path] = []
+    if platform == "win32":
+        command = _windows_task(runner, names.task) if runner else ""
+        if command:
+            sources.append((names.task, command))
+            scripts = _script_paths(command)
+    elif platform == "darwin":
+        plist = service._plist_path(home, names)
+        if (text := _read_launcher(plist)) is not None:
+            sources.append((str(plist), text))
+            try:
+                arguments = plistlib.loads(text.encode("utf-8")).get("ProgramArguments", [])
+                scripts = _script_paths(" ".join(f'"{a}"' for a in arguments))
+            except (ValueError, AttributeError, TypeError, ExpatError):
+                pass
+    else:
+        unit = service._unit_path(home, names)
+        if (text := _read_launcher(unit)) is not None:
+            sources.append((str(unit), text))
+            for line in text.splitlines():
+                key, _, value = line.strip().partition("=")
+                value = value.replace("%h", str(home))
+                if key == "ExecStart":
+                    scripts += _script_paths(value)
+                elif key == "EnvironmentFile":
+                    scripts.append(Path(value.removeprefix("-")))
+    for script in scripts:
+        if (text := _read_launcher(script)) is not None:
+            sources.append((str(script), text))
+    return sources
+
+
+def _default_launcher_sources(home: Path) -> list[tuple[str, str]]:
+    from . import update
+
+    # The scheduled task belongs to the current user, not to whatever home is being diagnosed.
+    own_home = os.path.normcase(os.path.abspath(home)) == os.path.normcase(str(Path.home()))
+    return _launcher_sources(
+        home, platform=sys.platform, runner=update._default_runner if own_home else None
+    )
 
 
 def _default_daemon_needs_token(host: str, port: int) -> bool | None:
@@ -570,6 +675,10 @@ class Context:
     # `config.LOG_DIR` (isolated by the suite) and checks the pid; it does not go to the network.
     daemon_registration: Callable[[], dict | None] = field(
         default_factory=lambda f=_default_daemon_registration: f
+    )
+    # REQ-005: (where, text) of the daemon's service definition and launcher scripts.
+    launcher_sources: Callable[[Path], list[tuple[str, str]]] = field(
+        default_factory=lambda f=_default_launcher_sources: f
     )
     # What `backend_view` already asked, so `service.backend` and `service.role_models` share one
     # probe of the backend per run: a second one doubled the wait on a slow or down backend. Out of
@@ -2936,8 +3045,41 @@ def _deprecated_names_in_file(
     return found
 
 
+def _mentions(text: str, name: str) -> bool:
+    """True if a launcher names `name` as a whole word outside a comment line."""
+    word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
+    return any(
+        word.search(line)
+        for line in text.splitlines()
+        if not line.lstrip().lower().startswith(_LAUNCHER_COMMENT_PREFIXES)
+    )
+
+
+def _project_settings_surfaces(
+    projects: dict, seen: set[str]
+) -> list[tuple[str, Path, list[dict]]]:
+    """The `.claude/settings.local.json` of every project `~/.claude.json` knows (REQ-005)."""
+    out: list[tuple[str, Path, list[dict]]] = []
+    for project in projects:
+        path = Path(project) / ".claude" / "settings.local.json"
+        key = os.path.normcase(os.path.abspath(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            data, _reason = read_json(path)
+        except (OSError, ValueError):
+            continue
+        env = data.get("env") if isinstance(data, dict) else None
+        if isinstance(env, dict):
+            out.append(("doctor.probe.deprecated_names.in_project_env", path, [env]))
+    return out
+
+
 def _retired_name_surfaces(ctx: Context) -> list[tuple[str, Path, list[dict]]]:
     """(texto, ruta, bloques `env`) de `settings.local.json` y `~/.claude.json` (REQ-019).
+
+    Also the `settings.local.json` of each known project (REQ-005).
 
     En `~/.claude.json` se miran solo las entradas MCP cuyo nombre empieza por `local-delegate`,
     la de usuario y las de cada proyecto: el `env` de un servidor ajeno no es asunto nuestro. Un
@@ -2958,6 +3100,9 @@ def _retired_name_surfaces(ctx: Context) -> list[tuple[str, Path, list[dict]]]:
         projects = config_data.get("projects")
         if isinstance(projects, dict):
             servers += [p.get("mcpServers") for p in projects.values() if isinstance(p, dict)]
+            out += _project_settings_surfaces(
+                projects, {os.path.normcase(os.path.abspath(local_path))}
+            )
         blocks = [
             entry["env"]
             for group in servers
@@ -2985,6 +3130,8 @@ def _probe_deprecated_names(ctx: Context) -> Result:
     Retirar algo tiene dos mitades y la segunda se olvida siempre: quitar el código es fácil, y
     quien tenía el nombre viejo en su entorno se queda creyendo que configura algo que ya no lo
     lee nadie. Una variable no falla nunca por sí sola. De ahí este aviso.
+
+    Mira también el lanzador del daemon (REQ-005).
 
     Mira tres sitios, y ninguno sale a la red, así que vive en `environment`: el entorno de la shell
     donde corre `doctor`, el bloque `env` de `~/.claude/settings.json` (de donde heredan los hooks)
@@ -3022,10 +3169,17 @@ def _probe_deprecated_names(ctx: Context) -> Result:
 
     # REQ-019: los mismos nombres también pueden estar en `settings.local.json` (el `env` de la
     # máquina, que no se versiona) y en el `env` de nuestro MCP dentro de `~/.claude.json`.
-    for where_key, _path, blocks in _retired_name_surfaces(ctx):
+    for where_key, path, blocks in _retired_name_surfaces(ctx):
         for entry in deprecations.env_vars():
             if any(entry.old in block for block in blocks):
-                _note(i18n.t(where_key), entry)
+                _note(i18n.t(where_key, path=path), entry)
+
+    # REQ-005: the daemon may get its variables from its launcher, which no file above holds.
+    if deprecations.env_vars():
+        for where, text in ctx.launcher_sources(ctx.home):
+            for entry in deprecations.env_vars():
+                if _mentions(text, entry.old):
+                    _note(i18n.t("doctor.probe.deprecated_names.in_launcher", path=where), entry)
 
     for entry in deprecations.switch_files():
         if (ctx.claude_dir / entry.old).exists():
