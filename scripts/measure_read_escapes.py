@@ -15,7 +15,9 @@ normal, pero es el resumen del modelo local y no el fichero). Cada vía es de un
 
 - `blocked`: las que el hook bloquea (`BLOCKED_VIAS`);
 - `range`: lecturas dirigidas (franjas, `sed -n`, `head`/`tail`, `grep`, `awk`) que el propio
-  mensaje de bloqueo recomienda como salida: no son un escape, son lo que se pide que se haga;
+  mensaje de bloqueo recomienda como salida: no son un escape, son lo que se pide que se haga. Lo
+  mismo dicho con `cat`/`Get-Content` (`-TotalCount`, `-Tail`, `| head`, `| grep`, `| Select-String`)
+  sale como `shell_cat_slice`, salvo que la franja llegue al 80 % del fichero (`WHOLE_SHARE`);
 - `escape`: todo lo demás que trae un fichero entero sin pasar por el bloqueo (`cat X | …`, `python -c
   "open(…)"`, `git show`, las tools de lectura de otros MCP…).
 
@@ -79,7 +81,14 @@ RANGE_VIAS = frozenset(
         "shell_awk_pipe",
         "shell_grep",
         "shell_grep_pipe",
+        "shell_cat_slice",
     }
+)
+#: The `cat` vias that may bring only a part of the file (`_is_slice` tells).
+_CAT_VIAS = frozenset({"shell_cat_pipe", "shell_cat_partial"})
+#: A later stage of a pipe that leaves only matches, a count or the end of the file.
+_PARTIAL_VERBS = frozenset(
+    {"grep", "rg", "findstr", "select-string", "sls", "tail", "wc", "measure-object", "measure"}
 )
 LARGE_BUCKETS = frozenset({"8k_32k", "32k_128k", "ge128k"})
 #: A read counts as "reached the context" only if it ended well.
@@ -296,6 +305,34 @@ def _codex_shell_calls(command: str) -> list:
     return list(calls.values())
 
 
+def _partial_stage(stage: list[str]) -> bool:
+    verb, args, _ = paths.read_classifier._verb(stage)
+    if verb in ("select-object", "select"):
+        return bool({"-last", "-index"} & {a.lower() for a in args})
+    return verb in _PARTIAL_VERBS
+
+
+def _partial_pipes(command: str, codex: bool) -> bool:
+    """Whether every `cat`/`Get-Content` pipe of ``command`` ends up showing only a part."""
+    rc = paths.read_classifier
+    texts = codex_reads._shell_texts(command, reads=True) if codex else [command]
+    found: list[bool] = []
+    for text in texts:
+        for part in rc.segments(rc.tokenize(rc.strip_heredocs(text)[0])):
+            if len(part.stages) > 1 and rc._FAMILY.get(rc._verb(part.stages[0])[0]) == "cat":
+                found.append(any(_partial_stage(stage) for stage in part.stages[1:]))
+    return bool(found) and all(found)
+
+
+def _is_slice(call, path: Path, partial: bool) -> bool:
+    """Whether a `cat` read brings only a part of the file: a range short of the share the Codex
+    hook counts as reading it whole, a tail, or a pipe that searches, counts or keeps the end."""
+    if call.lines is None:
+        return partial if call.via == "shell_cat_pipe" else True
+    total = codex_reads.count_lines(str(path))
+    return bool(total) and codex_reads.coverage([call.lines], total) < codex_reads.WHOLE_SHARE
+
+
 class _Tally:
     """The counts of one client."""
 
@@ -373,10 +410,15 @@ def _claude_events(transcript: Path) -> Iterator[tuple]:
 
 
 def _count(tally: _Tally, event, result: str, sizes: dict) -> None:
+    partial = False
     if event.name == CODEX_SHELL:
-        calls = _codex_shell_calls(str(event.tool_input.get("command") or ""))
+        command = str(event.tool_input.get("command") or "")
+        calls = _codex_shell_calls(command)
+        partial = _partial_pipes(command, codex=True)
     elif event.name in paths.SHELL_TOOLS:
-        calls = paths.classify_shell(str(event.tool_input.get("command") or ""), event.name)
+        command = str(event.tool_input.get("command") or "")
+        calls = paths.classify_shell(command, event.name)
+        partial = _partial_pipes(command, codex=False)
     else:
         single = paths.classify_tool(event.name, event.tool_input)
         calls = [single] if single else []
@@ -389,6 +431,13 @@ def _count(tally: _Tally, event, result: str, sizes: dict) -> None:
         if resolved is not None and resolved not in sizes:
             sizes[resolved] = paths._stat_size(resolved)
         size = seen_size if seen_size is not None else sizes.get(resolved)
+        if (
+            call.via in _CAT_VIAS
+            and resolved is not None
+            and paths.size_bucket(size) in LARGE_BUCKETS
+            and _is_slice(call, resolved, partial)
+        ):
+            call.via = "shell_cat_slice"
         tally.all_reads[call.via] += 1
         if size is None:
             tally.unknown_size[call.via] += 1

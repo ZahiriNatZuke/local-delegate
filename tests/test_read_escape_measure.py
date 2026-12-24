@@ -12,6 +12,8 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).parents[1]
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 
@@ -45,6 +47,11 @@ class _Session:
     def file(self, name: str, kb: int) -> Path:
         path = self.docs / name
         path.write_text("x" * kb * 1024, encoding="utf-8")
+        return path
+
+    def prose(self, name: str, lines: int) -> Path:
+        path = self.docs / name
+        path.write_text("some prose on one line\n" * lines, encoding="utf-8")
         return path
 
     def call(self, tool: str, tool_input: dict, *, blocked: bool = False) -> None:
@@ -296,3 +303,55 @@ def test_text_and_json_reports_name_both_clients_without_paths(tmp_path, capsys)
     assert data["clients"]["codex"]["large_reads"] == 1
     for out in (text, json.dumps(data)):
         assert "private-report" not in out
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat {f} | head -n 20",
+        "cat {f} | grep needle",
+        "cat {f} | tail -n 20",
+        "cat {f} | sort | grep needle",
+        "Get-Content {f} | Select-String needle",
+        "Get-Content {f} | Select-Object -Last 20",
+        "Get-Content {f} -TotalCount 20",
+        "Get-Content {f} -Tail 20",
+    ],
+)
+def test_a_slice_or_a_search_of_a_large_file_is_targeted_not_an_escape(tmp_path, command):
+    s = _Session(tmp_path)
+    big = s.prose("big.md", 800)
+    tool = "PowerShell" if command.startswith("Get-Content") else "Bash"
+    s.call(tool, {"command": command.format(f=big.as_posix())})
+    report = s.measure()
+    assert (report["large_reads"], report["targeted"]) == (1, 1)
+    assert report["escapes"] == {} and report["gaps"] == []
+
+
+@pytest.mark.parametrize(
+    ("command", "via"),
+    [
+        ("cat {f} | cat", "shell_cat_pipe"),
+        ("cat {f} | head -n 700", "shell_cat_pipe"),
+        ("cat {f} | grep needle; cat {f} | cat", "shell_cat_pipe"),
+        ("Get-Content {f} -TotalCount 700", "shell_cat_partial"),
+    ],
+)
+def test_a_pipe_or_a_slice_that_returns_the_whole_file_is_still_an_escape(tmp_path, command, via):
+    s = _Session(tmp_path)
+    big = s.prose("big.md", 800)
+    tool = "PowerShell" if command.startswith("Get-Content") else "Bash"
+    s.call(tool, {"command": command.format(f=big.as_posix())})
+    assert set(s.measure()["escapes"]) == {via}
+
+
+def test_a_slice_in_a_codex_session_is_targeted(tmp_path):
+    s = _Session(tmp_path)
+    s.prose("big.md", 800)
+    c = _Codex(tmp_path, s.docs)
+    c.script('await tools.exec_command({cmd:"cat big.md | head -n 20"});')
+    c.script('await tools.exec_command({cmd:"cat big.md | grep needle"});')
+    c.write()
+    codex = _codex_report(s, c)["clients"]["codex"]
+    assert (codex["large_reads"], codex["targeted"]) == (2, 2)
+    assert codex["escapes"] == {} and codex["gaps"] == []

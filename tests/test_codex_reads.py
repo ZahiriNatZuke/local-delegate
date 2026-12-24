@@ -963,3 +963,28 @@ def test_a_read_that_goes_to_a_file_does_not_lift_the_guard(world, command):
     _denied(_patch(world, _PATCH_ON_NOTES))
     assert _bash(world, "sed -n '1,5p' notes.md") is None  # control: a real range does lift it
     assert _patch(world, _PATCH_ON_NOTES) is None
+
+
+# --- T36: what the hook decides for the two forms the escape measurement saw ------------------------
+@pytest.mark.parametrize(
+    "command",
+    ["cat notes.md | cat", "cat notes.md | grep prosa", "cat notes.md | sort"],
+)
+def test_a_large_read_piped_into_a_filter_is_noted_never_denied(world, command):
+    _prose(world["work"] / "notes.md")
+    assert "puede meter mucho texto" in _note(_bash(world, command))
+    assert world["calls"] == []
+
+
+@pytest.mark.parametrize(
+    "command", ["cat notes.md | head -n 40", "Get-Content notes.md -TotalCount 40"]
+)
+def test_a_small_slice_of_a_large_file_passes_and_one_that_reaches_80_percent_does_not(
+    world, command
+):
+    if command.startswith("Get-Content") and sys.platform != "win32":
+        pytest.skip("PowerShell verbs count only where Codex's shell is PowerShell")
+    _prose(world["work"] / "notes.md")
+    assert _bash(world, command) is None
+    assert world["calls"] == []
+    _denied(_bash(world, command.replace("40", "700")))
