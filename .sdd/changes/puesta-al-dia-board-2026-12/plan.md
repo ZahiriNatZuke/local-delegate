@@ -171,7 +171,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: `src/local_delegate/resources/hooks/policy_gate.py` (nuevo), `hook_entry.py`, `suggest_delegate_read.py`, `suggest_delegate_shell.py`, `read_classifier.py` (todas las rutas de una orden), `hook_common.py` (solo la llamada a la puerta), `src/local_delegate/hook_classify.py`, `src/local_delegate/codex_reads.py`, `src/local_delegate/codex_hooks.py`, `src/local_delegate/install.py`, `src/local_delegate/update.py`, `src/local_delegate/install_origin.py`, `src/local_delegate/checks_extensions.py`, `resources/claude-plugin/local-delegate/mod/read.js` y `hooks/hooks.json`, `register.js` regenerado, `tests/test_policy_gate.py` (nuevo), `tests/test_plugin_migration.py` (conteos)
   - Verification: `pytest tests/test_policy_gate.py -q`: instalación por defecto (sin `--enable-read-hook`) con proveedor → `Read` y `cat` de un fichero `block` se bloquean; sin proveedor ni marca → ninguna entrada nueva en settings; fichero pequeño, interruptor apagado, rango y dos rutas en una orden → se consultan; excepción, fallo de importación y plazo agotado → bloquean; `Edit` del fichero de política y `Write` de uno nuevo por debajo → bloquean en `enforce`; `doctor` da error sin la puerta; `update` propone la reinstalación con los paquetes añadidos; test `perf` del presupuesto sin fichero de política; con el mod, un fichero `block` no devuelve ni contenido ni resumen (`claude plugin test` en local)
   - Depends on: T10, T6 y T7 (trae la rama con `hook_common.py` y `checks.py` ya integrados)
-- [ ] T11 — Revisión de seguridad del contrato y de sus enganches antes de construir encima (REQ-017, REQ-019)
+- [x] T11 — Revisión de seguridad del contrato y de sus enganches antes de construir encima (REQ-017, REQ-019)
   - Files or modules: `evidence/security-review-extensions.md`
   - Verification: revisión del agente de seguridad sin hallazgos con vía de ataque abierta; los que salgan se arreglan con test
   - Depends on: T35
@@ -211,6 +211,10 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: `src/local_delegate/codex_reads.py`, `scripts/measure_read_escapes.py` (solo si el lector no ve los bloqueos de Codex), `tests/test_codex_reads.py`, `tests/test_read_escape_measure.py`, `evidence/read-escapes.md`
   - Verification: `pytest tests/test_codex_reads.py tests/test_read_escape_measure.py -q`; nueva corrida de 30 y 90 días con la conclusión escrita en la evidencia
   - Depends on: T16, T35 (mismo fichero `codex_reads.py`)
+- [ ] T37 — Arreglar los 11 hallazgos de la revisión de seguridad del contrato (`evidence/security-review-contract.md`): escrituras de la política que la puerta no ve, `local_only` con backend sin declarar, puerta que falla abierta al caerse, otros MCP, marca y ajustes sin proteger, nombre canónico y topes en silencio (REQ-017, REQ-019)
+  - Files or modules: `src/local_delegate/resources/hooks/read_classifier.py`, `policy_gate.py`, `src/local_delegate/hook_entry.py`, `hook.py`, `extensions.py`, `policy_install.py`, `codex_reads.py`, `server.py` (`_backend_is_own`), `config.py`, `checks_extensions.py`, `tests/test_policy_gate.py`, `tests/test_policy_install.py`, `tests/test_extension_policy.py`
+  - Verification: un test por hallazgo con su control positivo (falla sin el arreglo); los tests existentes de la puerta y del clasificador siguen verdes
+  - Depends on: T11, T36 (mismos ficheros)
 
 ### Ola 3 — Resto del repo de equipos y paquete de confianza (agente C sigue; agente E = confianza)
 
