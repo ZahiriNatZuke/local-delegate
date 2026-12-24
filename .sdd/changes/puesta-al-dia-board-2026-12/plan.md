@@ -272,7 +272,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: `CHANGELOG.md`, `README.md`, `README.es.md`, `docs/wiki/`
   - Verification: `scripts/check_bilingual_docs.py`; `scripts/check_local.py`
   - Depends on: T35, T27, T28, T22
-- [ ] T38 — Issue #807: una tool de texto que entra en bucle (la misma línea repetida hasta agotar `max_tokens`) entrega el bucle; detectarlo en el camino común de las tools de texto, recortarlo, reintentar una vez y avisar (REQ-029)
+- [x] T38 — Issue #807: una tool de texto que entra en bucle (la misma línea repetida hasta agotar `max_tokens`) entrega el bucle; detectarlo en el camino común de las tools de texto, recortarlo, reintentar una vez y avisar (REQ-029)
   - Files or modules: `src/local_delegate/server.py` (camino común de salida de las tools de texto), i18n de avisos, tests
   - Verification: test con respuesta del backend en bucle (se recorta, se reintenta una vez y sale el aviso) y control positivo; los tests de las tools de texto siguen verdes
   - Depends on: none

@@ -41,6 +41,12 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Corregido
 
+- **Una tool de texto que entra en bucle ya no entrega el bucle.** Si el final de la respuesta del
+  modelo repite la misma línea, frase o bloque cuatro veces o más, se recorta a la primera copia y,
+  cuando la salida se cortó por `max_tokens` o el bucle ocupa más de un tercio, se reintenta una vez
+  con freno a la repetición. El resultado lleva un aviso que lo dice. Vale para `local_summarize`,
+  `local_explain_code`, `local_lint_summary`, `local_translate`, `local_delegate`,
+  `local_commit_msg`, `local_boilerplate` y cada trozo de una entrada troceada (#807).
 - **En macOS, `doctor` ofrece el puente de Claude Desktop** y avisa de un token escrito en su
   configuración aunque el fichero sea privado: `install --desktop` ya lo quitaba, pero el
   diagnóstico lo daba por bueno.
