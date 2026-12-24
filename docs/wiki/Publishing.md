@@ -70,6 +70,29 @@ uvx --from local-delegate-mcp==X.Y.Z local-delegate --help
 curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.ZahiriNatZuke/local-delegate" | jq '.servers[] | select(._meta."io.modelcontextprotocol.registry/official".isLatest) | .server.version'
 ```
 
+## SBOM y attestations de cada versión
+
+Desde la 0.58.0, `publish.yml` deja la prueba de qué se publicó y de dónde salió:
+
+- **SBOM CycloneDX 1.5** de las dependencias de ejecución, generado desde `uv.lock` con
+  `uv export --format cyclonedx1.5 --frozen --no-dev` (sin dependencias nuevas del proyecto). Va
+  adjunto a la GitHub Release como `local-delegate-mcp-X.Y.Z.cdx.json`.
+- **Dos attestations firmadas** con la identidad OIDC del workflow, sobre el wheel y el sdist:
+  la procedencia del build y el propio SBOM.
+
+Para comprobar un fichero descargado de PyPI (o de `dist/`):
+
+```bash
+gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNatZuke/local-delegate
+gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNatZuke/local-delegate \
+  --predicate-type https://cyclonedx.org/bom
+```
+
+El job que ejecuta el build (`pypi`) solo puede leer el repo: firmar y escribir en la Release es cosa
+del job `attest`, que recibe los mismos ficheros que se subieron a PyPI. Si `attest` falla, la versión
+ya está en PyPI y el job se relanza solo; `tests/test_publish_workflow.py` vigila que esos pasos sigan
+en el workflow, con las acciones fijadas por commit.
+
 ## El mod del plugin se genera en cada build
 
 `register.js`, el módulo de hooks del mod del plugin de Claude Code, **no se versiona**
