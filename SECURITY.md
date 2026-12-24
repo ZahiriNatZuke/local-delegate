@@ -1,99 +1,104 @@
-# Política de seguridad
+**English** · [Español](SECURITY.es.md)
 
-## Versiones con soporte
+# Security policy
 
-Se dan parches de seguridad para la **última versión publicada** en PyPI
-(`local-delegate-mcp`). El proyecto está en serie 0.x: no se mantienen ramas de versiones
-anteriores.
+## Supported versions
 
-| Versión | Soporte |
+Security patches go to the **latest version published** on PyPI (`local-delegate-mcp`). The project
+is in the 0.x series: no branches are kept for previous versions.
+
+| Version | Support |
 |---|---|
-| última `0.x` publicada | ✅ |
-| anteriores | ❌ (actualiza) |
+| latest published `0.x` | ✅ |
+| previous ones | ❌ (upgrade) |
 
-## Cómo reportar una vulnerabilidad
+## How to report a vulnerability
 
-Usa **[Private vulnerability reporting](https://github.com/ZahiriNatZuke/local-delegate/security/advisories/new)**
-de GitHub (pestaña *Security* → *Report a vulnerability*). No abras un issue público ni un PR
-con el detalle del fallo.
+Use GitHub's
+**[Private vulnerability reporting](https://github.com/ZahiriNatZuke/local-delegate/security/advisories/new)**
+(*Security* tab → *Report a vulnerability*). Do not open a public issue or a PR with the details of
+the flaw.
 
-Incluye, en la medida de lo posible: versión del paquete, sistema operativo, backend usado
-(llama-swap, Ollama…), configuración relevante **sin secretos**, y pasos para reproducir.
+Include, as far as possible: package version, operating system, backend in use (llama-swap,
+Ollama…), relevant configuration **without secrets**, and steps to reproduce.
 
-Respuesta esperada: acuse en unos días y una evaluación inicial en cuanto se pueda reproducir.
-Es un proyecto mantenido por una persona en su tiempo libre; no hay SLA ni programa de
-recompensas.
+Expected response: an acknowledgement within a few days and an initial assessment as soon as it can
+be reproduced. This project is maintained by one person in their spare time; there is no SLA and no
+bounty program.
 
-## Superficie a tener en cuenta
+## Attack surface to keep in mind
 
-`local-delegate` corre en tu máquina y no es un servicio expuesto, pero hay tres cosas que
-conviene tener presentes al reportar o al desplegar:
+`local-delegate` runs on your machine and is not an exposed service, but there are three things worth
+keeping in mind when reporting or deploying:
 
-- **Lectura de archivos.** Las tools aceptan un `path` que el servidor lee *server-side* — ese
-  es justo el mecanismo que ahorra contexto. Si el MCP queda accesible a algo que no controlas,
-  eso es lectura arbitraria de archivos con los permisos del usuario. Limita las raíces
-  permitidas con `LOCAL_DELEGATE_ALLOWED_DIRS`.
-- **Puertos de escucha.** El dashboard y el daemon escuchan en `127.0.0.1` por defecto, **sin
-  autenticación**. Cambiar `LOCAL_DELEGATE_WEB_HOST` a `0.0.0.0` publica en la red local un panel
-  con tu actividad y las rutas de los archivos delegados.
+- **File reading.** The tools accept a `path` that the server reads *server-side* — that is exactly
+  the mechanism that saves context. If the MCP is reachable by something you do not control, that is
+  arbitrary file reading with the user's permissions. Limit the allowed roots with
+  `LOCAL_DELEGATE_ALLOWED_DIRS`.
+- **Listening ports.** The dashboard and the daemon listen on `127.0.0.1` by default, **without
+  authentication**. Changing `LOCAL_DELEGATE_WEB_HOST` to `0.0.0.0` publishes on the local network a
+  panel with your activity and the paths of the delegated files.
 
-  **Y `127.0.0.1` no basta como garantía:** cualquier proxy que pongas delante lo publica igual sin
-  tocar esa variable — un túnel, un nginx, un reenvío de puerto de una VPN. El puerto expone el
-  panel **y** el endpoint MCP, y ese endpoint corre dentro del daemon, o sea **con la credencial
-  del backend ya cargada**: quien lo alcance puede delegar sin tener ninguna key.
+  **And `127.0.0.1` is not a guarantee either:** any proxy you put in front publishes it just the
+  same without touching that variable — a tunnel, an nginx, a VPN port forward. The port exposes the
+  panel **and** the MCP endpoint, and that endpoint runs inside the daemon, that is, **with the
+  backend credential already loaded**: whoever reaches it can delegate without having any key.
 
-  **La protección anti-DNS-rebinding del SDK no sirve para esto**, y conviene decirlo porque
-  induce a error: rechaza con `421` una petición cuyo `Host` no sea loopback, pero eso solo frena a
-  un navegador engañado. Se salta mandando `Host: 127.0.0.1:9393` a mano — comprobado.
+  **The SDK's anti-DNS-rebinding protection does not help here**, and it is worth saying because it
+  is misleading: it rejects with `421` a request whose `Host` is not loopback, but that only stops a
+  tricked browser. It is bypassed by sending `Host: 127.0.0.1:9393` by hand — verified.
 
-  **Cómo se cierra:** define `LOCAL_DELEGATE_WEB_TOKEN` en el entorno del daemon. Con esa variable,
-  todo el puerto exige el token —el endpoint MCP, el dashboard y `/api/*`— por `Authorization:
-  Bearer <token>` o por `Basic` (cualquier usuario, el token como contraseña, que es lo que permite
-  abrir el panel desde un navegador). Sin la variable no cambia nada, para no romper instalaciones
-  existentes. Ver [Daemon](docs/wiki/Daemon.md#autenticación-del-puerto).
+  **How to close it:** set `LOCAL_DELEGATE_WEB_TOKEN` in the daemon's environment. With that
+  variable, the whole port requires the token — the MCP endpoint, the dashboard and `/api/*` — via
+  `Authorization: Bearer <token>` or via `Basic` (any user, the token as the password, which is what
+  lets you open the panel from a browser). Without the variable nothing changes, so existing
+  installations do not break. See [Daemon](docs/wiki/Daemon.en.md#port-authentication).
 
-  Tras entrar una vez con Basic, el navegador recibe una **cookie de sesión** y no vuelve a pedir el
-  token durante un año. No hay estado en el servidor: la cookie lleva su caducidad firmada con
-  HMAC-SHA256 usando el token como clave, así que no se puede fabricar ni alargar sin conocerlo, y
-  **rotar el token invalida todas las sesiones vivas**. Es `HttpOnly` y `SameSite=Lax` —lo que aquí
-  sustituye a un token CSRF— y solo la recibe quien se autentica por Basic, nunca un cliente MCP.
-  Está por una razón de seguridad y no de comodidad: una protección que pide el secreto varias veces
-  al día es una protección que se termina desactivando.
+  After signing in once with Basic, the browser receives a **session cookie** and does not ask for
+  the token again for a year. There is no server-side state: the cookie carries its expiry signed
+  with HMAC-SHA256 using the token as the key, so it cannot be forged or extended without knowing it,
+  and **rotating the token invalidates all live sessions**. It is `HttpOnly` and `SameSite=Lax` —
+  which here stands in for a CSRF token — and only whoever authenticates with Basic receives it,
+  never an MCP client. It exists for security rather than convenience: a protection that asks for the
+  secret several times a day ends up being turned off.
 
-  El token **no se escribe en ningún fichero de configuración**: `local-delegate install
-  --mcp-mode http --web-token-env` deja a los clientes referenciando la variable de entorno
-  (`${LOCAL_DELEGATE_WEB_TOKEN}` en Claude Code, `bearer_token_env_var` en Codex).
-- **Backend remoto.** `LOCAL_DELEGATE_BASE_URL` puede apuntar a otra máquina; el contenido
-  delegado viaja hasta ahí. Usa HTTPS y una red privada (ver
-  [Backend remoto](docs/wiki/Remote-backend.md)), nunca un puerto abierto a internet.
+  The token **is not written to any configuration file**: `local-delegate install --mcp-mode http
+  --web-token-env` leaves the clients referencing the environment variable
+  (`${LOCAL_DELEGATE_WEB_TOKEN}` in Claude Code, `bearer_token_env_var` in Codex).
+- **Remote backend.** `LOCAL_DELEGATE_BASE_URL` can point to another machine; the delegated content
+  travels there. Use HTTPS and a private network (see
+  [Remote backend](docs/wiki/Remote-backend.en.md)), never a port open to the internet.
 
-Los secretos (`LOCAL_DELEGATE_API_KEY`) nunca se escriben en el log de uso, en la configuración
-que genera `local-delegate install` ni en los mensajes de error: se referencian por variable de
-entorno.
+Secrets (`LOCAL_DELEGATE_API_KEY`) are never written to the usage log, to the configuration that
+`local-delegate install` generates or to error messages: they are referenced by environment variable.
 
-## Dependencias
+## Dependencies
 
-La política del proyecto es no añadir una dependencia directa cuyo *depscore* de Socket baje de
-**0.7** en cualquiera de sus cinco dimensiones. Las directas se mantienen al mínimo, y esa
-ligereza es parte del argumento del paquete.
+The project policy is not to add a direct dependency whose Socket *depscore* falls below **0.7** in
+any of its five dimensions. Direct dependencies are kept to a minimum, and that lightness is part of
+the case for the package.
 
-### `pywin32`: heredada, no elegida
+### `pywin32`: inherited, not chosen
 
-Desde la migración al SDK `mcp` 2.x, una instalación **en Windows** arrastra `pywin32`, que el SDK
-declara obligatoria para `sys_platform == "win32"`. Sus puntuaciones rozan el umbral:
+Since the migration to the `mcp` 2.x SDK, an installation **on Windows** pulls in `pywin32`, which
+the SDK declares mandatory for `sys_platform == "win32"`. Its scores are close to the threshold:
 
-| Paquete | license | maintenance | quality | supplyChain | vulnerability |
+| Package | license | maintenance | quality | supplyChain | vulnerability |
 |---|---|---|---|---|---|
 | `pywin32` 312 | **70** | 100 | 100 | **73** | 100 |
 
-Se documenta en vez de silenciarse, y con tres precisiones:
+It is documented rather than silenced, with three clarifications:
 
-- **El proyecto no la eligió y no la usa.** Ninguna línea de `local_delegate` la importa. De hecho
-  se evitó a propósito: `_pid_alive` comprueba procesos con `ctypes` justo para no depender de
-  ella. Entra por el árbol del SDK, por debajo.
-- **No es evitable sin renunciar al SDK 2.x.** No es un extra opcional ni tiene alternativa
-  declarable desde aquí; excluirla rompería la instalación del propio `mcp`.
-- **Solo afecta a Windows.** En Linux y macOS no entra.
+- **The project did not choose it and does not use it.** No line of `local_delegate` imports it. In
+  fact it was avoided on purpose: `_pid_alive` checks processes with `ctypes` precisely so as not to
+  depend on it. It comes in through the SDK's tree, underneath.
+- **It cannot be avoided without giving up the 2.x SDK.** It is not an optional extra and there is no
+  alternative that can be declared from here; excluding it would break the installation of `mcp`
+  itself.
+- **It only affects Windows.** It is not pulled in on Linux or macOS.
 
-Si en el futuro el SDK la hiciera opcional, o sus puntuaciones cayeran por debajo del umbral, es
-motivo para reevaluar la dependencia del SDK, no para asumirlo en silencio.
+If the SDK made it optional in the future, or its scores fell below the threshold, that is a reason
+to reassess the dependency on the SDK, not to accept it silently.
+
+What data leaves your machine, the threat model and how to verify a release are on the
+[Security](docs/wiki/Security.en.md) wiki page.

@@ -18,3 +18,4 @@
 - [Publishing](Publishing)
 - [Configuración del repositorio](Repo-hardening)
 - [Troubleshooting](Troubleshooting)
+- [Seguridad](Security)

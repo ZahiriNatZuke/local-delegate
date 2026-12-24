@@ -1,0 +1,204 @@
+**Español** · [English](Security.en.md)
+
+# Seguridad
+
+Qué datos salen de tu máquina al usar `local-delegate`, qué protege el proyecto, qué no protege y
+cómo comprobar lo que instalas. Cada afirmación indica el módulo que la cumple; las rutas son
+relativas a `src/local_delegate/` salvo que se diga otra cosa.
+
+## Qué sale de la máquina y qué no
+
+```mermaid
+flowchart LR
+  subgraph machine["Tu máquina"]
+    client["Cliente: Claude Code, Codex"]
+    hooks["Hooks y mod"]
+    mcp["MCP local-delegate (stdio o daemon)"]
+    files[("Ficheros")]
+    log[("Registro de uso")]
+    panel["Panel web en 127.0.0.1"]
+  end
+  backend["Backend: llama-swap local u otro que configures"]
+  provider["Proveedor del modelo de tu cliente"]
+  fonts["Google Fonts"]
+
+  client -->|eventos de cada llamada| hooks
+  client -->|llamada a una tool| mcp
+  hooks -->|comprobar que responde| backend
+  mcp -->|lee path| files
+  mcp -->|texto o imagen a procesar| backend
+  mcp -->|resultado| client
+  client -->|contexto de la conversación| provider
+  mcp -->|una fila por llamada| log
+  log --> panel
+  panel -.->|solo tipografías, desactivable| fonts
+```
+
+El backend puede estar dentro o fuera de tu máquina: lo decide `LOCAL_DELEGATE_BASE_URL` (por
+defecto `http://127.0.0.1:9292/v1`, en `config.py`).
+
+| Flujo | Qué viaja | Módulo |
+| --- | --- | --- |
+| Cliente → hooks y mod | La llamada que el cliente va a hacer (herramienta, rutas, orden de shell). Se procesa en tu máquina | `hook_entry.py`, `codex_hooks.py`, `resources/hooks/`, `resources/claude-plugin/` |
+| Hooks → backend | Una consulta `GET /models`, con la clave del backend si la hay, para saber si responde. No lleva contenido | `resources/hooks/hook_common.py:_probe` |
+| Cliente → MCP | Los argumentos de la tool: texto o una ruta | `server.py` |
+| MCP → ficheros | Con `path`, el fichero lo lee el servidor; su contenido no pasa por el cliente | `server.py:_read_input`, `server.py:_check_path` |
+| **MCP → backend** | **El contenido a procesar** (texto, trozos de fichero o imagen) y las instrucciones | `server.py:_post_chat_once` |
+| MCP → cliente | La respuesta del modelo local. **Entra en la conversación**, así que el proveedor del modelo de tu cliente la recibe | `server.py` |
+| MCP → registro de uso | Una fila por llamada, sin el texto de entrada ni la respuesta | `server.py:_log_event` |
+| Registro → panel | El panel lee el registro y lo muestra | `web/metrics.py` |
+| Navegador del panel → Google Fonts | La petición de dos tipografías. `LOCAL_DELEGATE_WEB_FONTS=0` la quita | `web/metrics.py:render_index` |
+
+### Si el backend es remoto
+
+Si `LOCAL_DELEGATE_BASE_URL` apunta a otra máquina o a una API de pago, **el contenido delegado
+viaja hasta allí** y queda sujeto a lo que ese servicio haga con él.
+
+- La clave del backend se guarda ligada al host para el que se configuró (`keychain.py`).
+- Las peticiones con contenido al backend no usan el proxy del entorno (`server.py`, `trust_env=False`).
+- A OpenRouter se le pide por defecto no retener ni recolectar datos (`config.py:provider_preferences`);
+  `LOCAL_DELEGATE_PROVIDER_PREFS=off` lo quita. Cumplirlo depende del proveedor.
+- El nombre de tu máquina se envía a un llama-swap, no a las API de pago (`config.py:backend_headers`).
+- El programa no obliga a usar HTTPS: usa HTTPS o una red privada (ver
+  [Backend remoto](Remote-backend.md)).
+- En una máquina que usa el backend de otra, el turno común envía al daemon de esa máquina el nombre
+  del equipo, la tool, el modelo, el rol y tamaños, no el contenido (`remote_turn.py`).
+- Si configuras el cliente para usar un daemon que está en otra máquina, los argumentos de cada
+  llamada viajan a ese daemon y los ficheros de `path` se leen allí.
+
+### Otras conexiones salientes
+
+| Cuándo | Destino | Módulo |
+| --- | --- | --- |
+| `doctor` y `update`, para saber si hay versión nueva | `pypi.org` | `update.py`, `checks.py` |
+| `doctor --online` | `api.github.com` | `probes.py` |
+| `setup`, al descargar motor y modelos | `github.com`, `huggingface.co` | `setup.py`, `resources/setup/profiles.json` |
+| `install --provider`, para comprobar el catálogo | El proveedor que elijas | `providers.py` |
+
+No encontramos en el código ningún envío de telemetría o analítica al autor del proyecto.
+
+### Qué queda guardado en tu máquina
+
+- **Registro de uso** (`usage-AAAAMM.jsonl`, en la carpeta de datos del usuario o donde digan
+  `LOCAL_DELEGATE_LOG` / `LOCAL_DELEGATE_LOG_DIR`): fecha, tool, modelo, tamaños, duración, **ruta del
+  fichero**, host del backend, nombre de la máquina y cliente. No guarda el texto ni la respuesta.
+  `local-delegate` no borra estos ficheros por su cuenta. Ver [Configuración](Configuration.md).
+- **Telemetría de hooks**: apagada salvo que definas `LD_HOOK_TELEMETRY_LOG`
+  (`resources/hooks/hook_common.py`).
+- **Volcado de resultados intermedios**: apagado salvo que definas `LOCAL_DELEGATE_DUMP_CHUNK_NOTES`.
+  **Ese sí contiene texto generado** a partir de tus ficheros (`server.py:_dump_chunk_notes`).
+- Para atribuir cada llamada, el programa lee en local transcripciones del cliente
+  (`attribution.py`).
+
+El backend (llama-swap u otro) puede tener sus propios registros; no los controla este proyecto.
+Las extensiones instaladas como paquetes de Python se ejecutan dentro del proceso y reciben los
+eventos de cada llamada (`extensions.py`): instala solo las que sean de confianza.
+
+## Modelo de amenaza
+
+**Qué protege**
+
+- **Credenciales y arranque del sistema frente a las tools.** Una instrucción maliciosa escondida en
+  un documento podría pedir a una tool que lea una clave o escriba un script de arranque. Siempre se
+  niega leer y escribir almacenes de credenciales conocidos, ficheros `.env` y rutas de red de
+  Windows, y escribir en carpetas de arranque y ficheros de configuración que ejecutan código
+  (`resources/hooks/path_rules.py`, `path_guard.py`). Puedes añadir rutas con
+  `LOCAL_DELEGATE_DENY_PATHS` y limitar las tools a unas carpetas con `LOCAL_DELEGATE_ALLOWED_DIRS`.
+- **El puerto del daemon y del panel.** Escucha en `127.0.0.1` por defecto, rechaza peticiones con un
+  `Host` u `Origin` ajenos (`web/host_guard.py`) y, con `LOCAL_DELEGATE_WEB_TOKEN`, exige el token
+  (`web/auth.py`). Ver [Daemon](Daemon.md).
+- **La clave del backend.** No se envía a un host distinto del configurado (`keychain.py`,
+  `providers.py:SameOriginRedirect`).
+
+**Contra quién**: contenido no confiable que intenta manejar al asistente, páginas web que intentan
+alcanzar un servicio local y errores de configuración habituales.
+
+**Qué no pretende proteger**
+
+- Frente a alguien que ya ejecuta código con tu usuario, o a un asistente decidido a saltarse las
+  barreras con otro programa.
+- Con `LOCAL_DELEGATE_ALLOWED_DIRS` vacío (el valor por defecto), las tools pueden leer cualquier
+  fichero que tu usuario pueda leer y que no esté en la lista protegida.
+- Sin `LOCAL_DELEGATE_WEB_TOKEN`, cualquier proceso de tu máquina puede usar el puerto local. Si lo
+  publicas (otra interfaz, un proxy, un túnel), define el token.
+- La lista protegida se aplica a las tools de `local-delegate`, no a las herramientas propias del
+  cliente.
+- La ocultación de valores que parecen secretos en las respuestas es de mejor esfuerzo y no afecta a
+  lo que se envía al backend (`secrets_mask.py`).
+- El modelo local puede equivocarse: revisa lo que importe.
+
+## La puerta de política y sus límites
+
+Un fichero `.local-delegate-policy.toml` marca qué rutas se bloquean (`block`) o solo pueden ir a un
+backend propio (`local_only`). **El paquete no trae ningún evaluador de políticas**: hace falta una
+extensión que las evalúe. Sin ella, el fichero no bloquea nada, salvo que la política esté marcada
+como obligatoria en la máquina, y entonces se deniega (`extensions.py`). En modo `report` se registra
+el evento y no se bloquea.
+
+La puerta es un hook de Claude Code y de Codex que consulta la política antes de que el asistente
+lea un fichero (`resources/hooks/policy_gate.py`, `policy_install.py`). La instalan `install` y
+`update`; en Codex hay que aprobarla además en `/hooks`. `local-delegate doctor` avisa si falta.
+
+**Lo que cubre, comprobado en `tests/test_policy_gate.py`**
+
+- `Read`.
+- `Edit` y `Write` sobre el propio fichero de política. Además, `Edit` sobre un fichero bloqueado se
+  trata como una lectura (`policy_gate.py`).
+- Las rutas que se pueden resolver en una orden de shell: varios ficheros y tuberías, `<`, `cd`,
+  `$(…)`, `bash -c`, comodines y el origen de una copia (`cp`, `Copy-Item`).
+- Escribir, mover o borrar la política con órdenes directas como `>`, `rm`, `mv`, `sed -i` o
+  `Remove-Item`.
+- En Codex, además, `apply_patch` sobre la política y variables con un valor escrito en la misma
+  orden.
+- Si la evaluación falla dentro de la puerta (extensión con error, fichero de política ilegible,
+  tiempo agotado), se deniega.
+
+**Lo que no cubre**
+
+- La herramienta `Grep`.
+- La política controla la lectura: escribir con `Write` en una ruta bloqueada no se impide, salvo
+  que sea el fichero de política.
+- Variables que no se pueden resolver sin ejecutar la orden.
+- Lo que abra un programa por sí mismo (`python`, `git show` y similares).
+- Órdenes recursivas sobre una carpeta.
+- Formas de shell menos directas que las de la lista anterior, también al escribir o borrar la
+  política.
+- Herramientas de otros servidores MCP: no las des por cubiertas.
+- opencode.
+- Si el intérprete registrado se borra, el proceso de la puerta no llega a arrancar o el cliente
+  corta el hook por plazo, **la llamada pasa**. `doctor` solo puede avisar de ello.
+- Quien pueda editar la configuración del cliente puede quitar la puerta.
+- `local_only` depende de que el backend esté bien identificado como propio; no lo uses como única
+  garantía de que un contenido no sale de tu red.
+
+La puerta reduce los accidentes y las órdenes directas. No es un aislamiento del sistema: para
+ficheros que no deben leerse nunca, usa permisos del sistema operativo u otra cuenta.
+
+## Divulgación de vulnerabilidades
+
+La política completa está en
+[`SECURITY.es.md`](https://github.com/ZahiriNatZuke/local-delegate/blob/main/SECURITY.es.md)
+([inglés](https://github.com/ZahiriNatZuke/local-delegate/blob/main/SECURITY.md)). En resumen:
+
+- Solo recibe parches la última versión publicada.
+- Reporta por
+  [Private vulnerability reporting](https://github.com/ZahiriNatZuke/local-delegate/security/advisories/new),
+  no en un issue público.
+- El proyecto lo mantiene una persona en su tiempo libre: no hay SLA ni programa de recompensas.
+
+## Cómo verificar una versión
+
+Desde la 0.58.0, `publish.yml` publica en cada versión un SBOM CycloneDX 1.5 de las dependencias de
+ejecución (adjunto a la GitHub Release como `local-delegate-mcp-X.Y.Z.cdx.json`) y dos attestations
+firmadas sobre el wheel y el sdist: la procedencia del build y el SBOM.
+
+Descarga el fichero de PyPI y compruébalo con la CLI de GitHub:
+
+```bash
+gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNatZuke/local-delegate
+gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNatZuke/local-delegate \
+  --predicate-type https://cyclonedx.org/bom
+```
+
+La attestation demuestra que el fichero salió de ese workflow en este repositorio; no dice que el
+código esté libre de fallos. Ver [Publishing](Publishing.md).
