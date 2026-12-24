@@ -166,10 +166,14 @@ def test_wrong_hash_replaces_nothing_good_that_was_there(tmp_path):
 
 @pytest.mark.parametrize("bad", ["PENDING", "", "abc", "g" * 64])
 def test_pending_or_malformed_hash_downloads_nothing(tmp_path, bad):
+    # `tmp_path` is also the isolated log directory (`isolate_runtime_logs`), where another thread
+    # may leave `inflight.json.lock`: only the download directory says whether something was fetched.
+    target = tmp_path / "downloads"
+    target.mkdir()
     with _Server(PAYLOAD) as srv, pytest.raises(setup.PendingHash):
-        setup.download_verified(srv.url, tmp_path / "a.bin", bad)
+        setup.download_verified(srv.url, target / "a.bin", bad)
     assert srv.ranges == []
-    assert list(tmp_path.iterdir()) == []
+    assert list(target.iterdir()) == []
 
 
 def test_download_resumes_from_the_partial(tmp_path):
