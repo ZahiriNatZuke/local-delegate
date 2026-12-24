@@ -1,6 +1,6 @@
 # Revisión adversarial del plan
 
-## Ronda 1 (2026-12-24, 00:10 hora de Uruguay)
+## Ronda 1 (2026-12-23, noche, hora de Uruguay)
 
 Revisor: agente `personal-sdd-plan-reviewer` (solo lectura, contexto limpio). Resultado: `revise`, con
 6 bloqueantes, 8 importantes y 1 menor. Todo sale de leer el código; no se ejecutaron tests.
@@ -25,7 +25,7 @@ Revisor: agente `personal-sdd-plan-reviewer` (solo lectura, contexto limpio). Re
 
 ## Ronda 2
 
-Segunda pasada del mismo revisor (2026-12-24, 00:40 hora de Uruguay): 14 de los 15 hallazgos cerrados, el 2
+Segunda pasada del mismo revisor (2026-12-23, noche): 14 de los 15 hallazgos cerrados, el 2
 abierto por el hallazgo A. Resultado: `revise`, con 1 bloqueante, 4 importantes y 1 menor.
 
 | # | Gravedad | Hallazgo | Cómo se cerró |
@@ -39,7 +39,7 @@ abierto por el hallazgo A. Resultado: `revise`, con 1 bloqueante, 4 importantes 
 
 ## Ronda 3
 
-Tercera pasada (2026-12-24, 01:00 hora de Uruguay): A a F cerrados y el hallazgo 2 de la ronda 1 también.
+Tercera pasada (2026-12-23, noche): A a F cerrados y el hallazgo 2 de la ronda 1 también.
 Supuestos comprobados en el código: el hook del plugin y los de Codex corren con el intérprete del entorno
 instalado (`hooks.json:92-103`, `claude_plugin.py:130-150`, `install.py:3097-3118`); settings usa hoy
 `python`/`python3` y T35 lo cambia para la puerta; sin `uv tool` no hay intérprete estable y `doctor` debe

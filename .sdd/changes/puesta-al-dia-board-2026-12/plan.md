@@ -192,7 +192,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Depends on: T12 (el modo viene en `PolicyDecision`, del contrato de T8)
 - [ ] T15 — Licencia Ed25519 sin conexión, límite de 5 usuarios y herramienta de emisión; nota de Socket de `cryptography` (REQ-026, REQ-027)
   - Files or modules: repo de equipos: `src/local_delegate_team/license.py`, `tools/issue_license.py`, `tests/test_license.py`, `pyproject.toml`
-  - Verification: `pytest tests/test_license.py -q` (firma falsa, vencida, gracia de 30 días, reloj atrás, sexto usuario); depscore de Socket ≥ 0,7 (comprobado el 2026-12-24: `cryptography` 50.0.0 con 100 en todo)
+  - Verification: `pytest tests/test_license.py -q` (firma falsa, vencida, gracia de 30 días, reloj atrás, sexto usuario); depscore de Socket ≥ 0,7 (comprobado el 2026-12-23: `cryptography` 50.0.0 con 100 en todo)
   - Depends on: T13
 - [ ] T16 — `measure_read_escapes.py`: sesiones de Codex y lecturas frenadas por el mod; informe y aplicación de la regla del 5 % (REQ-008)
   - Files or modules: `scripts/measure_read_escapes.py`, `scripts/measure_read_paths.py`, `tests/test_read_escape_measure.py`, `evidence/read-escapes.md`
@@ -304,7 +304,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
 
 ## Plan review
 
-Revisión adversarial en `evidence/plan-review.md` (2026-12-24): ronda 1 con 6 bloqueantes, 8 importantes
+Revisión adversarial en `evidence/plan-review.md` (2026-12-23): ronda 1 con 6 bloqueantes, 8 importantes
 y 1 menor; ronda 2 con 1 bloqueante, 4 importantes y 1 menor; ronda 3 `approve` con 1 importante (T21). Todos
 aplicados en esta versión del plan y en la spec.
 
