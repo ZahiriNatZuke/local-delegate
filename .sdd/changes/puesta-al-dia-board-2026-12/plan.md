@@ -207,7 +207,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Verification: `pytest tests/test_adoption_experiment.py -q`; `--citations --dry-run` deja de negarse con el MCP por HTTP
   - Depends on: T17 (mismo agente, en serie)
 
-- [ ] T36 — Huecos de Codex que halló T16 (`cat` con tubería y `cat` parcial por encima del 5 % de sus lecturas grandes): comprobar que el lector reconoce un bloqueo en una sesión de Codex y qué hace hoy el hook de Codex con esas dos formas; si el hueco es real, cerrarlo en el camino de Codex sin bloquear lo que la persona pidió (REQ-008)
+- [x] T36 — Huecos de Codex que halló T16 (`cat` con tubería y `cat` parcial por encima del 5 % de sus lecturas grandes): comprobar que el lector reconoce un bloqueo en una sesión de Codex y qué hace hoy el hook de Codex con esas dos formas; si el hueco es real, cerrarlo en el camino de Codex sin bloquear lo que la persona pidió (REQ-008)
   - Files or modules: `src/local_delegate/codex_reads.py`, `scripts/measure_read_escapes.py` (solo si el lector no ve los bloqueos de Codex), `tests/test_codex_reads.py`, `tests/test_read_escape_measure.py`, `evidence/read-escapes.md`
   - Verification: `pytest tests/test_codex_reads.py tests/test_read_escape_measure.py -q`; nueva corrida de 30 y 90 días con la conclusión escrita en la evidencia
   - Depends on: T16, T35 (mismo fichero `codex_reads.py`)
@@ -238,11 +238,11 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: `.github/workflows/publish.yml`, `tests/test_publish_workflow.py` (nuevo), `docs/wiki/Publishing.md` y `.en.md`
   - Verification: `pytest tests/test_publish_workflow.py -q` (pasos presentes, acciones fijadas por SHA, permisos mínimos); `uv export --format cyclonedx1.5` local
   - Depends on: none
-- [ ] T24 — Página de seguridad en wiki y sitio, diagrama de flujo de datos, modelo de amenaza y límites de la puerta de política, y `SECURITY.md` en dos idiomas (REQ-014)
+- [x] T24 — Página de seguridad en wiki y sitio, diagrama de flujo de datos, modelo de amenaza y límites de la puerta de política, y `SECURITY.md` en dos idiomas (REQ-014)
   - Files or modules: `docs/wiki/Security.md` y `.en.md` (nuevas), `docs/wiki/_Sidebar*.md`, `SECURITY.md`, `SECURITY.es.md`, `scripts/build_site.py` si hace falta
   - Verification: `scripts/check_bilingual_docs.py`; cada afirmación del diagrama cita el módulo que la cumple
   - Depends on: T35
-- [ ] T25 — Borradores del cuestionario VSAQ y del DPA en `docs/trust/`, fuera del sdist (REQ-015)
+- [x] T25 — Borradores del cuestionario VSAQ y del DPA en `docs/trust/`, fuera del sdist (REQ-015)
   - Files or modules: `docs/trust/` (nuevo), `pyproject.toml` (exclusiones del sdist), el test del sdist limpio
   - Verification: revisión: cada respuesta cita su respaldo; sin datos personales; marcados como borrador; test del sdist en verde
   - Depends on: T24

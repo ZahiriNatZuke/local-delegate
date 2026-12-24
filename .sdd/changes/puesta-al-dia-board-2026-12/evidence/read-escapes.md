@@ -35,3 +35,28 @@ y 550. En Codex, 136 órdenes no tenían texto legible frente a 1 697 llamadas l
   ella no aparece ninguna lectura bloqueada ni frenada, así que antes de cerrar nada hay que comprobar dos
   cosas: que el lector reconoce un bloqueo en una sesión de Codex, y qué hace hoy el hook de Codex con esas
   dos formas. Es la tarea T36 del plan; si el hueco es real, se cierra en el camino de Codex con sus tests.
+
+## Segunda medición, con el medidor corregido (2026-12-24)
+
+La primera cifra de Codex (27,8 % en 30 días) venía del medidor, no del producto: contaba como escape las
+franjas (`head`, `tail`, `Get-Content -TotalCount/-Head/-Tail`), las búsquedas y los conteos hechos sobre un
+`cat` o un `Get-Content`, que son lecturas dirigidas y el diseño las permite. El hook de Codex ya avisaba en
+`| cat` y dejaba pasar las franjas hasta el 80 % del fichero (`codex_reads.py:1208-1237`). Arreglo en T36:
+esas formas pasan a `shell_cat_slice` y siguen como escape `| cat` y las franjas que llegan al 80 %.
+
+Misma orden (`scripts/measure_read_escapes.py --days 30 --json` y `--days 90 --json`), mismos transcripts:
+
+| Ventana | Cliente | Lecturas grandes | Escapes | Cuota | Hueco (>5 %) |
+| --- | --- | --- | --- | --- | --- |
+| 30 días | Total | 21 120 | 169 | 0,80 % | no |
+| 30 días | Claude Code | 20 931 | 160 | 0,76 % | no |
+| 30 días | Codex | 189 | 9 (5 parciales, 4 con tubería) | 4,76 % | no |
+| 90 días | Total | 38 925 | — | 0,51 % | no |
+| 90 días | Claude Code | — | — | 0,48 % | no |
+| 90 días | Codex | 262 | 13 (7 parciales, 6 con tubería) | 4,96 % | no |
+
+**Regla del 5 %:** ningún cliente la supera; no hay hueco que cerrar en el producto. Codex queda cerca del
+umbral con una muestra pequeña (189 lecturas), así que se vuelve a mirar en la próxima medición.
+
+Pendiente menor que salió de leer el código (sin probar): `Get-Content f -Tail 100000` trae el fichero entero
+y el medidor lo cuenta como lectura dirigida; entra en T37 junto al resto de arreglos del clasificador.
