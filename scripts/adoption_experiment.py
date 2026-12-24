@@ -49,6 +49,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import _claude_bench as bench
 
 from local_delegate import legacy_names
+from local_delegate.install import uvx_command
 
 ROOT = Path(__file__).parents[1]
 TASKS = ROOT / "benchmarks" / "adopcion-directa" / "tareas.json"
@@ -190,49 +191,20 @@ def citations_env(offer: str, citations: bool) -> dict[str, str]:
     return {"LOCAL_DELEGATE_CITATIONS": "1" if offer == "v1" else "0"}
 
 
-def _local_delegate_entries(home: Path, bench_dir: Path) -> list[dict]:
-    """The `local-delegate` MCP entries `claude -p` would see from `bench_dir` (user and project)."""
-    entries: list[dict] = []
+def bench_mcp_config(
+    run_dir: Path, mcp_command: list[str] | None, offer: str, citations: bool
+) -> Path | None:
+    """The `--mcp-config` of a run: the bench's own stdio `local-delegate`, or `None`.
 
-    def take(servers: object) -> None:
-        if isinstance(servers, dict) and isinstance(servers.get("local-delegate"), dict):
-            entries.append(servers["local-delegate"])
-
-    try:
-        data = json.loads((home / ".claude.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
-    if isinstance(data, dict):
-        take(data.get("mcpServers"))
-        projects = data.get("projects")
-        if isinstance(projects, dict):
-            for key, value in projects.items():
-                if isinstance(value, dict) and Path(key).resolve() == bench_dir.resolve():
-                    take(value.get("mcpServers"))
-    try:
-        project = json.loads((bench_dir / ".mcp.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        project = {}
-    if isinstance(project, dict):
-        take(project.get("mcpServers"))
-    return entries
-
-
-def citations_blocked_reason(home: Path, bench_dir: Path) -> str | None:
-    """Why the citations pilot cannot tell its two arms apart, or None if it can.
-
-    The switch travels in the `env` of `claude -p`. With the MCP over HTTP the server is the
-    daemon, which never inherits that `env`: both arms would be the same and the paid comparison
-    would say «no difference». The tools take no per-call switch, so the script refuses.
+    The citations pilot needs it: an installed entry over HTTP talks to the daemon, which never
+    inherits the switch, so both variants would be the same. The two variants differ only in
+    `LOCAL_DELEGATE_CITATIONS`. Without `--mcp-command` the pilot starts what `install` writes.
     """
-    for entry in _local_delegate_entries(home, bench_dir):
-        if entry.get("type") in {"http", "sse"} or "url" in entry:
-            return (
-                "la entrada MCP `local-delegate` va por HTTP: el daemon no hereda el `env` de "
-                "`claude -p`, así que v0 y v1 serían iguales. Usa un MCP stdio propio para el "
-                "banco (--mcp-config + --strict-mcp-config) antes de gastar cuota."
-            )
-    return None
+    if not citations and not mcp_command:
+        return None
+    return bench.write_mcp_config(
+        run_dir / "mcp.json", mcp_command or uvx_command(None), citations_env(offer, citations)
+    )
 
 
 def estimate(pending: int, cost_per_run: float) -> dict[str, float]:
@@ -339,11 +311,6 @@ def execute(args: argparse.Namespace) -> int:
     if args.dry_run:
         print(json.dumps(estimate(len(pending), args.cost_per_run), indent=2))
         return 0
-    if args.citations:
-        reason = citations_blocked_reason(Path.home(), args.bench)
-        if reason:
-            print(f"ABORTA: {reason}")
-            return 2
     if not bench.confirm(len(pending), args.cost_per_run, yes=args.yes):
         print("Cancelado.")
         return 1
@@ -379,7 +346,8 @@ def execute(args: argparse.Namespace) -> int:
                 {**bench.batch_env(telemetry, switch), **citations_env(offer, args.citations)},
             )
             prompt = pilot_question(file) if args.pilot else question(file, task["style"])
-            run = bench.run(prompt, args.bench, settings)
+            mcp = bench_mcp_config(run_dir, args.mcp_command, offer, args.citations)
+            run = bench.run(prompt, args.bench, settings, mcp_config=mcp)
             launched.append(run)
             if run.error or not run.session_id:
                 continue
@@ -465,6 +433,11 @@ def main(argv: list[str] | None = None) -> int:
         help="variante con citas: v0 sin citas contra v1 con citas (fija --variants=v0,v1)",
     )
     parser.add_argument(
+        "--mcp-command",
+        help="orden completa (o array JSON) de un MCP stdio propio del banco; con --citations, "
+        "sin esta opción se usa la que escribe `install` y se hereda el entorno",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="muestra el coste estimado y sale sin lanzar nada ni gastar cuota",
@@ -480,6 +453,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--variants solo admite {', '.join(VARIANTS)}")
     if args.report_only:
         return report(args.report_only)
+    if args.mcp_command:
+        try:
+            args.mcp_command = bench.parse_mcp_command(args.mcp_command)
+        except ValueError as exc:
+            parser.error(str(exc))
     if not args.bench and args.dry_run:
         args.bench = Path(".")  # solo cuenta; no escribe ni lanza nada
     if not args.bench:

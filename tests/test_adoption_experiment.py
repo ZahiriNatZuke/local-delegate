@@ -350,31 +350,47 @@ def test_the_citations_variant_sets_the_switch_per_offer():
     assert exp.citations_env("v1", False) == {}  # control: without the flag nothing is set
 
 
-def _claude_json(home, entry):
-    (home / ".claude.json").write_text(json.dumps({"mcpServers": {"local-delegate": entry}}))
+def test_the_two_citation_variants_differ_only_in_the_switch(tmp_path):
+    configs = [
+        json.loads(
+            exp.bench_mcp_config(tmp_path / offer, ["launcher", "-x"], offer, True).read_text(
+                encoding="utf-8"
+            )
+        )["mcpServers"]["local-delegate"]
+        for offer in ("v0", "v1")
+    ]
+    assert [c.pop("env") for c in configs] == [
+        {"LOCAL_DELEGATE_CITATIONS": "0"},
+        {"LOCAL_DELEGATE_CITATIONS": "1"},
+    ]
+    assert configs[0] == configs[1] == {"type": "stdio", "command": "launcher", "args": ["-x"]}
 
 
-def test_citations_pilot_refuses_when_the_mcp_goes_over_http(tmp_path):
-    home, bench_dir = tmp_path / "home", tmp_path / "bench"
-    home.mkdir()
-    bench_dir.mkdir()
-    _claude_json(home, {"type": "http", "url": "http://127.0.0.1:9392/mcp"})
-    assert "HTTP" in exp.citations_blocked_reason(home, bench_dir)
-    # control: a stdio entry inherits the env, so the arms do differ
-    _claude_json(home, {"type": "stdio", "command": "local-delegate", "args": []})
-    assert exp.citations_blocked_reason(home, bench_dir) is None
+def test_without_a_command_the_pilot_starts_its_own_stdio_server(tmp_path):
+    config = json.loads(exp.bench_mcp_config(tmp_path, None, "v1", True).read_text("utf-8"))
+    assert config["mcpServers"]["local-delegate"]["command"] == "uvx"
+    assert exp.bench_mcp_config(tmp_path, None, "v1", False) is None  # control: not the pilot
 
 
-def test_citations_pilot_refuses_before_spending_quota(tmp_path, monkeypatch, capsys):
-    home, bench_dir = tmp_path / "home", tmp_path / "bench"
-    home.mkdir()
-    _claude_json(home, {"type": "http", "url": "http://127.0.0.1:9392/mcp"})
-    monkeypatch.setattr(exp.Path, "home", classmethod(lambda cls: home))
-    for name in ("run", "confirm", "precedence_control"):
-        monkeypatch.setattr(exp.bench, name, lambda *a, **k: pytest.fail("spent quota"))
-    rc = exp.main(["--pilot", "--citations", "--bench", str(bench_dir), "--yes"])
-    assert rc == 2
-    assert "ABORTA" in capsys.readouterr().out
+def test_the_pilot_launches_claude_with_its_own_mcp(tmp_path, monkeypatch, capsys):
+    """An installed entry over HTTP no longer matters: every run carries its own server."""
+    calls = []
+
+    def fake_run(prompt, cwd, settings, **kw):
+        calls.append(kw)
+        return exp.bench.Run(
+            "", "", 0.0, "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:01+00:00", error="api"
+        )
+
+    monkeypatch.setattr(exp.bench, "precedence_control", lambda *a: True)
+    monkeypatch.setattr(exp.bench, "run", fake_run)
+    monkeypatch.setattr(exp, "WINDOWS", tmp_path / "windows.json")
+    args = ["--pilot", "--citations", "--bench", str(tmp_path / "bench"), "--yes"]
+    assert exp.main([*args, "--mcp-command", "launcher"]) == 3  # no valid run: the fake fails
+    assert len(calls) == 3
+    server = json.loads(calls[0]["mcp_config"].read_text("utf-8"))["mcpServers"]["local-delegate"]
+    assert server["command"] == "launcher"
+    assert "HTTP" not in capsys.readouterr().out
 
 
 def test_estimate_is_runs_times_cost():
