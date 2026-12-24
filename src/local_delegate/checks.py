@@ -2048,8 +2048,8 @@ def _desktop_connection(entry: dict) -> tuple[str | None, str | None]:
 
 
 def desktop_fix_hint() -> str:
-    """REQ-012: the bridge entry that `install --desktop` writes; outside Windows there is none."""
-    if sys.platform == "win32":
+    """REQ-012: the bridge entry that `install --desktop` writes; only where Desktop exists."""
+    if sys.platform in install.DESKTOP_PLATFORMS:
         return DESKTOP_INSTALL_HINT
     return i18n.t("doctor.probe.desktop_auth.fix_no_bridge")
 
@@ -2146,7 +2146,7 @@ def _probe_desktop_auth(ctx: Context) -> Result:
         return connection  # already broken: that comes first
     if report.literal_token:
         if (
-            sys.platform != "win32"
+            sys.platform not in install.DESKTOP_PLATFORMS
             and not report.unexpanded_variable
             and _readable_only_by_owner(path)
         ):

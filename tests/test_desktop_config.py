@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from local_delegate import desktop_config
+from local_delegate import checks, desktop_config, i18n
 
 EXE = Path(r"C:\Users\someone\.local\bin\local-delegate.exe")
 SENTINEL = "sentinel-port-value-0451"
@@ -299,6 +299,18 @@ def test_default_platform_is_sys_platform(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop_config.sys, "platform", "darwin")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     assert desktop_config.config_path() == _mac_cfg(tmp_path)
+
+
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_doctor_offers_the_bridge_where_desktop_exists(platform, monkeypatch):
+    """REQ-007. Control: comparing only with `win32` makes the `darwin` case fail."""
+    monkeypatch.setattr(checks.sys, "platform", platform)
+    assert checks.desktop_fix_hint() == checks.DESKTOP_INSTALL_HINT
+
+
+def test_doctor_has_no_bridge_to_offer_on_linux(monkeypatch):
+    monkeypatch.setattr(checks.sys, "platform", "linux")
+    assert checks.desktop_fix_hint() == i18n.t("doctor.probe.desktop_auth.fix_no_bridge")
 
 
 def test_windows_path_still_uses_appdata(monkeypatch, tmp_path):

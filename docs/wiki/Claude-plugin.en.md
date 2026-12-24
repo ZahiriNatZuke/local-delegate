@@ -136,10 +136,11 @@ load them) and for prompts that already name them. It needs the installed Claude
 **Verification.** Before turning it on by default, it was tested live with `claude -p` on Windows: the positive control (without the mod, `Write` passes), the negative (with the mod, after a summary, `Write` is rejected and the file does not change), the save after `--resume`, that the hook steps aside and the heartbeat.
 **Pending verification in interactive session**: that the "summarize with local model / read entire" buttons appear and that the summary arrives as a result, that `Edit` is rejected after the summary and accepted after a `Read` with `offset`/`limit`, and that the save remains active after `--resume` in a terminal session.
 
-## Claude Desktop (`install --desktop`, Windows only)
+## Claude Desktop (`install --desktop`, Windows and macOS)
 
 Claude Desktop chat does not pass its environment to MCPs nor expands `${VAR}`, so the token cannot be provided in the config. `install --desktop` writes a `local-delegate` entry to
-`%APPDATA%\Claude\claude_desktop_config.json` that launches the bridge:
+`%APPDATA%\Claude\claude_desktop_config.json` (on macOS,
+`~/Library/Application Support/Claude/claude_desktop_config.json`) that launches the bridge:
 
 ```json
 {"command": "C:\\…\\local-delegate.exe", "args": ["desktop-bridge"]}
@@ -147,7 +148,7 @@ Claude Desktop chat does not pass its environment to MCPs nor expands `${VAR}`, 
 
 `local-delegate desktop-bridge` is an stdio MCP that forwards to the daemon's `/mcp` (the URL comes from
 `daemon.json`; `--url` changes it for testing) and **reads the token itself**:
-`LOCAL_DELEGATE_WEB_TOKEN` from `HKCU\Environment` and, if not found there, from the environment. The entry does not include
+on Windows, `LOCAL_DELEGATE_WEB_TOKEN` from the system store or `HKCU\Environment` and, if not found there, from the environment; on macOS, from the environment and, if not found there, from the Keychain. The entry does not include
 `env` or a token.
 
 - Only the `local-delegate` key is modified; before writing, a rotated copy of the file is saved
@@ -155,7 +156,7 @@ Claude Desktop chat does not pass its environment to MCPs nor expands `${VAR}`, 
 - If a `local-delegate` entry already existed that was not placed by `install` (for example, one written by hand),
   `--desktop` replaces it and notifies where the copy was saved. If that entry contained a written token,
   it deletes the copy.
-- On macOS and Linux, `--desktop` refuses with an error and writes nothing.
+- On Linux, where Claude Desktop does not exist, `--desktop` refuses with an error and writes nothing.
 - Restart Claude Desktop for the entry to load.
 - If Desktop closes the bridge (closes its stdin) during an ongoing delegation, the bridge does not
   wait for it: after a half-second margin, it sends `notifications/cancelled` for every request that remains

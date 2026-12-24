@@ -2511,9 +2511,9 @@ def test_real_registry_old_block_name_in_settings_json_env_is_not_warned(monkeyp
 _UID = 1000
 
 
-def _posix_with_mode(monkeypatch, mode: int, uid: int = _UID):
-    """Pretend to be macOS with the Desktop config at `mode`, owned by `uid` (works on Windows CI)."""
-    monkeypatch.setattr(checks.sys, "platform", "darwin")
+def _posix_with_mode(monkeypatch, mode: int, uid: int = _UID, platform: str = "linux"):
+    """Pretend to be `platform` (no bridge there by default); config at `mode`, owned by `uid`."""
+    monkeypatch.setattr(checks.sys, "platform", platform)
     monkeypatch.setattr(checks.os, "getuid", lambda: _UID, raising=False)
     monkeypatch.setattr(
         checks, "_file_stat", lambda path: SimpleNamespace(st_mode=0o100000 | mode, st_uid=uid)
@@ -2537,6 +2537,15 @@ def test_desktop_literal_token_readable_by_others_outside_windows_warns(tmp_path
 
     assert result.status == checks.WARN, result.detail
     assert result.fix_hint == i18n.t("doctor.probe.desktop_auth.fix_no_bridge")
+
+
+def test_desktop_literal_token_on_macos_offers_the_bridge_as_on_windows(tmp_path, monkeypatch):
+    _posix_with_mode(monkeypatch, 0o600, platform="darwin")
+    home = _with_desktop(make_home(tmp_path), _desktop_entry())
+    result = result_for("service.desktop_auth", _desktop_ctx(home))
+
+    assert result.status == checks.WARN, result.detail
+    assert result.fix_hint == checks.DESKTOP_INSTALL_HINT
 
 
 def test_desktop_literal_token_in_a_private_file_of_another_user_warns(tmp_path, monkeypatch):

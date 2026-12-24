@@ -208,11 +208,13 @@ local / leer entero» y que el resumen llegue como resultado, que `Edit` se rech
 y se acepte tras un `Read` con `offset`/`limit`, y que la guarda siga activa tras `--resume` en
 una sesión de terminal.
 
-## Claude Desktop (`install --desktop`, solo Windows)
+## Claude Desktop (`install --desktop`, Windows y macOS)
 
 El chat de Claude Desktop no pasa su entorno a los MCP ni expande `${VAR}`, así que no se le
 puede dar el token en la config. `install --desktop` escribe en
-`%APPDATA%\Claude\claude_desktop_config.json` una entrada `local-delegate` que lanza el puente:
+`%APPDATA%\Claude\claude_desktop_config.json` (en macOS,
+`~/Library/Application Support/Claude/claude_desktop_config.json`) una entrada `local-delegate` que
+lanza el puente:
 
 ```json
 {"command": "C:\\…\\local-delegate.exe", "args": ["desktop-bridge"]}
@@ -220,15 +222,15 @@ puede dar el token en la config. `install --desktop` escribe en
 
 `local-delegate desktop-bridge` es un MCP stdio que reenvía al `/mcp` del daemon (la URL sale de
 `daemon.json`; `--url` la cambia para pruebas) y **lee el token él mismo**:
-`LOCAL_DELEGATE_WEB_TOKEN` de `HKCU\Environment` y, si no está, del entorno. La entrada no lleva
-`env` ni token.
+en Windows, `LOCAL_DELEGATE_WEB_TOKEN` del almacén del sistema o de `HKCU\Environment` y, si no está,
+del entorno; en macOS, del entorno y, si no está, del Llavero. La entrada no lleva `env` ni token.
 
 - Solo se toca la clave `local-delegate`; antes de escribir se guarda una copia rotada del fichero
   en la misma carpeta (hasta tres).
 - Si ya había una entrada `local-delegate` que no puso `install` (por ejemplo, una escrita a mano),
   `--desktop` la reemplaza y avisa dónde quedó la copia. Si esa entrada llevaba un token escrito,
   borra la copia.
-- En macOS y Linux, `--desktop` se niega con un error y no escribe nada.
+- En Linux, donde no hay Claude Desktop, `--desktop` se niega con un error y no escribe nada.
 - Reinicia Claude Desktop para que cargue la entrada.
 - Si Desktop cierra el puente (cierra su stdin) con una delegación en curso, el puente no la
   espera: tras medio segundo de margen manda `notifications/cancelled` por cada petición que siga
