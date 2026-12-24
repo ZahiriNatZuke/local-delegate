@@ -640,13 +640,22 @@ def report(rows: list[dict]) -> dict:
 
 
 def login_help(root: Path) -> str:
+    """The sign-in order of each arm, with `CLAUDE_CONFIG_DIR` as the ONLY variable it changes.
+
+    `claude auth login` opens the browser. A browser started from a process with `HOME`,
+    `USERPROFILE` or `APPDATA` redirected opens the person's real profile with the wrong user
+    folders and can reset it (cookies, saved passwords, bookmarks): it happened on 2026-12-24.
+    The sign-in must therefore never run with the environment of the arm.
+    """
     lines = [
-        "Inicia sesión una vez por perfil, cada bloque en una ventana NUEVA de PowerShell:",
+        "Inicia sesión una vez por perfil, cada bloque en una ventana NUEVA de PowerShell.",
+        "NO cambies HOME, USERPROFILE ni APPDATA en esa ventana: la orden abre el navegador y,",
+        "con esas variables cambiadas, el navegador puede estropear tu perfil real.",
     ]
     for arm in ARMS:
         env = arm_env(root, arm, {})
         lines += ["", f"# brazo {arm}"]
-        lines += [f"$env:{n} = '{env[n]}'" for n in ("HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR")]
+        lines.append(f"$env:CLAUDE_CONFIG_DIR = '{env['CLAUDE_CONFIG_DIR']}'")
         lines.append("claude auth login")
     return "\n".join(lines)
 

@@ -177,6 +177,10 @@ def test_login_help_gives_each_profile_and_copies_nothing(tmp_path, real_home, c
     assert cm.main(["--bench", str(root), "--login-help"]) == 0
     out = capsys.readouterr().out
     assert out.count("claude auth login") == 4
+    # The sign-in opens the browser: nothing but the config folder may be redirected for it.
+    for name in ("$env:HOME", "$env:USERPROFILE", "$env:APPDATA", "$env:LOCALAPPDATA"):
+        assert name not in out
+    assert out.count("$env:CLAUDE_CONFIG_DIR") == 4
     for arm in cm.ARMS:
         assert str(cm.arm_dir(root.resolve(), arm) / "home" / ".claude") in out
     assert not list(root.rglob(".credentials.json"))
