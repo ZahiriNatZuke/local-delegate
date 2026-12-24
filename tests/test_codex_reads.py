@@ -977,7 +977,16 @@ def test_a_large_read_piped_into_a_filter_is_noted_never_denied(world, command):
 
 
 @pytest.mark.parametrize(
-    "command", ["cat notes.md | head -n 40", "Get-Content notes.md -TotalCount 40"]
+    "command",
+    [
+        "cat notes.md | head -n 40",
+        "Get-Content notes.md -TotalCount 40",
+        "Get-Content notes.md -Tail 40",
+        "tail -n 40 notes.md",
+        "tail -40 notes.md",
+        "head -n 40 notes.md",
+        "head -n40 notes.md",
+    ],
 )
 def test_a_small_slice_of_a_large_file_passes_and_one_that_reaches_80_percent_does_not(
     world, command

@@ -328,7 +328,9 @@ def _is_slice(call, path: Path, partial: bool) -> bool:
     """Whether a `cat` read brings only a part of the file: a range short of the share the Codex
     hook counts as reading it whole, a tail, or a pipe that searches, counts or keeps the end."""
     if call.lines is None:
-        return partial if call.via == "shell_cat_pipe" else True
+        if call.via == "shell_cat_pipe":
+            return partial
+        return not codex_reads.reaches_whole(call, str(path))
     total = codex_reads.count_lines(str(path))
     return bool(total) and codex_reads.coverage([call.lines], total) < codex_reads.WHOLE_SHARE
 
@@ -438,6 +440,13 @@ def _count(tally: _Tally, event, result: str, sizes: dict) -> None:
             and _is_slice(call, resolved, partial)
         ):
             call.via = "shell_cat_slice"
+        elif (
+            call.via == "shell_head_tail"
+            and resolved is not None
+            and paths.size_bucket(size) in LARGE_BUCKETS
+            and codex_reads.reaches_whole(call, str(resolved))
+        ):
+            call.via = "shell_head_tail_whole"  # `tail -n 100000`: not a slice, so an escape
         tally.all_reads[call.via] += 1
         if size is None:
             tally.unknown_size[call.via] += 1

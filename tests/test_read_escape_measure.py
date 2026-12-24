@@ -316,6 +316,11 @@ def test_text_and_json_reports_name_both_clients_without_paths(tmp_path, capsys)
         "Get-Content {f} | Select-Object -Last 20",
         "Get-Content {f} -TotalCount 20",
         "Get-Content {f} -Tail 20",
+        "tail -n 20 {f}",
+        "tail -n +700 {f}",
+        "head -n 20 {f}",
+        "head {f}",
+        "tail -n 700 {f} | grep needle",
     ],
 )
 def test_a_slice_or_a_search_of_a_large_file_is_targeted_not_an_escape(tmp_path, command):
@@ -335,6 +340,14 @@ def test_a_slice_or_a_search_of_a_large_file_is_targeted_not_an_escape(tmp_path,
         ("cat {f} | head -n 700", "shell_cat_pipe"),
         ("cat {f} | grep needle; cat {f} | cat", "shell_cat_pipe"),
         ("Get-Content {f} -TotalCount 700", "shell_cat_partial"),
+        ("Get-Content {f} -Tail 700", "shell_cat_partial"),
+        ("tail -n 700 {f}", "shell_head_tail_whole"),
+        ("tail -n700 {f}", "shell_head_tail_whole"),
+        ("tail -700 {f}", "shell_head_tail_whole"),
+        ("tail --lines=700 {f}", "shell_head_tail_whole"),
+        ("tail -n +2 {f}", "shell_head_tail_whole"),
+        ("head -n 700 {f}", "shell_head_tail_whole"),
+        ("head -n700 {f}", "shell_head_tail_whole"),
     ],
 )
 def test_a_pipe_or_a_slice_that_returns_the_whole_file_is_still_an_escape(tmp_path, command, via):
