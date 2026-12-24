@@ -1,0 +1,49 @@
+# Brief: Puesta al día del tablero de diciembre: cierres, mediciones, paquete de confianza y edición para equipos
+
+## Problem
+
+El Project 3 tiene 31 tarjetas abiertas (11 «Por hacer», 3 «Bloqueado», 17 «Backlog»). Varias siguen abiertas
+aunque la puesta al día de noviembre ya construyó su parte de código, otras esperan una medición o una fecha
+que ya pasó, y el bloque de la edición para equipos no tiene ni los puntos de extensión en el núcleo.
+
+## Desired outcome
+
+Versión 0.58.0 publicada desde un solo PR y un repo privado `local-delegate-team` con la primera edición para
+equipos; cada tarjeta resuelta en «Hecho», cada descartada con su motivo anotado. Detalle en `spec.md`.
+
+## In scope
+
+- Limpieza del CI, cierres pendientes, mediciones (escapes de lectura, control, citas) y sus decisiones.
+- Paquete de confianza (SBOM, attestations, página de seguridad, borradores VSAQ y DPA).
+- Puntos de extensión en el núcleo y edición para equipos en `D:\Projects\local-delegate-team`.
+- Documentación, versión, tablero y memoria.
+
+## Out of scope
+
+- Lanzamiento público, marketplaces, Sponsors y Polar, GPU alquilada, arreglos de la Mac, piloto pagado.
+- Edición Enterprise (SSO, flota de GPU, redacción de PII).
+- Diagnóstico de la nota de Socket (falta un token con `alerts:list`).
+
+## Constraints and risks
+
+- Como mucho dos agentes de código a la vez; lo pesado por `turnstile.sh`.
+- Commits firmados con rutas; sin coautoría; CRLF y LF mezclados fichero a fichero.
+- Fallo cerrado en autenticación, política y auditoría (decisión del usuario).
+- Las mediciones gastan cuota y necesitan un inicio de sesión del usuario en el perfil limpio.
+- Sin verificar aquí: servidor Linux con GPU real y Mac.
+
+## Open questions
+
+- Ninguna abierta. Decididas el 2026-12-23 (diálogo): repo privado aparte; daemon local + servidor; cierra y
+  avisa; sin licencia no se dan tokens nuevos; se corren las dos mediciones con la regla de la spec.
+
+## Log
+
+<!-- L1 is the original request, verbatim. Redact secrets and personal data (for example an e-mail
+address becomes <email redacted>) before recording. Add one short entry per session: where the work
+stopped and what remains. -->
+
+- L1 2026-12-24 Original request, verbatim:
+
+  > En el proyecto tenemos definido un proyecto en GitHub donde estamos definiendo las tareas pendientes por hacer. Entonces creo que hay unas cuantas en el backlog como que no estaban por hacer y otras cuantas que están por hacer. La idea es revisarlas todas y a no ser, mejor dicho, ¿cómo te explico? Todas las que estén bloqueadas por algo importante o que no se puede, mejor dicho, todas las que estén bloqueadas por algo que depende más allá de una decisión, las descartamos, claro, y me comentas cuáles serían. El resto las armas todas en un plan de implementación mega conjunto, mega gigante, pero mega conciso, mega claro, ¿sabes? Todo, cada punto queda bien claro cómo hacer, y en función de eso me haces como un resumen y a partir de ahí te pones a implementarlo todo. La idea es que en esta sesión de corrido implementemos todo. Claro, tú analizas la situación de lo que hay que implementar, ves el mejor camino posible para implementarlo todo de la mejor manera posible, de la forma más rápida en cuanto para realizar funciones y eso según como tú lo veas, y a partir de ahí comenzamos.
+- L2 2026-12-23 Sesión 1 (23:50, hora de Uruguay): investigación, spec y plan escritos; decisiones del usuario en «Open questions». Rama `chore/puesta-al-dia-2026-12`. Sigue: revisión del plan, puertas `spec` y `plan`, y ola 0.

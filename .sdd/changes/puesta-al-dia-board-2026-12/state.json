@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "slug": "puesta-al-dia-board-2026-12",
+  "title": "Puesta al día del tablero de diciembre: cierres, mediciones, paquete de confianza y edición para equipos",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "implementing",
+  "createdAt": "2026-12-24T02:20:48.250Z",
+  "updatedAt": "2026-12-24T02:40:54.641Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-24T02:29:28.209Z",
+      "evidence": "spec.md con 31 requisitos verificables y research.md con evidencia por tarjeta; decisiones de producto respondidas por el usuario en el diálogo del 2026-12-23 (repo privado aparte; daemon local + servidor; cierra y avisa; sin licencia no se dan tokens nuevos; las dos mediciones con la regla fijada)",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-24T02:40:53.427Z",
+      "evidence": "plan.md con 35 tareas en 6 olas; revisión adversarial en evidence/plan-review.md: tres rondas, la tercera 'approve' con 0 bloqueantes y su único hallazgo aplicado en T21; el usuario pidió implementar tras el resumen (mensaje del 2026-12-23) y respondió las decisiones en el diálogo",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-24T02:20:48.250Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-24T02:29:20.020Z",
+      "reason": "Tablero leído y dos agentes de solo lectura"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-24T02:29:20.277Z",
+      "reason": "research.md escrito"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-24T02:29:28.209Z",
+      "evidence": "spec.md con 31 requisitos verificables y research.md con evidencia por tarjeta; decisiones de producto respondidas por el usuario en el diálogo del 2026-12-23 (repo privado aparte; daemon local + servidor; cierra y avisa; sin licencia no se dan tokens nuevos; las dos mediciones con la regla fijada)",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-24T02:29:28.425Z",
+      "reason": "spec aprobada"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-24T02:40:52.110Z",
+      "reason": "plan.md escrito"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-24T02:40:53.427Z",
+      "evidence": "plan.md con 35 tareas en 6 olas; revisión adversarial en evidence/plan-review.md: tres rondas, la tercera 'approve' con 0 bloqueantes y su único hallazgo aplicado en T21; el usuario pidió implementar tras el resumen (mensaje del 2026-12-23) y respondió las decisiones en el diálogo",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-24T02:40:54.641Z",
+      "reason": "puertas spec y plan aprobadas"
+    }
+  ]
+}
