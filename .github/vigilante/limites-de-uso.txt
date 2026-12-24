@@ -18,6 +18,7 @@ You can see how much you've used and the time remaining under Current session in
 Verified Ultra accounts don't have a five-hour limit. Learn more about verified Ultra accounts.
 How do weekly limits work?
 Weekly limits apply across all models, and some plans also have a separate weekly limit for Fable. Weekly limits reset at a fixed time each week that is assigned to your account. Your reset day and time stay the same regardless of when you start using Claude or when your subscription begins, and you receive your full weekly allowance each cycle. You can see your next reset time in Settings > Usage.
+Some Team plans also have shared daily and weekly limits on the whole team's total usage. If your team reaches one, you'll continue on usage credits if they're turned on. Otherwise, you'll need to wait until the limit resets, even if you have usage left on your own limits.
 Can usage limits change?
 Yes. We may adjust usage limits at our discretion to manage capacity and ensure fair access to all users. For example, we may limit your usage with weekly and monthly caps or model and feature usage. We don't guarantee uninterrupted service.
 How can I get unlimited usage?
@@ -37,7 +38,7 @@ Longer conversations that trigger automatic context management consume more of y
 Note: Code execution must be enabled for automatic context management. Rare edge cases (such as very large first messages) may still encounter context limits.
 How can I increase the size of Claude’s context window?
 While you can't increase the fixed context window size for your plan, you can use these strategies to maximize available context space and optimize both your context window and usage limits:
-Utilize projects effectively: Projects use retrieval-augmented generation (RAG), which allows Claude to work with larger amounts of information more efficiently by only loading relevant content into the context window.
+Utilize projects effectively: On paid plans, once a project's files near the context window, projects use retrieval-augmented generation (RAG), which allows Claude to work with larger amounts of information more efficiently by only loading relevant content into the context window.
 Shorten project instructions: Keep your project instructions concise and focused on essential information. Claude performs best when you use project instructions for general context around your project, key guidelines, and Claude's role. Reserve task-specific instructions for the chat itself.
 Remove unused project files: Regularly clean up files you're no longer actively using in your projects.
 Turn thinking off: On models that offer a thinking toggle, turn it off when you don’t need Claude’s enhanced reasoning. On models where thinking is always on, such as Claude Opus 5.5 and Sonnet 5.5, choose a lower effort level instead.
