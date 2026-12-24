@@ -135,23 +135,23 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
 
 ### Ola 1 — Cierres y contrato (agente A = T3–T7; agente B = T8–T10 y T35)
 
-- [ ] T3 — Registrar el corte de 90 días del enfriamiento, documentar que los valores no están medidos y cerrar el SDD `delegacion-precisa-y-fiable` (REQ-003)
+- [x] T3 — Registrar el corte de 90 días del enfriamiento, documentar que los valores no están medidos y cerrar el SDD `delegacion-precisa-y-fiable` (REQ-003)
   - Files or modules: `.sdd/changes/delegacion-precisa-y-fiable/verification.md` y `plan.md`, `docs/wiki/Configuration.md`, `docs/wiki/Configuration.en.md` (el cierre con `personal-harness sdd` lo hace la sesión principal)
   - Verification: `personal-harness sdd check delegacion-precisa-y-fiable`; `scripts/check_bilingual_docs.py`
   - Depends on: none
-- [ ] T4 — Borrar `scripts/medir_enfriamiento.py`, sus dos tests y sus excepciones, y salida UTF-8 de `measure_cooldown.py --json` (REQ-004)
+- [x] T4 — Borrar `scripts/medir_enfriamiento.py`, sus dos tests y sus excepciones, y salida UTF-8 de `measure_cooldown.py --json` (REQ-004)
   - Files or modules: `scripts/medir_enfriamiento.py`, `scripts/measure_cooldown.py`, `tests/test_measure_cooldown.py`, `scripts/data/name_exceptions.json`, `tests/data/uncatalogued_exceptions.json`, `.sdd/changes/english-names-bilingual-output/rename-exceptions.md`, la lista de scripts retirados
   - Verification: `pytest tests/test_measure_cooldown.py tests/test_detect_spanish_names.py -q`; test nuevo que lee la salida `--json` como UTF-8 con consola cp1252 simulada
   - Depends on: T3
-- [ ] T5 — `doctor`: nombres retirados en el lanzador del daemon y en el `settings.local.json` de cada proyecto (REQ-005)
+- [x] T5 — `doctor`: nombres retirados en el lanzador del daemon y en el `settings.local.json` de cada proyecto (REQ-005)
   - Files or modules: `src/local_delegate/checks.py` (bloque de nombres retirados), `tests/test_doctor_retired_names.py`, `resources/i18n/*/doctor.json`
   - Verification: `pytest tests/test_doctor_retired_names.py -q` con un nombre retirado inyectado en el registro (control positivo: sin el arreglo, el test nuevo falla)
   - Depends on: none
-- [ ] T6 — Variable validada para el plazo del sondeo del hook, aviso en `doctor` de un valor inválido, criterio de 250 ms y medición de latencia a tres proveedores (REQ-006)
+- [x] T6 — Variable validada para el plazo del sondeo del hook, aviso en `doctor` de un valor inválido, criterio de 250 ms y medición de latencia a tres proveedores (REQ-006)
   - Files or modules: `src/local_delegate/resources/hooks/hook_common.py`, `src/local_delegate/checks.py`, `resources/i18n/*/doctor.json`, `tests/test_hook_probe_timeout.py`, `docs/wiki/Configuration.md` y `.en.md`, `evidence/hook-latency.md`
   - Verification: `pytest tests/test_hook_probe_timeout.py -q`; `scripts/measure_hook_latency.py --probe-url` contra tres orígenes públicos (solo el saludo TLS, sin clave)
   - Depends on: T5 (mismo fichero `checks.py`, en serie dentro del agente A)
-- [ ] T7 — Puente de Desktop en macOS: pista de `doctor`, wiki y docstring (REQ-007)
+- [x] T7 — Puente de Desktop en macOS: pista de `doctor`, wiki y docstring (REQ-007)
   - Files or modules: `src/local_delegate/checks.py` (`desktop_fix_hint`), `src/local_delegate/desktop_bridge.py` (docstring), `resources/i18n/*/doctor.json`, `docs/wiki/Claude-plugin.md` y `.en.md`, tests de Desktop
   - Verification: `pytest tests/test_desktop_config.py -q` y el test de la pista con `sys.platform` simulado a `darwin`
   - Depends on: T6 (mismo fichero, en serie)
@@ -159,7 +159,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: `src/local_delegate/extensions.py` (nuevo), `tests/test_extensions.py` (nuevo), `tests/fixtures/` con extensiones de prueba (una sana, una que no importa, una que lanza)
   - Verification: `pytest tests/test_extensions.py -q`; la suite sin extensiones no cambia
   - Depends on: none
-- [ ] T9 — Enganches en el daemon, el servidor y la CLI: envoltura del puerto en los dos montajes, permisos por tipo, cookie solo para `admin`, identidad en el contexto y en la fila (también en llamadas compartidas), guardas y sumideros alrededor de cada tool, rutas web, subcomandos y estado en `doctor` y `local_status` (REQ-016, REQ-017, REQ-018)
+- [x] T9 — Enganches en el daemon, el servidor y la CLI: envoltura del puerto en los dos montajes, permisos por tipo, cookie solo para `admin`, identidad en el contexto y en la fila (también en llamadas compartidas), guardas y sumideros alrededor de cada tool, rutas web, subcomandos y estado en `doctor` y `local_status` (REQ-016, REQ-017, REQ-018)
   - Files or modules: `src/local_delegate/daemon.py`, `src/local_delegate/web/auth.py`, `src/local_delegate/web/metrics.py` (montajes), `src/local_delegate/web/turn_api.py`, `src/local_delegate/server.py` (envoltura de las tools, fila de uso y `local_status`), `src/local_delegate/clients.py`, `src/local_delegate/coalesce.py`, `src/local_delegate/cli.py`, `src/local_delegate/checks_extensions.py` (nuevo) y su registro en `checks.py` (después de integrar T7), i18n
   - Verification: `pytest tests/test_extensions.py -q` con un test por camino de REQ-017 (a–e): extensión rota y sin token → 401; autenticador que lanza → 401; guarda que lanza → la tool no se ejecuta; sumidero que niega → respuesta retenida; identidad `user` en `/mcp` → 403; Basic con token de usuario → sin cookie
   - Depends on: T8; el registro en `checks.py` espera a T7
