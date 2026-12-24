@@ -128,7 +128,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: ninguno del repo (el artículo de límites añade una superficie al mismo límite; los límites no cambian)
   - Verification: `gh run list --branch main --limit 10` sin `failure` ni `cancelled` pendientes; `gh pr list` sin los PR #800–#804
   - Depends on: none
-- [ ] T2 — Test de descarga que no dependa de la carpeta de logs aislada, y PR #799 en verde (REQ-002, REQ-001)
+- [x] T2 — Test de descarga que no dependa de la carpeta de logs aislada, y PR #799 en verde (REQ-002, REQ-001)
   - Files or modules: `tests/test_setup_local.py`
   - Verification: `pytest tests/test_setup_local.py -q`; control positivo: con un fichero ajeno en `tmp_path` el test sigue pasando y con uno en la carpeta de descarga falla
   - Depends on: none
@@ -155,7 +155,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: `src/local_delegate/checks.py` (`desktop_fix_hint`), `src/local_delegate/desktop_bridge.py` (docstring), `resources/i18n/*/doctor.json`, `docs/wiki/Claude-plugin.md` y `.en.md`, tests de Desktop
   - Verification: `pytest tests/test_desktop_config.py -q` y el test de la pista con `sys.platform` simulado a `darwin`
   - Depends on: T6 (mismo fichero, en serie)
-- [ ] T8 — `extensions.py`: registro, carga por entry points, `Denied`, `policy_files` y estado de cada extensión (REQ-016, REQ-017)
+- [x] T8 — `extensions.py`: registro, carga por entry points, `Denied`, `policy_files` y estado de cada extensión (REQ-016, REQ-017)
   - Files or modules: `src/local_delegate/extensions.py` (nuevo), `tests/test_extensions.py` (nuevo), `tests/fixtures/` con extensiones de prueba (una sana, una que no importa, una que lanza)
   - Verification: `pytest tests/test_extensions.py -q`; la suite sin extensiones no cambia
   - Depends on: none
@@ -225,7 +225,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: repo de equipos: `.sdd/…/evidence/security-review.md`
   - Verification: sin hallazgos con vía de ataque abierta; los que salgan, arreglados con test
   - Depends on: T19, T20, T21, T15
-- [ ] T23 — SBOM y attestations en `publish.yml` (REQ-013)
+- [x] T23 — SBOM y attestations en `publish.yml` (REQ-013)
   - Files or modules: `.github/workflows/publish.yml`, `tests/test_publish_workflow.py` (nuevo), `docs/wiki/Publishing.md` y `.en.md`
   - Verification: `pytest tests/test_publish_workflow.py -q` (pasos presentes, acciones fijadas por SHA, permisos mínimos); `uv export --format cyclonedx1.5` local
   - Depends on: none
