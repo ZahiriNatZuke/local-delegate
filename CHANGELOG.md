@@ -6,6 +6,62 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Añadido
+
+- **Puntos de extensión**: otros paquetes instalados en el mismo entorno pueden añadir
+  autenticación por persona o máquina, guardas de llamadas, receptores de eventos, políticas de
+  ficheros, rutas web y subcomandos, con el grupo de entry points `local_delegate.extensions`
+  ([Extensiones](docs/wiki/Extensions.md)). Una identidad que no es administradora solo llega a las
+  rutas registradas para su tipo.
+- **Políticas de ficheros**: un `.local-delegate-policy.toml` puede bloquear rutas (`block`) o
+  limitarlas a un backend propio (`local_only`), en modo `enforce` o `report`. El núcleo no trae
+  evaluador de políticas: lo pone una extensión.
+- **Puerta de política en los clientes**: cuando hay un evaluador instalado, una extensión que no
+  cargó o la política es obligatoria en la máquina, `install` y `update` registran un hook en Claude
+  Code y Codex que consulta la política antes de leer un fichero; el mod de lectura tampoco resume lo
+  bloqueado. En Codex hay que aprobarlo en `/hooks`. Sus límites están en
+  [Seguridad](docs/wiki/Security.md).
+- **`doctor` comprueba las extensiones y la puerta de política** (ya son 45 comprobaciones), y
+  `local_status` lista las extensiones instaladas.
+- **`LOCAL_DELEGATE_PROBE_TIMEOUT_S`** fija cuánto espera el hook de lectura al backend antes de
+  darlo por caído (de 0.1 a 10 segundos). `doctor` avisa si el valor no sirve.
+- **Página de seguridad** en la wiki y `SECURITY` en inglés y español: qué sale de la máquina,
+  modelo de amenaza y cómo verificar una versión.
+- **SBOM CycloneDX y attestations de procedencia** en cada versión publicada, para comprobar con
+  `gh attestation verify` de dónde salió el paquete.
+
+### Cambiado
+
+- **Una política `local_only` exige declarar el backend como propio**, con
+  `LOCAL_DELEGATE_BACKEND_KIND=llama-swap` o, si está en esta máquina,
+  `LOCAL_DELEGATE_BACKEND_ORIGIN=local`. Que la dirección parezca local no basta.
+- **`update` conserva los paquetes añadidos al entorno de `uv tool`** (`--with`), como las
+  extensiones. Si alguno no se puede escribir en un comando, lo dice en vez de proponer uno que lo
+  perdería.
+
+### Corregido
+
+- **En macOS, `doctor` ofrece el puente de Claude Desktop** y avisa de un token escrito en su
+  configuración aunque el fichero sea privado: `install --desktop` ya lo quitaba, pero el
+  diagnóstico lo daba por bueno.
+- **`doctor` avisa de nombres retirados también en el lanzador del daemon** (tarea programada,
+  LaunchAgent o unidad de systemd y sus scripts) y en el `settings.local.json` de cada proyecto.
+- **En Codex, un `tail`, `head` o `Get-Content` que trae el 80 % o más de un documento grande cuenta
+  como lectura completa** y recibe el mismo trato que un `cat`, en vez de pasar como lectura parcial.
+
+### Seguridad
+
+- **Una extensión instalada que no carga no se ignora**: el puerto exige credencial, los ficheros de
+  política bloquean y `doctor` lo marca como error.
+- **El modelo no puede escribir un fichero de política** con las tools de local-delegate, y la puerta
+  impide que el asistente lo cambie o que desactive la puerta desde los ajustes del cliente.
+
+### Interno
+
+- Bancos de medición en `scripts/` (escapes de lectura, medición de control y citas),
+  `medir_enfriamiento.py` retirado en favor de `measure_cooldown.py` (con `--json` en UTF-8) y el
+  vigilante de precios decide por el check `ci-gate`.
+
 ### Dependencias
 
 - `filelock` 4.5.3, `uvicorn` 0.56.0, `opentelemetry-api` 1.46.1 y `platformdirs` 4.14.10; de

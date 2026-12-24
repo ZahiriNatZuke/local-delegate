@@ -23,6 +23,8 @@ Extended documentation for the MCP `local-delegate`. To get started quickly, go 
 - **[Repository Configuration](Repo-hardening.en.md)** — protection of `main`, CI, CodeQL, Dependabot, and secret scanning.
 - **[Troubleshooting](Troubleshooting.en.md)** — common problems.
 - **[Security](Security.en.md)** — what data leaves the machine, threat model, limits of the policy gate and how to verify a release.
+- **[Extensions](Extensions.en.md)** — how to add authentication, guards, policies, web routes and subcommands from another package.
+- **[Team edition](Team-edition.en.md)** — in development: what the commercial package adds to the MIT core.
 
 ## Recipes
 

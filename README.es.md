@@ -265,6 +265,8 @@ cámbialos por los de tu backend.
 | `LOCAL_DELEGATE_BASE_URL` | `http://127.0.0.1:9292/v1` | Endpoint OpenAI-compatible |
 | `LOCAL_DELEGATE_API_KEY` | *(vacío)* | Bearer token, si tu endpoint lo exige |
 | `LOCAL_DELEGATE_BACKEND_ORIGIN` | `auto` | `local`/`remote` fuerzan el origen del cómputo; `auto` lo deduce del host. Ponlo si llegas al backend por un **túnel** (`ssh -L`, port-forward): en loopback se vería como local |
+| `LOCAL_DELEGATE_BACKEND_KIND` | `auto` | `llama-swap` u `other` (una API de pago) fuerzan el tipo de backend. Una política `local_only` exige declarar el backend como propio: esta variable en `llama-swap`, o `LOCAL_DELEGATE_BACKEND_ORIGIN=local` con el backend en esta máquina |
+| `LOCAL_DELEGATE_PROBE_TIMEOUT_S` | según el origen | Segundos que el hook de lectura espera al backend antes de darlo por caído (de 0.1 a 10). Sin ella: 0,3 en local, 1,5 en remoto y 3 en una API de pago |
 | `LOCAL_DELEGATE_TIMEOUT` | `180` | Timeout HTTP (segundos) |
 | `LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS` | `2` | Backpressure máximo por proceso; compartido por todos los clientes del daemon |
 | `LOCAL_DELEGATE_ASK` | `1` | Preguntar al usuario (vía `elicitation`) en vez de fallar seco: backend caído, modelo fuera del catálogo, `output_format` vacío. `0` lo desactiva |
@@ -493,10 +495,28 @@ El plugin trae además un **mod**, que corre dentro de Claude Code sin gastar tu
   y la cabecera cuenta las líneas que el fichero tiene en ese momento.
 - Tras actualizar, abre una sesión nueva de Claude Code: los mods se cargan al empezar la sesión.
 
-En Windows, `install --desktop` añade el chat de **Claude Desktop**: escribe una entrada que lanza
+En Windows y macOS, `install --desktop` añade el chat de **Claude Desktop**: escribe una entrada que lanza
 `local-delegate desktop-bridge`, un puente stdio hacia el daemon que lee el token él mismo, porque
 Desktop no pasa su entorno a los MCP. Para bajar a la 0.39, `uninstall` antes. Todo el detalle en
 [Entrega por plugin de Claude Code](./docs/wiki/Claude-plugin.md).
+
+### Extensiones, políticas y seguridad
+
+Otros paquetes instalados en el mismo entorno pueden añadir autenticación por persona, guardas de
+llamadas, receptores de eventos, políticas de ficheros, rutas web y subcomandos:
+[Extensiones](./docs/wiki/Extensions.md). Se instalan con
+`uv tool install "local-delegate-mcp[llamaswap]" --with <paquete>`, y `update` los conserva. Si una
+extensión no carga, el puerto exige credencial y `doctor` lo dice.
+
+Un fichero `.local-delegate-policy.toml` puede bloquear rutas o limitarlas a un backend propio. **El
+núcleo no trae evaluador de políticas**: lo pone una extensión. Cuando lo hay, `install` y `update`
+registran en Claude Code y Codex una puerta que consulta la política antes de leer un fichero. No es
+un aislamiento del sistema: qué cubre y qué no, en [Seguridad](./docs/wiki/Security.md), junto con
+qué datos salen de tu máquina y cómo verificar una versión.
+
+**Edición para equipos (en desarrollo):** un paquete aparte, de código cerrado y licencia comercial,
+que se instala junto al núcleo; el núcleo sigue siendo MIT y completo para una persona. Qué añade:
+[Edición para equipos](./docs/wiki/Team-edition.md).
 
 ### El mod en Codex
 
@@ -543,5 +563,6 @@ ritual de aplicación en [`docs/recipes/llama-swap-groups.md`](./docs/recipes/ll
 ## Enlaces
 
 - [Wiki](./docs/wiki/Home.md) · [Recipes](./docs/recipes)
+- [Seguridad](./docs/wiki/Security.md) · [SECURITY](./SECURITY.es.md) · [Edición para equipos](./docs/wiki/Team-edition.md)
 - [CONTRIBUTING](./CONTRIBUTING.md) · [CODE OF CONDUCT](./CODE_OF_CONDUCT.md) · [CHANGELOG](./CHANGELOG.md)
 - [Licencia MIT](./LICENSE)

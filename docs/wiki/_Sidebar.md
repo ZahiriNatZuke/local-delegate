@@ -19,3 +19,5 @@
 - [Configuración del repositorio](Repo-hardening)
 - [Troubleshooting](Troubleshooting)
 - [Seguridad](Security)
+- [Extensiones](Extensions)
+- [Edición para equipos](Team-edition)
