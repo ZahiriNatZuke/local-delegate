@@ -124,7 +124,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
 
 ### Ola 0 — Limpieza (sesión principal)
 
-- [ ] T1 — CI de `main` en verde: relanzar el trabajo de macOS cancelado, revisar el diff del PR #804 contra lo que el producto dice de los límites, mezclarlo, relanzar el vigilante y mezclar en serie los PR de dependencias en verde (REQ-001)
+- [x] T1 — CI de `main` en verde: relanzar el trabajo de macOS cancelado, revisar el diff del PR #804 contra lo que el producto dice de los límites, mezclarlo, relanzar el vigilante y mezclar en serie los PR de dependencias en verde (REQ-001)
   - Files or modules: ninguno del repo (el artículo de límites añade una superficie al mismo límite; los límites no cambian)
   - Verification: `gh run list --branch main --limit 10` sin `failure` ni `cancelled` pendientes; `gh pr list` sin los PR #800–#804
   - Depends on: none
@@ -232,7 +232,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Depends on: T13
 - [ ] T22 — Revisión de seguridad del repo de equipos (tokens, auditoría, políticas, licencia, recogida, despliegue) (REQ-021, REQ-022, REQ-023, REQ-026)
   - Files or modules: repo de equipos: `.sdd/…/evidence/security-review.md`
-  - Verification: sin hallazgos con vía de ataque abierta; los que salgan, arreglados con test
+  - Verification: sin hallazgos con vía de ataque abierta; los que salgan, arreglados con test (revisión hecha el 2026-12-24: 11 hallazgos, 1 alto, sin arreglar; el informe y el lote de arreglos están en el repo de equipos, `evidence/security-review.md` y su tarea T12)
   - Depends on: T19, T20, T21, T15
 - [x] T23 — SBOM y attestations en `publish.yml` (REQ-013)
   - Files or modules: `.github/workflows/publish.yml`, `tests/test_publish_workflow.py` (nuevo), `docs/wiki/Publishing.md` y `.en.md`
