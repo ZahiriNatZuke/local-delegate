@@ -110,6 +110,8 @@ exclude = [
     # Imágenes del README y material de lanzamiento: documentación del repositorio, no del paquete.
     "/docs/assets",
     "/docs/launch",
+    # Borradores para evaluaciones de clientes, pendientes de revisión: no viajan en el paquete.
+    "/docs/trust",
     # Lo regenera el hook de la rueda desde `_build_mod.py`; que lo ignorado en un worktree no se cuele.
     "/src/local_delegate/resources/claude-plugin/local-delegate/register.js",
     # `scripts/` es el taller del repositorio (release, bump de versión, canarios, handshake de
