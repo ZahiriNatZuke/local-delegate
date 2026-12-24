@@ -268,10 +268,14 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
 
 ### Ola 5 — Cierre (sesión principal)
 
-- [ ] T29 — Documentación: CHANGELOG, README (es y en), wiki y página pública de la edición para equipos (REQ-028)
+- [x] T29 — Documentación: CHANGELOG, README (es y en), wiki y página pública de la edición para equipos (REQ-028)
   - Files or modules: `CHANGELOG.md`, `README.md`, `README.es.md`, `docs/wiki/`
   - Verification: `scripts/check_bilingual_docs.py`; `scripts/check_local.py`
   - Depends on: T35, T27, T28, T22
+- [ ] T38 — Issue #807: una tool de texto que entra en bucle (la misma línea repetida hasta agotar `max_tokens`) entrega el bucle; detectarlo en el camino común de las tools de texto, recortarlo, reintentar una vez y avisar (REQ-029)
+  - Files or modules: `src/local_delegate/server.py` (camino común de salida de las tools de texto), i18n de avisos, tests
+  - Verification: test con respuesta del backend en bucle (se recorta, se reintenta una vez y sale el aviso) y control positivo; los tests de las tools de texto siguen verdes
+  - Depends on: none
 - [ ] T33 — Prueba en vivo del núcleo con el repo de equipos en esta PC, dentro de una ventana `test-window`: token de usuario, permisos por tipo, política en `enforce` y en `report`, auditoría y su verificador, recogida y panel (REQ-017, REQ-019, REQ-021, REQ-022, REQ-023, REQ-024)
   - Files or modules: `evidence/live-test.md` y capturas
   - Verification: cada escenario de aceptación de la spec con su resultado; daemon aislado con `LOCAL_DELEGATE_LOG_DIR` propio y, al final, el daemon real intacto (`local_status`)
