@@ -78,6 +78,81 @@ def data_dir(environ=None) -> Path:
     return base / "local-delegate"
 
 
+# --- Where a path is with respect to the data folders ---------------------------------------------
+#
+# Folders are compared as what they are on disk (`os.path.samestat`) and not as text: the same
+# folder has many spellings (`\\?\C:\…`, `\\localhost\C$\…`, a name with another case where the file
+# system ignores it, a link) and a comparison of text lets all of them through.
+
+_LONG_PATH = 240
+
+
+def _stat(name: str):
+    """`os.stat` of `name`, or `None` if it is not there or cannot be looked at."""
+    long = os.name == "nt" and len(name) >= _LONG_PATH and not name.startswith("\\\\")
+    try:
+        return os.stat("\\\\?\\" + name if long else name)
+    except (OSError, ValueError):
+        return None
+
+
+def _data_folders(environ=None) -> list[str]:
+    return list(dict.fromkeys(str(folder) for folder in (log_dir(environ), data_dir(environ))))
+
+
+def below_data_folder(path: str | os.PathLike[str], environ=None) -> list[str] | None:
+    """The names from a data folder of local-delegate down to `path`, as written and as it really
+    is: `[]` for the folder itself, `None` if `path` is not in one."""
+    raw = os.fspath(path)
+    folders = _data_folders(environ)
+    known = [found for found in map(_stat, folders) if found is not None]
+    names = list(dict.fromkeys((os.path.abspath(raw), os.path.realpath(raw))))
+    for name in names:
+        below: list[str] = []
+        current = name
+        while True:
+            found = _stat(current) if known else None
+            if found is not None and any(os.path.samestat(found, other) for other in known):
+                return below[::-1]
+            parent = os.path.dirname(current)
+            if parent == current:
+                break
+            below.append(os.path.basename(current))
+            current = parent
+    # By its text too: a data folder that is not there yet, or that cannot be looked at.
+    for name in names:
+        for folder in folders:
+            base = os.path.normcase(os.path.realpath(folder)).rstrip(os.sep)
+            text = os.path.normcase(name)
+            if text == base:
+                return []
+            if text.startswith(base + os.sep):
+                return [part for part in name[len(base) :].split(os.sep) if part]
+    return None
+
+
+def holds_data_folder(path: str | os.PathLike[str], environ=None) -> bool:
+    """Is `path` a data folder of local-delegate or a folder above one? Moving or deleting it
+    takes away everything that is kept there."""
+    raw = os.fspath(path)
+    names = list(dict.fromkeys((os.path.abspath(raw), os.path.realpath(raw))))
+    found = [stat for stat in map(_stat, names) if stat is not None]
+    for folder in _data_folders(environ):
+        current = os.path.realpath(folder)
+        while True:
+            other = _stat(current) if found else None
+            if other is not None and any(os.path.samestat(stat, other) for stat in found):
+                return True
+            text = os.path.normcase(current)
+            if any(os.path.normcase(name).rstrip(os.sep) == text.rstrip(os.sep) for name in names):
+                return True
+            parent = os.path.dirname(current)
+            if parent == current:
+                break
+            current = parent
+    return False
+
+
 def path(environ=None) -> Path:
     """Dónde vive el fichero de estado."""
     return log_dir(environ) / FILE_NAME

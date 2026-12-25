@@ -47,13 +47,15 @@ _ACTION_TEXTS = {
     "write": "policy.write",
     "link": "policy.link",
     "config": "policy.config",
+    "folder": "policy.config",
 }
 _MAX_CAUSE_CHARS = 300
 
 _ABSENT_ERRNO = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG})
 _WINDOWS_LONG_PATH = 240
 
-#: `(kind, absolute path)`, as `policy_paths.touched` gives them.
+#: `(kind, absolute path)`, as `policy_paths.touched` gives them. `move`: the path itself is moved,
+#: renamed or deleted, which only matters for a folder that holds a data folder.
 Touch = tuple[str, str]
 #: `{"deny": message}` or `{"note": message}`.
 Verdict = dict[str, str]
@@ -151,16 +153,29 @@ def _in_a_data_folder(names: tuple[str, ...]) -> bool:
     try:
         from local_delegate import read_switch
 
-        folders = [
-            os.path.normcase(os.path.realpath(folder)).rstrip(os.sep) + os.sep
-            for folder in (read_switch.log_dir(), read_switch.data_dir())
-        ]
-        return any(
-            os.path.normcase(os.path.abspath(name)).startswith(folder)
-            for name in names
-            for folder in folders
-        )
+        return any(read_switch.below_data_folder(name) for name in names)
     except Exception:
+        return True
+
+
+def holds_data_folder(path: str) -> bool:
+    """Is `path` a data folder of local-delegate or a folder above one? What cannot be told
+    counts as one: `extensions` is asked."""
+    try:
+        from local_delegate import read_switch
+
+        return read_switch.holds_data_folder(path)
+    except Exception:
+        return True
+
+
+def _gate_needed() -> bool:
+    """`extensions.gate_needed`; what cannot be told counts as needed."""
+    try:
+        from local_delegate import extensions
+
+        return bool(extensions.gate_needed())
+    except BaseException:
         return True
 
 
@@ -254,13 +269,19 @@ def _evaluate(
             asked.append(("link", path))
         if kind in {"write", "edit"} and may_be_config(path):
             asked.append(("config", path))
+        if kind == "move" and holds_data_folder(path):
+            asked.append(("folder", path))
     if not asked:
         return
     state.path = asked[0][1]
 
     from local_delegate import extensions
 
-    decisions = {"read": extensions.decide, "config": extensions.decide_config_write}
+    decisions = {
+        "read": extensions.decide,
+        "config": extensions.decide_config_write,
+        "folder": extensions.decide_folder_move,
+    }
     for kind, path in asked:
         state.path = path
         decide = decisions.get(kind, extensions.decide_policy_write)
@@ -302,6 +323,10 @@ def check(
             try:
                 places = [*getattr(exc, "paths", ()), *_fallback_paths(payload)]
                 found = state.path or next((path for path in places if governed(path)), "")
+                if not found and _gate_needed():
+                    # With no policy file in sight, what turns the gate off and what the
+                    # extensions keep is still not to be written by a call nobody could read.
+                    found = next((path for path in places if may_be_config(path)), "")
             except Exception:
                 found = "?"  # nobody can say that there is no policy file
             if found:

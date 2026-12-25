@@ -50,6 +50,7 @@ BASH, POWERSHELL, CMD = "bash", "powershell", "cmd"
 
 #: `(kind, absolute path)`. `read`: its content may reach the assistant or leave its folder. `write`:
 #: it is only written, created or deleted. `edit`: both. `link`: the command makes a link to it.
+#: `move`: the path itself is moved, renamed or deleted (given along with its `write` or `edit`).
 Touch = tuple[str, str]
 
 
@@ -494,6 +495,8 @@ _FILE_VERBS = frozenset(
     }
 )  # fmt: skip
 _MAKE_FOLDERS = frozenset({"md", "mkdir", "new-item", "ni"})
+#: Verbs that take away the thing they name, a folder with all that is in it too.
+_REMOVES = frozenset({"del", "erase", "rd", "remove-item", "ri", "rm", "rmdir", "unlink"})
 _COPIES = rc._WRITE_COPY | {"install", "link", "ln"}
 _COPY_MOVES = frozenset({"mi", "move", "move-item", "mv"})
 _COPY_VALUES = frozenset({"-S", "-g", "-m", "-o", "--group", "--mode", "--owner", "--suffix"})
@@ -846,6 +849,8 @@ class Analysis:
         named = _named(args, *flags) if self.dialect != BASH else []
         operands = _operands(args, {"-value", "-encoding", "-itemtype", "-name", *flags})
         self.add(kind, [*named, *operands])
+        if verb in _RENAMES or verb in _REMOVES:
+            self.add("move", [*named, *operands])
         self.add(kind, _inside_options(args), loose=True)
         whole = [*named, *operands]
         for name in _named(args, "-name", "-newname") if self.dialect != BASH else []:
@@ -906,6 +911,8 @@ class Analysis:
                 self.add("write", rest)
         kind = "edit" if verb in _COPY_MOVES else "read"
         self.add(kind, rest)
+        if verb in _COPY_MOVES:
+            self.add("move", rest)
         for folder in folders:
             self.add("write", [folder])
             self.into(folder, rest, sure or len(rest) > 1)

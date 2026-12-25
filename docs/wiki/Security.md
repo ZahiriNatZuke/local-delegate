@@ -163,7 +163,10 @@ lea un fichero (`resources/hooks/policy_gate.py`, `policy_install.py`). La insta
   los escriben, y una persona también.
 - En ese mismo caso tampoco puede cambiar ni borrar lo que una extensión instalada guarda en la
   carpeta de datos: la carpeta `<nombre>/` y el fichero `<nombre>.toml`, con el nombre de su punto
-  de entrada (su rol, su registro de auditoría). Leerlos sí puede.
+  de entrada (su rol, su registro de auditoría). Leerlos sí puede. Tampoco puede mover, renombrar ni
+  borrar la carpeta de datos ni una carpeta que la contenga, y `local_boilerplate` se niega a escribir
+  en esos ficheros. Límites: un enlace duro a uno de ellos es otro nombre del mismo fichero y no se
+  reconoce, ni tampoco un programa propio que mueva o borre la carpeta.
 
 **Qué pasa si la puerta se cae**
 

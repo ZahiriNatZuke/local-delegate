@@ -39,6 +39,7 @@
   "extensions.policy.block": "la política {source} no permite leer este fichero (regla: {rule}). Ruta: {path}",
   "extensions.policy.local_only": "la política {source} solo permite procesar este fichero con un backend declarado como propio (regla: {rule}) y el configurado no lo está. Si es tuyo, decláralo con LOCAL_DELEGATE_BACKEND_KIND=llama-swap, o con LOCAL_DELEGATE_BACKEND_ORIGIN=local si es otro motor en esta máquina; con LOCAL_DELEGATE_BACKEND_ORIGIN=remote se niega siempre. Ruta: {path}",
   "extensions.policy.target": "el destino es un fichero de política (.local-delegate-policy.toml) y ninguna tool escribe uno: lo cambia una persona. Ruta: {target}",
+  "extensions.state.target": "el destino decide si se consulta la política, o es lo que guarda una extensión (su rol, su registro de auditoría), y ninguna tool lo escribe mientras hay una política en uso: lo cambia una persona. Ruta: {target}",
   "extensions.status.broken": "extensión {name} {version}: no carga, el puerto exige credencial ({error})",
   "extensions.status.failure": "extensión {extension}: {count} fallos de «{hook}» en este proceso (último: {last})",
   "extensions.status.ok": "extensión {name} {version}: cargada"

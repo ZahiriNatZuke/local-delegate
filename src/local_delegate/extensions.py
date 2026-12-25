@@ -537,16 +537,14 @@ def is_protected_config(path: str | os.PathLike[str]) -> bool:
     from . import read_switch
 
     raw = os.fspath(path)
-    data = {os.path.realpath(f) for f in (read_switch.log_dir(), read_switch.data_dir())}
     for name in (os.path.abspath(raw), os.path.realpath(raw)):
         folder, last = os.path.split(name)
         last = _plain_name(last)
         if last in CLIENT_CONFIGS.get(_plain_name(os.path.basename(folder)), ()):
             return True
-        if last == POLICY_REQUIRED_FILENAME and any(
-            os.path.normcase(os.path.realpath(folder)) == os.path.normcase(d) for d in data
-        ):
-            return True
+    below = read_switch.below_data_folder(raw)
+    if below is not None and [_plain_name(part) for part in below] == [POLICY_REQUIRED_FILENAME]:
+        return True
     return is_extension_state(raw)
 
 
@@ -559,24 +557,13 @@ def is_extension_state(path: str | os.PathLike[str]) -> bool:
     """
     from . import read_switch
 
-    raw = os.fspath(path)
     names = {_plain_name(str(entry["name"])) for entry in load().extensions}
-    if not names:
+    below = read_switch.below_data_folder(os.fspath(path)) if names else None
+    if not below:
         return False
+    parts = [_plain_name(part) for part in below]
     files = {f"{name}.toml" for name in names}
-    data = {
-        os.path.normcase(os.path.realpath(folder))
-        for folder in (read_switch.log_dir(), read_switch.data_dir())
-    }
-    for name in (os.path.abspath(raw), os.path.realpath(raw)):
-        for folder in data:
-            inside = os.path.normcase(name)
-            if not inside.startswith(folder.rstrip(os.sep) + os.sep):
-                continue
-            parts = [_plain_name(p) for p in inside[len(folder) :].split(os.sep) if p]
-            if parts and (parts[0] in names or (len(parts) == 1 and parts[0] in files)):
-                return True
-    return False
+    return parts[0] in names or (len(parts) == 1 and parts[0] in files)
 
 
 def policy_required() -> bool:
@@ -781,6 +768,24 @@ def decide_config_write(path: str | os.PathLike[str], *, tool: str, origin: str)
             return _NO_OPINION
         rule = RULE_EXTENSION_STATE if is_extension_state(path) else RULE_GATE_CONFIG
         decision = PolicyDecision("block", "enforce", rule, str(path))
+    except (Exception, SystemExit) as exc:
+        decision = _failed(f"evaluation_failed ({type(exc).__name__})", None)
+    return _audited(decision, path, tool=tool, origin=origin)
+
+
+def decide_folder_move(path: str | os.PathLike[str], *, tool: str, origin: str) -> PolicyDecision:
+    """May a client move, rename or delete `path`, if it is a data folder of local-delegate or a
+    folder above one? Never raises.
+
+    `block` while the gate is needed: the «policy required» marker and the state of the extensions
+    go with the folder. Fails closed and is emitted like `decide`.
+    """
+    try:
+        from . import read_switch
+
+        if not read_switch.holds_data_folder(path) or not gate_needed():
+            return _NO_OPINION
+        decision = PolicyDecision("block", "enforce", RULE_GATE_CONFIG, str(path))
     except (Exception, SystemExit) as exc:
         decision = _failed(f"evaluation_failed ({type(exc).__name__})", None)
     return _audited(decision, path, tool=tool, origin=origin)

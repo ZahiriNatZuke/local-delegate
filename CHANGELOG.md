@@ -63,7 +63,9 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   impide que el asistente lo cambie o que desactive la puerta desde los ajustes del cliente.
 - **La puerta protege también lo que una extensión guarda en la carpeta de datos** (`<nombre>/` y
   `<nombre>.toml`, con el nombre de su punto de entrada): el asistente no puede borrar ni rehacer su
-  registro de auditoría ni cambiarle el rol.
+  registro de auditoría ni cambiarle el rol. Tampoco puede mover ni borrar la carpeta de datos,
+  `local_boilerplate` no escribe ahí, y la carpeta se reconoce por lo que es y no por cómo se escribe
+  su ruta (`\\?\C:\…`, otra combinación de mayúsculas).
 
 ### Interno
 

@@ -1145,6 +1145,11 @@ def _validate_target(target: str, overwrite: bool) -> Path:
     if extensions.is_policy_file(target):
         # REQ-019: a model never writes the rules that hold it, whatever their mode says.
         raise InputError(i18n.t("extensions.policy.target", target=target))
+    guarded = extensions.decide_config_write(target, tool="local_boilerplate", origin="mcp")
+    if guarded.action == "block":
+        # Nor what turns the policy gate off, nor what an extension keeps (its role, its audit
+        # log): the gate of the clients leaves our own tools to the server.
+        raise InputError(i18n.t("extensions.state.target", target=target))
     _check_path(target, path_guard.WRITE)
     if p.is_dir():
         raise InputError(i18n.t("mcp.input.target_is_dir", target=target))

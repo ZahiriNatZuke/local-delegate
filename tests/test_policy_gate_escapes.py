@@ -28,7 +28,15 @@ from test_policy_gate import (  # noqa: F401 (fixtures)
     team,
 )
 
-from local_delegate import codex_reads, extensions, hook_entry, policy_install, read_switch
+from local_delegate import (
+    codex_reads,
+    extensions,
+    hook_entry,
+    i18n,
+    policy_install,
+    read_switch,
+    server,
+)
 from local_delegate import hook as launcher
 from local_delegate.resources.hooks import policy_paths
 
@@ -246,6 +254,131 @@ def test_the_state_of_an_extension_that_did_not_load_is_protected_too(
         hook("policy-gate", "Edit", {"file_path": str(tmp_path / "log" / "x.toml")}, tmp_path)
         is None
     )
+
+
+# --- The ways around that protection that its security review found -------------------------------
+
+
+def test_our_own_tool_does_not_write_what_the_gate_protects(team, install_extensions, tmp_path):
+    """The gate leaves our own tools to the server, so `local_boilerplate` has to ask too."""
+    log = tmp_path / "log"
+    (log / "policy").mkdir(parents=True)
+    kept = [
+        log / "policy.toml",
+        log / "policy" / "audit.jsonl",
+        log / extensions.POLICY_REQUIRED_FILENAME,
+    ]
+    for target in kept:
+        with pytest.raises(server.InputError) as error:
+            server._validate_target(str(target), True)
+        assert str(error.value) == i18n.t("extensions.state.target", target=str(target))
+        assert team.events[-1]["tool"] == "local_boilerplate"
+    # Controls: another file of that folder, and the same ones with no policy in use.
+    assert server._validate_target(str(log / "notes.txt"), True)
+    install_extensions()
+    assert server._validate_target(str(kept[0]), True)
+
+
+def _takes_away(folder: Path):
+    posix = folder.as_posix()
+    return [
+        _bash(f"mv '{posix}' '{posix}-old'"),
+        _bash(f"rm -rf '{posix}'"),
+        _bash(f"rmdir '{posix}'"),
+        ("PowerShell", {"command": f"Rename-Item '{folder}' old"}),
+        ("PowerShell", {"command": f"Remove-Item -Recurse -Force '{folder}'"}),
+        ("PowerShell", {"command": f"Move-Item -Path '{folder}' -Destination elsewhere"}),
+    ]
+
+
+def test_the_data_folder_is_not_moved_or_deleted_nor_a_folder_above_it(
+    team, install_extensions, hook, tmp_path
+):
+    """Moved away, what is in it is nobody's: the marker and the state of the extensions."""
+    for data in (tmp_path / "log", tmp_path / "data"):
+        data.mkdir()
+    (tmp_path / "other").mkdir()
+    for folder in (tmp_path / "log", tmp_path / "data", tmp_path, tmp_path.parent):
+        for call in _takes_away(folder):
+            answer = hook("policy-gate", *call, tmp_path / "other")
+            assert _denied(answer), (folder, call)
+        assert team.events[-1]["rule"] == extensions.RULE_GATE_CONFIG
+    # Controls: a folder beside them, and what only reads or writes into a folder above.
+    for call in _takes_away(tmp_path / "other"):
+        assert hook("policy-gate", *call, tmp_path) is None, call
+    above = tmp_path.as_posix()
+    for command in (f"cp notes.txt '{above}/'", f"ls '{above}'", f"some-tool '{above}'"):
+        assert hook("policy-gate", *_bash(command), tmp_path / "other") is None, command
+    # And with no policy in use, the folder is moved as always.
+    install_extensions()
+    for call in _takes_away(tmp_path / "log"):
+        assert hook("policy-gate", *call, tmp_path / "other") is None, call
+
+
+def test_a_data_folder_is_known_by_what_it_is_and_not_by_how_it_is_written(
+    team, hook, tmp_path, monkeypatch
+):
+    log = tmp_path / "log"
+    (log / "policy").mkdir(parents=True)
+    spellings = []
+    if Path(str(log).upper()).exists():  # a file system that ignores the case (Windows, macOS)
+        spellings.append(str(log).upper())
+    if os.name == "nt":
+        spellings += ["\\\\?\\" + str(log), str(log) + ".", str(log) + "\\."]
+        shared = "\\\\localhost\\" + str(log).replace(":", "$", 1)
+        if os.path.isdir(shared):  # the administrative share, where there is one
+            spellings.append(shared)
+    if not spellings:
+        pytest.skip("this file system gives a folder one name only")
+    # As on macOS, where the names are not folded before they are compared.
+    monkeypatch.setattr(os.path, "normcase", lambda name: os.fspath(name))
+    for written in spellings:
+        target = os.path.join(written, "policy.toml")
+        assert read_switch.below_data_folder(target) == ["policy.toml"], written
+        assert extensions.is_extension_state(target), written
+        assert read_switch.holds_data_folder(written), written
+        answer = hook("policy-gate", "Write", {"file_path": target}, tmp_path)
+        assert _denied(answer), written
+    assert read_switch.below_data_folder(tmp_path / "other" / "policy.toml") is None
+    assert not read_switch.holds_data_folder(log / "policy")
+
+
+def test_where_a_path_is_from_a_data_folder(tmp_path):
+    log, data = tmp_path / "log", tmp_path / "data"
+    assert read_switch.below_data_folder(log / "team" / "audit.jsonl") == ["team", "audit.jsonl"]
+    assert read_switch.below_data_folder(log) == []  # not there yet: by its text
+    log.mkdir()
+    assert read_switch.below_data_folder(log) == []
+    assert read_switch.below_data_folder(log / "new" / "deep.json") == ["new", "deep.json"]
+    assert read_switch.below_data_folder(data / "team.toml") == ["team.toml"]
+    assert read_switch.below_data_folder(tmp_path) is None
+    assert read_switch.below_data_folder(tmp_path / "logs" / "x") is None
+    assert read_switch.holds_data_folder(log) and read_switch.holds_data_folder(tmp_path)
+    assert read_switch.holds_data_folder(data)  # the default one, missing: by its text
+    assert not read_switch.holds_data_folder(log / "team")
+    assert not read_switch.holds_data_folder(tmp_path / "other")
+
+
+def test_a_command_past_a_cap_does_not_write_what_the_gate_protects(
+    team, install_extensions, hook, tmp_path
+):
+    """A call nobody could read is only denied near a policy file; near these files too."""
+    log = tmp_path / "log"
+    (log / "policy").mkdir(parents=True)
+    many = "{a,b}" * 8
+    assert 2**8 > policy_paths._MAX_BRACES
+
+    def call(target: Path):
+        return _bash(f"cat {many}.txt; echo x > '{target.as_posix()}'")
+
+    kept = (log / "policy.toml", log / extensions.POLICY_REQUIRED_FILENAME)
+    for target in kept:
+        answer = hook("policy-gate", *call(target), tmp_path)
+        assert _denied(answer) and "Unsure" in answer["permissionDecisionReason"], target
+    # Controls: the same command on a file that is nobody's, and with no policy in use.
+    assert hook("policy-gate", *call(tmp_path / "notes.txt"), tmp_path) is None
+    install_extensions()
+    assert hook("policy-gate", *call(kept[0]), tmp_path) is None
 
 
 def test_the_gate_and_the_core_know_the_same_configs():

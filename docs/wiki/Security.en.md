@@ -161,7 +161,10 @@ you also have to approve it in `/hooks`. `local-delegate doctor` warns if it is 
   can a person.
 - In that same case it cannot change or delete what an installed extension keeps in the data folder
   either: the `<name>/` folder and the `<name>.toml` file, by the name of its entry point (its role,
-  its audit log). It can read them.
+  its audit log). It can read them. Nor can it move, rename or delete the data folder or a folder that
+  holds it, and `local_boilerplate` refuses to write those files. Limits: a hard link to one of them is
+  another name of the same file and is not recognised, nor is a program of your own that moves or
+  deletes the folder.
 
 **What happens if the gate breaks**
 
