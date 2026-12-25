@@ -1,0 +1,51 @@
+---
+// Social cards and structured data. A crawler only sees the served HTML, which is Spanish.
+import { es } from "../content/home";
+const url = "https://zahirinatzuke.github.io/local-delegate/";
+const image = `${url}og-image.png`;
+const imageAlt = "local-delegate: lo mecánico no tiene por qué ir a la nube. 40 000 tokens dibujados como 133 hojas, frente a una sola que vuelve.";
+// One text for Open Graph, Twitter and JSON-LD: platforms cut between 110 and 160 characters.
+const description = "Lo mecánico no tiene por qué ir a la nube. Un servidor MCP que delega a un modelo en tu máquina y te deja la cuota para lo que de verdad la necesita.";
+const data = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "local-delegate",
+  url,
+  description,
+  applicationCategory: "DeveloperApplication",
+  operatingSystem: "Windows, macOS, Linux",
+  softwareVersion: "__LD_VERSION__",
+  license: "https://opensource.org/licenses/MIT",
+  isAccessibleForFree: true,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  image,
+  downloadUrl: "https://pypi.org/project/local-delegate-mcp/",
+  author: { "@type": "Person", name: "Yohan González Almaguer" },
+  sameAs: [
+    "https://github.com/ZahiriNatZuke/local-delegate",
+    "https://pypi.org/project/local-delegate-mcp/",
+    "https://x.com/ZahiriNatZuke",
+  ],
+};
+---
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="local-delegate" />
+<meta property="og:locale" content="es_ES" />
+<meta property="og:locale:alternate" content="en_US" />
+<meta property="og:url" content={url} />
+<meta property="og:title" content={es.title} />
+<meta property="og:description" content={description} />
+<meta property="og:image" content={image} />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content={imageAlt} />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@ZahiriNatZuke" />
+<meta name="twitter:creator" content="@ZahiriNatZuke" />
+<meta name="twitter:title" content={es.title} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={image} />
+<meta name="twitter:image:alt" content={imageAlt} />
+<script is:inline type="application/ld+json" set:html={JSON.stringify(data)} />
+<script is:inline>document.documentElement.classList.add("js");</script>

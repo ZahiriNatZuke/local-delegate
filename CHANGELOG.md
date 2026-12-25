@@ -38,6 +38,12 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - **`update` conserva los paquetes añadidos al entorno de `uv tool`** (`--with`), como las
   extensiones. Si alguno no se puede escribir en un comando, lo dice en vez de proponer uno que lo
   perdería.
+- **La web pública está rediseñada**: dibuja el ahorro con hojas que se pueden contar (133 de un
+  fichero de 40 000 tokens frente a la única que vuelve), en claro y oscuro, y se lee completa sin
+  JavaScript. Las páginas de servicios comparten encabezado y diseño con la portada.
+- **La web se construye con Astro y Tailwind** desde `frontend/`, un workspace de pnpm con los
+  estilos compartidos en `packages/ui`; sustituye a la carpeta `site/`. La versión sigue saliendo
+  de `pyproject.toml`, y la cifra en dólares, de la tabla de precios del paquete.
 
 ### Corregido
 

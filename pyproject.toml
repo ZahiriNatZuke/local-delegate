@@ -119,6 +119,9 @@ exclude = [
     # superficie que un auditor de cadena de suministro tiene que mirar. Quien desarrolla clona el
     # repositorio; el sdist distribuye el paquete, no el taller.
     "/scripts",
+    # La web pública (Astro): fuente del sitio, no del paquete.
+    "/frontend",
+    "/site-design",
 ]
 
 [tool.hatch.build.targets.sdist.force-include]

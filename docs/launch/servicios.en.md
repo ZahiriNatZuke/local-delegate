@@ -1,8 +1,9 @@
-# Services page (draft, not on the published site)
+# Services page (draft of the text)
 
 **English** · [Español](servicios.md)
 
-Status: prices and channel settled by the author on 2026-11-30; it still has to be copied to `site/` (T32).
+Status: prices and channel settled by the author on 2026-11-30; it is on the site now, and
+the published text lives in `frontend/apps/site/src/content/services.ts`.
 
 ## What we offer
 

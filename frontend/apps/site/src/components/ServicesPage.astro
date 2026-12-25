@@ -1,0 +1,65 @@
+---
+import Base from "../layouts/Base.astro";
+import { languages, type ServicesCopy } from "../content/services";
+import Colophon from "./Colophon.astro";
+import TopBar from "./TopBar.astro";
+import Units from "./Units.astro";
+interface Props { copy: ServicesCopy }
+const { copy } = Astro.props;
+const nav = "block py-2 no-underline hover:underline hover:decoration-2";
+const root = "https://zahirinatzuke.github.io/local-delegate/";
+const wiki = "https://github.com/ZahiriNatZuke/local-delegate/wiki/Security";
+const security = copy.lang === "es" ? { href: wiki, name: "Seguridad" } : { href: `${wiki}.en`, name: "Security" };
+---
+<Base lang={copy.lang} title={copy.title} description={copy.description} canonical={root + copy.path}>
+  {languages.filter((l) => l.lang !== copy.lang).map((l) => <link slot="head" rel="alternate" hreflang={l.lang} href={root + l.path} />)}
+
+  <a class="skip" href="#main">{copy.skip}</a>
+  <header class="bg-sky">
+    <TopBar>
+      <Fragment slot="links">
+        <a class={nav} href="index.html#install">{copy.nav.install}</a>
+        <a class={nav} href="index.html#figures">{copy.nav.figures}</a>
+        <a class={nav} href={copy.path} aria-current="page">{copy.h1}</a>
+      </Fragment>
+      <Fragment slot="lang">
+        {languages.map((l) => <a href={l.path} hreflang={l.lang} lang={l.lang} aria-label={l.name} aria-current={l.lang === copy.lang ? "page" : undefined}>{l.lang.toUpperCase()}</a>)}
+      </Fragment>
+    </TopBar>
+    <div class="wrap split items-start pt-stack pb-section">
+      <h1 class="text-display tracking-[-0.035em]">{copy.h1}</h1>
+      <div class="lg:pt-3">
+        <h2 class="text-title">{copy.offerHeading}</h2>
+        <p class="mt-3 text-lead">{copy.offer}</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="wrap py-section">
+      <h2 class="text-head">{copy.package.name}</h2>
+      <p class="mt-4 text-lead">{copy.package.scope}</p>
+      <div class="split-wide mt-stack border-t-2 pt-7">
+        <div>
+          <div class="coins flex"><Units n={3} class="coin ink" /><Units n={7} class="coin ink empty" /></div>
+          <p class="mt-4 text-title font-semibold">{copy.package.price}</p>
+          <p class="mt-1 text-ink-soft">{copy.package.unit}</p>
+        </div>
+        <p class="text-lead">{copy.range}</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot bg-ground pt-section pb-10 text-on-ground">
+    <div class="wrap">
+      <div class="split items-start">
+        <h2 class="text-head">{copy.contactHeading}</h2>
+        <div>
+          <p class="text-lead">{copy.contact}</p>
+          <a class="btn mt-7" href={copy.discussion}>{copy.cta}</a>
+        </div>
+      </div>
+      <p class="mt-section flex max-w-none flex-wrap gap-x-8 text-base"><Colophon /><a class="inline-block py-2" href={security.href}>{security.name}</a></p>
+    </div>
+  </footer>
+</Base>

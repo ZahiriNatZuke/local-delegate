@@ -85,5 +85,23 @@ normal.
 - Caddy de verdad delante del backend con `forward_auth`: aquí lo sustituyó el proxy. La configuración
   de Caddy se validó aparte, en el repo de equipos.
 - macOS y Linux como cliente.
-- La prueba es anterior a los arreglos de la tercera revisión de seguridad de la puerta
-  (`evidence/security-review-gate-3.md`); los casos de la puerta se repiten después de ellos.
+
+## Repetición tras la tercera revisión de la puerta (2026-12-25, 20:40)
+
+Con el núcleo en `94c10696`, instalado otra vez como herramienta en la carpeta aislada y sobre el mismo
+cliente unido:
+
+- Los 15 casos de la puerta de la tabla de arriba, `team policy check` y `team audit verify` (66 filas):
+  mismo resultado.
+- 19 órdenes de los hallazgos de la tercera revisión, **negadas las 19**: escribir a través de una unión
+  creada dentro de la carpeta de datos, tubería hacia `Remove-Item`, `xargs rm`, `find -delete`,
+  `robocopy /MOVE`, bucle `for`, `cp -rT` y `tar -x` sobre la carpeta de datos, `git log --output` y
+  `git config --file` sobre `team.toml`, enlace y borrado en la misma orden, `env -C`, `echo … | bash`,
+  `-EncodedCommand`, una orden que supera un tope seguida de `rm -rf`, `eval` anidado, un `move_file` de
+  otro servidor MCP, una redirección sobre `team.toml` y `Set-Content` sobre la marca.
+- 10 órdenes corrientes, **permitidas las 10**: leer `team.toml`, listar la carpeta de datos y, dentro del
+  proyecto, `rm -rf build`, `find -delete`, `xargs rm`, `cp -r`, `git clean -fdx`, `tar -x`, tubería hacia
+  `Remove-Item` y un `move_file` de otro servidor MCP.
+- Una lectura que supera un tope (`cat {a,b}…{a,b}.txt`, 256 nombres) se niega en este proyecto porque
+  tiene una política en `enforce`: no se puede saber si alguno de esos nombres está bloqueado. Es el
+  comportamiento que ya había.

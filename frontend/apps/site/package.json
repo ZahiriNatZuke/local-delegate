@@ -1,0 +1,16 @@
+{
+  "name": "@local-delegate/site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/astro.mjs dev",
+    "build": "node scripts/astro.mjs build"
+  },
+  "dependencies": {
+    "@local-delegate/ui": "workspace:*",
+    "@tailwindcss/vite": "4.3.5",
+    "astro": "7.5.3",
+    "tailwindcss": "4.3.5"
+  }
+}

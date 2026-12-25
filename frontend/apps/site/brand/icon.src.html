@@ -4,23 +4,22 @@
 <meta charset="utf-8">
 <title>local-delegate — fuente de los iconos PNG</title>
 <!--
-  FUENTE de site/apple-touch-icon.png (180x180) y site/favicon-32x32.png (32x32).
+  FUENTE de public/apple-touch-icon.png (180x180) y public/favicon-32x32.png (32x32).
 
   No dibuja la marca: la CARGA de `favicon.svg`, el mismo fichero canónico que sirven el
   dashboard y la landing. Así los PNG son una rasterización del icono, no una tercera copia que
   se puede desincronizar en silencio.
 
   El fondo es sólido a propósito. La marca es solo trazo sobre transparente, y iOS no respeta la
-  transparencia del apple-touch-icon: la compone sobre negro. Un fondo declarado —el mismo
-  `--ink` que la página ya usa en `theme-color`— es la diferencia entre un icono y un accidente.
+  transparencia del apple-touch-icon: la compone sobre negro. Un fondo declarado es la diferencia entre un icono y un accidente.
   El fondo llega hasta el borde porque iOS aplica su propia máscara redondeada encima.
 
   REGENERAR los PNG — un comando:
 
     uv run python scripts/dev/capture_icons.py
 
-  Hace lo que antes había que hacer a mano (servir site/, cargar esta página y capturar el
-  viewport a cada tamaño) y además escribe `site/icons.json` con el sha256 del favicon.svg del
+  Hace lo que antes había que hacer a mano (servir frontend/apps/site/, cargar esta página y capturar el
+  viewport a cada tamaño) y además escribe `brand/icons.json` con el sha256 del favicon.svg del
   que salieron. `tests/test_site.py` compara ese hash con el del SVG actual, así que tocar el
   icono y no regenerar **rompe el PR** — antes se quedaban desincronizados en silencio.
 
@@ -46,6 +45,6 @@
 </style>
 </head>
 <body>
-  <img src="favicon.svg" alt="">
+  <img src="../public/favicon.svg" alt="">
 </body>
 </html>
