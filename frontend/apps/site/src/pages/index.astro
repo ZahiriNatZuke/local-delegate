@@ -1,0 +1,290 @@
+---
+import Colophon from "../components/Colophon.astro";
+import Command from "../components/Command.astro";
+import HomeHead from "../components/HomeHead.astro";
+import Mark from "../components/Mark.astro";
+import T from "../components/T.astro";
+import Units from "../components/Units.astro";
+import { en, es, type Key } from "../content/home";
+import { tools } from "../content/tools";
+import Base from "../layouts/Base.astro";
+
+const repo = "https://github.com/ZahiriNatZuke/local-delegate";
+const pypi = "https://pypi.org/project/local-delegate-mcp/";
+const install = "uv tool install local-delegate-mcp";
+const setup = "local-delegate install --mcp-mode http";
+const nav = "block py-2 no-underline hover:underline hover:decoration-2";
+
+// One sheet = 60 000 tokens, so every row of the receipt is a whole number of sheets.
+const receipt: { copy: Key; tokens: string; n: number; rows?: number }[] = [
+  { copy: "r_1", tokens: "4.50 M", n: 25, rows: 3 },
+  { copy: "r_2", tokens: "1.50 M", n: 25 },
+  { copy: "r_3", tokens: "0.24 M", n: 4 },
+  { copy: "r_4", tokens: "0.12 M", n: 2 },
+  { copy: "r_5", tokens: "0.06 M", n: 1 },
+];
+const english = JSON.stringify(en).replaceAll("<", "\\u003c");
+---
+<Base
+  lang="es"
+  title={es.title}
+  description="Servidor MCP que delega los pasos mecánicos a un modelo local para conservar la cuota de tu suscripción."
+  canonical="https://zahirinatzuke.github.io/local-delegate/"
+>
+  <HomeHead slot="head" />
+
+  <a class="skip" href="#main" data-t="skip">{es.skip}</a>
+
+  <header class="hero bg-sky">
+    <div class="wrap flex flex-wrap items-center gap-x-8 gap-y-2 py-5">
+      <a class="brand inline-flex items-center gap-2.5 text-xl font-semibold no-underline" href="index.html"><Mark />local-delegate</a>
+      <nav class="order-3 flex w-full justify-between sm:order-none sm:ml-auto sm:w-auto sm:gap-7" aria-label="local-delegate">
+        <a class={nav} href="#install" data-t="nav_install">{es.nav_install}</a>
+        <a class={nav} href="#figures" data-t="nav_figures">{es.nav_figures}</a>
+        <T k="nav_services" />
+        <a class={nav} href={repo}>GitHub</a>
+      </nav>
+      <div class="lang ml-auto sm:ml-0" role="group" aria-label="Idioma / Language">
+        <button type="button" data-lang="es" aria-pressed="true" lang="es" aria-label="Español">ES</button>
+        <button type="button" data-lang="en" aria-pressed="false" lang="en" aria-label="English">EN</button>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <T as="h1" k="hero_h1" class="max-w-[12.5em] pt-5 text-display tracking-[-0.035em] lg:pt-8" />
+
+      <div class="split pt-9 lg:pt-12">
+        <div class="flex flex-col gap-6 pb-6">
+          <T as="p" k="hero_prop" class="text-lead" />
+          <Command text={install} />
+          <T as="p" k="hero_facts" class="text-ink-soft" />
+          <T as="p" k="unit" class="mt-auto max-w-[36ch] pt-6" />
+        </div>
+
+        <figure class="sheaf self-end">
+          <figcaption class="mb-4 flex flex-wrap items-end justify-between gap-x-8 gap-y-1">
+            <span>
+              <T k="up_n" class="block text-say font-semibold tracking-[-0.02em]" />
+              <T k="up_k" class="block" />
+            </span>
+            <span class="tally" aria-hidden="true"><T k="tally" /></span>
+          </figcaption>
+          <div class="field">
+            <div class="row third"><Units n={1} class="empty" /><Units n={1} class="full" /></div>
+            {Array.from({ length: 7 }, (_, row) => (
+              <div class="row" style={`--row:${row}`}><Units n={19} class="empty" /><Units n={19} class="full" /></div>
+            ))}
+          </div>
+        </figure>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="bg-ground text-on-ground">
+      <div class="wrap split pb-section">
+        <div class="order-2 pt-6 lg:order-none lg:pt-10">
+          <T as="p" k="same" class="same text-title" />
+        </div>
+        <div class="flex items-start gap-7">
+          <Units n={1} class="answer -ml-[calc(var(--u)*0.1)] [--u:clamp(64px,8vw,112px)]" />
+          <div class="pt-6 lg:pt-10">
+            <p class="text-say font-semibold tracking-[-0.02em]">~300 tokens</p>
+            <T as="p" k="down_k" />
+            <T as="p" k="down_p" class="mt-4 max-w-[38ch]" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pt-section">
+      <div class="wrap split-wide items-end pb-block">
+        <T as="h2" k="rule_h2" class="text-head" />
+        <T as="p" k="rule_p" />
+      </div>
+      <div class="bg-sky">
+        <div class="wrap split items-baseline py-block">
+          <T as="h3" k="rule_up_k" class="text-title font-medium" />
+          <T as="p" k="rule_up" class="text-say font-medium tracking-[-0.015em] text-balance" />
+        </div>
+      </div>
+      <div class="bg-ground text-on-ground">
+        <div class="wrap split items-baseline py-block">
+          <T as="h3" k="rule_down_k" class="text-title font-medium" />
+          <T as="p" k="rule_down" class="text-say font-medium tracking-[-0.015em] text-balance" />
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap py-section">
+      <T as="h2" k="tools_h2" class="text-head" />
+      <ul class="tools mt-block gap-x-gap border-t-2 lg:columns-2">
+        {tools.map((tool) => (
+          <li class="grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-5 border-b border-line py-3.5">
+            <svg class="row-span-2 size-10 text-local" viewBox="0 0 32 32" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d={tool.path} /></svg>
+            <code class="text-[1.0625rem] font-semibold">{tool.name}</code>
+            <T k={tool.copy} class="text-ink-soft" />
+          </li>
+        ))}
+      </ul>
+      <div class="split mt-section">
+        <T as="h3" k="path_h3" class="text-say" />
+        <T as="p" k="path_p" class="text-lead" />
+      </div>
+    </section>
+
+    <section id="install" class="install bg-slab py-section text-on-slab">
+      <div class="wrap split">
+        <div>
+          <T as="h2" k="install_h2" class="text-head" />
+          <T as="p" k="install_p" class="mt-7 max-w-[44ch]" />
+        </div>
+        <ol class="grid min-w-0 gap-9">
+          <li class="grid min-w-0 gap-3"><T as="p" k="step_1" /><Command text={install} /></li>
+          <li class="grid min-w-0 gap-3"><T as="p" k="step_2" /><Command text={setup} /></li>
+          <li class="grid min-w-0 gap-3">
+            <T as="p" k="step_3" />
+            <Command text="local-delegate doctor" />
+            <T as="pre" k="doctor" class="font-mono text-[0.9375rem]/7 whitespace-pre-wrap" />
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="figures" class="wrap py-section">
+      <T as="h2" k="receipt_h2" class="max-w-[14em] text-head" />
+      <p class="mt-block flex items-center gap-3 pb-4"><Units n={1} class="local" /><T k="receipt_unit" /></p>
+      <dl class="border-t-2">
+        {receipt.map((line) => (
+          <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-gap gap-y-2 border-b border-line py-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)_6rem]">
+            <dt><T k={line.copy} /></dt>
+            <dd class="draw order-3 col-span-2 grid lg:order-none lg:col-span-1">
+              <Units n={line.n} rows={line.rows} class="local empty" />
+              <Units n={line.n} rows={line.rows} class="local full" />
+            </dd>
+            <dd class="text-right text-xl font-semibold whitespace-nowrap tabular-nums">{line.tokens}</dd>
+          </div>
+        ))}
+      </dl>
+      <dl class="flex flex-wrap gap-x-gap gap-y-6 pt-7">
+        <div class="flex flex-col-reverse sm:mr-auto"><dt><T k="r_total_k" /></dt><dd class="text-say font-semibold tracking-[-0.02em] text-local">6.42 M tok</dd></div>
+        <div class="flex flex-col-reverse"><dt><T k="r_gpu_k" /></dt><dd class="text-say font-semibold">0</dd></div>
+        <div class="flex flex-col-reverse"><dt><T k="r_usd_k" /></dt><dd class="text-say font-semibold tracking-[-0.02em]">≈ 24 USD</dd></div>
+      </dl>
+      <div class="split mt-block">
+        <T as="p" k="receipt_p" class="text-lead" />
+        <T as="p" k="receipt_foot" class="text-ink-soft" />
+      </div>
+    </section>
+
+    <section class="bg-sky py-section">
+      <div class="wrap">
+        <T as="h2" k="proof_h2" class="text-head" />
+        <p class="mt-block flex items-center gap-3 pb-4"><Units n={1} /><T k="proof_unit" /></p>
+
+        <article class="split-wide border-t-2 py-block">
+          <div>
+            <T as="h3" k="p1_what" class="text-say" />
+            <div class="tallies mt-7 grid gap-3">
+              <div><T k="p1_a" /><Units n={27} class="local" /></div>
+              <div><T k="p1_b" /><Units n={2} /></div>
+              <div><T k="p1_c" /><Units n={1} class="empty" /></div>
+            </div>
+          </div>
+          <T as="p" k="p1_how" />
+        </article>
+
+        <article class="split-wide border-t-2 py-block">
+          <div>
+            <T as="h3" k="p2_what" class="text-say" />
+            <div class="tallies mt-7 grid gap-3">
+              <div><T k="p2_a" /><div class="flex"><Units n={10} class="local" /><Units n={1} class="local empty" /></div></div>
+              <div><T k="p2_b" /><div class="flex"><Units n={3} /><Units n={8} class="empty" /></div></div>
+            </div>
+          </div>
+          <T as="p" k="p2_how" />
+        </article>
+
+        <article class="split-wide border-t-2 py-block">
+          <T as="h3" k="p3_what" class="text-say" />
+          <T as="p" k="p3_how" />
+        </article>
+
+        <div class="border-t-2 pt-block"><T as="p" k="p_note" class="max-w-[58ch] text-lead" /></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot bg-ground pt-section pb-10 text-on-ground">
+    <div class="wrap">
+      <div class="flex flex-wrap items-end justify-between gap-8">
+        <T as="p" k="closing" class="max-w-[22em] text-say font-medium tracking-[-0.015em] text-balance" />
+        <div class="flex flex-wrap gap-3.5">
+          <a class="btn" href={repo} data-t="cta_gh">{es.cta_gh}</a>
+          <a class="btn quiet" href={pypi}>PyPI</a>
+        </div>
+      </div>
+      <p class="mt-section flex max-w-none flex-wrap gap-x-8 gap-y-2 text-base"><Colophon /><T k="foot_services" /></p>
+    </div>
+  </footer>
+
+  <p class="copied" id="copied" popover="manual" role="status" data-t="copied">{es.copied}</p>
+
+  <script is:inline type="application/json" id="copy-en" set:html={english} />
+  <script is:inline>
+(function () {
+  // Spanish is read back from the served HTML; English comes in the JSON block above.
+  var STORAGE_KEY = "ld-lang";
+  var slots = Array.from(document.querySelectorAll("[data-t]"));
+  var buttons = Array.from(document.querySelectorAll(".lang button"));
+  var copy = { es: { title: document.title }, en: JSON.parse(document.getElementById("copy-en").textContent) };
+  slots.forEach(function (slot) { copy.es[slot.dataset.t] = slot.innerHTML; });
+  var current = "es";
+
+  function apply(lang) {
+    current = lang;
+    slots.forEach(function (slot) { slot.innerHTML = copy[lang][slot.dataset.t]; });
+    document.title = copy[lang].title;
+    document.documentElement.lang = lang;
+    buttons.forEach(function (button) { button.setAttribute("aria-pressed", String(button.dataset.lang === lang)); });
+    document.querySelectorAll("[data-copy]").forEach(function (button) {
+      button.setAttribute("aria-label", copy[lang].copy + ": " + button.dataset.copy);
+    });
+  }
+
+  function stored() { try { return localStorage.getItem(STORAGE_KEY); } catch (e) { return null; } }
+
+  buttons.forEach(function (button) {
+    button.addEventListener("click", function () {
+      var lang = button.dataset.lang;
+      if (lang === current) return;
+      try { localStorage.setItem(STORAGE_KEY, lang); } catch (e) { /* private mode */ }
+      var still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (document.startViewTransition && !still) document.startViewTransition(function () { apply(lang); });
+      else apply(lang);
+    });
+  });
+
+  var initial = stored();
+  if (initial !== "es" && initial !== "en") initial = /^en/i.test(navigator.language || "") ? "en" : "es";
+  apply(initial);
+
+  var note = document.getElementById("copied");
+  var timer;
+  document.querySelectorAll("[data-copy]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      if (!navigator.clipboard) return;
+      navigator.clipboard.writeText(button.dataset.copy).then(function () {
+        clearTimeout(timer);
+        document.querySelectorAll("[data-active]").forEach(function (b) { delete b.dataset.active; });
+        button.dataset.active = "";
+        if (note.showPopover) {
+          note.showPopover();
+          timer = setTimeout(function () { note.hidePopover(); }, 1800);
+        }
+      }, function () { /* clipboard denied: the command is still selectable */ });
+    });
+  });
+})();
+  </script>
+</Base>

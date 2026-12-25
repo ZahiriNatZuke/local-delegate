@@ -1,0 +1,9 @@
+---
+import T from "./T.astro";
+interface Props { text: string }
+const { text } = Astro.props;
+---
+<div class="command flex min-w-0 flex-col items-stretch sm:flex-row">
+  <code class="min-w-0 flex-1 px-4 py-4 text-[0.8125rem] sm:self-center sm:text-base">{text}</code>
+  <button type="button" class="copy min-h-11" data-copy={text} aria-label={text}><T k="copy" /></button>
+</div>

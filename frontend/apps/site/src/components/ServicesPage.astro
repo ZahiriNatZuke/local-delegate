@@ -1,0 +1,60 @@
+---
+import Base from "../layouts/Base.astro";
+import type { ServicesCopy } from "../content/services";
+import Colophon from "./Colophon.astro";
+import Mark from "./Mark.astro";
+import Units from "./Units.astro";
+interface Props { copy: ServicesCopy }
+const { copy } = Astro.props;
+const root = "https://zahirinatzuke.github.io/local-delegate/";
+---
+<Base lang={copy.lang} title={copy.title} description={copy.description} canonical={root + copy.path}>
+  <link slot="head" rel="alternate" hreflang={copy.other.lang} href={root + copy.other.path} />
+
+  <a class="skip" href="#main">{copy.skip}</a>
+  <header class="bg-sky">
+    <div class="wrap flex items-center justify-between gap-8 py-5">
+      <a class="brand inline-flex items-center gap-2.5 text-xl font-semibold no-underline" href="index.html"><Mark />local-delegate</a>
+      <a class="py-2" href={copy.other.path} hreflang={copy.other.lang} lang={copy.other.lang}>{copy.other.label}</a>
+    </div>
+    <div class="wrap split items-end pt-block pb-section">
+      <h1 class="text-display tracking-[-0.035em]">{copy.h1}</h1>
+      <div>
+        <h2 class="text-title">{copy.offerHeading}</h2>
+        <p class="mt-3 text-lead">{copy.offer}</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="wrap py-section">
+      <h2 class="text-head">{copy.packagesHeading}</h2>
+      <div class="split-wide mt-block border-t-2 pt-7">
+        <div>
+          <h3 class="text-say">{copy.package.name}</h3>
+          <p class="mt-3 text-lead">{copy.package.scope}</p>
+          <div class="coins mt-9 flex"><Units n={3} class="coin local" /><Units n={7} class="coin local empty" /></div>
+          <p class="mt-4 text-title font-semibold">{copy.package.price}</p>
+          <p class="mt-1 text-ink-soft">{copy.package.unit}</p>
+        </div>
+        <div class="space-y-5">
+          <p>{copy.status}</p>
+          <p>{copy.range}</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot bg-ground pt-section pb-10 text-on-ground">
+    <div class="wrap">
+      <div class="split items-end">
+        <h2 class="text-head">{copy.contactHeading}</h2>
+        <div>
+          <p class="text-lead">{copy.contact}</p>
+          <a class="btn mt-7" href={copy.discussion}>{copy.cta}</a>
+        </div>
+      </div>
+      <p class="mt-section flex max-w-none flex-wrap gap-x-8 gap-y-2 text-base"><Colophon /></p>
+    </div>
+  </footer>
+</Base>

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>local-delegate — fuente de og-image.png</title>
+<!--
+  FUENTE de public/og-image.png (1200x630). El PNG es un binario que no se puede revisar en un
+  diff, así que lo que se versiona y se revisa es ESTE fichero; el PNG es su salida.
+
+  REGENERAR el PNG (no hace falta ninguna dependencia nueva del proyecto):
+
+    1. python -m http.server 8765 --bind 127.0.0.1     (desde frontend/)
+    2. Abrir http://127.0.0.1:8765/apps/site/brand/og-image.src.html con el viewport a
+       EXACTAMENTE 1200x630 y capturar el viewport, no la página entera, en PNG.
+       Con Playwright:  page.set_viewport_size({"width":1200,"height":630})
+                        page.screenshot(path="og-image.png", scale="css")
+    3. Guardar como apps/site/public/og-image.png.
+
+  `scale="css"` importa: con `device` el PNG sale al doble en una pantalla retina y deja de
+  medir 1200x630, que es lo que declaran og:image:width/height. Hay un test que lee la cabecera
+  del PNG y lo comprueba.
+
+  Es la portada de la web: 40 000 tokens son 133 hojas de 300 y un tercio; el resumen, una. Usa
+  los mismos tokens y las mismas fichas (packages/ui), en tema claro siempre.
+-->
+<link rel="stylesheet" href="../../../packages/ui/src/theme.css">
+<link rel="stylesheet" href="../../../packages/ui/src/units.css">
+<style>
+  :root { --sky: oklch(0.885 0.045 232); --ink: oklch(0.25 0.045 250); --cloud: oklch(0.58 0.05 248); --cloud-text: oklch(0.45 0.05 248); --ground: oklch(0.46 0.1 163); }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body { position: relative; background: var(--sky); color: var(--ink); font: 400 24px/1.35 "Jost", sans-serif; }
+  .brand { position: absolute; left: 64px; top: 34px; display: flex; align-items: center; gap: 14px; font-size: 32px; font-weight: 600; }
+  h1 { position: absolute; left: 60px; top: 98px; width: 1100px; font-size: 82px; text-wrap: balance; line-height: 0.96; font-weight: 600; letter-spacing: -0.035em; }
+  /* «la nube» en el gris de la vía cara: el verde y el amarillo significan lo contrario. */
+  h1 em { font-style: normal; color: var(--cloud-text); }
+  .count { position: absolute; left: 64px; bottom: 176px; }
+  .count b, .back b { display: block; font-size: 40px; font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; }
+  .field { position: absolute; left: 583px; bottom: 162px; }
+  .field .units { --n: 19; --u: 29px; --h: 29px; mask-size: 29px 29px; }
+  .ground { position: absolute; inset: 470px 0 0; background: var(--ground); color: oklch(0.985 0.015 163); }
+  .ground .units { position: absolute; left: 580px; top: 14px; --u: 88px; }
+  .back { position: absolute; left: 692px; top: 28px; }
+  .what { position: absolute; left: 64px; top: 28px; }
+  .what b { display: block; font-size: 29px; font-weight: 600; line-height: 1.25; }
+</style>
+</head>
+<body>
+  <div class="brand">
+    <svg width="44" height="44" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M11.5 4.5H5.5v23h6"/><path d="M20.5 4.5h6v23h-6" opacity=".45"/><path d="M14 11.5 18.5 16 14 20.5"/>
+    </svg>
+    local-delegate
+  </div>
+  <h1>Lo mecánico no tiene por qué ir a <em>la nube</em></h1>
+  <p class="count"><b>40 000 tokens</b>Sin el desvío, a la nube</p>
+  <div class="field" id="field"></div>
+  <div class="ground">
+    <p class="what"><b>Servidor MCP para tu modelo local</b>Tu cuota, para lo difícil</p>
+    <span class="units answer"></span>
+    <p class="back"><b>~300 tokens</b>Con el desvío, en tu máquina</p>
+  </div>
+  <script>
+    // 7 rows of 19 sheets. Drawn here so the source stays readable.
+    document.getElementById("field").innerHTML = Array(7).fill('<span class="units"></span>').join("");
+  </script>
+</body>
+</html>

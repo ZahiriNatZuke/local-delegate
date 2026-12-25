@@ -1,0 +1,7 @@
+---
+// A translatable slot: Spanish in the HTML, the English swap finds it by key.
+import { es, type Key } from "../content/home";
+interface Props { k: Key; as?: string; class?: string }
+const { k, as: Tag = "span", class: className } = Astro.props;
+---
+<Tag data-t={k} class={className} set:html={es[k]} />

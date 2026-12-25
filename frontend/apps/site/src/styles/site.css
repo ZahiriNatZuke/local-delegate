@@ -1,0 +1,113 @@
+@import "tailwindcss";
+@import "@local-delegate/ui/theme.css";
+@import "@local-delegate/ui/base.css";
+@import "@local-delegate/ui/units.css";
+
+/* Sheets already kept off the cloud, 0 to 133. An integer, so they leave one whole unit at a time. */
+@property --kept { syntax: "<integer>"; inherits: true; initial-value: 0; }
+/* Fraction of a ledger row already drawn. */
+@property --drawn { syntax: "<number>"; inherits: true; initial-value: 1; }
+
+@utility wrap { width: 100%; max-width: 1440px; margin-inline: auto; padding-inline: var(--spacing-gutter); }
+/* The two page grids: 5 + 7 and 7 + 5 columns, one column on small screens. */
+@utility split { display: grid; gap: 28px var(--spacing-gap); grid-template-columns: minmax(0, 1fr); @variant lg { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); } }
+@utility split-wide { display: grid; gap: 24px var(--spacing-gap); grid-template-columns: minmax(0, 1fr); @variant lg { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } }
+
+@layer components {
+  .skip { position: fixed; z-index: 2; top: 12px; left: var(--spacing-gutter); padding: 12px 18px; background: var(--ink); color: var(--paper); }
+  .skip:focus-visible { outline-color: var(--ink); }
+  .skip:not(:focus) { transform: translateY(-200%); }
+
+  .brand { view-transition-name: brand; }
+  .foot { view-transition-name: ground; }
+
+  .lang { display: flex; border: 2px solid var(--ink); }
+  .lang button { min-width: 44px; min-height: 40px; font-weight: 500; }
+  .lang button:hover { background: color-mix(in oklch, var(--ink) 14%, transparent); }
+  .lang button[aria-pressed="true"] { background: var(--ink); color: var(--sky); }
+  /* Language switch and copy buttons need the script, so without it they are not offered. */
+  html:not(.js) :is(.lang, .copy) { display: none; }
+
+  .hero h1 .hl { color: var(--cloud-text); }
+
+  .copy { min-width: 96px; padding: 0 18px; background: var(--answer); color: var(--on-answer); font-weight: 600; font-size: 1.0625rem; }
+  .copy:hover { background: color-mix(in oklch, var(--answer) 78%, white); }
+  .copy:active { background: color-mix(in oklch, var(--answer) 88%, black); }
+
+  /* 133 sheets and a third: 7 rows of 19, plus one cut sheet. */
+  .sheaf { container-type: inline-size; }
+  .field .row { position: relative; height: calc(100cqi / 19 * 1.25); }
+  .field .units { --n: 19; --u: calc(100cqi / 19); position: absolute; inset: 0 auto auto 0; }
+  .field .third .units { --n: 1; clip-path: inset(0 58% 0 0); }
+  .field .row:not(.third) { --gone: calc(clamp(0, var(--kept) - 19 * var(--row), 19) * 100% / 19); }
+  .field .row:not(.third) .full { clip-path: inset(0 0 0 var(--gone)); }
+  .field .row:not(.third) .empty { clip-path: inset(0 calc(100% - var(--gone)) 0 0); }
+  .field .third .full { opacity: calc(1 - clamp(0, var(--kept) - 132, 1)); }
+  .field .third .empty { opacity: clamp(0, var(--kept) - 132, 1); }
+  .tally { visibility: hidden; font-variant-numeric: tabular-nums; }
+  .tally::before { counter-reset: kept var(--kept); content: counter(kept) " / 133 "; font-weight: 600; }
+
+  .same strong { box-shadow: inset 0 -4px var(--answer); }
+
+  /* Tools: one dense plate, no cards. */
+  .tools li { break-inside: avoid; transition: opacity 0.25s var(--ease-settle); }
+  @media (hover: hover) { .tools:has(li:hover) li:not(:hover) { opacity: 0.55; } }
+
+  .command { background: var(--slab); color: var(--on-slab); }
+  .install .command { background: color-mix(in oklch, var(--on-slab) 11%, var(--slab)); }
+
+  /* Receipt: rows of up to 25 sheets of 60 000 tokens. */
+  .draw { container-type: inline-size; }
+  .draw .units { --u: calc(100cqi / 25); grid-area: 1 / 1; }
+
+  .tallies { container-type: inline-size; }
+  .tallies .units { --u: min(calc(100cqi / 30), 28px); }
+  .tallies .units.local { background: light-dark(var(--ground), var(--local)); }
+
+  .coins { container-type: inline-size; }
+  .coins .units { --u: min(calc(100cqi / 10), 64px); }
+
+  /* "Copied" note: a popover, so it never moves the layout; anchored where anchors exist. */
+  .copied { inset: auto auto 24px 50%; translate: -50% 0; margin: 0; padding: 10px 16px; background: var(--ink); color: var(--paper); font-weight: 500; }
+  @supports (position-area: top) {
+    .copied { position-anchor: --copy; position-area: top; position-try-fallbacks: flip-block; inset: auto; translate: none; margin-block: 8px; }
+    .copy[data-active] { anchor-name: --copy; }
+  }
+}
+
+/* Motion. All of it is optional: without support, or with reduced motion, everything is drawn. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+
+  @supports (animation-timeline: scroll()) {
+    /* The one authored moment: as you go down, sheets stop going up, one by one. */
+    .sheaf { animation: keep linear both; }
+    /* The timeline goes in its own rule, under another selector: Lightning CSS folds both into an
+       `animation` shorthand that Chrome rejects, and the whole animation is lost without a warning. */
+    .hero .sheaf { animation-timeline: scroll(root); animation-range: 0 46vh; }
+    .field .third .full { opacity: calc(1 - clamp(0, var(--kept) - 132, 1)); }
+  .field .third .empty { opacity: clamp(0, var(--kept) - 132, 1); }
+  .tally { visibility: visible; }
+
+    .draw .full {
+      animation: draw linear both;
+      clip-path: inset(0 calc(100% - round(var(--drawn) * var(--n), 1) / var(--n) * 100%) 0 0);
+    }
+    dl .draw .full { animation-timeline: view(); animation-range: entry 60% cover 40%; }
+    @media (width < 64rem) {
+      .hero .sheaf { animation-timeline: view(); animation-range: cover 44% cover 74%; }
+    }
+  }
+
+  .copied {
+    transition: opacity 0.25s var(--ease-settle), transform 0.25s var(--ease-settle), display 0.25s allow-discrete, overlay 0.25s allow-discrete;
+    opacity: 0; transform: translateY(8px);
+  }
+  .copied:popover-open { opacity: 1; transform: none; }
+  @starting-style { .copied:popover-open { opacity: 0; transform: translateY(8px); } }
+
+  @view-transition { navigation: auto; }
+  ::view-transition-group(*) { animation-duration: 0.45s; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+}
+@keyframes keep { from { --kept: 0; } to { --kept: 133; } }
+@keyframes draw { from { --drawn: 0; } to { --drawn: 1; } }
