@@ -9,8 +9,19 @@
   font-display: swap;
 }
 
+/* The system decides, unless the page carries data-theme (the dashboard has a manual switch; the
+   public site does not use it). */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:not([data-theme="light"]) { @slot; }
+  }
+  &[data-theme="dark"] { @slot; }
+}
+
 :root {
   color-scheme: light dark;
+  &[data-theme="light"] { color-scheme: light; }
+  &[data-theme="dark"] { color-scheme: dark; }
 
   --sky: oklch(0.885 0.045 232);
   --paper: oklch(0.972 0.01 232);
@@ -28,10 +39,22 @@
   --on-slab: oklch(0.95 0.015 232);
   /* A command line set on a colour field. */
   --command: var(--slab);
+
+  /* Dashboard only. State colours always go with a word or an icon, and none is the green of
+     "your machine". Series: fixed order, checked for contrast and colour blindness in both themes. */
+  --on-ground-soft: oklch(0.9 0.04 163);
+  --local-text: oklch(0.44 0.09 163);
+  --ok: oklch(0.48 0.12 145);
+  --warn: oklch(0.5 0.105 65);
+  --bad: oklch(0.5 0.18 27);
+  --series-1: oklch(0.51 0.105 163);
+  --series-2: oklch(0.5 0.15 262);
+  --series-3: oklch(0.63 0.13 62);
+  --series-4: oklch(0.53 0.17 350);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root {
+  @variant dark {
     --sky: oklch(0.29 0.055 248);
     --paper: oklch(0.215 0.032 250);
     --ink: oklch(0.945 0.015 232);
@@ -43,6 +66,15 @@
     --local: oklch(0.7 0.145 163);
     --slab: oklch(0.27 0.03 250);
     --command: oklch(0.165 0.028 250);
+    --on-ground-soft: oklch(0.88 0.045 163);
+    --local-text: oklch(0.78 0.14 163);
+    --ok: oklch(0.8 0.15 145);
+    --warn: oklch(0.82 0.13 75);
+    --bad: oklch(0.75 0.14 25);
+    --series-1: oklch(0.66 0.135 163);
+    --series-2: oklch(0.62 0.14 262);
+    --series-3: oklch(0.68 0.135 62);
+    --series-4: oklch(0.6 0.17 350);
   }
 }
 
@@ -68,6 +100,11 @@
   --color-on-answer: var(--on-answer);
   --color-slab: var(--slab);
   --color-on-slab: var(--on-slab);
+  --color-on-ground-soft: var(--on-ground-soft);
+  --color-local-text: var(--local-text);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
 
   --font-sans: "Jost", "Futura", "Century Gothic", "Avenir Next", sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;

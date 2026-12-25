@@ -5,7 +5,8 @@
   "packageManager": "pnpm@11.17.0",
   "engines": { "node": ">=22.23.4" },
   "scripts": {
-    "build": "pnpm --filter @local-delegate/site build",
+    "build": "pnpm --filter @local-delegate/site build && pnpm --filter @local-delegate/panel build",
+    "test": "pnpm --filter @local-delegate/panel test",
     "dev": "pnpm --filter @local-delegate/site dev"
   }
 }

@@ -8,6 +8,21 @@ importers:
 
   .: {}
 
+  apps/panel:
+    dependencies:
+      '@local-delegate/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@tailwindcss/vite':
+        specifier: 4.3.5
+        version: 4.3.5(vite@8.4.6(jiti@2.7.0)(yaml@2.9.1))
+      astro:
+        specifier: 7.5.3
+        version: 7.5.3(jiti@2.7.0)(yaml@2.9.1)
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
+
   apps/site:
     dependencies:
       '@local-delegate/ui':
