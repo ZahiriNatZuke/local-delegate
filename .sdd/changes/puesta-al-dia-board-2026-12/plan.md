@@ -230,7 +230,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: repo de equipos: `src/local_delegate_team/deploy.py`, `join.py`, `resources/deploy/`, `tests/test_deploy.py`
   - Verification: `pytest tests/test_deploy.py -q`; `docker compose config` sobre lo generado; el daemon se niega a escuchar en `0.0.0.0` sin token; tras `team join`, `local_only` acepta el backend del equipo con dominio público; con el núcleo ya instalado y la extensión añadida después, `team join` registra la puerta y un `Read` de un fichero `block` se bloquea (y si no puede registrarla, `join` falla con error)
   - Depends on: T13
-- [ ] T22 — Revisión de seguridad del repo de equipos (tokens, auditoría, políticas, licencia, recogida, despliegue) (REQ-021, REQ-022, REQ-023, REQ-026)
+- [x] T22 — Revisión de seguridad del repo de equipos (tokens, auditoría, políticas, licencia, recogida, despliegue) (REQ-021, REQ-022, REQ-023, REQ-026)
   - Files or modules: repo de equipos: `.sdd/…/evidence/security-review.md`
   - Verification: sin hallazgos con vía de ataque abierta; los que salgan, arreglados con test (revisión hecha el 2026-12-24: 11 hallazgos, 1 alto, sin arreglar; el informe y el lote de arreglos están en el repo de equipos, `evidence/security-review.md` y su tarea T12)
   - Depends on: T19, T20, T21, T15
@@ -276,7 +276,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: `src/local_delegate/server.py` (camino común de salida de las tools de texto), i18n de avisos, tests
   - Verification: test con respuesta del backend en bucle (se recorta, se reintenta una vez y sale el aviso) y control positivo; los tests de las tools de texto siguen verdes
   - Depends on: none
-- [ ] T33 — Prueba en vivo del núcleo con el repo de equipos en esta PC, dentro de una ventana `test-window`: token de usuario, permisos por tipo, política en `enforce` y en `report`, auditoría y su verificador, recogida y panel (REQ-017, REQ-019, REQ-021, REQ-022, REQ-023, REQ-024)
+- [x] T33 — Prueba en vivo del núcleo con el repo de equipos en esta PC, dentro de una ventana `test-window`: token de usuario, permisos por tipo, política en `enforce` y en `report`, auditoría y su verificador, recogida y panel (REQ-017, REQ-019, REQ-021, REQ-022, REQ-023, REQ-024)
   - Files or modules: `evidence/live-test.md` y capturas
   - Verification: cada escenario de aceptación de la spec con su resultado; daemon aislado con `LOCAL_DELEGATE_LOG_DIR` propio y, al final, el daemon real intacto (`local_status`)
   - Depends on: T22, T29
