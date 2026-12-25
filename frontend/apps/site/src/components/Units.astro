@@ -1,0 +1,6 @@
+---
+// A counted row of identical marks. Decorative: the number it draws is always written next to it.
+interface Props { n: number; rows?: number; class?: string }
+const { n, rows = 1, class: tone = "" } = Astro.props;
+---
+<span class:list={["units", tone]} style={`--n:${n};--rows:${rows}`} aria-hidden="true"></span>

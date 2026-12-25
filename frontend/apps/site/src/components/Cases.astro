@@ -1,0 +1,11 @@
+---
+// Counted cases in groups of ten, so a narrow screen breaks them into rows that are easy to count.
+import Units from "./Units.astro";
+interface Props { n: number; empty?: number }
+const { n, empty = 0 } = Astro.props;
+const tens = Array.from({ length: Math.ceil(n / 10) }, (_, i) => Math.min(10, n - i * 10));
+---
+<div class="mt-1 flex flex-wrap gap-y-1">
+  {tens.map((group) => <Units n={group} class="local" />)}
+  {empty > 0 && <Units n={empty} class="local empty" />}
+</div>

@@ -480,8 +480,9 @@ El criterio, desde entonces:
 | Qué | Wheel | Sdist | Por qué |
 |---|---|---|---|
 | `src/local_delegate/` | sí | sí | es el paquete |
-| `tests/`, `docs/`, `site/`, `benchmarks/` | no | sí | quien reconstruye el paquete puede querer verificarlo |
+| `tests/`, `docs/`, `benchmarks/` | no | sí | quien reconstruye el paquete puede querer verificarlo |
 | `scripts/` | no | **no** | es el taller: release, bump de versión, canarios, handshake. Nadie que instale lo ejecuta, y publicarlo solo amplía la superficie a auditar |
+| `frontend/` | no | **no** | es la fuente de la web pública (Astro): se construye en Pages y no forma parte del paquete |
 | `.sdd/`, `.codex/`, `.venv/`, `dist/` | no | no | ruido de trabajo |
 
 **El taller no se publica, pero los tests sí**, y dos de ellos cargan un script del taller

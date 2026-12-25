@@ -14,7 +14,7 @@ endpoint OpenAI-compatible — llama-swap, Ollama, LM Studio, vLLM.
 [![local-delegate MCP server](https://glama.ai/mcp/servers/ZahiriNatZuke/local-delegate/badges/score.svg)](https://glama.ai/mcp/servers/ZahiriNatZuke/local-delegate)
 
 **[zahirinatzuke.github.io/local-delegate](https://zahirinatzuke.github.io/local-delegate/)** — qué
-hace y por qué, en una página (es/en). Su fuente está en [`site/`](./site).
+hace y por qué, en una página (es/en). Su fuente está en [`frontend/apps/site/`](./frontend/apps/site).
 
 ## Demo
 

@@ -1,0 +1,17 @@
+/* Counted units: one masked box draws any whole number of identical marks.
+   --n: marks per row, --rows: rows, --u: width of one mark. */
+@layer components {
+  .units {
+    --n: 1; --rows: 1; --u: 24px; --h: calc(var(--u) * 1.25);
+    display: block; flex: none; width: calc(var(--n) * var(--u)); height: calc(var(--rows) * var(--h));
+    background: var(--cloud); forced-color-adjust: none; print-color-adjust: exact;
+    mask: url("./units/sheet.svg") 0 0 / var(--u) var(--h);
+  }
+  .units.empty { mask-image: url("./units/sheet-empty.svg"); }
+  .units.local { background: var(--local); }
+  .units.ink { background: var(--ink); }
+  .units.on-ground { background: var(--on-ground); }
+  .units.answer { background: var(--answer); }
+  .units.coin { --h: var(--u); mask-image: url("./units/coin.svg"); }
+  .units.coin.empty { mask-image: url("./units/coin-empty.svg"); }
+}

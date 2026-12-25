@@ -26,3 +26,16 @@ updates:
       day: "monday"
     commit-message:
       prefix: "chore(actions)"
+
+  # La web pública (Astro + Tailwind). Un solo PR por semana para todo el workspace.
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      frontend:
+        patterns: ["*"]

@@ -1562,7 +1562,7 @@ async def hook_record_failure(request: Request):
 # primero que se lee; a 16px la silueta son dos formas con aire entre ellas, que es lo que
 # aguanta el tamaño mínimo.
 #
-# NO se escribe aquí: vive en `resources/brand/favicon.svg`, y la landing (`site/favicon.svg`)
+# NO se escribe aquí: vive en `resources/brand/favicon.svg`, y la landing (`frontend/apps/site/public/`)
 # sirve **el mismo fichero**. Tenerlo dos veces es exactamente la clase de verdad duplicada que
 # este repo ya ha pagado varias veces; hay un test que compara las dos copias byte a byte.
 def _load_favicon() -> str:

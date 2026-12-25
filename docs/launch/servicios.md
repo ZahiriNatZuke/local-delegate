@@ -1,8 +1,9 @@
-# Página de servicios (borrador, fuera del sitio publicado)
+# Página de servicios (borrador del texto)
 
 [English](servicios.en.md) · **Español**
 
-Estado: precios y canal cerrados por el autor el 2026-11-30; falta copiarla a `site/` (T32).
+Estado: precios y canal cerrados por el autor el 2026-11-30; ya está en la web, y el texto
+publicado vive en `frontend/apps/site/src/content/services.ts`.
 
 ## Qué ofrecemos
 
