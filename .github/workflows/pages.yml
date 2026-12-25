@@ -1,15 +1,23 @@
 name: Pages
 
-# La landing se publica desde `site/`, no desde `docs/`. `docs/` guarda la wiki, las recipes y
+# La web se construye con Astro desde `frontend/apps/site`, no desde `docs/`. `docs/` guarda la wiki, las recipes y
 # `plans/`, y servir esa carpeta entera pondría todo eso en una URL pública sin que nadie lo
 # haya decidido. Un directorio propio hace explícito qué se publica.
 on:
   push:
     branches: [main]
     paths:
-      - "site/**"
+      - "frontend/**"
       - "pyproject.toml"          # la versión inyectada sale de aquí
       - "scripts/build_site.py"
+      - "tests/test_site.py"
+      - ".github/workflows/pages.yml"
+  # En un PR se construye y se prueba, sin publicar: así un fallo del build no llega a `main`.
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "scripts/build_site.py"
+      - "tests/test_site.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -19,12 +27,15 @@ permissions:
 # Un despliegue a la vez, y sin cancelar el que ya está a medias: cancelar un deploy de Pages
 # deja el sitio en un estado a medio publicar.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -33,8 +44,29 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      # Los scripts de instalación de terceros están apagados en `pnpm-workspace.yaml`.
+      - name: Install the frontend (frozen lockfile)
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Build with Astro
+        working-directory: frontend
+        run: pnpm build
+
       # Sin `uv sync`: el script es solo stdlib a propósito, igual que check_vendor.py.
-      - name: Build site
+      - name: Inject the version
         run: uv run --no-project python scripts/build_site.py
 
       - name: Verify no placeholder survived
@@ -51,12 +83,22 @@ jobs:
           PY
           node --check page.js
 
+      # Con esta variable, que falte la salida construida es un fallo y no un test saltado.
+      - name: Test the built site
+        env:
+          LD_REQUIRE_SITE_BUILD: "1"
+        run: |
+          uv sync --frozen --group dev
+          uv run pytest tests/test_site.py -q
+
       - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
         with:
           path: _site
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-26.04
     # Solo este job recibe los permisos de escritura de Pages; el build corre sin ellos.
     permissions:

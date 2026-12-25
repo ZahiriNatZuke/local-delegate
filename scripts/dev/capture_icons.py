@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenera los PNG de la marca desde `site/icon.src.html` y deja constancia de con qué SVG.
+"""Regenera los PNG de la marca desde `brand/icon.src.html` y deja constancia de con qué SVG.
 
 `icon.src.html` no dibuja la marca: **carga** `favicon.svg`, el fichero canónico que también
 sirven el dashboard y la landing. Así los PNG son una rasterización del icono y no una tercera
@@ -8,7 +8,7 @@ comprobaban que existen, que la cabecera es la de un PNG y que están declarados
 ninguno miraba si su contenido seguía correspondiéndose con el icono.
 
 Este script cierra ese hueco por procedencia, no rasterizando en el CI: junto a los PNG escribe
-`site/icons.json` con el **sha256 del SVG con el que se generaron**, y `tests/test_site.py`
+`brand/icons.json` con el **sha256 del SVG con el que se generaron**, y `tests/test_site.py`
 compara ese hash con el del SVG actual. Si alguien toca el icono y no regenera, el PR falla.
 
 Mismo trato que el manifiesto de la captura del README: **lo escribe quien captura, nunca se toca
@@ -42,14 +42,15 @@ import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SITE = ROOT / "site"
-SVG = SITE / "favicon.svg"
-FONT = "icon.src.html"
-MANIFEST = SITE / "icons.json"
+SITE = ROOT / "frontend" / "apps" / "site"
+PUBLIC = SITE / "public"
+SVG = PUBLIC / "favicon.svg"
+FONT = "brand/icon.src.html"
+MANIFEST = SITE / "brand" / "icons.json"
 
 # (fichero, lado en px). Los tamaños los declaran el `<link sizes>` y el manifest de la landing,
 # y hay tests que leen la cabecera de cada PNG: cambiarlos aquí sin cambiarlos allí rompe el CI.
-ICONS = ((SITE / "apple-touch-icon.png", 180), (SITE / "favicon-32x32.png", 32))
+ICONS = ((PUBLIC / "apple-touch-icon.png", 180), (PUBLIC / "favicon-32x32.png", 32))
 
 
 def _serve(directory: Path) -> tuple[socketserver.TCPServer, int]:

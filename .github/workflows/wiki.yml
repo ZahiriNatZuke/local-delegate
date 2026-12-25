@@ -1,7 +1,7 @@
 name: Wiki
 
 # La wiki nativa de GitHub vive en un repositorio APARTE (`<repo>.wiki.git`) que nada del CI
-# tocaba: `pages.yml` publica `site/`, y `scripts/release.py` no la menciona. La fuente es
+# tocaba: `pages.yml` publica `frontend/apps/site`, y `scripts/release.py` no la menciona. La fuente es
 # `docs/wiki/` y la copia se hacía a mano, o sea que no se hacía.
 #
 # Lo que costó, medido el 2026-07-31: los ONCE ficheros divergidos —`Repo-hardening.md` 291 líneas,
