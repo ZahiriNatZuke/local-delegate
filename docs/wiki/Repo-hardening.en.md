@@ -392,8 +392,9 @@ The criteria, since then:
 | What | Wheel | Sdist | Why |
 |---|---|---|---|
 | `src/local_delegate/` | yes | yes | it is the package |
-| `tests/`, `docs/`, `site/`, `benchmarks/` | no | yes | whoever rebuilds the package may want to verify it |
+| `tests/`, `docs/`, `benchmarks/` | no | yes | whoever rebuilds the package may want to verify it |
 | `scripts/` | no | **no** | it is the workshop: release, version bump, canaries, handshake. No one installing it executes it, and publishing it only expands the attack surface to audit |
+| `frontend/` | no | **no** | it is the source of the public site (Astro): Pages builds it and it is not part of the package |
 | `.sdd/`, `.codex/`, `.venv/`, `dist/` | no | no | work noise |
 
 **The workshop is not published, but the tests are**, and two of them load a workshop script
