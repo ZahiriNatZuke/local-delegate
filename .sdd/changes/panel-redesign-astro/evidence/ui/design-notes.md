@@ -1,0 +1,89 @@
+# Dirección de diseño del panel
+
+Fecha: 2026-12-25. Alcance: la página del daemon (`frontend/apps/panel`). El mundo visual ya existe: es el
+de la web pública (`site-design/design-notes.md`). Aquí se decide cómo trabaja ese mundo cuando lo que se
+abre es una herramienta. Producto y público, en `PRODUCT.md`.
+
+## La dirección en cinco líneas
+
+- **Concepto:** el parte del día de tu máquina. Arriba, un campo de color a todo el ancho dice qué pasa
+  ahora; debajo, sobre papel, las cuentas del periodo; al final, el registro.
+- **El campo es un dato, no un adorno:** verde si la inferencia corre en una máquina tuya, cielo si el
+  backend es una API de pago (la nube) y pizarra si no hay conexión. Se nota antes de leer.
+- **Fichas contables:** una delegación troceada enseña una hoja por trozo, llena la hecha y vacía la que
+  falta. Es la misma hoja de la web, aquí con el progreso real.
+- **Papel reglado en vez de tarjetas:** bloques separados por líneas finas y espacio, esquinas rectas, sin
+  sombras ni cajas dentro de cajas. La densidad la da la retícula.
+- **Sobria:** un solo tamaño grande por sección (el estado y el neto). Lo demás, texto de tabla.
+
+## Contrato
+
+- **THESIS:** primero ahora, después cuánto, al final qué pasó. Rechaza la rejilla de tarjetas iguales con
+  icono y el fondo negro con brillos.
+- **OWN-WORLD:** campos planos, Jost, líneas de 1 px, hojas contables; mono del sistema solo para nombres
+  de máquina (tools, modelos, rutas).
+- **STORY:** abro, veo el color y el estado; veo qué modelo está montado y qué se está procesando; bajo y
+  leo el neto; si algo me extraña, abro la fila.
+- **FIRST VIEWPORT:** barra con marca, versión, indicador, secciones, idioma, tema y ayuda; debajo, el
+  campo de «Ahora» con el backend y sus modelos a la izquierda y lo que está en curso, con la última
+  terminada, a la derecha. A 1440 × 790 asoma además el neto. A 390 × 844 caben estado, modelos y la
+  primera delegación en curso.
+- **FORM:** estructura fijada por el encargo (REQ-002), así que no hubo sorteo de composiciones: superficie
+  nueva dentro de un mundo ya establecido.
+- **FINISH:** termina con capturas miradas en los dos temas y con la revisión final independiente (T13).
+
+## Orden de la información
+
+1. **Ahora** (no depende del rango): backend y causa, dónde corre, modelos con su rol; en curso, por grupos
+   (procesando, esperando al backend, en cola); última terminada, siempre visible y no solo en reposo.
+2. **Ahorro** (depende del rango): la barra de filtros vive aquí, pegada arriba al bajar, porque no afecta
+   a «Ahora». Neto con bruto, devuelto y acumulado; libro de cinco cifras (delegaciones, generado, coste
+   local, latencia, errores); equivalente a precio de API; gasto real, cuota e imágenes si los hay; gráficas.
+3. **Detalle**: actividad; quién delegó y por proyecto; hooks si los hay; máquina (sistema, procesos,
+   rendimiento del backend, tools).
+
+Cambios de sitio respecto al panel de antes: sistema, tools y rendimiento bajan a «Detalle»; los filtros
+pasan de la cabecera a la sección que gobiernan; las cinco cifras dejan de ser tarjetas; la gráfica de dos
+ejes se parte en dos (neto y delegaciones) que comparten los días.
+
+## Tokens
+
+En `frontend/packages/ui/src/theme.css`, junto a los de la web. El tema lo manda `data-theme` en `<html>`; sin
+ese atributo manda el sistema, y la web, que no lo usa, queda igual.
+
+| Token | Papel |
+| --- | --- |
+| `--ok`, `--warn`, `--bad` | Estado, siempre con palabra o icono al lado. No son el verde de «tu máquina» |
+| `--series-1` … `--series-4` | Series de gráficas, en este orden: verde, azul, ocre, magenta |
+| `--on-ground-soft` | Texto secundario sobre la tierra |
+| `--local-text` | Cifras que se quedaron en tu máquina, como texto sobre papel |
+
+Las cuatro series pasan el validador en los dos temas (banda de luminosidad, separación para daltonismo
+≥ 16 y contraste ≥ 3:1 con el papel). Cada gráfica usa una sola serie, salvo el origen de la entrada, que
+lleva sus etiquetas escritas: nada se distingue solo por el color. Amarillo (`--answer`) para lo devuelto y
+para la elección activa.
+
+**Tipografía:** escala fija en rem (0,8125 / 0,875 / 1 / 1,125 / 1,5 / 2,25 / 3,5). Cifras alineadas a la
+derecha. **Espaciado:** pasos de 4 px; 12–16 dentro de un bloque, 40–56 entre bloques, 72 entre secciones.
+Controles de 36 px en escritorio y 44 en móvil. Foco de 3 px con `--focus`, que cada campo define.
+
+## Estados
+
+| Sección | Cargando | Vacío | Error de su ruta | Parcial |
+| --- | --- | --- | --- | --- |
+| Backend | «Consultando el backend…» | El backend no expone modelos | Línea de aviso; se conserva lo último, atenuado | Un fallo suelto no cambia nada; al segundo, «caído» con su causa y filas del catálogo en «desconocido» |
+| En curso | Igual | «Nada en curso» y la última terminada | Línea de aviso | Campos que falten no se pintan |
+| Cifras y coste | «–» en su sitio | Ceros y «–» en latencia; coste sin cifra con su motivo | Línea de aviso en la sección | Gasto, cuota e imágenes solo si tienen datos |
+| Gráficas | Hueco del mismo alto | «Sin actividad en el rango» en vez de ejes vacíos | La misma línea de la sección | Sin Chart.js lo dicen y el resto sigue |
+| Actividad | «Cargando…» | «Sin actividad en el rango seleccionado» | Línea de aviso en la tabla | Eventos viejos sin campos nuevos |
+| Clientes, proyectos | Ocultos | Ocultos | Ocultos: el aviso ya lo da «Ahorro» | — |
+| Hooks | Oculto | Oculto si no hay telemetría | Línea de aviso solo si antes hubo datos | Sin motivos, solo la primera tabla |
+| Máquina | «Leyendo métricas…» | «Ningún proceso del backend detectado» | Línea de aviso | «—» en lo que no se mide |
+
+Sin JavaScript: un aviso en los dos idiomas. Nada parpadea mientras carga.
+
+## Movimiento
+
+Solo tres gestos, de 180 a 600 ms y con salida suave: una delegación que entra abre su fila; una cifra que
+cambia por datos nuevos se subraya en amarillo y se apaga; un trozo que termina llena su hoja. Cambiar de
+rango, idioma o tema no anima cifras. Con `prefers-reduced-motion`, ninguno. Nada en bucle.
