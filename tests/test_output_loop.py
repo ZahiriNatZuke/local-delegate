@@ -72,6 +72,29 @@ def test_repetition_copied_from_the_input_is_not_a_loop():
     assert output_loop.find_loop(answer, source=_lines("log:", answer)) is None
 
 
+def test_a_loop_longer_than_the_run_of_the_input_is_still_a_loop():
+    """A log that repeats a line four times vouches for four copies, not for three hundred."""
+    line = "WARNING: retrying the connection"
+    source = _lines("log:", *[line] * 4, "done")
+    assert output_loop.find_loop(_lines(*[line] * 4), source) is None
+    answer = _lines("The log says:", *[line] * 300)
+    loop = output_loop.find_loop(answer, source)
+    assert loop is not None
+    assert output_loop.trim(answer, loop) == _lines("The log says:", *[line] * 4)
+
+
+def test_an_answer_that_mirrors_its_input_may_repeat_rows_as_the_input_does():
+    """Five equal rows of a table are five equal rows once translated, with another text."""
+    source = _lines("| Tarea | Estado |", "|---|---|", *["| Pendiente | Sin revisar |"] * 5)
+    row = "| Pending | Not reviewed |"
+    answer = _lines("| Task | State |", "|---|---|", *[row] * 5)
+    assert output_loop.find_loop(answer, source, mirrors=True) is None
+    assert output_loop.find_loop(answer, source) is not None  # positive control: the text differs
+    runaway = _lines("| Task | State |", "|---|---|", *[row] * 40)
+    loop = output_loop.find_loop(runaway, source, mirrors=True)
+    assert loop is not None and output_loop.trim(runaway, loop) == answer
+
+
 def test_long_input_of_short_pieces_stays_fast():
     answer = "a. " * 200_000
     assert output_loop.find_loop(answer) is not None
@@ -180,7 +203,7 @@ def _delegate_chunked():
     [
         lambda: server.local_summarize(text="Un cambio del panel."),
         lambda: server.local_explain_code(code="def add(a, b):\n    return a + b\n"),
-        lambda: server.local_translate("A short note.", "es"),
+        lambda: server.local_translate("es", "A short note."),
         lambda: server.local_lint_summary(text="a.py:1:1: E501 line too long\n"),
         _summarize_long,
         _delegate_chunked,
@@ -196,12 +219,50 @@ def test_every_text_tool_goes_through_the_guard(backend, run):
     assert f"{SENTENCE}\n{SENTENCE}" not in out
 
 
+ROWS = "\n".join(["INSERT INTO totals VALUES (0, 0);"] * 10)
+TABLE = "| Tarea | Estado |\n|---|---|\n" + "\n".join(["| Pendiente | Sin revisar |"] * 5)
+TRANSLATED = "| Task | State |\n|---|---|\n" + "\n".join(["| Pending | Not reviewed |"] * 5)
+
+
+def test_a_translation_keeps_the_equal_rows_of_its_input(backend):
+    bodies, answers = backend
+    answers.append(_answer(TRANSLATED))
+    out = server.local_translate("en", TABLE)
+    assert out.count("| Pending | Not reviewed |") == 5 and "bucle" not in out
+    assert len(bodies) == 1
+
+
+def test_generated_code_with_equal_lines_is_written_whole(backend, tmp_path):
+    """Ten equal rows asked for are not a loop: nothing in the request could vouch for them, so
+    only an answer that ran out of tokens while repeating is taken for one."""
+    bodies, answers = backend
+    answers.append(_answer(ROWS))
+    target = tmp_path / "rows.sql"
+    out = server.local_boilerplate("ten rows of zeros", "sql", target=str(target))
+    assert target.read_text(encoding="utf-8").count("INSERT INTO totals") == 10
+    assert "bucle" not in out and len(bodies) == 1
+
+
+def test_generated_code_that_ran_out_of_tokens_repeating_is_a_loop(backend, tmp_path):
+    bodies, answers = backend
+    answers.append(_answer("\n".join(["x = compute()", *["total += 1  # again"] * 60]), "length"))
+    target = tmp_path / "counter.py"
+    out = server.local_boilerplate("a counter", "python", target=str(target))
+    assert target.read_text(encoding="utf-8").count("total += 1  # again") == 1
+    assert RETRIED_TRIMMED in out and len(bodies) == 2
+
+
+def test_the_guard_knows_how_to_read_each_tool():
+    assert server._MADE_UP_TOOLS == {"local_boilerplate", "local_describe_image"}
+    assert server._MIRROR_TOOLS == {"local_translate", "local_delegate"}
+
+
 def test_json_tools_are_left_to_their_own_validation(backend):
     bodies, answers = backend
     answers.append(_answer('{"name": "x"}'))
     server.local_extract(["name"], text="name: x")
     server.local_classify("texto", ["a", "b"])
-    assert server._LOOP_GUARD.get() is True
+    assert server._LOOP_GUARD.get() == "text"
     answers[:] = [_answer(REPEATED, "length")]
     before = len(bodies)
     server.local_classify("texto", ["a", "b"])

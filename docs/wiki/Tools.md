@@ -712,6 +712,21 @@ Para el diagnóstico completo de la instalación, `local-delegate doctor` (ver
 
 ---
 
+## Si el modelo entra en bucle
+
+A veces un modelo termina su respuesta repitiendo la misma línea, frase o bloque hasta agotar
+`max_tokens` (#807). Las tools de texto no entregan eso:
+
+- Si el final repite lo mismo cuatro veces o más, se recorta y el resultado lleva un aviso.
+- Si la salida se cortó por `max_tokens` o la repetición ocupa más de un tercio, se reintenta una vez
+  con freno a la repetición (`frequency_penalty`), y se usa esa respuesta si sale limpia.
+- La entrada dice cuánta repetición es legítima. Lo que ella repite se conserva tantas veces como lo
+  repite, y en `local_translate` y `local_delegate` la salida puede llevar tantas filas iguales
+  seguidas como la entrada, aunque el texto sea otro.
+- En `local_boilerplate` y `local_describe_image`, donde diez filas iguales pueden ser lo pedido,
+  solo cuenta como bucle la respuesta que agotó `max_tokens` repitiendo.
+- `local_extract` y `local_classify` no pasan por aquí: su salida es JSON y tiene su propia validación.
+
 ## Qué modelo usa cada perfil
 
 Cuatro perfiles, todos cambiables por entorno (ver [Configuration](Configuration.md)):

@@ -411,6 +411,22 @@ For a complete installation diagnosis, use `local-delegate doctor` (see
 
 ---
 
+## If the model falls into a loop
+
+Sometimes a model ends its answer repeating the same line, sentence or block until it runs out of
+`max_tokens` (#807). The text tools do not hand that out:
+
+- If the end repeats the same thing four times or more, it is trimmed and the result carries a notice.
+- If the output was cut by `max_tokens` or the repetition takes more than a third, the call is retried
+  once with a repetition penalty (`frequency_penalty`), and that answer is used if it comes out clean.
+- The input says how much repetition is legitimate. What it repeats is kept as many times as it
+  repeats it, and in `local_translate` and `local_delegate` the output may hold as many equal rows in
+  a row as the input, even with another text.
+- In `local_boilerplate` and `local_describe_image`, where ten equal rows may be what was asked for,
+  only an answer that ran out of `max_tokens` while repeating counts as a loop.
+- `local_extract` and `local_classify` do not go through this: their output is JSON and has its own
+  validation.
+
 ## Which model each profile uses
 
 Four profiles, all changeable by environment (see [Configuration](Configuration.en.md)):

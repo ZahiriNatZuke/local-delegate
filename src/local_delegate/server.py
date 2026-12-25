@@ -1127,6 +1127,20 @@ def _check_allowed_dir(path: str) -> None:
         raise InputError(i18n.t("mcp.input.outside_allowed", roots=roots, path=path))
 
 
+def _refuse_guarded_target(target: str) -> None:
+    """Raises for a target no tool of ours writes. Asked before the inference and again right
+    before the file is opened: a link put there meanwhile must not be followed."""
+    if extensions.is_policy_file(target):
+        # REQ-019: a model never writes the rules that hold it, whatever their mode says.
+        raise InputError(i18n.t("extensions.policy.target", target=target))
+    guarded = extensions.decide_config_write(target, tool="local_boilerplate", origin="mcp")
+    if guarded.action == "block":
+        # Nor what turns the policy gate off, nor what an extension keeps (its role, its audit
+        # log): the gate of the clients leaves our own tools to the server.
+        raise InputError(i18n.t("extensions.state.target", target=target))
+    _check_path(target, path_guard.WRITE)
+
+
 def _validate_target(target: str, overwrite: bool) -> Path:
     """Valida la ruta de salida ANTES de gastar backend. Devuelve el Path ya resuelto.
 
@@ -1142,15 +1156,7 @@ def _validate_target(target: str, overwrite: bool) -> Path:
     p = Path(target)
     if not p.is_absolute():
         raise InputError(i18n.t("mcp.input.target_not_absolute", target=target))
-    if extensions.is_policy_file(target):
-        # REQ-019: a model never writes the rules that hold it, whatever their mode says.
-        raise InputError(i18n.t("extensions.policy.target", target=target))
-    guarded = extensions.decide_config_write(target, tool="local_boilerplate", origin="mcp")
-    if guarded.action == "block":
-        # Nor what turns the policy gate off, nor what an extension keeps (its role, its audit
-        # log): the gate of the clients leaves our own tools to the server.
-        raise InputError(i18n.t("extensions.state.target", target=target))
-    _check_path(target, path_guard.WRITE)
+    _refuse_guarded_target(target)
     if p.is_dir():
         raise InputError(i18n.t("mcp.input.target_is_dir", target=target))
     # `mkdir(parents=True)` would fail only after the inference was paid: a file standing where a
@@ -1184,6 +1190,8 @@ def _write_target(p: Path, content: str, *, event: dict, overwrite: bool = False
     # linters marca y que ensucia el diff de la primera línea que alguien añada después.
     if content and not content.endswith("\n"):
         content += "\n"
+    # The inference may have taken minutes: what the path leads to is asked again.
+    _refuse_guarded_target(str(p))
     p.parent.mkdir(parents=True, exist_ok=True)
     # newline explícito: el separador del archivo generado no debe depender de en qué sistema
     # operativo corra el daemon.
@@ -4387,7 +4395,7 @@ def _call_model(
             json_schema_status = "fallback"
         else:
             json_schema_status = "error"
-    if result.ok and _LOOP_GUARD.get():
+    if result.ok and _LOOP_GUARD.get() is not None:
         result, retried = _break_output_loop(model, request_body, result)
         responses.extend(retried)
     counted = [r.reasoning_chars for r in responses if r.reasoning_chars is not None]
@@ -4399,12 +4407,18 @@ def _call_model(
     return result, json_schema_status, int((time.monotonic() - t0) * 1000)
 
 
-#: Issue #807: whether the answer of the call in progress is free text. `_run_chat` turns it off
-#: for JSON answers, which have their own validation.
-_LOOP_GUARD: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "local_delegate_loop_guard", default=True
+#: Issue #807: how the loop guard reads the answer of the call in progress, or `None` when it
+#: must not (`_run_chat` turns it off for JSON answers, which have their own validation).
+_LOOP_GUARD: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "local_delegate_loop_guard", default="text"
 )
 _JSON_TOOLS = frozenset({"local_extract", "local_classify"})
+#: Tools whose answer follows the shape of the input: equal rows in, equal rows out.
+_MIRROR_TOOLS = frozenset({"local_translate", "local_delegate"})
+#: Tools whose answer is not a reading of a text that could vouch for its repetition (ten equal
+#: rows of generated code, a table read from an image): only an answer that ran out of tokens
+#: while repeating is taken for a loop.
+_MADE_UP_TOOLS = frozenset({"local_boilerplate", "local_describe_image"})
 #: The brake of the one retry after a loop. `frequency_penalty` is the OpenAI field that llama.cpp
 #: and the paid APIs both take; if a backend rejects it, the trimmed answer is delivered.
 _LOOP_FREQUENCY_PENALTY = 0.5
@@ -4425,7 +4439,11 @@ def _break_output_loop(
     """
     source = "\n".join(_message_texts(body))
     text = _strip_think(result.text)
-    loop = output_loop.find_loop(text, source)
+    mode = _LOOP_GUARD.get()
+    if mode == "made_up" and result.finish_reason != "length":
+        return result, []
+    mirrors = mode == "mirror"
+    loop = output_loop.find_loop(text, source, mirrors)
     if loop is None:
         return result, []
     trimmed = output_loop.trim(text, loop)
@@ -4433,7 +4451,7 @@ def _break_output_loop(
         return replace(result, text=trimmed, loop="output_loop"), []
     penalty = max(body.get("frequency_penalty", 0), _LOOP_FREQUENCY_PENALTY)
     retry = _send(model, {**body, "frequency_penalty": penalty})
-    if retry.ok and output_loop.find_loop(_strip_think(retry.text), source) is None:
+    if retry.ok and output_loop.find_loop(_strip_think(retry.text), source, mirrors) is None:
         return replace(retry, loop="output_loop_retry_ok"), [retry]
     return replace(result, text=trimmed, loop="output_loop_retry_trimmed"), [retry]
 
@@ -4871,8 +4889,9 @@ def _run_chat(
         size = len(user) if isinstance(user, str) else 0
 
     t0 = time.monotonic()
-    free_text = response_format is None and (op is None or op.tool not in _JSON_TOOLS)
-    guard = _LOOP_GUARD.set(free_text)
+    tool = op.tool if op is not None else ""
+    reading = "mirror" if tool in _MIRROR_TOOLS else "made_up" if tool in _MADE_UP_TOOLS else "text"
+    guard = _LOOP_GUARD.set(None if response_format is not None or tool in _JSON_TOOLS else reading)
     try:
         result, json_schema_status, attempts = _with_fallback(
             model,

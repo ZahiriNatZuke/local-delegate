@@ -9,6 +9,10 @@ from __future__ import annotations
 import json
 import plistlib
 import subprocess
+import sys
+from pathlib import Path
+
+import pytest
 
 from local_delegate import checks, config, deprecations
 
@@ -175,6 +179,65 @@ def test_old_name_in_the_script_of_the_windows_task_warns(monkeypatch, tmp_path)
     assert result.status == checks.WARN
     assert str(script) in result.detail
     assert calls == [["schtasks", "/Query", "/TN", "LocalDelegateDaemon", "/XML"]]
+
+
+@pytest.mark.parametrize(
+    ("line", "active"),
+    [
+        (f"set {OLD}=1", True),
+        (f"rem set {OLD}=1", False),
+        (f"@rem set {OLD}=1", False),
+        (f"@REM\tset {OLD}=1", False),
+        (f"  :: set {OLD}=1", False),
+        (f"# export {OLD}=1", False),
+        (f"remote_{OLD.lower()}=1 & set {OLD}=1", True),
+    ],
+)
+def test_a_commented_line_of_a_launcher_does_not_count(line, active):
+    assert checks._mentions(f"@echo off\n{line}\n", OLD) is active
+
+
+@pytest.mark.parametrize(
+    ("raw", "text"),
+    [
+        ("C:\\Users\\José\\run.ps1".encode("utf-16"), "C:\\Users\\José\\run.ps1"),
+        ("C:\\Users\\José\\run.ps1".encode(), "C:\\Users\\José\\run.ps1"),
+        (b"plain", "plain"),
+    ],
+    ids=["utf-16", "utf-8", "ascii"],
+)
+def test_what_a_console_program_prints_is_read_whatever_its_encoding(raw, text):
+    assert checks._decoded(raw) == text
+
+
+def test_a_byte_of_another_code_page_never_takes_the_check_down(monkeypatch):
+    """`schtasks` through a pipe answers in the console code page: with `text=True` a path such
+    as `C:\\Users\\José` was misread, or raised and took every other warning with it."""
+    raw = "C:\\Users\\José\\Ünder".encode("cp850")
+    with pytest.raises(UnicodeDecodeError):
+        raw.decode("utf-8")  # positive control: these bytes are not UTF-8
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, raw, b"")
+    )
+    done = checks._console_runner(["schtasks", "/Query"])
+    assert done.returncode == 0 and done.stdout.startswith("C:\\Users\\Jos")
+    if sys.platform == "win32" and "cp850" in (_oem(), ""):
+        assert done.stdout == "C:\\Users\\José\\Ünder"
+
+
+def _oem() -> str:
+    import ctypes
+
+    return f"cp{ctypes.windll.kernel32.GetOEMCP()}" if sys.platform == "win32" else ""
+
+
+def test_the_users_own_task_is_asked_with_the_runner_that_never_raises(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        checks, "_launcher_sources", lambda home, *, platform, runner: seen.append(runner) or []
+    )
+    checks._default_launcher_sources(Path.home())
+    assert seen == [checks._console_runner]
 
 
 def test_a_foreign_home_does_not_ask_for_the_users_task(monkeypatch, tmp_path):

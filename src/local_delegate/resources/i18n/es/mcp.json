@@ -231,7 +231,7 @@
   "mcp.warning.origin.chunk": "desde el trozo {chunk}",
   "mcp.warning.origin.reduce": "en la reducción",
   "mcp.warning.output_loop": "el modelo entró en bucle: se recortó la repetición y puede faltar contenido (no se reintentó)",
-  "mcp.warning.output_loop_retry_ok": "el modelo entró en bucle: se descartó esa respuesta y se reintentó una vez con freno a la repetición",
+  "mcp.warning.output_loop_retry_ok": "el modelo entró en bucle: se descartó esa respuesta y se reintentó una vez con freno a la repetición; si la respuesta debía repetir líneas iguales, puede faltar alguna",
   "mcp.warning.output_loop_retry_trimmed": "el modelo entró en bucle: se reintentó una vez sin éxito, se recortó la repetición y puede faltar contenido",
   "mcp.warning.output_truncated": "salida truncada por max_tokens",
   "mcp.warning.output_trimmed": "salida truncada por max_tokens; se recortó hasta la última frase completa y puede faltar el final",

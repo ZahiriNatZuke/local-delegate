@@ -231,7 +231,7 @@
   "mcp.warning.origin.chunk": "from chunk {chunk}",
   "mcp.warning.origin.reduce": "in the reduce step",
   "mcp.warning.output_loop": "the model fell into a loop: the repetition was trimmed and content may be missing (not retried)",
-  "mcp.warning.output_loop_retry_ok": "the model fell into a loop: that answer was discarded and the call was retried once with a repetition penalty",
+  "mcp.warning.output_loop_retry_ok": "the model fell into a loop: that answer was discarded and the call was retried once with a repetition penalty; if the answer had to repeat equal lines, some may be missing",
   "mcp.warning.output_loop_retry_trimmed": "the model fell into a loop: one retry did not help, the repetition was trimmed and content may be missing",
   "mcp.warning.output_truncated": "output truncated by max_tokens",
   "mcp.warning.output_trimmed": "output truncated by max_tokens; cut back to the last complete sentence, the end may be missing",

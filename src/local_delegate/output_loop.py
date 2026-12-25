@@ -3,6 +3,10 @@
 An answer loops when its TAIL is one unit (a whole line, or a sentence of the last line) or one
 block of two or three lines repeated `MIN_REPEATS` times or more in a row. Units are compared
 whole, without case, extra spaces or list numbering. No regular expression here can backtrack.
+
+What the model was given sets how much repetition is its own: an answer may repeat a unit as many
+times in a row as the input does, and an answer that mirrors its input (a translation) may hold a
+run as long as the longest one of the input, whatever its text.
 """
 
 from __future__ import annotations
@@ -21,7 +25,8 @@ _BULLETS = ("-", "*", "+", "•")
 
 class Loop(NamedTuple):
     keep: int
-    """Length of the answer up to the end of the first appearance of what repeats."""
+    """Length of the answer up to the end of the last copy the input accounts for (the first one
+    when the input does not repeat it)."""
     share: float
     """Fraction of the answer taken by the repeated copies."""
     unit: tuple[str, ...]
@@ -75,8 +80,9 @@ def _long_enough(block: list[str], repeats: int) -> bool:
     return len(joined) >= MIN_LOOP_CHARS or repeats >= MANY_REPEATS
 
 
-def _tail_loop(units: list[tuple[str, int, int]]) -> tuple[int, int, tuple[str, ...]] | None:
-    """(index of the first repeated unit, block size, block) of the loop that ends `units`."""
+def _tail_loop(units: list[tuple[str, int, int]]) -> tuple[int, int, tuple[str, ...], int] | None:
+    """(index of the first repeated unit, block size, block, copies) of the loop that ends
+    `units`."""
     count = len(units)
     for size in range(1, MAX_BLOCK + 1):
         # An answer cut by `max_tokens` usually ends in the middle of one more copy.
@@ -93,25 +99,37 @@ def _tail_loop(units: list[tuple[str, int, int]]) -> tuple[int, int, tuple[str, 
                 continue
             block = [key for key, _, _ in units[first : first + size]]
             if _long_enough(block, repeats):
-                return first, size, tuple(block)
+                return first, size, tuple(block), repeats
     return None
 
 
-def _in_source(unit: tuple[str, ...], source: str) -> bool:
-    """Whether the input already repeats that unit in a row: then copying it is not a loop."""
+def _source_copies(source: str, size: int, unit: tuple[str, ...] | None = None) -> int:
+    """How many times in a row the input repeats `unit` (a block may start at any of its lines),
+    or the longest run of any block of `size` units when no unit is given."""
     keys = [key for key, _, _ in _line_units(source)]
     for line in source.splitlines():
         keys.append("")
         keys.extend(key for key, _, _ in _sentence_units(line, 0))
-    wanted = list(unit) * MIN_REPEATS
-    width = len(wanted)
-    # A block may start at any of its lines.
-    turns = [wanted[turn:] + wanted[:turn] for turn in range(len(unit))]
-    return any(keys[i : i + width] in turns for i in range(len(keys) - width + 1))
+    wanted = sorted(unit) if unit is not None else None
+    best = run = 0
+    for index in range(size, len(keys) + 1):
+        same = index < len(keys) and keys[index] == keys[index - size]
+        if same:
+            run += 1
+            continue
+        if run:
+            block = keys[index - size : index]
+            if "" not in block and (wanted is None or sorted(block) == wanted):
+                best = max(best, (run + size) // size)
+        run = 0
+    if best == 0 and unit is not None and size == 1 and unit[0] in keys:
+        return 1
+    return best
 
 
-def find_loop(text: str, source: str = "") -> Loop | None:
-    """The loop that ends `text`, or `None`. `source` is what the model was given."""
+def find_loop(text: str, source: str = "", mirrors: bool = False) -> Loop | None:
+    """The loop that ends `text`, or `None`. `source` is what the model was given; `mirrors` says
+    the answer follows the shape of the input, as a translation does."""
     lines = _line_units(text)
     if not lines:
         return None
@@ -123,13 +141,18 @@ def find_loop(text: str, source: str = "") -> Loop | None:
         found = _tail_loop(units)
     if found is None:
         return None
-    first, size, block = found
-    if source and _in_source(block, source):
+    first, size, block, repeats = found
+    allowed = 0
+    if source:
+        allowed = _source_copies(source, size, block)
+        if mirrors:
+            allowed = max(allowed, _source_copies(source, size))
+    if repeats <= allowed:
         return None
-    keep = units[first + size - 1][2]
+    keep = units[first + size * max(allowed, 1) - 1][2]
     return Loop(keep, (len(text) - keep) / len(text), block)
 
 
 def trim(text: str, loop: Loop) -> str:
-    """`text` with only the first appearance of what repeats."""
+    """`text` without the copies the input does not account for."""
     return text[: loop.keep].rstrip()

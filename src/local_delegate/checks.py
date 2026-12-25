@@ -29,6 +29,7 @@ import plistlib
 import re
 import shutil
 import socket
+import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -213,7 +214,38 @@ def _default_daemon_registration() -> dict | None:
 #: Scripts a service definition (Windows task, LaunchAgent, systemd unit) may start the daemon with.
 _LAUNCHER_SCRIPT_SUFFIXES = (".bat", ".cmd", ".ps1", ".sh", ".vbs")
 _LAUNCHER_MAX_BYTES = 256 * 1024
-_LAUNCHER_COMMENT_PREFIXES = ("#", "::", "'", "rem ")
+_LAUNCHER_COMMENT_PREFIXES = ("#", "::", "'")
+
+
+def _is_launcher_comment(line: str) -> bool:
+    """A comment line of a shell, PowerShell, VBScript or batch file (`rem`, also as `@rem`)."""
+    text = line.strip().lower().removeprefix("@").lstrip()
+    return text.startswith(_LAUNCHER_COMMENT_PREFIXES) or text.split(None, 1)[:1] == ["rem"]
+
+
+def _decoded(raw: bytes) -> str:
+    """Text of what a console program printed, whatever code page it used. Never raises."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        # A pipe gets the console (OEM) code page, not the system one `text=True` decodes with.
+        return raw.decode("oem" if sys.platform == "win32" else "utf-8", errors="replace")
+
+
+def _console_runner(argv: list[str]) -> subprocess.CompletedProcess:
+    """Runs and captures as text. Never raises: a missing program or a strange byte is an
+    answer, not an exception that would take the rest of the check with it."""
+    from . import autostart
+
+    try:
+        done = subprocess.run(autostart.resolve_argv(argv), capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return subprocess.CompletedProcess(argv, returncode=127, stdout="", stderr=str(exc))
+    return subprocess.CompletedProcess(
+        argv, done.returncode, _decoded(done.stdout or b""), _decoded(done.stderr or b"")
+    )
 
 
 def _read_launcher(path: Path) -> str | None:
@@ -303,12 +335,10 @@ def _launcher_sources(home: Path, *, platform: str, runner) -> list[tuple[str, s
 
 
 def _default_launcher_sources(home: Path) -> list[tuple[str, str]]:
-    from . import update
-
     # The scheduled task belongs to the current user, not to whatever home is being diagnosed.
     own_home = os.path.normcase(os.path.abspath(home)) == os.path.normcase(str(Path.home()))
     return _launcher_sources(
-        home, platform=sys.platform, runner=update._default_runner if own_home else None
+        home, platform=sys.platform, runner=_console_runner if own_home else None
     )
 
 
@@ -3049,11 +3079,7 @@ def _deprecated_names_in_file(
 def _mentions(text: str, name: str) -> bool:
     """True if a launcher names `name` as a whole word outside a comment line."""
     word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
-    return any(
-        word.search(line)
-        for line in text.splitlines()
-        if not line.lstrip().lower().startswith(_LAUNCHER_COMMENT_PREFIXES)
-    )
+    return any(word.search(line) for line in text.splitlines() if not _is_launcher_comment(line))
 
 
 def _project_settings_surfaces(
