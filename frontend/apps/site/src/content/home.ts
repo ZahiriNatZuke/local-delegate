@@ -1,6 +1,14 @@
 // Copy of the landing page. Spanish is what the server sends; English is swapped in by the client.
 // Values are trusted HTML written here. `__LD_VERSION__` is replaced by scripts/build_site.py.
 
+import table from "../../../../../src/local_delegate/resources/data/prices.json";
+
+// The receipt adds up to 6.42 million tokens that would have entered as input. The rate comes from the
+// price table the product itself ships, so the figure follows it and is never typed here.
+const PRICED_MODEL = { id: "claude-opus-5-5", name: "Claude Opus 5.5" } as const;
+const input = table.models[PRICED_MODEL.id].input;
+const price = { model: PRICED_MODEL.name, input, date: table.consulted, cost: 6.42 * input };
+
 const repo = "https://github.com/ZahiriNatZuke/local-delegate";
 
 export const es = {
@@ -10,11 +18,14 @@ export const es = {
   nav_figures: "Cifras",
   nav_services: '<a class="block py-2 no-underline hover:underline hover:decoration-2" href="servicios.html">Servicios</a>',
 
-  hero_h1: 'Lo mecánico no tiene por qué ir a <span class="hl">la nube</span>',
+  hero_h1: 'Lo mecánico no tiene por\u00a0qué\u00a0ir a <span class="hl">la nube</span>',
   hero_prop: "Delega los pasos mecánicos de tu agente de código a modelos de tu propia GPU y guarda la cuota de tu suscripción para lo difícil.",
   hero_facts: "Servidor MCP, versión __LD_VERSION__, licencia MIT. Funciona con <span class='whitespace-nowrap'>llama-swap</span>, Ollama, LM Studio, vLLM y cualquier endpoint compatible con OpenAI.",
   copy: "Copiar",
-  copied: "Comando copiado",
+  copied: "Copiado",
+  copy_selected: "Seleccionado",
+  copy_done: "Comando copiado",
+  copy_failed: "No se pudo copiar. El comando queda seleccionado.",
 
   up_n: "40 000 tokens",
   up_k: "Sin el desvío, a la nube",
@@ -22,7 +33,7 @@ export const es = {
   tally: "hojas que no suben",
   down_k: "Con el desvío, en tu máquina",
   down_p: "El fichero lo lee el servidor MCP, ahí mismo. Al agente solo le vuelve el resumen.",
-  same: "Es el mismo trabajo y el mismo resultado. Lo que cambia es que <strong>el fichero nunca entra en tu ventana</strong>: ni la ocupa, ni la paga.",
+  same: "Tu agente recibe el resumen que pidió. Lo que cambia es que <strong>el fichero nunca entra en tu ventana</strong>: ni la ocupa ni gasta tu cuota.",
 
   rule_h2: "Una frase decide la vía",
   rule_p: "No es una heurística que tengas que recordar tú: viaja instalada. <code>local-delegate install</code> deja la regla en la memoria global de tu cliente y una skill que la desarrolla, así que el agente toma el desvío solo.",
@@ -47,43 +58,49 @@ export const es = {
   path_p: "Pasar <code>path=</code> en vez del texto es la diferencia entre ahorrar un poco y ahorrar de golpe: <strong>el fichero lo lee el servidor</strong> y su contenido nunca entra en el contexto del agente. Un fichero de 40 000 tokens cuesta la llamada, no el fichero.",
 
   install_h2: "Dos comandos",
-  install_p: "El panel de ahorro queda en <code>127.0.0.1:9393</code>, con el coste enfrente del ahorro y las llamadas reales al backend, no estimaciones.",
+  install_p: "El panel de ahorro queda en <code>127.0.0.1:9393</code>, con las llamadas reales a tu backend y el ahorro estimado al lado.",
   step_1: "Deja el comando en el PATH (<code>uvx</code> monta un entorno efímero y lo borra).",
   step_2: "Pone los hooks, la skill, el bloque de memoria y la entrada MCP en Claude Code y Codex.",
-  step_3: "Y cuando algo no cuadre, que te lo diga el producto y no tú.",
-  doctor: "[ OK ] daemon: local-delegate __LD_VERSION__ · pid 5012\n[ OK ] backend: /models responde\nResultado: todo a punto.",
+  check_h3: "Para comprobarlo",
+  step_3: "Cuando algo no cuadre, que te lo diga el producto y no tú.",
+  doctor: "[ OK ] daemon: local-delegate __LD_VERSION__\n[ OK ] backend: /models responde\nResultado: todo a punto.",
 
   receipt_h2: "Un mes de trabajo que no subió",
-  receipt_unit: "Cada hoja son 60 000 tokens. Volumen de ejemplo.",
+  receipt_unit: "Cada hoja son 60 000 tokens. Es volumen de ejemplo, un mes de uso intenso, no una medición.",
   r_1: "150 resúmenes de fichero",
+  n_1: "4,50 M",
   r_2: "300 resúmenes de lint y tests",
+  n_2: "1,50 M",
   r_3: "120 mensajes de commit",
+  n_3: "0,24 M",
   r_4: "600 prompts clasificados",
+  n_4: "0,12 M",
   r_5: "40 capturas descritas",
+  n_5: "0,06 M",
+  n_total: "6,42 M tok",
+  n_usd: `≈ ${price.cost.toFixed(0)} USD`,
   r_total_k: "contexto conservado, que habría ido a la nube",
-  r_gpu_k: "pagado a tu GPU",
-  r_usd_k: "a tarifa de API pública",
+  r_usd_k: `a ${price.input} USD por millón, precio de entrada de ${price.model} (tabla de precios del <span class='whitespace-nowrap'>${price.date}</span>)`,
   receipt_p: "Lo que se ahorra no es solo dinero: es <strong>contexto</strong>. Cada resumen que no sube deja sitio en la ventana para lo que sí necesita al modelo grande.",
-  receipt_foot: "Volumen de ejemplo, un mes de uso intenso. No hay tarifa inflada: son los mismos tokens por tarea, contados a más tareas. El equivalente en dólares usa precio de API pública; con suscripción lo que se conserva es cuota. Las cifras tuyas las mide el panel con lo que devuelve tu backend.",
+  receipt_foot: "No hay tarifa inflada: son los mismos tokens por tarea, contados a más tareas. Con suscripción, lo que se conserva es cuota. Las cifras tuyas las mide el panel con lo que devuelve tu backend.",
 
   proof_h2: "Qué se ha medido y cómo",
   proof_unit: "Cada hoja es un caso.",
-  p1_what: "27 de 30 mensajes de commit preferidos a ciegas con Inkling 2 Mini",
+  p1_what: "27 de 30 mensajes de commit preferidos a ciegas frente a Gemma\u00a04\u00a026B, con un agente como juez",
   p1_a: "Inkling 2 Mini: 27",
   p1_b: "Gemma 4 26B: 2",
   p1_c: "Empate: 1",
   p1_how: `33 casos por modelo (30 reales y 3 trampas), hoja ciega juzgada por un agente sin acceso a la clave ni a los resultados; la trampa de control no ganó. Fuente: <a href="${repo}/blob/main/benchmarks/commits-2026-11/verdict.md">benchmarks/commits-2026-11/verdict.md</a>, 2026-11-30.`,
-  p2_what: "10 de 11 explicaciones de código correctas con Inkling 2 Mini",
+  p2_what: "10 de 11 explicaciones de código correctas, frente a 3 de Qwen3.6\u00a035B",
   p2_a: "Inkling 2 Mini: 10 de 11",
   p2_b: "Qwen3.6 35B: 3 de 11",
   p2_how: `Medido el 2026-11-29 con llama.cpp b12845. Es unas 4 veces más lento al explicar (~38 s frente a ~9 s). Fuente: entrada del cambio del rol <code>code</code> en el <a href="${repo}/blob/main/CHANGELOG.md">CHANGELOG.md</a>.`,
   p3_what: "El contexto conservado que ves en tu panel",
   p3_how: `Caracteres leídos por el servidor (<code>source=path</code>, llamadas correctas) menos lo que se devolvió, pasados a tokens de Claude con una tabla de densidad por tokenizador y tipo de contenido. Método: sección de la métrica de ahorro del <a href="${repo}#readme">README</a>.`,
-  p_note: "Todavía no publicamos un «X % menos de cuota»: la medición de control con una instalación limpia está pendiente y, hasta que se haga, no hay una cifra honesta que dar. Las cifras del mes de trabajo son volumen de ejemplo, no una medición.",
+  p_note: "Todavía no publicamos un «X % menos de cuota»: la medición de control con una instalación limpia está pendiente y, hasta que se haga, no hay una cifra honesta que dar.",
 
   closing: "Un cliente genérico de cualquier endpoint compatible con OpenAI, para que lo mecánico se quede en casa.",
   cta_gh: "Ver en GitHub",
-  foot_services: '<a href="servicios.html">Servicios</a>',
 };
 
 export type Key = keyof typeof es;
@@ -95,11 +112,14 @@ export const en: Record<Key, string> = {
   nav_figures: "Figures",
   nav_services: '<a class="block py-2 no-underline hover:underline hover:decoration-2" href="services.html">Services</a>',
 
-  hero_h1: 'The mechanical does not have to go to <span class="hl">the cloud</span>',
+  hero_h1: 'Mechanical work doesn\u2019t have to go to <span class="hl">the cloud</span>',
   hero_prop: "Delegate the mechanical steps of your coding agent to models on your own GPU, and keep your subscription quota for the hard parts.",
   hero_facts: "MCP server, version __LD_VERSION__, MIT license. Works with <span class='whitespace-nowrap'>llama-swap</span>, Ollama, LM Studio, vLLM and any OpenAI-compatible endpoint.",
   copy: "Copy",
-  copied: "Command copied",
+  copied: "Copied",
+  copy_selected: "Selected",
+  copy_done: "Command copied",
+  copy_failed: "Could not copy. The command is selected.",
 
   up_n: "40,000 tokens",
   up_k: "Without the detour, to the cloud",
@@ -107,9 +127,9 @@ export const en: Record<Key, string> = {
   tally: "sheets that do not go up",
   down_k: "With the detour, on your machine",
   down_p: "The MCP server reads the file right there. All the agent gets back is the summary.",
-  same: "Same work, same result. What changes is that <strong>the file never enters your window</strong>: it neither fills it nor bills it.",
+  same: "Your agent gets the summary it asked for. What changes is that <strong>the file never enters your window</strong>: it takes up no room and uses none of your quota.",
 
-  rule_h2: "One sentence picks the track",
+  rule_h2: "One sentence decides the route",
   rule_p: "It is not a heuristic you have to remember: it ships installed. <code>local-delegate install</code> writes the rule into your client's global memory, plus a skill that expands on it, so the agent takes the detour on its own.",
   rule_up_k: "The big model does it",
   rule_up: "It needs judgment, architecture or threading several sources.",
@@ -132,41 +152,47 @@ export const en: Record<Key, string> = {
   path_p: "Passing <code>path=</code> instead of the text is the difference between saving a little and saving all at once: <strong>the server reads the file</strong> and its contents never enter the agent's context. A 40,000-token file costs you the call, not the file.",
 
   install_h2: "Two commands",
-  install_p: "The savings dashboard lives at <code>127.0.0.1:9393</code>, showing cost against saving with the real calls made to your backend, not estimates.",
+  install_p: "The savings dashboard lives at <code>127.0.0.1:9393</code>, with the real calls made to your backend and the estimated saving next to them.",
   step_1: "Puts the command on your PATH (<code>uvx</code> builds a throwaway environment and deletes it).",
   step_2: "Sets up the hooks, the skill, the memory block and the MCP entry in Claude Code and Codex.",
-  step_3: "And when something is off, let the product tell you, not the other way round.",
-  doctor: "[ OK ] daemon: local-delegate __LD_VERSION__ · pid 5012\n[ OK ] backend: /models responds\nResult: all set.",
+  check_h3: "To check it",
+  step_3: "When something is off, let the product tell you, not the other way round.",
+  doctor: "[ OK ] daemon: local-delegate __LD_VERSION__\n[ OK ] backend: /models responds\nResult: all set.",
 
   receipt_h2: "One month of work that never went up",
-  receipt_unit: "Each sheet is 60,000 tokens. Example volume.",
+  receipt_unit: "Each sheet is 60,000 tokens. It is example volume for a month of heavy use, not a measurement.",
   r_1: "150 file summaries",
+  n_1: "4.50 M",
   r_2: "300 lint and test summaries",
+  n_2: "1.50 M",
   r_3: "120 commit messages",
+  n_3: "0.24 M",
   r_4: "600 prompts classified",
+  n_4: "0.12 M",
   r_5: "40 screenshots described",
+  n_5: "0.06 M",
+  n_total: "6.42 M tok",
+  n_usd: `≈ ${price.cost.toFixed(0)} USD`,
   r_total_k: "context preserved, which would have gone to the cloud",
-  r_gpu_k: "paid to your GPU",
-  r_usd_k: "at public API rates",
+  r_usd_k: `at ${price.input} USD per million, the input price of ${price.model} (price table of <span class='whitespace-nowrap'>${price.date}</span>)`,
   receipt_p: "What you save is not only money: it is <strong>context</strong>. Every summary that does not go up leaves room in the window for what genuinely needs the big model.",
-  receipt_foot: "Example volume for a month of heavy use. No inflated rate: the same tokens per task, counted over more tasks. The dollar figure uses public API pricing; on a subscription what you preserve is quota. Your own numbers are measured by the dashboard from what your backend returns.",
+  receipt_foot: "No inflated rate: the same tokens per task, counted over more tasks. On a subscription, what you preserve is quota. Your own numbers are measured by the dashboard from what your backend returns.",
 
   proof_h2: "What was measured and how",
   proof_unit: "Each sheet is one case.",
-  p1_what: "27 of 30 commit messages preferred blind with Inkling 2 Mini",
+  p1_what: "27 of 30 commit messages preferred in a blind test over Gemma\u00a04\u00a026B, with an agent as the judge",
   p1_a: "Inkling 2 Mini: 27",
   p1_b: "Gemma 4 26B: 2",
   p1_c: "Tie: 1",
   p1_how: `33 cases per model (30 real and 3 traps), blind sheet judged by an agent with no access to the key or the results; the control trap did not win. Source: <a href="${repo}/blob/main/benchmarks/commits-2026-11/verdict.md">benchmarks/commits-2026-11/verdict.md</a>, 2026-11-30.`,
-  p2_what: "10 of 11 correct code explanations with Inkling 2 Mini",
+  p2_what: "10 of 11 correct code explanations, against 3 from Qwen3.6\u00a035B",
   p2_a: "Inkling 2 Mini: 10 of 11",
   p2_b: "Qwen3.6 35B: 3 of 11",
   p2_how: `Measured on 2026-11-29 with llama.cpp b12845. It is about 4 times slower when explaining (~38 s against ~9 s). Source: the entry for the <code>code</code> role change in the <a href="${repo}/blob/main/CHANGELOG.md">CHANGELOG.md</a>.`,
-  p3_what: "The context preserved you see on your dashboard",
+  p3_what: "The preserved context you see on your dashboard",
   p3_how: `Characters read by the server (<code>source=path</code>, successful calls) minus what was returned, converted to Claude tokens with a density table per tokenizer and content type. Method: the savings metric section of the <a href="${repo}#readme">README</a>.`,
-  p_note: "We do not publish an “X % less quota” figure yet: the control measurement with a clean install is pending, and until it runs there is no honest number to give. The month of work above uses sample volume, not a measurement.",
+  p_note: "We do not publish an “X % less quota” figure yet: the control measurement with a clean install is pending, and until it runs there is no honest number to give.",
 
   closing: "A generic client for any OpenAI-compatible endpoint, so the mechanical work stays home.",
   cta_gh: "View on GitHub",
-  foot_services: '<a href="services.html">Services</a>',
 };

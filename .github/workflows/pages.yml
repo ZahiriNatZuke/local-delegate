@@ -9,6 +9,7 @@ on:
     paths:
       - "frontend/**"
       - "pyproject.toml"          # la versión inyectada sale de aquí
+      - "src/local_delegate/resources/data/prices.json"  # la cifra en dólares sale de aquí
       - "scripts/build_site.py"
       - "tests/test_site.py"
       - ".github/workflows/pages.yml"

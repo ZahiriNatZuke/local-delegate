@@ -14,7 +14,9 @@
   code { font: 0.88em/1.4 var(--font-mono); overflow-wrap: anywhere; }
   button { cursor: pointer; }
   ::selection { background: var(--answer); color: var(--on-answer); }
-  :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+  /* Never currentColor: a button takes its own text colour and the ring fades into the field.
+     Each coloured field sets --focus to the text colour that sits on it. */
+  :focus-visible { outline: 3px solid var(--focus, var(--ink)); outline-offset: 3px; }
 }
 
 @layer components {

@@ -9,6 +9,8 @@
   }
   .units.empty { mask-image: url("./units/sheet-empty.svg"); }
   .units.local { background: var(--local); }
+  .units.ink { background: var(--ink); }
+  .units.on-ground { background: var(--on-ground); }
   .units.answer { background: var(--answer); }
   .units.coin { --h: var(--u); mask-image: url("./units/coin.svg"); }
   .units.coin.empty { mask-image: url("./units/coin-empty.svg"); }

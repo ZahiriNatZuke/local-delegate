@@ -1,9 +1,16 @@
 ---
 import T from "./T.astro";
-interface Props { text: string }
-const { text } = Astro.props;
+// compact: in a narrow column the button is an icon next to the command, not a full row below it.
+interface Props { text: string; compact?: boolean }
+const { text, compact = false } = Astro.props;
 ---
-<div class="command flex min-w-0 flex-col items-stretch sm:flex-row">
-  <code class="min-w-0 flex-1 px-4 py-4 text-[0.8125rem] sm:self-center sm:text-base">{text}</code>
-  <button type="button" class="copy min-h-11" data-copy={text} aria-label={text}><T k="copy" /></button>
+<div class:list={["min-w-0", compact && "compact"]}>
+<div class:list={["command flex min-w-0 items-stretch", !compact && "flex-col sm:flex-row"]}>
+  <code class:list={["min-w-0 flex-1 py-4", compact ? "self-center" : "px-4 text-[0.8125rem] sm:self-center sm:text-base"]}>{text}</code>
+  <button type="button" class="copy" data-copy={text} aria-label={text}>
+    <svg class="idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 7h7l4 4v10H9z" /><path d="M6 17H4V3h9v1" /></svg>
+    <svg class="done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M4 13l5 5L20 6" /></svg>
+    <T k="copy" class="label" />
+  </button>
+</div>
 </div>

@@ -20,7 +20,7 @@
   medir 1200x630, que es lo que declaran og:image:width/height. Hay un test que lee la cabecera
   del PNG y lo comprueba.
 
-  Es la portada de la web: 40 000 tokens son 133 hojas de 300 y un tercio; el resumen, una. Usa
+  Es la portada de la web, y todas las hojas van a la misma escala: 40 000 tokens son 133 hojas de 300 y un tercio; el resumen, una. Usa
   los mismos tokens y las mismas fichas (packages/ui), en tema claro siempre.
 -->
 <link rel="stylesheet" href="../../../packages/ui/src/theme.css">
@@ -39,8 +39,9 @@
   .field { position: absolute; left: 583px; bottom: 162px; }
   .field .units { --n: 19; --u: 29px; --h: 29px; mask-size: 29px 29px; }
   .ground { position: absolute; inset: 470px 0 0; background: var(--ground); color: oklch(0.985 0.015 163); }
-  .ground .units { position: absolute; left: 580px; top: 14px; --u: 88px; }
-  .back { position: absolute; left: 692px; top: 28px; }
+  .ground .units { position: absolute; left: 583px; top: 4px; --u: 29px; --h: 29px; mask-size: 29px 29px; }
+  .back { position: absolute; left: 636px; top: 14px; }
+  .back b { font-size: 72px; line-height: 1; margin-bottom: 8px; }
   .what { position: absolute; left: 64px; top: 28px; }
   .what b { display: block; font-size: 29px; font-weight: 600; line-height: 1.25; }
 </style>

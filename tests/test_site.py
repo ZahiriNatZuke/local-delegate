@@ -30,6 +30,7 @@ PUBLIC = APP / "public"
 BRAND = APP / "brand"
 SOURCE = APP / "src"
 SITE_FAVICON = PUBLIC / "favicon.svg"
+PRICES = ROOT / "src" / "local_delegate" / "resources" / "data" / "prices.json"
 PACKAGE_FAVICON = ROOT / "src" / "local_delegate" / "resources" / "brand" / "favicon.svg"
 OG_IMAGE = PUBLIC / "og-image.png"
 BASE = "https://zahirinatzuke.github.io/local-delegate/"
@@ -196,6 +197,16 @@ def test_the_page_reads_without_scripts_and_both_languages_have_the_same_keys(pa
     english = _english(page)
     missing = {key for key in used if not english.get(key, "").strip()}
     assert not missing, f"claves sin traducir en 'en': {sorted(missing)}"
+
+
+def test_the_cost_figure_comes_from_the_price_table_of_the_package(page):
+    """La cifra decía «≈ 24 USD» sin tarifa ni fuente. Ahora se calcula y dice de dónde sale."""
+    table = json.loads(PRICES.read_text(encoding="utf-8"))
+    price = table["models"]["claude-opus-5-5"]["input"]
+    # Las filas del recibo suman 6,42 millones de tokens.
+    assert f"≈ {round(6.42 * price)} USD" in page
+    assert f"{price} USD por millón, precio de entrada de Claude Opus 5.5" in page
+    assert table["consulted"] in page
 
 
 # --- Marca: un solo icono para la landing y el dashboard ---------------------

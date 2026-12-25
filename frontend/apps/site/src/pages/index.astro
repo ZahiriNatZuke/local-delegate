@@ -2,8 +2,9 @@
 import Colophon from "../components/Colophon.astro";
 import Command from "../components/Command.astro";
 import HomeHead from "../components/HomeHead.astro";
-import Mark from "../components/Mark.astro";
+import Cases from "../components/Cases.astro";
 import T from "../components/T.astro";
+import TopBar from "../components/TopBar.astro";
 import Units from "../components/Units.astro";
 import { en, es, type Key } from "../content/home";
 import { tools } from "../content/tools";
@@ -16,14 +17,17 @@ const setup = "local-delegate install --mcp-mode http";
 const nav = "block py-2 no-underline hover:underline hover:decoration-2";
 
 // One sheet = 60 000 tokens, so every row of the receipt is a whole number of sheets.
-const receipt: { copy: Key; tokens: string; n: number; rows?: number }[] = [
-  { copy: "r_1", tokens: "4.50 M", n: 25, rows: 3 },
-  { copy: "r_2", tokens: "1.50 M", n: 25 },
-  { copy: "r_3", tokens: "0.24 M", n: 4 },
-  { copy: "r_4", tokens: "0.12 M", n: 2 },
-  { copy: "r_5", tokens: "0.06 M", n: 1 },
+const receipt: { copy: Key; tokens: Key; n: number; rows?: number }[] = [
+  { copy: "r_1", tokens: "n_1", n: 25, rows: 3 },
+  { copy: "r_2", tokens: "n_2", n: 25 },
+  { copy: "r_3", tokens: "n_3", n: 4 },
+  { copy: "r_4", tokens: "n_4", n: 2 },
+  { copy: "r_5", tokens: "n_5", n: 1 },
 ];
-const english = JSON.stringify(en).replaceAll("<", "\\u003c");
+const asJson = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
+const english = asJson(en);
+// Button states never appear in the served HTML, so their Spanish text goes to the script this way.
+const states = asJson({ copied: es.copied, copy_selected: es.copy_selected, copy_done: es.copy_done, copy_failed: es.copy_failed });
 ---
 <Base
   lang="es"
@@ -36,41 +40,43 @@ const english = JSON.stringify(en).replaceAll("<", "\\u003c");
   <a class="skip" href="#main" data-t="skip">{es.skip}</a>
 
   <header class="hero bg-sky">
-    <div class="wrap flex flex-wrap items-center gap-x-8 gap-y-2 py-5">
-      <a class="brand inline-flex items-center gap-2.5 text-xl font-semibold no-underline" href="index.html"><Mark />local-delegate</a>
-      <nav class="order-3 flex w-full justify-between sm:order-none sm:ml-auto sm:w-auto sm:gap-7" aria-label="local-delegate">
+    <TopBar>
+      <Fragment slot="links">
         <a class={nav} href="#install" data-t="nav_install">{es.nav_install}</a>
         <a class={nav} href="#figures" data-t="nav_figures">{es.nav_figures}</a>
         <T k="nav_services" />
-        <a class={nav} href={repo}>GitHub</a>
-      </nav>
-      <div class="lang ml-auto sm:ml-0" role="group" aria-label="Idioma / Language">
+      </Fragment>
+      <Fragment slot="lang">
         <button type="button" data-lang="es" aria-pressed="true" lang="es" aria-label="Español">ES</button>
         <button type="button" data-lang="en" aria-pressed="false" lang="en" aria-label="English">EN</button>
-      </div>
-    </div>
+      </Fragment>
+    </TopBar>
 
     <div class="wrap">
-      <T as="h1" k="hero_h1" class="max-w-[12.5em] pt-5 text-display tracking-[-0.035em] lg:pt-8" />
+      <T as="h1" k="hero_h1" class="max-w-[12.5em] pt-2 text-display tracking-[-0.035em] lg:pt-4" />
 
-      <div class="split pt-9 lg:pt-12">
-        <div class="flex flex-col gap-6 pb-6">
-          <T as="p" k="hero_prop" class="text-lead" />
-          <Command text={install} />
-          <T as="p" k="hero_facts" class="text-ink-soft" />
-          <T as="p" k="unit" class="mt-auto max-w-[36ch] pt-6" />
+      <div class="split gap-y-5 pt-5 lg:pt-7">
+        <div class="contents lg:flex lg:flex-col lg:gap-6 lg:pb-6">
+          <div class="grid gap-4 lg:gap-6">
+            <T as="p" k="hero_prop" class="text-[1.125rem]/[1.4] sm:text-lead" />
+            <Command text={install} compact />
+          </div>
+          <T as="p" k="hero_facts" class="order-last hidden text-ink-soft lg:block" />
         </div>
 
-        <figure class="sheaf self-end">
-          <figcaption class="mb-4 flex flex-wrap items-end justify-between gap-x-8 gap-y-1">
+        <figure class="sheaf count self-end">
+          <figcaption class="mb-3 flex flex-wrap items-end gap-x-8 gap-y-1">
             <span>
               <T k="up_n" class="block text-say font-semibold tracking-[-0.02em]" />
               <T k="up_k" class="block" />
             </span>
-            <span class="tally" aria-hidden="true"><T k="tally" /></span>
+            <T k="unit" class="max-w-[30ch] leading-snug" />
           </figcaption>
           <div class="field">
-            <div class="row third"><Units n={1} class="empty" /><Units n={1} class="full" /></div>
+            <div class="row third">
+              <Units n={1} class="empty" /><Units n={1} class="full" />
+              <span class="tally" aria-hidden="true"><T k="tally" /></span>
+            </div>
             {Array.from({ length: 7 }, (_, row) => (
               <div class="row" style={`--row:${row}`}><Units n={19} class="empty" /><Units n={19} class="full" /></div>
             ))}
@@ -83,42 +89,49 @@ const english = JSON.stringify(en).replaceAll("<", "\\u003c");
   <main id="main">
     <section class="bg-ground text-on-ground">
       <div class="wrap split pb-section">
-        <div class="order-2 pt-6 lg:order-none lg:pt-10">
+        <div class="order-2 lg:order-none lg:pt-8">
           <T as="p" k="same" class="same text-title" />
+          <T as="p" k="hero_facts" class="mt-6 lg:hidden" />
         </div>
-        <div class="flex items-start gap-7">
-          <Units n={1} class="answer -ml-[calc(var(--u)*0.1)] [--u:clamp(64px,8vw,112px)]" />
-          <div class="pt-6 lg:pt-10">
-            <p class="text-say font-semibold tracking-[-0.02em]">~300 tokens</p>
-            <T as="p" k="down_k" />
-            <T as="p" k="down_p" class="mt-4 max-w-[38ch]" />
+        <div class="count">
+          <div class="flex items-start gap-5 sm:gap-7">
+            <Units n={1} class="answer" />
+            <div class="pt-4 lg:pt-6">
+              <p class="text-head font-semibold tracking-[-0.02em]">~300 tokens</p>
+              <T as="p" k="down_k" class="mt-1" />
+              <T as="p" k="down_p" class="mt-4 max-w-[38ch]" />
+            </div>
           </div>
         </div>
       </div>
     </section>
 
     <section class="pt-section">
-      <div class="wrap split-wide items-end pb-block">
+      <div class="wrap split-wide items-end pb-stack">
         <T as="h2" k="rule_h2" class="text-head" />
         <T as="p" k="rule_p" />
       </div>
       <div class="bg-sky">
-        <div class="wrap split items-baseline py-block">
+        <div class="wrap split items-baseline py-stack">
           <T as="h3" k="rule_up_k" class="text-title font-medium" />
           <T as="p" k="rule_up" class="text-say font-medium tracking-[-0.015em] text-balance" />
         </div>
       </div>
       <div class="bg-ground text-on-ground">
-        <div class="wrap split items-baseline py-block">
+        <div class="wrap split items-baseline py-stack">
           <T as="h3" k="rule_down_k" class="text-title font-medium" />
           <T as="p" k="rule_down" class="text-say font-medium tracking-[-0.015em] text-balance" />
         </div>
+      </div>
+      <div class="wrap split pt-section">
+        <T as="h3" k="path_h3" class="text-say" />
+        <T as="p" k="path_p" class="text-lead" />
       </div>
     </section>
 
     <section class="wrap py-section">
       <T as="h2" k="tools_h2" class="text-head" />
-      <ul class="tools mt-block gap-x-gap border-t-2 lg:columns-2">
+      <ul class="tools mt-stack gap-x-gap border-t-2 lg:columns-2">
         {tools.map((tool) => (
           <li class="grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-5 border-b border-line py-3.5">
             <svg class="row-span-2 size-10 text-local" viewBox="0 0 32 32" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d={tool.path} /></svg>
@@ -127,10 +140,6 @@ const english = JSON.stringify(en).replaceAll("<", "\\u003c");
           </li>
         ))}
       </ul>
-      <div class="split mt-section">
-        <T as="h3" k="path_h3" class="text-say" />
-        <T as="p" k="path_p" class="text-lead" />
-      </div>
     </section>
 
     <section id="install" class="install bg-slab py-section text-on-slab">
@@ -139,78 +148,79 @@ const english = JSON.stringify(en).replaceAll("<", "\\u003c");
           <T as="h2" k="install_h2" class="text-head" />
           <T as="p" k="install_p" class="mt-7 max-w-[44ch]" />
         </div>
-        <ol class="grid min-w-0 gap-9">
-          <li class="grid min-w-0 gap-3"><T as="p" k="step_1" /><Command text={install} /></li>
-          <li class="grid min-w-0 gap-3"><T as="p" k="step_2" /><Command text={setup} /></li>
-          <li class="grid min-w-0 gap-3">
+        <div class="grid min-w-0 gap-9">
+          <ol class="grid min-w-0 gap-9">
+            <li class="grid min-w-0 gap-3"><T as="p" k="step_1" /><Command text={install} /></li>
+            <li class="grid min-w-0 gap-3"><T as="p" k="step_2" /><Command text={setup} /></li>
+          </ol>
+          <div class="grid min-w-0 gap-3">
+            <T as="h3" k="check_h3" class="text-title" />
             <T as="p" k="step_3" />
             <Command text="local-delegate doctor" />
             <T as="pre" k="doctor" class="font-mono text-[0.9375rem]/7 whitespace-pre-wrap" />
-          </li>
-        </ol>
-      </div>
-    </section>
-
-    <section id="figures" class="wrap py-section">
-      <T as="h2" k="receipt_h2" class="max-w-[14em] text-head" />
-      <p class="mt-block flex items-center gap-3 pb-4"><Units n={1} class="local" /><T k="receipt_unit" /></p>
-      <dl class="border-t-2">
-        {receipt.map((line) => (
-          <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-gap gap-y-2 border-b border-line py-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)_6rem]">
-            <dt><T k={line.copy} /></dt>
-            <dd class="draw order-3 col-span-2 grid lg:order-none lg:col-span-1">
-              <Units n={line.n} rows={line.rows} class="local empty" />
-              <Units n={line.n} rows={line.rows} class="local full" />
-            </dd>
-            <dd class="text-right text-xl font-semibold whitespace-nowrap tabular-nums">{line.tokens}</dd>
           </div>
-        ))}
-      </dl>
-      <dl class="flex flex-wrap gap-x-gap gap-y-6 pt-7">
-        <div class="flex flex-col-reverse sm:mr-auto"><dt><T k="r_total_k" /></dt><dd class="text-say font-semibold tracking-[-0.02em] text-local">6.42 M tok</dd></div>
-        <div class="flex flex-col-reverse"><dt><T k="r_gpu_k" /></dt><dd class="text-say font-semibold">0</dd></div>
-        <div class="flex flex-col-reverse"><dt><T k="r_usd_k" /></dt><dd class="text-say font-semibold tracking-[-0.02em]">≈ 24 USD</dd></div>
-      </dl>
-      <div class="split mt-block">
-        <T as="p" k="receipt_p" class="text-lead" />
-        <T as="p" k="receipt_foot" class="text-ink-soft" />
+        </div>
       </div>
     </section>
 
-    <section class="bg-sky py-section">
+    <section id="figures" class="bg-ground py-section text-on-ground">
+      <div class="wrap">
+        <T as="h2" k="receipt_h2" class="max-w-[14em] text-head" />
+        <p class="mt-stack flex max-w-none items-center gap-3 pb-4"><Units n={1} class="on-ground" /><T k="receipt_unit" /></p>
+        <dl class="border-t-2">
+          {receipt.map((line) => (
+            <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-gap gap-y-2 border-b border-on-ground/35 py-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)_6rem]">
+              <dt><T k={line.copy} /></dt>
+              <dd class="draw order-3 col-span-2 lg:order-none lg:col-span-1"><Units n={line.n} rows={line.rows} class="on-ground" /></dd>
+              <dd class="text-right text-xl font-semibold whitespace-nowrap tabular-nums"><T k={line.tokens} /></dd>
+            </div>
+          ))}
+        </dl>
+        <dl class="split gap-y-6 pt-7">
+          <div class="flex flex-col-reverse justify-end"><dt><T k="r_total_k" /></dt><dd class="text-head font-semibold tracking-[-0.02em]"><T k="n_total" /></dd></div>
+          <div class="flex flex-col-reverse justify-end"><dt><T k="r_usd_k" /></dt><dd class="text-head font-semibold tracking-[-0.02em]"><T k="n_usd" /></dd></div>
+        </dl>
+        <div class="split mt-stack">
+          <T as="p" k="receipt_p" class="text-lead" />
+          <T as="p" k="receipt_foot" />
+        </div>
+      </div>
+    </section>
+
+    <section class="bg-paper py-section">
       <div class="wrap">
         <T as="h2" k="proof_h2" class="text-head" />
-        <p class="mt-block flex items-center gap-3 pb-4"><Units n={1} /><T k="proof_unit" /></p>
+        <p class="mt-stack flex items-center gap-3 pb-4"><Units n={1} class="ink" /><T k="proof_unit" /></p>
 
-        <article class="split-wide border-t-2 py-block">
+        <article class="split-wide border-t-2 py-stack">
           <div>
             <T as="h3" k="p1_what" class="text-say" />
-            <div class="tallies mt-7 grid gap-3">
-              <div><T k="p1_a" /><Units n={27} class="local" /></div>
-              <div><T k="p1_b" /><Units n={2} /></div>
-              <div><T k="p1_c" /><Units n={1} class="empty" /></div>
+            <div class="tallies mt-7 grid gap-4">
+              <div><T k="p1_a" class="font-semibold" /><Cases n={27} /></div>
+              <div><T k="p1_b" /><Cases n={2} /></div>
+              <div><T k="p1_c" /><Cases n={0} empty={1} /></div>
             </div>
           </div>
           <T as="p" k="p1_how" />
         </article>
 
-        <article class="split-wide border-t-2 py-block">
+        <article class="split-wide border-t-2 py-stack">
           <div>
             <T as="h3" k="p2_what" class="text-say" />
-            <div class="tallies mt-7 grid gap-3">
-              <div><T k="p2_a" /><div class="flex"><Units n={10} class="local" /><Units n={1} class="local empty" /></div></div>
-              <div><T k="p2_b" /><div class="flex"><Units n={3} /><Units n={8} class="empty" /></div></div>
+            <div class="tallies mt-7 grid gap-4">
+              <div><T k="p2_a" class="font-semibold" /><Cases n={10} empty={1} /></div>
+              <div><T k="p2_b" /><Cases n={3} empty={8} /></div>
             </div>
           </div>
           <T as="p" k="p2_how" />
         </article>
 
-        <article class="split-wide border-t-2 py-block">
+        <article class="split-wide border-t-2 py-stack">
           <T as="h3" k="p3_what" class="text-say" />
           <T as="p" k="p3_how" />
         </article>
 
-        <div class="border-t-2 pt-block"><T as="p" k="p_note" class="max-w-[58ch] text-lead" /></div>
+        <div class="border-t-2 pt-stack"><T as="p" k="p_note" class="max-w-[58ch] text-lead text-balance" /></div>
       </div>
     </section>
   </main>
@@ -224,12 +234,13 @@ const english = JSON.stringify(en).replaceAll("<", "\\u003c");
           <a class="btn quiet" href={pypi}>PyPI</a>
         </div>
       </div>
-      <p class="mt-section flex max-w-none flex-wrap gap-x-8 gap-y-2 text-base"><Colophon /><T k="foot_services" /></p>
+      <p class="mt-section flex max-w-none flex-wrap gap-x-8 text-base"><Colophon /></p>
     </div>
   </footer>
 
-  <p class="copied" id="copied" popover="manual" role="status" data-t="copied">{es.copied}</p>
+  <p class="sr-only" id="copy-status" role="status"></p>
 
+  <script is:inline type="application/json" id="copy-states" set:html={states} />
   <script is:inline type="application/json" id="copy-en" set:html={english} />
   <script is:inline>
 (function () {
@@ -237,11 +248,12 @@ const english = JSON.stringify(en).replaceAll("<", "\\u003c");
   var STORAGE_KEY = "ld-lang";
   var slots = Array.from(document.querySelectorAll("[data-t]"));
   var buttons = Array.from(document.querySelectorAll(".lang button"));
-  var copy = { es: { title: document.title }, en: JSON.parse(document.getElementById("copy-en").textContent) };
+  var copy = { es: Object.assign({ title: document.title }, JSON.parse(document.getElementById("copy-states").textContent)), en: JSON.parse(document.getElementById("copy-en").textContent) };
   slots.forEach(function (slot) { copy.es[slot.dataset.t] = slot.innerHTML; });
   var current = "es";
 
   function apply(lang) {
+    reset();
     current = lang;
     slots.forEach(function (slot) { slot.innerHTML = copy[lang][slot.dataset.t]; });
     document.title = copy[lang].title;
@@ -250,6 +262,32 @@ const english = JSON.stringify(en).replaceAll("<", "\\u003c");
     document.querySelectorAll("[data-copy]").forEach(function (button) {
       button.setAttribute("aria-label", copy[lang].copy + ": " + button.dataset.copy);
     });
+  }
+
+  // The button itself says what happened, for 1.8 s; the status line says it to screen readers.
+  var active = null;
+  var timer;
+  function reset() {
+    clearTimeout(timer);
+    if (!active) return;
+    delete active.dataset.state;
+    active.querySelector(".label").innerHTML = copy[current].copy;
+    active = null;
+  }
+  function show(button, state, label, message) {
+    reset();
+    active = button;
+    button.dataset.state = state;
+    button.querySelector(".label").textContent = copy[current][label];
+    var status = document.getElementById("copy-status");
+    status.textContent = "";
+    setTimeout(function () { status.textContent = copy[current][message]; }, 50);
+    timer = setTimeout(reset, 1800);
+  }
+  // No clipboard or no permission: leave the command selected, ready for the keyboard.
+  function failed(button) {
+    getSelection().selectAllChildren(button.parentElement.querySelector("code"));
+    show(button, "failed", "copy_selected", "copy_failed");
   }
 
   function stored() { try { return localStorage.getItem(STORAGE_KEY); } catch (e) { return null; } }
@@ -269,20 +307,13 @@ const english = JSON.stringify(en).replaceAll("<", "\\u003c");
   if (initial !== "es" && initial !== "en") initial = /^en/i.test(navigator.language || "") ? "en" : "es";
   apply(initial);
 
-  var note = document.getElementById("copied");
-  var timer;
   document.querySelectorAll("[data-copy]").forEach(function (button) {
     button.addEventListener("click", function () {
-      if (!navigator.clipboard) return;
-      navigator.clipboard.writeText(button.dataset.copy).then(function () {
-        clearTimeout(timer);
-        document.querySelectorAll("[data-active]").forEach(function (b) { delete b.dataset.active; });
-        button.dataset.active = "";
-        if (note.showPopover) {
-          note.showPopover();
-          timer = setTimeout(function () { note.hidePopover(); }, 1800);
-        }
-      }, function () { /* clipboard denied: the command is still selectable */ });
+      if (!navigator.clipboard) return failed(button);
+      navigator.clipboard.writeText(button.dataset.copy).then(
+        function () { show(button, "copied", "copied", "copy_done"); },
+        function () { failed(button); }
+      );
     });
   });
 })();
