@@ -1,0 +1,89 @@
+/* local-delegate design tokens and Tailwind theme, shared by the public site and the dashboard.
+   Colour roles are fixed: sky = the cloud, ground = your machine, answer = what comes back.
+   Direction and rules: site-design/design-notes.md */
+
+@font-face {
+  font-family: "Jost";
+  src: url("./fonts/jost-latin-wght.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  --sky: oklch(0.885 0.045 232);
+  --paper: oklch(0.972 0.01 232);
+  --ink: oklch(0.25 0.045 250);
+  --ink-soft: oklch(0.41 0.04 248);
+  --line: oklch(0.8 0.025 235);
+  --cloud: oklch(0.58 0.05 248);
+  --cloud-text: oklch(0.45 0.05 248);
+  --ground: oklch(0.46 0.1 163);
+  --on-ground: oklch(0.985 0.015 163);
+  --local: oklch(0.52 0.115 163);
+  --answer: oklch(0.87 0.17 95);
+  --on-answer: oklch(0.25 0.045 250);
+  --slab: oklch(0.25 0.045 250);
+  --on-slab: oklch(0.95 0.015 232);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sky: oklch(0.29 0.055 248);
+    --paper: oklch(0.215 0.032 250);
+    --ink: oklch(0.945 0.015 232);
+    --ink-soft: oklch(0.79 0.03 235);
+    --line: oklch(0.4 0.035 245);
+    --cloud: oklch(0.6 0.055 245);
+    --cloud-text: oklch(0.74 0.05 240);
+    --ground: oklch(0.38 0.082 163);
+    --local: oklch(0.7 0.145 163);
+    --slab: oklch(0.165 0.028 250);
+  }
+}
+
+/* Only the project palette: Tailwind's own colours, radii and shadows are out on purpose. */
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+}
+
+@theme inline {
+  --color-sky: var(--sky);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-cloud: var(--cloud);
+  --color-cloud-text: var(--cloud-text);
+  --color-ground: var(--ground);
+  --color-on-ground: var(--on-ground);
+  --color-local: var(--local);
+  --color-answer: var(--answer);
+  --color-on-answer: var(--on-answer);
+  --color-slab: var(--slab);
+  --color-on-slab: var(--on-slab);
+
+  --font-sans: "Jost", "Futura", "Century Gothic", "Avenir Next", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+
+  --text-lead: clamp(1.25rem, 1.75vw, 1.5rem);
+  --text-lead--line-height: 1.4;
+  --text-title: clamp(1.375rem, 2.2vw, 1.75rem);
+  --text-title--line-height: 1.2;
+  --text-say: clamp(1.625rem, 3.5vw, 2.75rem);
+  --text-say--line-height: 1.15;
+  --text-head: clamp(2.25rem, 5.2vw, 4.25rem);
+  --text-head--line-height: 1.04;
+  --text-display: clamp(2.7rem, 7.6vw, 6rem);
+  --text-display--line-height: 0.98;
+
+  --spacing-gutter: clamp(20px, 5vw, 72px);
+  --spacing-gap: clamp(32px, 5vw, 80px);
+  --spacing-block: clamp(36px, 4.5vw, 64px);
+  --spacing-section: clamp(72px, 10vw, 136px);
+
+  --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
+}

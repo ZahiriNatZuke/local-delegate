@@ -1,0 +1,10 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Supply-chain hardening. pnpm 11 reads these keys here and ignores them in .npmrc.
+ignoreScripts: true
+minimumReleaseAge: 1440
+allowBuilds: {}
+verifyStoreIntegrity: true
+saveExact: true

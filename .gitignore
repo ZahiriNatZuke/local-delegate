@@ -42,3 +42,7 @@ AGENTS.md
 # build de la rueda) desde mod/*.js. No se versiona.
 src/local_delegate/resources/claude-plugin/local-delegate/register.js
 !tests/fixtures/**/*.jsonl
+
+# Frontend (pnpm workspace): dependencies and Astro cache. Its `dist/` is already ignored above.
+node_modules/
+.astro/
