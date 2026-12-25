@@ -27,6 +27,11 @@ Each process finds and registers the extensions only once: after installing one,
 and the client. `local-delegate doctor` and `local_status` say which ones there are and whether they
 loaded.
 
+That name also says where the extension keeps its state: in the `<name>/` folder and the
+`<name>.toml` file of the data folder of local-delegate. While the policy gate is needed, the
+assistant cannot change or delete them ([Security](Security.en.md)); what the extension keeps
+anywhere else does not have that protection.
+
 ## `register` and the methods of `Registry`
 
 A complete example, with one method of each kind. `register` can only add things while it runs: doing

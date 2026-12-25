@@ -28,6 +28,11 @@ uv tool install "local-delegate-mcp[llamaswap]" --with ./example-extension
 Cada proceso busca y registra las extensiones una sola vez: después de instalar una, reinicia el
 daemon y el cliente. `local-delegate doctor` y `local_status` dicen cuáles hay y si cargaron.
 
+Ese nombre también dice dónde guarda la extensión su estado: en la carpeta `<nombre>/` y en el
+fichero `<nombre>.toml` de la carpeta de datos de local-delegate. Mientras haga falta la puerta de
+política, el asistente no puede cambiarlos ni borrarlos ([Seguridad](Security.md)); lo que la
+extensión guarde en otro sitio no tiene esa protección.
+
 ## `register` y los métodos de `Registry`
 
 Un ejemplo completo, con un método de cada clase. `register` solo puede añadir cosas mientras se

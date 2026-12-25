@@ -161,6 +161,9 @@ lea un fichero (`resources/hooks/policy_gate.py`, `policy_install.py`). La insta
   la marca de «política obligatoria», ni los ficheros `settings.json` y `settings.local.json` de una
   carpeta `.claude`, ni `hooks.json` y `config.toml` de una carpeta `.codex`. `install` y `update` sí
   los escriben, y una persona también.
+- En ese mismo caso tampoco puede cambiar ni borrar lo que una extensión instalada guarda en la
+  carpeta de datos: la carpeta `<nombre>/` y el fichero `<nombre>.toml`, con el nombre de su punto
+  de entrada (su rol, su registro de auditoría). Leerlos sí puede.
 
 **Qué pasa si la puerta se cae**
 

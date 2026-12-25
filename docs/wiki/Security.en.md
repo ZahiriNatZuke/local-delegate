@@ -159,6 +159,9 @@ you also have to approve it in `/hooks`. `local-delegate doctor` warns if it is 
   "required policy" marker, the `settings.json` and `settings.local.json` files of a `.claude` folder,
   or `hooks.json` and `config.toml` of a `.codex` folder. `install` and `update` do write them, and so
   can a person.
+- In that same case it cannot change or delete what an installed extension keeps in the data folder
+  either: the `<name>/` folder and the `<name>.toml` file, by the name of its entry point (its role,
+  its audit log). It can read them.
 
 **What happens if the gate breaks**
 

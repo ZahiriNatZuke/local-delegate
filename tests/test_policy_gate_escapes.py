@@ -171,6 +171,83 @@ def test_codex_does_not_change_them_either(team, hook, tmp_path):
     assert _codex(hook, tmp_path / "project", "apply_patch", patch.replace(".codex/", "")) is None
 
 
+# --- What an extension keeps in the data folder ---------------------------------------------------
+
+
+def test_the_state_of_an_extension_is_not_changed_from_the_client(team, hook, tmp_path):
+    """`<data folder>/<name>/` and `<data folder>/<name>.toml`, by the name of the entry point: the
+    role of the extension, its audit log, what it knows of its server."""
+    for data in (tmp_path / "log", tmp_path / "data"):
+        (data / "policy").mkdir(parents=True)
+        (data / "policy" / "audit.jsonl").write_text("{}\n", encoding="utf-8")
+        (data / "policy.toml").write_text('role = "client"\n', encoding="utf-8")
+        state = [
+            data / "policy" / "audit.jsonl",
+            data / "policy" / "deep" / "new.json",
+            data / "policy.toml",
+        ]
+        for path in state:
+            for call in _changes(path):
+                assert _denied(hook("policy-gate", *call, tmp_path)), (path, call)
+            assert team.events[-1]["rule"] == extensions.RULE_EXTENSION_STATE
+            # Reading it is nobody's business here.
+            assert hook("policy-gate", *_bash(f"cat '{path.as_posix()}'"), tmp_path) is None
+        # The folder itself, by its whole name and by its bare one from inside the data folder.
+        assert _denied(hook("policy-gate", *_bash(f"rm -rf '{state[0].parent.as_posix()}'"), data))
+        assert _denied(hook("policy-gate", *_bash("rm -rf policy"), data))
+        assert _denied(hook("policy-gate", *_bash("mv policy.toml old.toml"), data))
+        # Controls: the rest of the data folder is not the state of any extension.
+        for other in ("usage.jsonl", "other/audit.jsonl", "other/policy.toml", "policy-old/x.json"):
+            call = ("Write", {"file_path": str(data / other)})
+            assert hook("policy-gate", *call, tmp_path) is None, other
+    # Nor is a folder with that name anywhere else.
+    elsewhere = tmp_path / "project" / "policy" / "audit.jsonl"
+    assert hook("policy-gate", "Write", {"file_path": str(elsewhere)}, tmp_path) is None
+    assert (
+        hook("policy-gate", "Write", {"file_path": str(elsewhere.parent) + ".toml"}, tmp_path)
+        is None
+    )
+
+
+def test_the_state_is_reached_through_a_link_too(team, hook, tmp_path):
+    folder = tmp_path / "log" / "policy"
+    folder.mkdir(parents=True)
+    link = tmp_path / "shortcut"
+    try:
+        link.symlink_to(folder, target_is_directory=True)
+    except OSError:
+        pytest.skip("this account cannot make symbolic links")
+    assert _denied(hook("policy-gate", "Write", {"file_path": str(link / "audit.jsonl")}, tmp_path))
+    assert extensions.is_extension_state(link / "audit.jsonl")
+    assert not extensions.is_extension_state(tmp_path / "other" / "audit.jsonl")
+
+
+def test_with_no_policy_in_use_the_state_is_written_as_always(install_extensions, hook, tmp_path):
+    install_extensions(plain=lambda registry: None)
+    call = ("Write", {"file_path": str(tmp_path / "log" / "plain" / "state.json")})
+    assert hook("policy-gate", *call, tmp_path) is None
+    # Control: the marker alone makes the gate needed, and then it is protected.
+    (tmp_path / "log").mkdir(exist_ok=True)
+    (tmp_path / "log" / extensions.POLICY_REQUIRED_FILENAME).touch()
+    assert _denied(hook("policy-gate", *call, tmp_path))
+
+
+def test_the_state_of_an_extension_that_did_not_load_is_protected_too(
+    install_extensions, hook, tmp_path
+):
+    def broken(registry):
+        raise RuntimeError("no role")
+
+    install_extensions(team=broken)
+    for name in ("team.toml", "team/audit.jsonl"):
+        call = ("Edit", {"file_path": str(tmp_path / "log" / name)})
+        assert _denied(hook("policy-gate", *call, tmp_path)), name
+    assert (
+        hook("policy-gate", "Edit", {"file_path": str(tmp_path / "log" / "x.toml")}, tmp_path)
+        is None
+    )
+
+
 def test_the_gate_and_the_core_know_the_same_configs():
     assert gate.CLIENT_CONFIGS == extensions.CLIENT_CONFIGS
     assert gate.POLICY_REQUIRED_FILENAME == extensions.POLICY_REQUIRED_FILENAME

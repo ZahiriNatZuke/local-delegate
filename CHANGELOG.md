@@ -61,6 +61,9 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   política bloquean y `doctor` lo marca como error.
 - **El modelo no puede escribir un fichero de política** con las tools de local-delegate, y la puerta
   impide que el asistente lo cambie o que desactive la puerta desde los ajustes del cliente.
+- **La puerta protege también lo que una extensión guarda en la carpeta de datos** (`<nombre>/` y
+  `<nombre>.toml`, con el nombre de su punto de entrada): el asistente no puede borrar ni rehacer su
+  registro de auditoría ni cambiarle el rol.
 
 ### Interno
 

@@ -1864,8 +1864,9 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "(regla: {rule}), porque daria otro nombre a lo que la politica protege."
         ),
         "policy.config": (
-            "Esta maquina tiene una politica de local-delegate y `{path}` decide si se consulta: no "
-            "se puede crear, cambiar ni borrar desde aqui (regla: {rule}). Lo cambia una persona."
+            "Esta maquina tiene una politica de local-delegate y `{path}` decide si se consulta o "
+            "guarda lo que registra: no se puede crear, cambiar ni borrar desde aqui (regla: "
+            "{rule}). Lo cambia una persona."
         ),
         "policy.failed": (
             "`{path}` esta bajo una politica de local-delegate y no se pudo evaluar ({cause}): se "
@@ -2011,8 +2012,9 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "(rule: {rule}), since they would give another name to what the policy protects."
         ),
         "policy.config": (
-            "This machine has a local-delegate policy and `{path}` decides whether it is asked: it "
-            "cannot be created, changed or deleted from here (rule: {rule}). A person changes it."
+            "This machine has a local-delegate policy and `{path}` decides whether it is asked or "
+            "holds what it records: it cannot be created, changed or deleted from here (rule: "
+            "{rule}). A person changes it."
         ),
         "policy.failed": (
             "`{path}` is under a local-delegate policy that could not be evaluated ({cause}): "

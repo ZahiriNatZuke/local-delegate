@@ -131,16 +131,37 @@ def is_policy_file(path: str) -> bool:
 
 
 def may_be_config(path: str) -> bool:
-    """Could `path` be a file that turns the gate on or off? By its name alone, so that a call that
-    has nothing to do with them imports nothing; `extensions.is_protected_config` decides."""
-    for name in (path, os.path.realpath(path)):
+    """Could `path` be a file that turns the gate on or off, or the state of an extension? By its
+    name and by where it is, so that a call that has nothing to do with them asks nobody;
+    `extensions.is_protected_config` decides."""
+    names = (path, os.path.realpath(path))
+    for name in names:
         folder, last = os.path.split(name)
         last = _plain_name(last)
         if last == POLICY_REQUIRED_FILENAME or last in CLIENT_CONFIGS.get(
             _plain_name(os.path.basename(folder)), ()
         ):
             return True
-    return False
+    return _in_a_data_folder(names)
+
+
+def _in_a_data_folder(names: tuple[str, ...]) -> bool:
+    """Is one of `names` inside a data folder of local-delegate? The extensions keep their state
+    there. What cannot be told counts as inside: `extensions` is asked."""
+    try:
+        from local_delegate import read_switch
+
+        folders = [
+            os.path.normcase(os.path.realpath(folder)).rstrip(os.sep) + os.sep
+            for folder in (read_switch.log_dir(), read_switch.data_dir())
+        ]
+        return any(
+            os.path.normcase(os.path.abspath(name)).startswith(folder)
+            for name in names
+            for folder in folders
+        )
+    except Exception:
+        return True
 
 
 # --- The evaluation -------------------------------------------------------------------------------

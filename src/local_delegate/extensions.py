@@ -42,6 +42,8 @@ RULE_NO_PROVIDER = "no_policy_provider"
 RULE_POLICY_FILE = "policy_file"
 #: `decide_config_write`: the file turns the policy gate on or off.
 RULE_GATE_CONFIG = "policy_gate_config"
+#: The rule of a write refused because it would change what an extension keeps in the data folder.
+RULE_EXTENSION_STATE = "extension_state"
 
 ADMIN = "admin"
 USER = "user"
@@ -530,7 +532,8 @@ CLIENT_CONFIGS = {
 
 
 def is_protected_config(path: str | os.PathLike[str]) -> bool:
-    """Is `path` one of `CLIENT_CONFIGS` or the «policy required» marker, through a link too?"""
+    """Is `path` one of `CLIENT_CONFIGS`, the «policy required» marker or the state of an extension
+    (`is_extension_state`), through a link too?"""
     from . import read_switch
 
     raw = os.fspath(path)
@@ -544,6 +547,35 @@ def is_protected_config(path: str | os.PathLike[str]) -> bool:
             os.path.normcase(os.path.realpath(folder)) == os.path.normcase(d) for d in data
         ):
             return True
+    return is_extension_state(raw)
+
+
+def is_extension_state(path: str | os.PathLike[str]) -> bool:
+    """Is `path` where an installed extension keeps its state, through a link too?
+
+    That is `<data folder>/<name>/`, with all that is in it, and `<data folder>/<name>.toml`, where
+    `<name>` is the name of its entry point: its role, its audit log, what it knows of its server.
+    Of every installed extension, also one that did not load.
+    """
+    from . import read_switch
+
+    raw = os.fspath(path)
+    names = {_plain_name(str(entry["name"])) for entry in load().extensions}
+    if not names:
+        return False
+    files = {f"{name}.toml" for name in names}
+    data = {
+        os.path.normcase(os.path.realpath(folder))
+        for folder in (read_switch.log_dir(), read_switch.data_dir())
+    }
+    for name in (os.path.abspath(raw), os.path.realpath(raw)):
+        for folder in data:
+            inside = os.path.normcase(name)
+            if not inside.startswith(folder.rstrip(os.sep) + os.sep):
+                continue
+            parts = [_plain_name(p) for p in inside[len(folder) :].split(os.sep) if p]
+            if parts and (parts[0] in names or (len(parts) == 1 and parts[0] in files)):
+                return True
     return False
 
 
@@ -738,8 +770,8 @@ def decide_policy_write(path: str | os.PathLike[str], *, tool: str, origin: str)
 
 
 def decide_config_write(path: str | os.PathLike[str], *, tool: str, origin: str) -> PolicyDecision:
-    """May a client write or delete `path`, if it is a file that turns the gate on or off
-    (`is_protected_config`)? Never raises.
+    """May a client write or delete `path`, if it is a file that turns the gate on or off or the
+    state of an extension (`is_protected_config`)? Never raises.
 
     `block` while the gate is needed: only a person, or `install` and `update`, change it. Fails
     closed and is emitted like `decide`.
@@ -747,7 +779,8 @@ def decide_config_write(path: str | os.PathLike[str], *, tool: str, origin: str)
     try:
         if not is_protected_config(path) or not gate_needed():
             return _NO_OPINION
-        decision = PolicyDecision("block", "enforce", RULE_GATE_CONFIG, str(path))
+        rule = RULE_EXTENSION_STATE if is_extension_state(path) else RULE_GATE_CONFIG
+        decision = PolicyDecision("block", "enforce", rule, str(path))
     except (Exception, SystemExit) as exc:
         decision = _failed(f"evaluation_failed ({type(exc).__name__})", None)
     return _audited(decision, path, tool=tool, origin=origin)
