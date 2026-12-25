@@ -42,10 +42,14 @@ perder ningún dato de los que hoy enseña (inventario en `research.md`).
 
 ## Open questions
 
-- Salida construida versionada en el repo o generada en CI y en publicación.
-- Chart.js vendorizado con auditoría o como dependencia de pnpm.
-- Una página o varias.
-- Si las gráficas pasan a salir de agregados del servidor en vez de eventos topados a 5000.
+Ninguna abierta. Decididas por Yohan el 2026-12-25 («De acuerdo con todos», sobre estas cuatro
+recomendaciones):
+
+- **La salida construida del panel se versiona en el repo**, con un chequeo de CI que confirma que
+  coincide con la reconstrucción. Nadie necesita Node para instalar, tampoco desde un clon.
+- **Chart.js sigue vendorizado**, con su auditoría actual.
+- **Una sola página**, con secciones.
+- **Las gráficas salen de los agregados que calcula el servidor**, no de los últimos 5000 eventos.
 
 ## Log
 
@@ -73,3 +77,6 @@ stopped and what remains. -->
   especificación (decidir las preguntas abiertas), el plan y la dirección de diseño con Impeccable. Se
   implementa después de publicar la 0.58.0. Tarjeta del tablero: «Rediseño del panel del daemon con Astro y
   Tailwind».
+
+- L3 2026-12-25 21:00 (hora de Uruguay) — Yohan aprobó las cuatro decisiones de arriba. Sigue la
+  especificación.
