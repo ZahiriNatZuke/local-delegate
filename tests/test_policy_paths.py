@@ -492,6 +492,20 @@ def test_what_the_read_block_counts_did_not_change():
 
 
 @pytest.mark.perf
+@pytest.mark.parametrize("piece", ["${a:", "%a:", "$(", "$()", "::$a", "/a:", '"$x" ', 'rm "$x"; '])
+@pytest.mark.parametrize("start", ["rm ", "cmd /c ", "x "])
+def test_the_holes_are_found_and_filled_in_linear_time(tmp_path, start, piece):
+    def run(count):
+        def one():
+            with contextlib.suppress(policy_paths.Unsure):
+                policy_paths.touched("Bash", {"command": start + piece * count}, str(tmp_path))
+
+        return one
+
+    perf.assert_linear(run(100), run(800), size_ratio=8)
+
+
+@pytest.mark.perf
 @pytest.mark.parametrize(
     "piece",
     ["cat a; ", "'", '"', '"$(', "$(", "<<X ", "`", "{", "\\", "a" * 20, "1", ">", "# '\n", "@'\n"],

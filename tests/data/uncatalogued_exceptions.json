@@ -1505,6 +1505,24 @@
       "text": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"The local-delegate policy gate failed and the call is denied. Run `local-delegate doctor`. / La puerta de politica de local-delegate ha fallado y la llamada se deniega. Ejecuta `local-delegate doctor`.\"}}\n",
       "kind": "verbatim",
       "reason": "denegación fija de la puerta de política (REQ-019): tiene que salir cuando el catálogo no se puede cargar (import roto, sin memoria), así que va ya hecha, en ASCII y en los dos idiomas"
+    },
+    {
+      "file": "src/local_delegate/resources/hooks/policy_gate.py",
+      "text": "Read",
+      "kind": "machine_name",
+      "reason": "nombre de la tool `Read` de Claude Code, comparado con `tool_name` del evento del hook"
+    },
+    {
+      "file": "src/local_delegate/resources/hooks/policy_paths.py",
+      "text": "Local",
+      "kind": "machine_name",
+      "reason": "carpeta `AppData\\Local` de Windows, para resolver `%LOCALAPPDATA%` en una orden"
+    },
+    {
+      "file": "src/local_delegate/resources/hooks/policy_paths.py",
+      "text": "Roaming",
+      "kind": "machine_name",
+      "reason": "carpeta `AppData\\Roaming` de Windows, para resolver `%APPDATA%` en una orden"
     }
   ]
 }

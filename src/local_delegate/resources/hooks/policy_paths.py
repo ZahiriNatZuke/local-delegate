@@ -9,9 +9,13 @@ stage of a pipe, every operand, and the commands wrapped in another one.
 **The safety net:** a verb that nobody here knows counts each of its words as a file it reads (if
 there is such a file) and as one it writes (which only matters if it names a protected file).
 
-What only running the command can tell stays out: a variable, what a program opens by itself, the
-files under a folder that a recursive command walks. When a cap of this analysis is reached it raises
-`Unsure`, and the gate denies if there is a policy file in sight.
+What only running the command can tell stays out: most variables, what a program opens by itself,
+the files under a folder that a recursive command walks. When a cap of this analysis is reached it
+raises `Unsure`, and the gate denies if there is a policy file in sight or a policy in use.
+
+**What changes a path that is not written next to it** (`echo x | xargs rm`, `rm "$f"` in a loop,
+`(Get-Item x).Delete()`) leaves a hole, and every word that the command names somewhere else may
+fill it (`Analysis.settle`). With no hole, a command that only names a folder does nothing to it.
 
 Standard library only, and no regular expression over the whole command: one pass over its text.
 """
@@ -25,7 +29,7 @@ import re
 import stat
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
-from itertools import pairwise
+from itertools import islice, pairwise
 
 try:  # as `local_delegate.resources.hooks.policy_paths`
     from . import read_classifier as rc
@@ -50,16 +54,40 @@ BASH, POWERSHELL, CMD = "bash", "powershell", "cmd"
 
 #: `(kind, absolute path)`. `read`: its content may reach the assistant or leave its folder. `write`:
 #: it is only written, created or deleted. `edit`: both. `link`: the command makes a link to it.
-#: `move`: the path itself is moved, renamed or deleted (given along with its `write` or `edit`).
+#: `move`: the path itself is moved, renamed, deleted or covered by another folder (given along with
+#: its `write` or `edit`). `make`: written, but a folder that is there stays as it is (`mkdir`).
 Touch = tuple[str, str]
 
 
 class Unsure(Exception):
-    """A cap of the analysis was reached. `paths`: where else to look for a policy file."""
+    """The call could not be analysed whole. `paths`: where else to look for a policy file;
+    `touches`: what was found; `only_reads`: what is missing is no more than reads; `only_in_use`:
+    it is not a cap but something to refuse while a policy is in use."""
 
-    def __init__(self, cause: str, paths: Iterable[str] = ()) -> None:
+    def __init__(
+        self,
+        cause: str,
+        paths: Iterable[str] = (),
+        *,
+        only_reads: bool = False,
+        only_in_use: bool = False,
+    ) -> None:
         super().__init__(cause)
         self.paths = list(paths)
+        self.only_reads, self.only_in_use = only_reads, only_in_use
+        self.touches: list[Touch] = []
+
+
+def _together(doubts: Sequence[Unsure], touches: Iterable[Touch], paths: Iterable[str]) -> Unsure:
+    """One `Unsure` for them all, as severe as the worst of them."""
+    one = next((d for d in doubts if not d.only_reads), doubts[0])
+    one.only_reads = all(d.only_reads for d in doubts)
+    one.only_in_use = all(d.only_in_use for d in doubts)
+    one.touches = [*touches, *(t for d in doubts for t in d.touches)]
+    # What was found goes with it: the policy file may be above any of those paths.
+    found = [p for d in doubts for p in d.paths]
+    one.paths = [*found, *paths, *(path for _kind, path in one.touches)]
+    return one
 
 
 # --- The scanner ----------------------------------------------------------------------------------
@@ -393,6 +421,7 @@ class Segment:
     redirections: list[tuple[str, str]] = field(default_factory=list)
     texts: list[str] = field(default_factory=list)  # `<<< text`
     here_document: bool = False
+    followed: bool = False  # by a `(`, whose content is one of its words in PowerShell
 
 
 _REDIRECTIONS = {">": "write", "<": "read", "<>": "edit", "<<<": "text"}
@@ -419,7 +448,8 @@ def segments(tokens: Sequence[Token]) -> list[Segment]:
             current.stages.append([])
             pending = None
         else:
-            found.append(Segment(opened=token.text == "("))
+            current.followed = token.text == "("
+            found.append(Segment(opened=current.followed))
             pending = None
     return found
 
@@ -456,18 +486,38 @@ _WRAPPERS: dict[str, frozenset[str]] = {
     "time": frozenset({"-f", "-o", "--format", "--output"}),
     "timeout": frozenset({"-k", "-s", "--kill-after", "--signal"}),
     "winpty": frozenset(),
+    "wsl": frozenset({"-d", "-u", "--cd", "--distribution", "--user"}),
     "xargs": frozenset({"-E", "-I", "-L", "-P", "-a", "-d", "-n", "-s", "--arg-file"}),
 }  # fmt: skip
+#: Their options that change the folder where the command runs.
+_CHANGES_FOLDER = {
+    "env": ("--chdir", "-C"),
+    "sudo": ("--chdir", "-D"),
+    "wsl": ("--cd",),
+}
 #: Those of them with a word of their own before the command (`timeout 5 cat f`).
 _OWN_WORD = frozenset({"chroot", "timeout"})
 #: Options of the wrappers that take no value. Any other makes every word count.
 _PLAIN_OPTIONS = frozenset(
-    {"-0", "-E", "-H", "-S", "-V", "-b", "-i", "-k", "-n", "-p", "-r", "-t", "-v"}
+    {"-0", "-E", "-H", "-S", "-V", "-b", "-e", "-i", "-k", "-n", "-p", "-r", "-t", "-v", "--exec"}
 )
 
 _MOVES = frozenset({"cd", "chdir", "pushd", "push-location", "set-location", "sl"})
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
+_POWERSHELLS = frozenset({"powershell", "pwsh"})
 _EVALUATORS = frozenset({"eval", "iex", "invoke-expression", "trap", "watch"})
+#: What runs the commands it gets, and the dialect of those.
+_INTERPRETERS = {
+    **dict.fromkeys(_SHELLS, BASH),
+    **dict.fromkeys(_POWERSHELLS, POWERSHELL),
+    "cmd": CMD,
+    "iex": POWERSHELL,
+    "invoke-expression": POWERSHELL,
+}
+#: What gives its own words as its output, and what gives the text it gets as it came.
+_SAYS = frozenset({"echo", "printf", "write-host", "write-output"})
+_PASSES_ON = frozenset({"cat", "out-string", "tee", "tee-object"})
+_READ_WORDS = frozenset({"mapfile", "read", "readarray"})
 #: Commands with a `-c` that is a command of the shell.
 _WITH_COMMAND = frozenset({"flock", "runuser", "script", "su"})
 #: What never gives the content of the files it names, nor changes them.
@@ -479,6 +529,30 @@ _HARMLESS = frozenset(
         "unset", "wait", "where", "which", "whoami", "write-host", "write-output",
     }
 )  # fmt: skip
+#: What only looks at the folders and files it names: the same as a word that may be read.
+_LOOKS = frozenset(
+    {
+        "compare-object", "du", "explorer", "get-acl", "get-item", "get-itemproperty", "gi", "gp",
+        "group-object", "ii", "invoke-item", "join-path", "measure-object", "new-object", "open",
+        "select-object", "sort-object", "split-path", "start", "tree", "where-object", "xdg-open",
+    }
+)  # fmt: skip
+#: What puts its words in a variable.
+_ASSIGNS = frozenset(
+    {
+        "declare",
+        "export",
+        "local",
+        "new-variable",
+        "readonly",
+        "set",
+        "set-variable",
+        "sv",
+        "typeset",
+    }
+)
+_LOOPS = frozenset({"for", "foreach", "select"})
+_NAMING = _ASSIGNS | _LOOPS
 #: Readers besides those of `read_classifier._FAMILY`.
 _READERS = frozenset(
     {
@@ -491,12 +565,35 @@ _RENAMES = frozenset({"ren", "rename-item", "rni"})
 _FILE_VERBS = frozenset(
     {
         "clc", "clear-content", "del", "erase", "md", "mkdir", "new-item", "ni", "rd", "remove-item",
-        "ri", "rm", "rmdir", "tee", "tee-object", "touch", "truncate", "unlink",
+        "ri", "rimraf", "rm", "rmdir", "tee", "tee-object", "touch", "trash", "trash-put", "truncate",
+        "unlink",
     }
 )  # fmt: skip
 _MAKE_FOLDERS = frozenset({"md", "mkdir", "new-item", "ni"})
 #: Verbs that take away the thing they name, a folder with all that is in it too.
-_REMOVES = frozenset({"del", "erase", "rd", "remove-item", "ri", "rm", "rmdir", "unlink"})
+_REMOVES = frozenset(
+    {
+        "del", "erase", "rd", "remove-item", "ri", "rimraf", "rm", "rmdir", "trash", "trash-put",
+        "unlink",
+    }
+)  # fmt: skip
+#: The methods of .NET that do the same, by how their name starts, and those that only look.
+_TAKING_METHODS = ("delete", "move", "remove", "rename")
+_LOOKING_METHODS = (
+    "combine", "enumerate", "exists", "get", "is", "join", "read", "resolve", "tostring",
+)  # fmt: skip
+#: Programs that copy whole folders, and those that keep them in an archive.
+_TREE_COPIES = frozenset({"robocopy", "rsync", "xcopy"})
+_ARCHIVES = frozenset({"compress-archive", "tar", "zip"})
+_RSYNC_VALUES = frozenset(
+    {
+        "-M", "-T", "-e", "-f", "--exclude", "--exclude-from", "--files-from", "--filter", "--include",
+        "--rsh",
+    }
+)  # fmt: skip
+_ROBOCOPY_TAKES = frozenset({"mir", "mov", "move", "purge"})
+#: What gives a folder another name: a drive, a mount.
+_RENAMES_FOLDER = frozenset({"mount", "new-psdrive", "ndr", "subst"})
 _COPIES = rc._WRITE_COPY | {"install", "link", "ln"}
 _COPY_MOVES = frozenset({"mi", "move", "move-item", "mv"})
 _COPY_VALUES = frozenset({"-S", "-g", "-m", "-o", "--group", "--mode", "--owner", "--suffix"})
@@ -519,12 +616,21 @@ _GIT_HARMLESS = frozenset(
         "rev-parse", "show", "stash", "status", "submodule", "tag", "worktree",
     }
 )  # fmt: skip
+_GIT_CREATES = frozenset({"clone", "init", "worktree"})
 _FIND_NAMES = frozenset({"-iname", "-ipath", "-name", "-path", "-wholename"})
 _FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 _FIND_FILES = frozenset({"-fls", "-fprint", "-fprint0", "-fprintf"})
 _LINK_TYPES = frozenset({"hardlink", "junction", "symboliclink"})
 _NULL_TARGETS = rc._NULL_TARGETS | {"/dev/stderr", "/dev/stdout", "/dev/tty"}
 _CMD_SWITCH = re.compile(r"/[A-Za-z]{1,2}(?::.*)?")
+_TREE_SWITCH = re.compile(r"//?([A-Za-z]{1,10})(?::(.*))?")
+#: `/c`, `/r` or `/k` of `cmd`, behind its other switches and with the command stuck to it.
+_CMD_RUNS = re.compile(r"(?:/(?:[adqsu]|[eftv]:[^/]*))*/[ckr](.*)", re.IGNORECASE | re.DOTALL)
+#: `rd/s/q`: `cmd` needs no blank between one of its commands and its switches.
+_CMD_GLUED = re.compile(
+    r"(call|copy|del|erase|md|mkdir|mklink|move|rd|ren|rename|rmdir|type|xcopy)(/.*)",
+    re.IGNORECASE | re.DOTALL,
+)
 _SHORT_WITH_T = re.compile(r"-[A-Za-z]{0,20}t")
 
 
@@ -539,6 +645,9 @@ class Item:
     names: tuple[str, ...] = ()
     folder: bool = False
     hidden: bool = False  # its wildcards match hidden files
+    #: Only named, for another command to do something with it: a folder is left as it is.
+    aside: bool = False
+    contents: bool = False  # what is in the folders of `names` goes in, and not themselves
     dialect: str = BASH
 
 
@@ -609,6 +718,87 @@ def _notable(raw: str) -> bool:
     return names_policy(raw) or _name(raw) in CONFIG_NAMES
 
 
+# --- The variables that are known without running the command --------------------------------------
+
+#: The ones of the system that lead to a data folder or to a folder above it.
+_KNOWN_VARIABLES = frozenset(
+    {"APPDATA", "HOME", "LOCALAPPDATA", "LOCAL_DELEGATE_LOG_DIR", "USERPROFILE", "XDG_DATA_HOME"}
+)
+_VARIABLE = re.compile(
+    r"\$\{(?:env:)?([A-Za-z_]\w*)([^\w{}][^{}]*)?\}"
+    r"|\$(?:env:)?([A-Za-z_]\w*)"
+    r"|%([A-Za-z_]\w*)(?::[^%]*)?%",
+    re.IGNORECASE,
+)
+_WHERE = frozenset({"get-location", "pwd"})
+_SAYS_WHERE = re.compile(r"\$\((?:get-location|pwd)\)", re.IGNORECASE)
+_DEFAULT = re.compile(r":?[-=]")
+#: What only running the command can tell.
+_HOLE = re.compile(r"\$\{[^{}]*\}|\$\w+(?::\w+)?|\$[@*#?!$]|\$$|^\$|\{\}")
+_HOLE_POWERSHELL = re.compile(r"\$\{[^{}]*\}|\$\w+(?::\w+)?(?:\.\w+)*|\$$|^\$")
+_HOLE_CMD = re.compile(r"%{1,2}~?\w+%?")
+_HOLES = {BASH: _HOLE, POWERSHELL: _HOLE_POWERSHELL, CMD: _HOLE_CMD}
+_MAX_FILLED = 1000
+_MAX_HOLES = 9
+_MAX_PATH = 4096
+
+
+def _known(name: str, environ) -> str | None:
+    name = name.upper()
+    if name in {"PWD", "OLDPWD"}:
+        return "."  # every folder of the command is tried
+    if name not in _KNOWN_VARIABLES:
+        return None
+    value = str((os.environ if environ is None else environ).get(name) or "").strip()
+    if value:
+        return value
+    home = rc._expand_home("~", environ)
+    if name in {"HOME", "USERPROFILE"}:
+        return home
+    if os.name == "nt" and name in {"APPDATA", "LOCALAPPDATA"}:
+        return os.path.join(home, "AppData", "Local" if name == "LOCALAPPDATA" else "Roaming")
+    return None
+
+
+def _expanded(text: str, environ) -> str:
+    """`text` with the variables of `_known`, and with the command that says the folder where it
+    runs as a dot. The others stay: they are holes."""
+    text = _SAYS_WHERE.sub(".", text)
+
+    def value(match: re.Match) -> str:
+        found = _known(match[1] or match[3] or match[4], environ)
+        rest = match[2] or ""
+        if found is None and _DEFAULT.match(rest):
+            return _DEFAULT.sub("", rest, count=1)  # `${XDG_DATA_HOME:-…}`
+        return match[0] if found is None else found
+
+    for _ in range(3):  # one inside the default of another one
+        before, text = text, _VARIABLE.sub(value, text) if "$" in text or "%" in text else text
+        if text == before:
+            break
+    return text
+
+
+def _without_commands(text: str) -> str:
+    """`text` with each `$(…)` as a variable."""
+    while (start := text.find("$(")) >= 0:
+        end = _paren_end(text, start + 2, "\\")
+        text = text[:start] + "${x}" + text[end + 1 :]
+    return text
+
+
+def _joined(words: Sequence[str]) -> list[str]:
+    """The command that `words` make, for a program that gets them as one text; with the quotes
+    that a word with blanks had, too."""
+    quoted = [f'"{w}"' if i and any(map(str.isspace, w)) else w for i, w in enumerate(words)]
+    return list(dict.fromkeys((" ".join(words), " ".join(quoted))))
+
+
+def _is_value(word: str) -> bool:
+    """Is the first word of a PowerShell expression a value and not a command?"""
+    return word[:1] in {"$", ".", "@", "~", "["} or "/" in word or "\\" in word or "," in word
+
+
 #: `(command, its dialect, do its words or its output go to another command)`.
 Inner = tuple[str, str, bool]
 
@@ -616,30 +806,93 @@ Inner = tuple[str, str, bool]
 class Analysis:
     """The paths, as written, of a command and of those it wraps."""
 
-    def __init__(self) -> None:
+    def __init__(self, environ=None) -> None:
+        self.environ = environ
         self.items: list[Item] = []
         self.moves: list[str] = []
+        self.start: str | None = None  # the folder that the command goes to before anything else
         self.makes_folder = False
         self.dialect = BASH
+        self.doubts: list[Unsure] = []
+        self.interprets = False  # a shell runs what a `$(…)` or a `<(…)` says
+        self.words: dict[str, None] = {}  # what may fill a hole
+        self.holes: dict[tuple[str, tuple[str, ...], tuple[str, ...], str], None] = {}
+
+    def expand(self, word: str) -> str:
+        return _expanded(word, self.environ)
 
     def add(
-        self, kind: str, words: Iterable[str], loose: bool = False, hidden: bool = False
+        self,
+        kind: str,
+        words: Iterable[str],
+        loose: bool = False,
+        hidden: bool = False,
+        aside: bool = False,
     ) -> None:
         hidden = hidden or self.dialect != BASH
-        self.items += [
-            Item(kind, raw, loose, hidden=hidden, dialect=self.dialect) for raw in words if raw
-        ]
+        for raw in map(self.expand, words):
+            if raw:
+                item = Item(kind, raw, loose, hidden=hidden, dialect=self.dialect, aside=aside)
+                self.items.append(item)
+                if kind != "read" and not aside:
+                    self.hole(kind, raw)
 
-    def into(self, folder: str, names: Iterable[str], sure: bool = False) -> None:
-        if kept := tuple(n for n in names if n):
-            hidden = self.dialect != BASH
+    def into(
+        self, folder: str, names: Iterable[str], sure: bool = False, contents: bool = False
+    ) -> None:
+        folder = self.expand(folder)
+        if kept := tuple(self.expand(n) for n in names if n):
             item = Item(
-                "write", folder, names=kept, folder=sure, hidden=hidden, dialect=self.dialect
+                "write",
+                folder,
+                names=kept,
+                folder=sure,
+                hidden=self.dialect != BASH,
+                dialect=self.dialect,
+                contents=contents,
             )
             self.items.append(item)
+            self.hole("write", folder, kept)
+
+    def hole(self, kind: str, raw: str, names: tuple[str, ...] = ()) -> None:
+        """Notes a path that has something only running the command can tell."""
+        parts = tuple(_HOLES[self.dialect].split(_without_commands(raw)))
+        if 1 < len(parts) <= _MAX_HOLES and len(raw) <= _MAX_PATH:  # any other is not a path
+            self.holes["write" if kind == "edit" else kind, parts, names, self.dialect] = None
+
+    def name(self, words: Iterable[str]) -> None:
+        """Notes words that may be what fills a hole."""
+        for word in map(self.expand, words):
+            pieces = word.split() if any(map(str.isspace, word)) else ()
+            self.words |= dict.fromkeys(
+                w for w in (word, *pieces) if w and w[0] != "-" and len(w) <= _MAX_PATH
+            )
+
+    def settle(self) -> None:
+        """Fills every hole with every word."""
+        count = 0
+        for kind, parts, names, dialect in self.holes:
+            if len(parts) == 3:  # `$folder/$name`
+                filled = (parts[0] + a + parts[1] + b + parts[2] for a, b in self.pairs_of_words())
+            else:
+                filled = (word.join(parts) for word in self.words)
+            for raw in filled:
+                count += 1
+                if count > _MAX_FILLED:
+                    self.doubts.append(Unsure("too_many_words", only_in_use=True))
+                    return
+                hidden = dialect != BASH
+                self.items.append(
+                    Item(kind, raw, True, names, bool(names), hidden=hidden, dialect=dialect)
+                )
+
+    def pairs_of_words(self) -> Iterator[tuple[str, str]]:
+        return ((a, b) for a in self.words for b in self.words)
 
     def run(self, text: str, dialect: str, depth: int = 0, opened: bool = False) -> None:
         scan = _Scanner(text, dialect).run()
+        if not depth:
+            self.start = self.first_folder(scan, text, dialect)
         inner: list[Inner] = [(piece, dialect, True) for piece in scan.inner]
         for segment in segments(scan.tokens):
             self.dialect = dialect
@@ -654,25 +907,131 @@ class Analysis:
         for piece, inner_dialect, inner_opened in wrapped:
             self.run(piece, inner_dialect, depth + 1, inner_opened)
 
+    def first_folder(self, scan: Scan, text: str, dialect: str) -> str | None:
+        """The folder of a command that starts with `cd <folder>;` and never goes back: from there
+        on nothing of it happens in the folder of the session. `Lookup` checks that it is there."""
+        words = scan.tokens[:3]
+        if len(words) < 3 or words[0].operator or words[1].operator or not words[2].operator:
+            return None
+        lowered = text.lower()
+        back = {"-", "+", "popd", "pop-location", "~-"}
+        if (
+            _name(words[0].text) not in _MOVES
+            or words[2].text not in {";", "&&", "\n"}
+            or words[1].text[:1] == "-"
+            or (dialect == BASH and "\\" in words[1].text)
+            or any(t.text.lower() in back for t in scan.tokens if not t.operator)
+            or "oldpwd" in lowered
+            # .NET does not follow the folder of PowerShell.
+            or (dialect == POWERSHELL and ("::" in text or "new-object" in lowered or "]" in text))
+        ):
+            return None
+        return self.expand(words[1].text)
+
     def segment(self, segment: Segment, bodies: Sequence[str], inner: list[Inner]) -> None:
         """Notes the paths of one command, and in `inner` the commands it wraps."""
         for kind, raw in segment.redirections:
             if raw.lower() not in _NULL_TARGETS:
                 self.add(kind, [raw])
-        commands = [self.command(stage, inner) for stage in segment.stages if stage]
+        staged = [(i, self.command(s, inner)) for i, s in enumerate(segment.stages) if s]
+        commands = [command for _i, command in staged]
         texts = [*segment.texts, *(bodies if segment.here_document else [])]
-        for index, command in enumerate(commands):
-            self.add("edit", command.skipped, loose=True)
+        if any(c.from_pipe or c.verb in {"done", *_READ_WORDS} for c in commands):
+            self.name(line for text in texts for line in text.splitlines())
+        for index, (position, command) in enumerate(staged):
+            self.add("edit", command.skipped, loose=True, aside=True)
             taken = self.is_taken(command, commands[index + 1 :], segment.opened)
+            last = position == len(segment.stages) - 1
+            if taken or segment.opened or not last or command.assigned or command.verb in _NAMING:
+                self.name([command.word, *command.args])
+            self.name(command.skipped)
             self.stage(command, taken, segment.opened, inner)
-            if command.verb in _SHELLS:
-                inner += [(text, BASH, False) for text in texts]
+            self.elsewhere(command, position > 0, segment.followed)
             if command.from_pipe:
-                self.add("edit", (word for text in texts for word in text.split()), loose=True)
+                words = (word for text in texts for word in text.split())
+                self.add("edit", words, loose=True, aside=True)
+        self.scripts(segment, commands, texts, bodies, inner)
+
+    def elsewhere(self, command: Command, piped: bool, followed: bool) -> None:
+        """Notes the hole of a command that takes what it changes from a pipe or, in PowerShell,
+        from the parentheses that follow or come before it."""
+        verb, args = command.verb, command.args
+        if not verb or self.looks(command):
+            return
+        whole = command.from_pipe and not any("{}" in a for a in args)
+        takes = verb in _REMOVES | _RENAMES | _COPY_MOVES
+        if self.dialect == POWERSHELL:
+            method = self.method(command)
+            takes |= method.startswith(_TAKING_METHODS)
+            copies = verb in _COPIES and verb not in _COPY_MOVES
+            whole |= bool(method) and takes
+            whole |= piped and verb in _FROM_PIPE and not copies
+            whole |= followed and verb not in _LOOPS and (not copies or bool(_operands(args)))
+        if whole:
+            for kind in ("write", "move") if takes else ("write",):
+                self.holes[kind, ("", ""), (), self.dialect] = None
+
+    def method(self, command: Command) -> str:
+        """The method of `[IO.File]::Delete`, `.Delete`, `$x.Delete` and `% Delete`."""
+        word = command.word.lower()
+        if command.verb in {"%", "foreach-object"}:
+            return command.args[0].lower() if command.args else ""
+        if "::" in word:
+            return word.rsplit("::", 1)[1]
+        return word.rsplit(".", 1)[1] if word[:1] in {".", "$"} and "." in word else ""
+
+    def looks(self, command: Command) -> bool:
+        """Does it surely change none of the files it names?"""
+        verb = command.verb
+        if verb in _HARMLESS | _LOOKS | _READERS | _MOVES:
+            return True
+        if rc._FAMILY.get(verb) in {None, "python"}:
+            method = self.method(command) if self.dialect == POWERSHELL else ""
+            return bool(method) and (
+                method.startswith(_LOOKING_METHODS)
+                or (command.word[:1] in {".", "$"} and not method.startswith(_TAKING_METHODS))
+            )
+        return not any(a.startswith(("-i", "--in")) for a in command.args)
+
+    def scripts(
+        self,
+        segment: Segment,
+        commands: Sequence[Command],
+        texts: Sequence[str],
+        bodies: Sequence[str],
+        inner: list[Inner],
+    ) -> None:
+        """The commands that a shell gets from a pipe, a here-document or a here-string."""
+        said = list(texts)
+        changed = False  # another program has made something else of them
+        for command in commands:
+            verb = command.verb
+            dialect = _INTERPRETERS.get(verb)
+            if dialect:
+                if dialect != BASH and self.dialect == POWERSHELL:
+                    said += bodies
+                inner += [(text, dialect, False) for text in dict.fromkeys(said)]
+                if said and changed and not set(_operands(command.args)) - {"-"}:
+                    self.doubts.append(Unsure("unread_script", only_in_use=True))
+            elif verb in _SAYS or (self.dialect == POWERSHELL and _is_value(command.word)):
+                words = command.args if verb in _SAYS else [command.word, *command.args]
+                while verb in _SAYS and words and re.fullmatch(r"-[neE]{1,3}", words[0]):
+                    words = words[1:]
+                text = " ".join(words)
+                said += dict.fromkeys((text, _ansi(text)))
+                changed = False
+            elif self.dialect == POWERSHELL and " " in command.word:
+                said.append(" ".join([command.word, *command.args]))  # `'a command' | iex`
+            elif verb not in _PASSES_ON:
+                changed = True
+        if self.interprets and segment.opened and said:
+            inner += [(text, self.dialect, False) for text in dict.fromkeys(said)]
+            if changed:
+                self.doubts.append(Unsure("unread_script", only_in_use=True))
 
     def is_taken(self, command: Command, later: Sequence[Command], opened: bool) -> bool:
         """Do the words of `command`, or its output, name the files of another command?"""
-        if any(c.from_pipe or c.verb in {"mapfile", "read", "readarray"} for c in later):
+        if any(c.from_pipe or c.verb in _READ_WORDS for c in later):
             return True
         if command.verb in rc._FAMILY or command.verb in _READERS:
             return False  # its output is the content of its files, not their names
@@ -683,6 +1042,9 @@ class Analysis:
         out = Command()
         words, i = list(stage), 0
         while i < len(words):
+            glued = _CMD_GLUED.fullmatch(words[i]) if self.dialect == CMD else None
+            if glued:
+                words[i : i + 1] = glued.groups()
             word, name = words[i], _name(words[i])
             if name in _KEYWORDS:
                 i += 1
@@ -694,12 +1056,15 @@ class Analysis:
                 words[i] = word.split("=", 1)[1]
                 i += not words[i]
             elif self.dialect == BASH and rc._ASSIGNMENT.match(word):
+                self.name([word.split("=", 1)[1]])
                 i += 1
             elif name in _WRAPPERS:
                 out.from_pipe |= name == "xargs"
                 start = i + 1
-                i, sure = self.wrapper_options(words, start, _WRAPPERS[name], inner)
+                i, sure = self.wrapper_options(words, start, name, inner)
                 i += name in _OWN_WORD
+                if name == "wsl" and " " in "".join(words[i : i + 1]):
+                    inner.append((words[i], BASH, False))
                 # An option nobody here knows may take a value: then every word counts.
                 out.skipped += words[start:i] if sure else words[start:]
             elif name == "uv" and words[i + 1 : i + 2] == ["run"]:
@@ -715,9 +1080,9 @@ class Analysis:
         return out
 
     def wrapper_options(
-        self, words: list[str], i: int, values: frozenset[str], inner: list[Inner]
+        self, words: list[str], i: int, wrapper: str, inner: list[Inner]
     ) -> tuple[int, bool]:
-        sure = True
+        sure, values = True, _WRAPPERS[wrapper]
         splits = "--split-string" in values
         while i < len(words) and len(words[i]) > 1 and words[i][0] == "-":
             option = words[i]
@@ -725,6 +1090,11 @@ class Analysis:
             if option == "--":
                 break
             flag, equals, value = option.partition("=")
+            for change in _CHANGES_FOLDER.get(wrapper, ()):
+                if option == change:
+                    self.moves += words[i : i + 1]
+                elif option.startswith(change) and (equals or change[:2] != "--"):
+                    self.moves.append(option[len(change) :].removeprefix("="))
             if splits and flag == "--split-string":
                 inner.append((" ".join([value, *words[i:]]), self.dialect, False))
             elif splits and option[:2] == "-S":
@@ -744,13 +1114,29 @@ class Analysis:
             return
         if verb in _MOVES:
             moves = (_named(args, "-path", "-literalpath") if shell else []) or _operands(args)[:1]
-            self.moves += moves
+            self.moves += moves or ["~"]
         elif verb in _HARMLESS or (verb == "type" and not shell):
-            pass
+            if verb in _WHERE:
+                self.name(["."])
+        elif verb in _LOOKS:
+            self.add("read", args, loose=True)
+            if verb == "join-path":
+                self.pairs(_operands(args))
+        elif verb in _TREE_COPIES:
+            self.copy_tree(verb, args)
+        elif verb in _ARCHIVES:
+            self.archive(command, inner)
+        elif verb in _RENAMES_FOLDER:
+            self.add("link", args, loose=True)
+        elif verb in {".", "source"}:
+            self.interprets = True
+            self.unknown(command, False, inner)
         elif verb in _SHELLS or verb in {"cmd", "powershell", "pwsh"}:
             self.shell(verb, args, inner)
         elif verb in _EVALUATORS:
-            inner.append((" ".join(args), self.dialect, False))
+            words = args[1:] if args and "-command".startswith(args[0].lower()) else args
+            self.interprets |= not words or words[0][:1] == "$"
+            inner.append((" ".join(words), self.dialect, False))
         elif verb == "find" and not shell:
             self.find(args, taken, inner)
             return
@@ -771,10 +1157,11 @@ class Analysis:
             family not in {None, "python"} and (shell or verb not in rc._POWERSHELL_ONLY)
         ):
             self.reader(verb, family, args)
-        elif verb in {"for", "foreach", "select"}:
+        elif verb in _LOOPS:
             # What the loop goes through, if it is written there.
             words = args[args.index("in") + 1 :] if "in" in args else args
-            self.add("edit", (w for w in words if not any(c in w for c in "*?[")), loose=True)
+            plain = (w for w in words if not any(c in w for c in "*?["))
+            self.add("edit", plain, loose=True, aside=True)
         else:
             self.unknown(command, opened or (taken and shell), inner)
             return
@@ -785,13 +1172,15 @@ class Analysis:
         """The words of a command whose output names the files of another one: each by itself, and
         inside the others (`Get-ChildItem folder -Filter name`)."""
         plain = _operands(words)
-        self.add("edit", plain, loose=True)
+        self.add("edit", plain, loose=True, aside=True)
         self.pairs(plain)
 
     def pairs(self, words: Sequence[str]) -> None:
         for a in dict.fromkeys(words):
             inside = [b for b in words if b != a and (a == words[0] or _notable(b))]
-            self.add("edit", (os.path.join(a, b) for b in inside), loose=True, hidden=True)
+            both = [os.path.join(self.expand(a), self.expand(b)) for b in inside]
+            self.add("edit", both, loose=True, hidden=True, aside=True)
+            self.name(both)
 
     def unknown(self, command: Command, itself: bool, inner: list[Inner]) -> None:
         """Every word counts; `itself`: the first one too, since it may be a value
@@ -800,26 +1189,45 @@ class Analysis:
         if command.verb in _WITH_COMMAND:
             code = [b for a, b in pairwise(args) if a in {"-c", "--command"}]
             inner += [(text, BASH, False) for text in code]
-        self.add("edit", args, loose=True)
-        self.add("edit", _inside_options(args), loose=True)
+        # `('f')`, `$x = 'f'`: a value, that by itself does nothing to anything.
+        value = self.dialect == POWERSHELL and _is_value(command.word) and not self.method(command)
+        # `& $tool x` and `C:\\tool.exe x` are commands; `'a', 'b'` is a list.
+        value &= not command.args or "," in {command.word[-1:], command.args[0][:1]}
+        self.add("edit", args, loose=True, aside=value)
+        self.add("edit", _inside_options(args), loose=True, aside=value)
+        self.name([command.word, *command.args])
         notable = [a for a in args if _notable(a)]
         for folder in args if notable else []:
             self.into(folder, [n for n in notable if n is not folder])
-        if command.verb == "join-path":
-            self.pairs(_operands(command.args))
 
     def shell(self, verb: str, args: list[str], inner: list[Inner]) -> None:
+        if verb in _POWERSHELLS:
+            # It takes `/c` and long dashes too.
+            args = [re.sub(r"^[/\u2013\u2014\u2015](?=[A-Za-z]+$)", "-", a) for a in args]
+            for flag in (a.lower().split(":", 1)[0] for a in args):
+                if flag in {"-e", "-ec"} or (len(flag) > 2 and "-encodedcommand".startswith(flag)):
+                    self.doubts.append(Unsure("encoded_command", only_in_use=True))
         if verb == "cmd":
             args = [a[1:] if a[:2] == "//" else a for a in args]  # Git Bash asks for `//c`
-        rest = rc.wrapped_words(verb, args)
+            rest: list[str] = []
+            for index, arg in enumerate(args):
+                if found := _CMD_RUNS.fullmatch(arg):
+                    rest = [w for w in (found[1], *args[index + 1 :]) if w]
+                    break
+        else:
+            rest = rc.wrapped_words("sh" if verb in _SHELLS else verb, args)
         if verb in _SHELLS:
             inner += [(text, BASH, False) for text in rest]
+            self.interprets |= rest[0][:1] == "$" if rest else not _operands(args)
         elif verb == "cmd":
-            inner.append((" ".join(rest), CMD, False))
+            inner += [(text, CMD, False) for text in _joined(rest)]
         else:
             # With no `-File`, whatever is not an option is a command too.
-            inner.append((" ".join(rest or args), POWERSHELL, False))
-        self.add("edit", (a for a in args if a not in rest), loose=True)
+            inner += [(text, POWERSHELL, False) for text in _joined(rest or args)]
+            self.interprets |= bool(rest) and rest[0][:1] == "$"
+        others = [a for a in args if a not in rest]
+        self.add("edit", others, loose=True)
+        self.name(others)
 
     def reader(self, verb: str, family: str | None, args: list[str]) -> None:
         writes = {
@@ -844,7 +1252,10 @@ class Analysis:
         self.add(kind, _inside_options(args), loose=True)
 
     def file_verb(self, verb: str, args: list[str]) -> None:
+        links = {v.lower() for v in _named(args, "-itemtype", "-type")} & _LINK_TYPES
         kind = "edit" if verb in _RENAMES else "write"
+        if verb == "touch" or (verb in _MAKE_FOLDERS and not links):
+            kind = "make"
         flags = ("-path", "-literalpath", "-filepath")
         named = _named(args, *flags) if self.dialect != BASH else []
         operands = _operands(args, {"-value", "-encoding", "-itemtype", "-name", *flags})
@@ -854,16 +1265,16 @@ class Analysis:
         self.add(kind, _inside_options(args), loose=True)
         whole = [*named, *operands]
         for name in _named(args, "-name", "-newname") if self.dialect != BASH else []:
-            self.add("write", (os.path.join(folder, name) for folder in whole or ["."]))
+            named = [os.path.join(self.expand(folder), name) for folder in whole or ["."]]
+            self.add("write" if verb in _RENAMES else kind, named)
         if verb in _RENAMES:
             folder = os.path.dirname(whole[0]) if whole else ""
             self.add("write", (os.path.join(folder, _last(new)) for new in whole[1:]))
-        if verb in {"new-item", "ni"}:
-            kinds = {v.lower() for v in _named(args, "-itemtype", "-type")}
-            if kinds & _LINK_TYPES:
-                self.links(_named(args, "-target", "-value"), whole[0] if whole else ".")
+        if verb in {"new-item", "ni"} and links:
+            self.links(_named(args, "-target", "-value"), whole[0] if whole else ".")
 
     def links(self, sources: Sequence[str], link: str) -> None:
+        sources, link = [self.expand(s) for s in sources], self.expand(link)
         self.add("link", sources)
         # The target of a symbolic link starts at the folder of the link, `link` itself if it is one.
         for folder in dict.fromkeys((os.path.dirname(link) or ".", link)):
@@ -873,6 +1284,7 @@ class Analysis:
         shell = self.dialect != BASH
         folders: list[str] = []
         makes_link = verb in {"link", "ln"}
+        contents = False  # `-T`: the target is the copy itself and not where it goes
         rest: list[str] = []
         if shell:
             folders = _named(args, "-destination")
@@ -899,6 +1311,9 @@ class Analysis:
                     break
                 elif arg[:1] != "-" or arg == "-":
                     rest.append(arg)
+                contents |= arg == "--no-target-directory" or (
+                    arg[:1] == "-" != arg[1:2] and "T" in arg
+                )
                 makes_link |= arg in {"--link", "--symbolic-link"} or (
                     verb == "cp" and arg[:1] == "-" != arg[1:2] and bool({"l", "s"} & set(arg[1:]))
                 )
@@ -915,17 +1330,81 @@ class Analysis:
             self.add("move", rest)
         for folder in folders:
             self.add("write", [folder])
-            self.into(folder, rest, sure or len(rest) > 1)
+            self.into(folder, rest, sure or len(rest) > 1, contents)
             if makes_link:
                 self.links(rest, folder)
 
+    def copy_tree(self, verb: str, args: list[str]) -> None:
+        """Programs that copy what is in a folder into another one, and may take away the first."""
+        if verb == "rsync":
+            operands = _operands(args, _RSYNC_VALUES)
+            sources, target = operands[:-1], operands[-1:]
+            files: list[str] = []
+            takes = sources if "--remove-source-files" in args else []
+            takes += target if any(a.startswith("--del") for a in args) else []
+            self.add("edit", _inside_options(args), loose=True)
+        else:
+            switches = [m for m in map(_TREE_SWITCH.fullmatch, args) if m]
+            self.add("write", (m[2] for m in switches if m[2]), loose=True)
+            operands = [a for a in args if not _TREE_SWITCH.fullmatch(a)]
+            sources, target, files = operands[:1], operands[1:2], operands[2:]
+            taking = {m[1].lower() for m in switches} & _ROBOCOPY_TAKES
+            takes = [*sources, *target] if verb == "robocopy" and taking else []
+        self.add("read", sources)
+        self.add("write", target)
+        self.add("write", takes)
+        self.add("move", takes)
+        for folder in target:
+            self.into(folder, [*sources, *files], True, contents=True)
+
+    def archive(self, command: Command, inner: list[Inner]) -> None:
+        """Packing only reads what goes in, unless it takes it away."""
+        verb, args = command.verb, command.args
+        if verb == "tar":
+            modes = {c for a in args[:1] if a[:2] != "--" for c in a.lstrip("-")}
+            modes |= {c for a in args if a[:1] == "-" != a[1:2] and "=" not in a for c in a[1:]}
+            modes |= {a[2] for a in args if a in {"--create", "--extract", "--get", "--list"}}
+            takes = "--remove-files" in args
+            if takes or modes & {"x", "e", "g"} or not modes & {"c", "l", "t"}:
+                self.unknown(command, False, inner)
+                self.add("move", _operands(args) if takes else [])
+                return
+            files = [b for a, b in pairwise(args) if a == "--file" or a[-1:] == "f"]
+            files += [a[7:] for a in args if a.startswith("--file=")]
+            files += [a.split("f", 1)[1] for a in args if a[:1] == "-" != a[1:2] and "f" in a]
+            self.add("write" if "c" in modes else "read", files)
+            self.add("read", (a for a in args if a not in files), loose=True)
+            return
+        if verb == "zip":
+            operands = _operands(args)
+            target, sources = operands[:1], operands[1:]
+            takes = any(a == "--move" or (a[:1] == "-" != a[1:2] and "m" in a) for a in args)
+        else:
+            target = _named(args, "-destinationpath")
+            operands = [a for a in _operands(args, {"-path", "-literalpath"}) if a not in target]
+            sources = [*_named(args, "-path", "-literalpath"), *operands]
+            takes = False
+        self.add("write", target)
+        self.add("edit" if takes else "read", sources)
+        self.add("move", sources if takes else [])
+
     def git(self, args: list[str]) -> None:
         i = 0
+        tree = False
         while i < len(args) and args[i][:1] == "-":
-            if args[i] == "-C":
-                self.moves += args[i + 1 : i + 2]
+            flag, equals, value = args[i].partition("=")
+            if flag in {"-C", "--work-tree"}:
+                self.moves += [value] if equals else args[i + 1 : i + 2]
+                tree |= flag != "-C"
             i += 2 if args[i] in {"-C", "-c", "--git-dir", "--work-tree"} else 1
         name, rest = args[i] if i < len(args) else "", args[i + 1 :]
+        self.git_files(name, rest)
+        if name == "clean" or (tree and name in _GIT_WRITES):
+            where = _operands(rest) or ["."]
+            self.add("write", where)
+            self.add("move", where)
+        if name in _GIT_CREATES:
+            self.git_creates(name, _operands(rest, {"-b", "-B", "-o", "--branch", "--depth"}))
         if name in _GIT_HARMLESS:
             return
         operands = _operands(rest)
@@ -936,6 +1415,35 @@ class Analysis:
         else:
             self.add("read" if name in _GIT_READS else "edit", operands, loose=True)
 
+    def git_files(self, name: str, args: list[str]) -> None:
+        """The files that the options of `git` write, whatever the command."""
+        kind, flags = "write", {"--file", "--output", "--output-directory", "--separate-git-dir"}
+        if name == "config":
+            asks = {"get", "list", "-l", "--list"}
+            if any(a in asks or a.startswith("--get") for a in args):
+                kind = "read"
+            flags |= {"-f"}
+        elif name in {"archive", "format-patch"}:
+            flags |= {"-o"}
+        for index, arg in enumerate(args):
+            flag, equals, value = arg.partition("=")
+            if flag in flags:
+                self.add(kind, [value] if equals else args[index + 1 : index + 2])
+            elif arg[:2] in flags and arg[:2] != "--":
+                self.add(kind, [arg[2:]])
+
+    def git_creates(self, name: str, operands: list[str]) -> None:
+        if name == "worktree":
+            action, places = operands[:1], operands[1:]
+            self.add("write", places)
+            self.add("move", places if action in (["move"], ["remove"]) else [])
+        elif name == "init":
+            self.add("write", operands or ["."])
+        else:
+            # With no folder, that of the name of the repository.
+            names = [_last(o.rstrip("/\\")).removesuffix(".git") for o in operands[:1]]
+            self.add("write", operands[1:] or names)
+
     def find(self, args: list[str], taken: bool, inner: list[Inner]) -> None:
         i = 0
         while i < len(args) and args[i] in {"-H", "-L", "-P"}:
@@ -944,7 +1452,7 @@ class Analysis:
         while i < len(args) and args[i][:1] not in {"-", "(", "!"}:
             i += 1
         starts = args[start:i] or ["."]
-        names, run, writes = [], None, taken or "-delete" in args
+        names, run, writes = [], None, "-delete" in args
         for j in range(i, len(args)):
             if args[j] in _FIND_NAMES:
                 names += args[j + 1 : j + 2]
@@ -955,13 +1463,18 @@ class Analysis:
         if run:
             command = self.command(run, inner)
             self.stage(command, False, False, inner)
+            self.name(command.args)
             writes |= command.verb not in _HARMLESS | _READERS and (
                 command.verb not in rc._FAMILY or command.verb == "sed"
             )
-        if not writes and run is None:
+        if "-delete" in args:
+            self.add("move", starts)
+        if run is not None or taken:
+            self.name(starts)
+        if not writes and not taken and run is None:
             return
-        kind = "edit" if writes else "read"
-        self.add(kind, starts, loose=True)
+        kind = "edit" if writes or taken else "read"
+        self.add(kind, starts, loose=True, aside=not writes)
         for folder in starts:
             inside = [*names, *([POLICY_FILENAME] if any(map(names_policy, names)) else [])]
             self.add(kind, (os.path.join(folder, n) for n in inside), loose=True, hidden=True)
@@ -1020,6 +1533,30 @@ def spellings(path: str, windows: bool | None = None) -> list[str]:
     return [normal] if windows or ".." not in path else list(dict.fromkeys((normal, path)))
 
 
+#: `X:` of a disk as WSL, Cygwin and the inside of Git Bash name it.
+_MOUNTED = re.compile(r"/(?:mnt|(?:proc/)?cygdrive)/([A-Za-z])(?=/|$)")
+#: A name that Windows takes as it is, with its `?` and its `$`: a volume, a share of the system.
+_SYSTEM_NAME = re.compile(r"[\\/]{2}(?:[?.][\\/]|[^\\/?*]+[\\/][A-Za-z]\$(?:[\\/]|$))")
+_LONG_NAME = re.compile(r"[\\/]{2}[?.][\\/](?:(?=[A-Za-z]:)|(UNC)[\\/])", re.IGNORECASE)
+#: `folder::$INDEX_ALLOCATION` and `file::$DATA` are the folder and the file.
+_STREAM = re.compile(r":\$?\w*:\$\w+")
+
+
+def _translated(raw: str) -> str:
+    """`raw` with the usual name of a disk or a share of Windows."""
+    if os.name != "nt":
+        return raw
+    if mounted := _MOUNTED.match(raw):
+        return f"{mounted[1]}:{raw[mounted.end() :] or '/'}"
+    if long := _LONG_NAME.match(raw):
+        return ("\\\\" if long[1] else "") + raw[long.end() :]
+    return raw
+
+
+def _may_enter(folder: str) -> bool:
+    return os.path.isdir(folder) and os.access(folder, os.X_OK)
+
+
 class Lookup:
     """Turns the items of an `Analysis` into absolute paths."""
 
@@ -1027,7 +1564,12 @@ class Lookup:
         self.environ = environ
         self.makes_folder = analysis.makes_folder
         self.found: dict[Touch, None] = {}
+        self.located: dict[tuple[str, bool], list[str]] = {}
         self.folders = [cwd]
+        if analysis.start:
+            there = [p for p in self.at(analysis.start) if os.path.isabs(p) and _may_enter(p)]
+            if there and rc._ABSOLUTE.match(analysis.start):
+                self.folders = there
         for move in analysis.moves:
             moved = [f for word, _ in self.variants(move, True, BASH) for f in self.at(word)]
             self.folders = list(dict.fromkeys([*self.folders, *moved]))
@@ -1036,6 +1578,9 @@ class Lookup:
 
     def at(self, raw: str) -> list[str]:
         found: list[str] = []
+        raw = _translated(raw)
+        if _SYSTEM_NAME.match(raw):
+            return [raw]
         for folder in self.folders:
             path = rc.resolve(raw, folder, self.environ, normalize=False)
             found += spellings(path) if path else []
@@ -1049,7 +1594,7 @@ class Lookup:
         if dialect != BASH and "," in raw:
             words += [(w, loose) for w in raw.split(",")]
         for word, is_loose in dict.fromkeys(words):
-            word = word.split("::$", 1)[0]
+            word = _STREAM.sub("", word)
             yield word, is_loose
             if "\\" in word and dialect == BASH:
                 yield word.replace("\\", ""), True
@@ -1065,6 +1610,13 @@ class Lookup:
 
     def locate(self, raw: str, hidden: bool) -> list[str]:
         """The absolute paths of a word, its wildcards looked up on the disk."""
+        if (raw, hidden) not in self.located:
+            self.located[raw, hidden] = self.look_up(_translated(raw), hidden)
+        return self.located[raw, hidden]
+
+    def look_up(self, raw: str, hidden: bool) -> list[str]:
+        if _SYSTEM_NAME.match(raw):
+            return self.at(raw)
         if not any(c in raw for c in "*?["):
             found = self.at(raw)
             tail = _last(raw)
@@ -1082,7 +1634,6 @@ class Lookup:
 
     def globbed(self, pattern: str, hidden: bool) -> list[str]:
         from glob import iglob
-        from itertools import islice
 
         found = list(islice(iglob(pattern, include_hidden=hidden), _MAX_GLOB_MATCHES + 1))
         if len(found) > _MAX_GLOB_MATCHES:
@@ -1101,6 +1652,8 @@ class Lookup:
             paths = self.locate(word, item.hidden)
             if not item.names:
                 for path in paths:
+                    if item.aside and os.path.isdir(path):
+                        continue
                     self.note(item.kind, path, loose)
                 continue
             sure = item.folder or self.makes_folder or word[-1:] in {"/", "\\"}
@@ -1108,16 +1661,30 @@ class Lookup:
             if folders:
                 names = {name for raw in item.names for name in self.last_names(raw, item)}
                 for folder in folders:
-                    for name in sorted(names):
-                        self.note("write", os.path.join(folder, name), False)
+                    for name, is_folder in sorted(names):
+                        target = os.path.join(folder, name) if name else folder
+                        self.note("write", target, False)
+                        if is_folder:  # what the one that is there had gets covered
+                            self.note("move", target, False)
 
-    def last_names(self, raw: str, item: Item) -> Iterator[str]:
-        """The names that a copied `raw` has in the folder that receives it."""
+    def last_names(self, raw: str, item: Item) -> Iterator[tuple[str, bool]]:
+        """`(name, is it a folder)` of what a copied `raw` leaves in the folder that receives it."""
         for word, _loose in self.variants(raw, True, item.dialect):
+            sources = self.locate(word, item.hidden)
+            last = _last(word.rstrip("/\\"))
             if any(c in word for c in "*?["):
-                yield from (os.path.basename(path) for path in self.locate(word, item.hidden))
-            else:
-                yield _last(word.rstrip("/\\"))
+                yield from ((os.path.basename(path), os.path.isdir(path)) for path in sources)
+                continue
+            # The folder itself or, by how it is written or by the program, what is in it.
+            if item.contents or last == "." or word[-1:] in {"/", "\\"}:
+                for source in filter(os.path.isdir, sources):
+                    with os.scandir(source) as entries:
+                        inside = list(islice(entries, _MAX_GLOB_MATCHES + 1))
+                    if len(inside) > _MAX_GLOB_MATCHES:
+                        raise Unsure("too_many_files", [source])
+                    yield from ((entry.name, entry.is_dir()) for entry in inside)
+            if last != ".":
+                yield last, any(map(os.path.isdir, sources))
 
 
 def _file_uri(text: str) -> str:
@@ -1133,6 +1700,7 @@ def _literal(path: str, cwd: str, environ) -> list[str]:
     if path[:7].lower() == "file://":
         path = _file_uri(path)
     path = rc._expand_home(path, environ)
+    path = _translated(path)
     drive = rc._GIT_BASH_DRIVE.match(path) if os.name == "nt" else None
     if drive:
         path = f"{drive.group(1)}:/{drive.group(2)}"
@@ -1141,24 +1709,24 @@ def _literal(path: str, cwd: str, environ) -> list[str]:
 
 def _shell(command: str, tool: str, cwd: str, environ) -> list[Touch]:
     dialect = BASH if tool == "Bash" else POWERSHELL
-    analysis = Analysis()
-    unsure: Unsure | None = None
+    analysis = Analysis(environ)
+    doubts = analysis.doubts
     try:
         analysis.run(command, dialect)
     except Unsure as exc:
-        unsure = exc
+        doubts.append(exc)
     except RecursionError:
-        unsure = Unsure("too_nested")
+        doubts.append(Unsure("too_nested"))
+    analysis.settle()
     lookup = Lookup(cwd, environ, analysis)
     for item in analysis.items:
         try:
             lookup.item(item)
         except Unsure as exc:
-            unsure = exc
-    if unsure:
-        # What was found goes with it: the policy file may be above any of those paths.
-        unsure.paths += [*lookup.folders, *(path for _kind, path in lookup.found)]
-        raise unsure
+            exc.only_reads = item.kind == "read" and not item.names
+            doubts.append(exc)
+    if doubts:
+        raise _together(doubts, lookup.found, lookup.folders)
     return list(lookup.found)
 
 
@@ -1171,6 +1739,20 @@ _PATH_KEYS = frozenset(
     }
 )  # fmt: skip
 _COMMAND_KEYS = frozenset({"cmd", "command", "script"})
+#: What the name of a tool says that it does.
+_TAKES = re.compile(r"move|rename|delete|remove|trash")
+_LOOKING_WORDS = frozenset(
+    {
+        "exists", "find", "get", "info", "list", "ls", "read", "search", "show", "stat", "tree",
+        "view",
+    }
+)  # fmt: skip
+_CHANGING_WORDS = frozenset(
+    {
+        "add", "append", "copy", "create", "edit", "execute", "insert", "make", "patch", "put",
+        "replace", "run", "save", "set", "sync", "update", "write",
+    }
+)  # fmt: skip
 _WITH_SUFFIX = re.compile(r"[^\s/\\]*\.[A-Za-z0-9_]{1,12}")
 
 
@@ -1205,19 +1787,37 @@ def _mcp(tool: str, tool_input: dict, cwd: str, environ) -> list[Touch]:
     so each one is read and, unless the name is that of a reader, written; one that names a policy
     file is always written."""
     reader = rc.classify_tool(tool, tool_input) is not None
+    words = set(
+        re.split(r"[^a-z]+", re.sub(r"([a-z])([A-Z])", r"\1_\2", tool.split("__")[-1]).lower())
+    )
+    takes = bool(_TAKES.search(tool.split("__")[-1].lower()))
+    looks = not takes and bool(words & _LOOKING_WORDS) and not words & _CHANGING_WORDS
+    kind = "make" if words & {"create", "make", "mkdir"} and not takes else "write"
     found: dict[Touch, None] = {}
-    for count, (key, text) in enumerate(_strings(tool_input)):
-        if count >= _MAX_STRINGS:
-            raise Unsure("too_many_arguments", [path for _kind, path in found])
-        if key in _COMMAND_KEYS:
-            for name in ("Bash", "PowerShell") if os.name == "nt" else ("Bash",):
-                found |= dict.fromkeys(_shell(text, name, cwd, environ))
-        may, loose = _path_like(key, text)
-        for path in _literal(text, cwd, environ) if may else []:
-            if not loose or _there_is(path):
-                found[("read", path)] = None
-            if not reader or names_policy(path):
-                found[("write", path)] = None
+    doubts: list[Unsure] = []
+    try:
+        for count, (key, text) in enumerate(_strings(tool_input)):
+            if count >= _MAX_STRINGS:
+                raise Unsure("too_many_arguments")
+            if key in _COMMAND_KEYS:
+                for name in ("Bash", "PowerShell") if os.name == "nt" else ("Bash",):
+                    try:
+                        found |= dict.fromkeys(_shell(text, name, cwd, environ))
+                    except Unsure as exc:
+                        doubts.append(exc)
+            may, loose = _path_like(key, text)
+            for path in _literal(text, cwd, environ) if may else []:
+                if not loose or _there_is(path):
+                    found[("read", path)] = None
+                if names_policy(path) or not (reader or (looks and os.path.isdir(path))):
+                    found[(kind, path)] = None
+                if takes:
+                    found[("move", path)] = None
+    except Unsure as exc:
+        exc.only_reads = reader or looks
+        doubts.append(exc)
+    if doubts:
+        raise _together(doubts, found, ())
     return list(found)
 
 

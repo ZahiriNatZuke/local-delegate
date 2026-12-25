@@ -30,6 +30,7 @@ import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import dropwhile
 
 try:  # as `local_delegate.resources.hooks.read_classifier` (daemon, `hook classify`)
     from . import path_rules
@@ -721,7 +722,9 @@ def wrapped_words(verb: str, args: list[str]) -> list[str]:
             ),
             None,
         )
-        rest = args[index + 1 : index + 2] if index is not None else []
+        # The options of the shell may go on behind its `-c`: `bash -c -e -- 'cat a'`.
+        after = args[index + 1 :] if index is not None else []
+        rest = list(dropwhile(lambda a: a[:1] == "-", after))[:1]
     elif verb in {"powershell", "pwsh"}:
         index = next(
             (i for i, a in enumerate(lowered) if len(a) >= 2 and "-command".startswith(a)),

@@ -163,16 +163,25 @@ lea un fichero (`resources/hooks/policy_gate.py`, `policy_install.py`). La insta
   los escriben, y una persona también.
 - En ese mismo caso tampoco puede cambiar ni borrar lo que una extensión instalada guarda en la
   carpeta de datos: la carpeta `<nombre>/` y el fichero `<nombre>.toml`, con el nombre de su punto
-  de entrada (su rol, su registro de auditoría). Leerlos sí puede. Tampoco puede mover, renombrar ni
-  borrar la carpeta de datos ni una carpeta que la contenga, y `local_boilerplate` se niega a escribir
-  en esos ficheros. Límites: un enlace duro a uno de ellos es otro nombre del mismo fichero y no se
-  reconoce, ni tampoco un programa propio que mueva o borre la carpeta.
+  de entrada (su rol, su registro de auditoría). Leerlos sí puede, y `local_boilerplate` se niega a
+  escribirlos.
+- Tampoco puede, entonces, mover, renombrar ni borrar la carpeta de datos ni una que la contenga,
+  escribir o copiar encima de la carpeta de datos, ni crear un enlace hacia ninguna de ellas; crearla
+  y leerla sí. Eso vale también cuando la orden toma la carpeta de otro sitio (una tubería, un bucle,
+  una variable puesta en la misma orden) y cuando la escribe con una variable del sistema (`$HOME`,
+  `$env:LOCALAPPDATA`). Límites: un programa propio que cambie esos ficheros, un archivo comprimido
+  que se extrae en una carpeta superior a la de datos y un enlace duro que ya existía, que es otro
+  nombre del mismo fichero. La puerta analiza órdenes; no aísla el sistema.
 
 **Qué pasa si la puerta se cae**
 
 - Si la evaluación falla (extensión con error, fichero de política ilegible, tiempo agotado) o la
   orden pasa los topes del análisis (más de 200 ficheros en un comodín, demasiadas carpetas u órdenes
   anidadas), se deniega cuando hay una política a la vista.
+- Si hay un evaluador instalado o la política es obligatoria, una orden que no se pudo analizar entera
+  se deniega esté donde esté, salvo que lo que falte sea solo una lectura; también la que llega
+  codificada (`-EncodedCommand`). Si no se da ninguno de los dos casos, ni un plazo agotado ni una
+  carpeta que no se puede mirar deniegan nada.
 - Si falla la propia puerta (una importación rota, sin memoria), la llamada se deniega con un mensaje
   fijo. En Codex, solo si la carpeta de la sesión está bajo una política.
 - Si el intérprete registrado ya no existe, el paquete no llega a cargarse o el cliente corta el hook
@@ -184,7 +193,8 @@ lea un fichero (`resources/hooks/policy_gate.py`, `policy_install.py`). La insta
 - La herramienta `Grep`.
 - La política controla la lectura: escribir con `Write` en una ruta bloqueada no se impide, salvo
   que sea el fichero de política.
-- Variables que no se pueden resolver sin ejecutar la orden.
+- Variables que no se pueden resolver sin ejecutar la orden; las del sistema que llevan a la carpeta
+  personal y a la de datos sí se resuelven.
 - Lo que abra un programa por sí mismo (`python -c`, `git show` y similares).
 - Órdenes recursivas sobre una carpeta.
 - En Codex, las herramientas de otros servidores MCP que no leen según su nombre.

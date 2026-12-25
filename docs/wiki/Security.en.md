@@ -161,16 +161,24 @@ you also have to approve it in `/hooks`. `local-delegate doctor` warns if it is 
   can a person.
 - In that same case it cannot change or delete what an installed extension keeps in the data folder
   either: the `<name>/` folder and the `<name>.toml` file, by the name of its entry point (its role,
-  its audit log). It can read them. Nor can it move, rename or delete the data folder or a folder that
-  holds it, and `local_boilerplate` refuses to write those files. Limits: a hard link to one of them is
-  another name of the same file and is not recognised, nor is a program of your own that moves or
-  deletes the folder.
+  its audit log). It can read them, and `local_boilerplate` refuses to write them.
+- Nor can it, then, move, rename or delete the data folder or a folder that holds it, write or copy
+  over the data folder, or make a link to any of them; creating it and reading it is allowed. That
+  also counts when the command takes the folder from somewhere else (a pipe, a loop, a variable set
+  in the same command) and when it writes it with a system variable (`$HOME`, `$env:LOCALAPPDATA`).
+  Limits: a program of your own that changes those files, an archive extracted into a folder above the
+  data folder, and a hard link that already existed, which is another name of the same file. The gate
+  analyses commands; it does not isolate the system.
 
 **What happens if the gate breaks**
 
 - If the evaluation fails (extension error, unreadable policy file, time budget spent) or the command
   exceeds the limits of the analysis (more than 200 files in a wildcard, too many folders or nested
   commands), the call is denied when there is a policy in sight.
+- If there is an evaluator installed or policy is required, a command that could not be analysed whole
+  is denied wherever it is, unless what is missing is only a read; so is one that arrives encoded
+  (`-EncodedCommand`). If neither is the case, a spent time budget or a folder that cannot be looked
+  into denies nothing.
 - If the gate itself fails (a broken import, no memory), the call is denied with a fixed message. In
   Codex, only if the session folder is under a policy.
 - If the registered interpreter no longer exists, the package does not get to load or the client cuts
@@ -182,7 +190,8 @@ you also have to approve it in `/hooks`. `local-delegate doctor` warns if it is 
 - The `Grep` tool.
 - The policy governs reading: writing with `Write` into a blocked path is not prevented, unless it
   is the policy file.
-- Variables that cannot be resolved without running the command.
+- Variables that cannot be resolved without running the command; the ones of the system that lead to
+  the personal folder and the data folder are resolved.
 - Whatever a program opens by itself (`python -c`, `git show` and the like).
 - Recursive commands over a folder.
 - In Codex, the tools of other MCP servers that do not read according to their name.

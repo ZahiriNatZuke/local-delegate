@@ -46,7 +46,14 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   cuando la salida se cortó por `max_tokens` o el bucle ocupa más de un tercio, se reintenta una vez
   con freno a la repetición. El resultado lleva un aviso que lo dice. Vale para `local_summarize`,
   `local_explain_code`, `local_lint_summary`, `local_translate`, `local_delegate`,
-  `local_commit_msg`, `local_boilerplate` y cada trozo de una entrada troceada (#807).
+  `local_commit_msg` y cada trozo de una entrada troceada (#807). La entrada dice cuánta repetición
+  es legítima: lo que ella repite se conserva tantas veces como lo repite, y una traducción puede
+  llevar tantas filas iguales seguidas como su original. En `local_boilerplate` y
+  `local_describe_image`, donde filas iguales pueden ser lo pedido, solo cuenta como bucle la
+  respuesta que agotó `max_tokens` repitiendo.
+- **`doctor` lee bien el lanzador del daemon en Windows.** La tarea programada se consulta sin
+  depender de la página de códigos de la consola (una ruta con tilde ya no se pierde ni tumba el
+  chequeo) y una línea comentada con `@rem` no cuenta como activa.
 - **En macOS, `doctor` ofrece el puente de Claude Desktop** y avisa de un token escrito en su
   configuración aunque el fichero sea privado: `install --desktop` ya lo quitaba, pero el
   diagnóstico lo daba por bueno.
@@ -64,8 +71,18 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - **La puerta protege también lo que una extensión guarda en la carpeta de datos** (`<nombre>/` y
   `<nombre>.toml`, con el nombre de su punto de entrada): el asistente no puede borrar ni rehacer su
   registro de auditoría ni cambiarle el rol. Tampoco puede mover ni borrar la carpeta de datos,
-  `local_boilerplate` no escribe ahí, y la carpeta se reconoce por lo que es y no por cómo se escribe
-  su ruta (`\\?\C:\…`, otra combinación de mayúsculas).
+  `local_boilerplate` no escribe ahí (lo comprueba antes de la inferencia y otra vez justo antes de
+  escribir), y la carpeta se reconoce por lo que es y no por cómo se escribe su ruta (`\\?\C:\…`,
+  nombres cortos de Windows, un enlace o una unión, otra combinación de mayúsculas).
+- **Con una política en uso, la puerta niega lo que no entiende.** Una orden que no se pudo analizar
+  entera se niega salvo que lo que falte sea solo lectura. La carpeta de datos no admite copias
+  encima, enlaces ni otro nombre de unidad, y tampoco se mueve ni se borra por tubería, `xargs`,
+  `find`, un bucle, `robocopy`, `rsync`, `git` u otro servidor MCP. Las rutas escritas con variables
+  del sistema (`$HOME`, `$env:LOCALAPPDATA`, `%APPDATA%`) y las órdenes que llegan a un intérprete
+  por tubería también se analizan. Límite que queda: la puerta analiza órdenes, no aísla el sistema;
+  un programa propio o un enlace duro la esquivan.
+- **Quien no usa políticas no ve bloqueos nuevos:** sin política en uso, la puerta ya no niega por
+  agotar su plazo ni por no poder mirar una carpeta superior.
 
 ### Interno
 

@@ -1872,6 +1872,11 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "`{path}` esta bajo una politica de local-delegate y no se pudo evaluar ({cause}): se "
             "deniega. `local-delegate doctor` dice que falta."
         ),
+        "policy.unread": (
+            "Esta maquina tiene una politica de local-delegate y no se pudo analizar entera esta "
+            "llamada ({cause}), asi que no se sabe que cambia: se deniega. Divide la orden en otras "
+            "mas simples."
+        ),
         "policy.no_provider": (
             "Hay una politica de local-delegate en {source} y ninguna extension instalada que la "
             "evalue: no se esta aplicando."
@@ -2019,6 +2024,11 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
         "policy.failed": (
             "`{path}` is under a local-delegate policy that could not be evaluated ({cause}): "
             "denied. `local-delegate doctor` says what is missing."
+        ),
+        "policy.unread": (
+            "This machine has a local-delegate policy and this call could not be analysed whole "
+            "({cause}), so nobody knows what it changes: it is denied. Split the command into "
+            "simpler ones."
         ),
         "policy.no_provider": (
             "There is a local-delegate policy in {source} and no installed extension to evaluate "

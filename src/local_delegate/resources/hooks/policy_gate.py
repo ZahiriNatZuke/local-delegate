@@ -11,13 +11,16 @@ standard library alone; with none, nothing else is imported. With one, `extensio
 in this process: neither the daemon nor the CLI is asked.
 
 **It fails closed.** With a policy file present, an exception, a failed import or a spent time
-budget is a denial. The denial is the JSON answer of the hook, never an exit code: the launcher
+budget is a denial. While a policy is in use (`extensions.gate_needed`) so is a call that could not
+be analysed whole, whatever it was seen to touch, unless it only reads; with none in use, neither a
+spent budget nor a folder that cannot be looked into denies anything. The denial is the JSON answer of the hook, never an exit code: the launcher
 (`local_delegate.hook`) always exits with 0. It does not see the `Grep` tool, a path that only
 exists when the command runs, or what a program opens by itself.
 """
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import io
 import json
@@ -54,8 +57,11 @@ _MAX_CAUSE_CHARS = 300
 _ABSENT_ERRNO = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG})
 _WINDOWS_LONG_PATH = 240
 
+#: How long the caller waits, once the budget is spent, to know if a policy is in use.
+GRACE_S = 2.0
 #: `(kind, absolute path)`, as `policy_paths.touched` gives them. `move`: the path itself is moved,
-#: renamed or deleted, which only matters for a folder that holds a data folder.
+#: renamed or deleted, which only matters for a folder that holds a data folder. `make`: it is
+#: written, or created as a folder, which is the one thing that may be done to a data folder.
 Touch = tuple[str, str]
 #: `{"deny": message}` or `{"note": message}`.
 Verdict = dict[str, str]
@@ -79,9 +85,19 @@ def _present(path: str) -> bool:
     return True
 
 
-def governed(path: str, seen: dict[str, bool] | None = None) -> bool:
+def _there(path: str) -> bool:
+    """Is it sure that there is something at `path`?"""
+    try:
+        os.lstat(_system_path(path))
+    except OSError:
+        return False
+    return True
+
+
+def governed(path: str, seen: dict[str, bool] | None = None, *, sure: bool = False) -> bool:
     """Is there any policy file above `path`, as written or as it really is? It looks in the same
-    folders as `extensions.policy_files` (a test keeps them equal), without importing it."""
+    folders as `extensions.policy_files` (a test keeps them equal), without importing it. `sure`:
+    a folder that cannot be looked into does not count as one with a policy file."""
     if "\0" in path:
         raise ValueError("null_character_in_path")
     seen = {} if seen is None else seen
@@ -89,7 +105,8 @@ def governed(path: str, seen: dict[str, bool] | None = None) -> bool:
         folder = start
         while True:
             if folder not in seen:
-                seen[folder] = _present(os.path.join(folder, POLICY_FILENAME))
+                policy = os.path.join(folder, POLICY_FILENAME)
+                seen[folder] = _there(policy) if sure else _present(policy)
             if seen[folder]:
                 return True
             parent = os.path.dirname(folder)
@@ -144,16 +161,26 @@ def may_be_config(path: str) -> bool:
             _plain_name(os.path.basename(folder)), ()
         ):
             return True
-    return _in_a_data_folder(names)
+    return _in_a_data_folder(path)
 
 
-def _in_a_data_folder(names: tuple[str, ...]) -> bool:
-    """Is one of `names` inside a data folder of local-delegate? The extensions keep their state
-    there. What cannot be told counts as inside: `extensions` is asked."""
+def _in_a_data_folder(path: str) -> bool:
+    """Is `path` inside a data folder of local-delegate, as written or as it really is? The
+    extensions keep their state there. What cannot be told counts as inside: `extensions` is asked."""
     try:
         from local_delegate import read_switch
 
-        return any(read_switch.below_data_folder(name) for name in names)
+        return any(read_switch.ways_from_data_folder(path))
+    except Exception:
+        return True
+
+
+def is_data_folder(path: str) -> bool:
+    """Is `path` a data folder of local-delegate itself? What cannot be told counts as one."""
+    try:
+        from local_delegate import read_switch
+
+        return read_switch.is_data_folder(path)
     except Exception:
         return True
 
@@ -177,6 +204,15 @@ def _gate_needed() -> bool:
         return bool(extensions.gate_needed())
     except BaseException:
         return True
+
+
+def _needed_in_time() -> bool:
+    """`_gate_needed` for a caller whose time is over: with no answer soon, it is needed."""
+    answer: list[bool] = []
+    asker = threading.Thread(target=lambda: answer.append(_gate_needed()), daemon=True)
+    asker.start()
+    asker.join(GRACE_S)
+    return answer[0] if answer else True
 
 
 # --- The evaluation -------------------------------------------------------------------------------
@@ -241,6 +277,75 @@ def _fallback_paths(payload: Mapping) -> list[str]:
     return [base, *(os.path.join(base, name) for name in names)]
 
 
+def _one_look():
+    """The folders of a call are looked at once; without the package, as many times as asked."""
+    try:
+        from local_delegate import read_switch
+
+        return read_switch.one_look()
+    except Exception:
+        return contextlib.nullcontext()
+
+
+def _questions(touches: list[Touch]) -> list[Touch]:
+    """`(what to ask, path)` of everything that a policy, or what protects it, may have a say in."""
+    # A call that only reads asks nothing about the data folders, nor pays for that import.
+    with (
+        _one_look() if any(kind != "read" for kind, _path in touches) else contextlib.nullcontext()
+    ):
+        return _asked(touches)
+
+
+def _asked(touches: list[Touch]) -> list[Touch]:
+    seen: dict[str, bool] = {}
+    asked: list[Touch] = []
+    folders: list[Touch] = []  # after the rest: the file that is written says more to the person
+    for kind, path in dict.fromkeys(touches):
+        if kind in {"read", "edit"} and governed(path, seen):
+            asked.append(("read", path))
+        if kind in {"write", "edit", "make"} and is_policy_file(path) and governed(path, seen):
+            asked.append(("write", path))
+        if kind == "link" and governed(path, seen):
+            asked.append(("link", path))
+        if kind in {"write", "edit", "make", "link"} and may_be_config(path):
+            asked.append(("config", path))
+        # The data folder itself is only read or created; one above it is not taken away, nor
+        # given another name.
+        if (kind in {"move", "link"} and holds_data_folder(path)) or (
+            kind in {"write", "edit"} and is_data_folder(path)
+        ):
+            folders.append(("folder", path))
+    return asked + folders
+
+
+def _only_reads(payload: Mapping, exc: BaseException) -> bool:
+    """Is what could not be worked out of this call no more than a read, or nothing at all?"""
+    return (
+        payload.get("tool_name") == "Read"
+        or not isinstance(payload.get("tool_input"), dict)
+        or getattr(exc, "only_reads", False)
+    )
+
+
+def _unread(state: _State, payload: Mapping, exc: BaseException) -> Verdict | None:
+    """The denial of a call that raised `exc` before there was an answer, if it has to be one."""
+    needed = _gate_needed()
+    late = getattr(exc, "only_in_use", False) and not needed
+    places = [*getattr(exc, "paths", ()), *_fallback_paths(payload)]
+    found = state.path or next(
+        (path for path in places if not late and governed(path, sure=not needed)), ""
+    )
+    cause = type(exc).__name__
+    if found or not needed:
+        return {"deny": _text("policy.failed", path=found, cause=cause)} if found else None
+    # With no policy file in sight, what turns the gate off and what the extensions keep is still
+    # not to be written by a call nobody could read.
+    changes = [touch for touch in getattr(exc, "touches", ()) if touch[0] != "read"]
+    if not _only_reads(payload, exc) or _questions(changes):
+        return {"deny": _text("policy.unread", cause=f"{cause}: {exc}" if str(exc) else cause)}
+    return None
+
+
 def _evaluate(
     state: _State,
     payload: Mapping,
@@ -258,19 +363,7 @@ def _evaluate(
         folder = cwd if isinstance(cwd, str) else None
         touches = _classifier().touched(tool, tool_input, folder, environ)
     touches += extra() if extra else []
-    seen: dict[str, bool] = {}
-    asked: list[Touch] = []
-    for kind, path in dict.fromkeys(touches):
-        if kind in {"read", "edit"} and governed(path, seen):
-            asked.append(("read", path))
-        if kind in {"write", "edit"} and is_policy_file(path) and governed(path, seen):
-            asked.append(("write", path))
-        if kind == "link" and governed(path, seen):
-            asked.append(("link", path))
-        if kind in {"write", "edit"} and may_be_config(path):
-            asked.append(("config", path))
-        if kind == "move" and holds_data_folder(path):
-            asked.append(("folder", path))
+    asked = _questions(touches)
     if not asked:
         return
     state.path = asked[0][1]
@@ -321,24 +414,18 @@ def check(
             _evaluate(state, payload, origin, environ, extra)
         except BaseException as exc:  # an extension may raise anything, `SystemExit` too
             try:
-                places = [*getattr(exc, "paths", ()), *_fallback_paths(payload)]
-                found = state.path or next((path for path in places if governed(path)), "")
-                if not found and _gate_needed():
-                    # With no policy file in sight, what turns the gate off and what the
-                    # extensions keep is still not to be written by a call nobody could read.
-                    found = next((path for path in places if may_be_config(path)), "")
-            except Exception:
-                found = "?"  # nobody can say that there is no policy file
-            if found:
-                state.verdict = {
-                    "deny": _text("policy.failed", path=found, cause=type(exc).__name__)
-                }
+                state.verdict = _unread(state, payload, exc)
+            except Exception:  # nobody can say that there is no policy file
+                cause = type(exc).__name__
+                state.verdict = {"deny": _text("policy.failed", path="?", cause=cause)}
         state.done = True
 
     worker = threading.Thread(target=work, name="policy-gate", daemon=True)
     worker.start()
     worker.join(BUDGET_S if budget_s is None else budget_s)
     if not state.done:
+        if not _needed_in_time():
+            return None
         return {"deny": _text("policy.failed", path=state.path or "?", cause="timeout")}
     if state.verdict is None and state.unevaluated:
         return {"note": _text("policy.no_provider", source=state.unevaluated)}

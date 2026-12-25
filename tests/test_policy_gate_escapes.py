@@ -7,10 +7,12 @@ What the gate finds in a command has its own file, `test_policy_paths.py`.
 # ruff: noqa: F811 (the fixtures of `test_policy_gate`)
 from __future__ import annotations
 
+import errno
 import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -379,6 +381,501 @@ def test_a_command_past_a_cap_does_not_write_what_the_gate_protects(
     assert hook("policy-gate", *call(tmp_path / "notes.txt"), tmp_path) is None
     install_extensions()
     assert hook("policy-gate", *call(kept[0]), tmp_path) is None
+
+
+# --- The third review: the ways that were left ----------------------------------------------------
+#
+# Each command is run on the data folder and, as its control, on `near`: the same tree beside it.
+
+
+class Places:
+    """`one/local-delegate`, the data folder in force, and `two/local-delegate`, that is nobody's;
+    both with the state of the extension `policy`. The commands run in `work`."""
+
+    def __init__(self, root: Path) -> None:
+        self.data, self.near = (root / name / "local-delegate" for name in ("one", "two"))
+        self.work = root / "work"
+        self.work.mkdir()
+        for folder in (self.data, self.near):
+            (folder / "policy").mkdir(parents=True)
+            (folder / "policy" / "audit.jsonl").write_text("{}\n", encoding="utf-8")
+            (folder / "policy.toml").write_text('role = "client"\n', encoding="utf-8")
+
+
+@pytest.fixture
+def places(tmp_path, monkeypatch):
+    found = Places(tmp_path)
+    monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(found.data))
+    return found
+
+
+def _on(folder: Path, tool: str, command: str):
+    """`@D`: the folder, `@U`: the one above it, `@N`: its name; as each tool writes a path."""
+    native = tool == "PowerShell"
+    name, above = (str(p) if native else p.as_posix() for p in (folder, folder.parent))
+    for mark, text in (("@D", name), ("@U", above), ("@N", folder.name)):
+        command = command.replace(mark, text)
+    return tool, {"command": command}
+
+
+@pytest.fixture
+def only_there(team, hook, places):
+    """Checks that a command is denied on the data folder and goes through on the one beside it."""
+
+    def check(tool: str, command: str, cwd: Path | None = None):
+        cwd = cwd or places.work
+        assert _denied(hook("policy-gate", *_on(places.data, tool, command), cwd)), command
+        assert hook("policy-gate", *_on(places.near, tool, command), cwd) is None, command
+
+    return check
+
+
+@pytest.fixture
+def goes_on(team, hook, places):
+    """Checks that a command on the data folder goes through."""
+
+    def check(tool: str, command: str, cwd: Path | None = None):
+        answer = hook("policy-gate", *_on(places.data, tool, command), cwd or places.work)
+        assert answer is None, command
+
+    return check
+
+
+def _link(link: Path, target: Path) -> None:
+    """A link to a folder that any account can make: a junction on Windows."""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def _write(path: Path):
+    return "Write", {"file_path": str(path)}
+
+
+def test_a_link_inside_the_data_folder_does_not_hide_the_state(team, hook, places):
+    for folder in (places.data, places.near):
+        _link(folder / "other", folder / "policy")
+    call = _write(places.data / "other" / "audit.jsonl")
+    assert _denied(hook("policy-gate", *call, places.work))
+    ways = read_switch.ways_from_data_folder(call[1]["file_path"])
+    assert ways == [["other", "audit.jsonl"], ["policy", "audit.jsonl"]]
+    call = _write(places.near / "other" / "audit.jsonl")
+    assert hook("policy-gate", *call, places.work) is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="short names (8.3) are of Windows")
+def test_a_short_name_of_windows_is_the_same_file(team, hook, places):
+    import ctypes
+
+    def short(path: Path) -> Path:
+        buffer = ctypes.create_unicode_buffer(1024)
+        ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, 1024)
+        return path.with_name(Path(buffer.value).name)
+
+    marker = extensions.POLICY_REQUIRED_FILENAME
+    for folder in (places.data, places.near):
+        (folder / marker).touch()
+    if short(places.data / marker).name == marker:
+        pytest.skip("this volume makes no short names")
+    for folder, denied in ((places.data, True), (places.near, False)):
+        call = "PowerShell", {"command": f"Remove-Item '{short(folder / marker)}'"}
+        assert _denied(hook("policy-gate", *call, places.work)) is denied
+
+
+PAST_A_CAP = [
+    "cat {a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}.txt; rm -rf @D",
+    "rm -f @D/{policy.toml,{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}}",
+    "eval eval eval eval eval eval true; bash -c 'rm -f @D/policy.toml'",
+]
+
+
+@pytest.mark.parametrize("command", PAST_A_CAP)
+def test_what_could_not_be_analysed_is_denied_while_a_policy_is_in_use(
+    team, install_extensions, hook, places, command
+):
+    call = _on(places.data, "Bash", command)
+    answer = hook("policy-gate", *call, places.work)
+    assert _denied(answer) and "Unsure" in answer["permissionDecisionReason"]
+    # With no policy in use, no command of nobody's is denied.
+    install_extensions()
+    assert hook("policy-gate", *call, places.work) is None
+
+
+def test_a_read_past_a_cap_goes_on_and_a_change_does_not(team, hook, places):
+    """Wherever it is: nobody knows what the rest of it names."""
+    many = "{a,b}" * 8
+    assert hook("policy-gate", *_bash(f"cat {many}.txt"), places.work) is None
+    assert hook("policy-gate", *_bash(f"cat {many}.txt @D/policy.toml"), places.work) is None
+    assert _denied(hook("policy-gate", *_bash(f"rm {many}.txt"), places.work))
+    # The arguments of another server have a cap too.
+    arguments = {"x": ["a"] * (policy_paths._MAX_STRINGS + 1)}
+    assert _denied(hook("policy-gate", "mcp__files__write_all", arguments, places.work))
+    assert hook("policy-gate", "mcp__files__read_all", arguments, places.work) is None
+
+
+TAKEN_AWAY = [
+    ("PowerShell", "Get-ChildItem @D | Remove-Item -Recurse"),
+    ("PowerShell", "Get-ChildItem @D | ForEach-Object { Remove-Item $_ -Recurse }"),
+    ("PowerShell", "Get-ChildItem @U | Where-Object { $_.Name -like 'l*' } | Remove-Item"),
+    ("PowerShell", "[IO.Directory]::Delete('@D', $true)"),
+    ("PowerShell", "[IO.Directory]::Delete('@U', $true)"),
+    ("PowerShell", "[IO.Directory]::Move('@U', 'x')"),
+    ("PowerShell", "(Get-Item '@U').Delete($true)"),
+    ("PowerShell", "$d = '@U'; Remove-Item -Recurse $d"),
+    ("PowerShell", "$d = Get-Item '@D'; $d.Delete($true)"),
+    ("PowerShell", "Remove-Item -Recurse (Join-Path '@U' '@N')"),
+    ("PowerShell", "robocopy @D E /MOVE"),
+    ("PowerShell", "robocopy empty @U /MIR"),
+    ("Bash", "echo @D | xargs rm -rf"),
+    ("Bash", "echo @U | xargs rm -rf"),
+    ("Bash", "echo @U | xargs -I{} sh -c 'rm -rf \"{}\"'"),
+    ("Bash", "find @D -delete"),
+    ("Bash", "find @U -delete"),
+    ("Bash", "find @U -exec rm -rf {} +"),
+    ("Bash", "find @U | xargs rm -rf"),
+    ("Bash", "rsync -a --remove-source-files @D/ E/"),
+    ("Bash", "rsync -a --delete empty/ @U/"),
+    ("Bash", "tar -cf x.tar --remove-files @U"),
+    ("Bash", 'for d in @D; do rm -rf "$d"; done'),
+    ("Bash", 'for d in @U; do rm -rf "$d/@N"; done'),
+    ("Bash", 'f() { rm -rf "$1"; }; f @U'),
+    ("Bash", 'd=@U; mv "$d" old'),
+    ("Bash", 'cd @D && rm -rf "$PWD"'),
+    ("Bash", 'cd @D && rm -rf "$(pwd)"'),
+    ("Bash", "while read d; do rm -rf \"$d\"; done <<< '@U'"),
+    ("Bash", 'cmd /c "rd/s/q @D"'),
+    ("Bash", 'cmd /c "rd/s/q @U"'),
+    ("Bash", 'cmd /c "for %d in (@U) do rd /s /q %d"'),
+    ("Bash", "git clean -fdx @D"),
+    ("Bash", "git clean -fdx @U"),
+    ("Bash", "git -C @U clean -fdx"),
+    ("Bash", "some-tool @D"),
+    ("PowerShell", "$tool = 'x'; & $tool '@D'"),
+    ("PowerShell", "& 'tools/x.exe' '@D'"),
+]
+
+
+@pytest.mark.parametrize(("tool", "command"), TAKEN_AWAY)
+def test_the_data_folder_is_not_taken_away_in_other_forms(only_there, tool, command):
+    only_there(tool, command)
+
+
+ORDINARY = [
+    # Reading the data folder and its state, or making the folder.
+    ("Bash", 'ls @D; ls @D | head; echo "$(ls @D)"; (cd @D && ls)'),
+    ("Bash", "ls @D | xargs cat; find @D -name '*.toml' -exec cat {} +; cat @D/policy.toml"),
+    ("Bash", 'for f in @D/policy; do ls "$f"; done; du -sh @D; test -d @D && echo yes'),
+    ("Bash", "tar -czf copy.tgz @D; cp -r @D elsewhere; grep -r role @D; rsync -a @D/ copy/"),
+    ("Bash", "mkdir -p @D; touch @D"),
+    ("Bash", "git config --file @D/policy.toml --get role; git -C @D status; git diff @D"),
+    ("PowerShell", "(Get-ChildItem '@D').Count; if (Test-Path '@D') { Get-Item '@D' }"),
+    ("PowerShell", "$d = '@D'; Get-ChildItem $d | Select-Object -First 3 | Format-Table"),
+    ("PowerShell", "[IO.Directory]::Exists('@D'); robocopy @D copy /E"),
+    ("PowerShell", "Get-ChildItem (Join-Path '@U' '@N') | Get-Content"),
+    ("PowerShell", "New-Item -ItemType Directory -Force '@D'; New-Item '@U' -Name '@N'"),
+    # Naming a folder above it.
+    ("Bash", "ls @U && rm -rf build; cd @U && rm -rf build; cp notes.txt @U/; some-tool @U"),
+    ("Bash", "find @U -name '*.log' | head; ls @U | xargs echo"),
+    ("Bash", 'for f in a b; do rm "$f"; done; ls @U; rm -rf "$TEMPORARY"'),
+    ("PowerShell", "Get-ChildItem '@U'; Get-ChildItem build | Remove-Item -Recurse"),
+]
+
+
+@pytest.mark.parametrize(("tool", "command"), ORDINARY)
+def test_what_only_names_the_data_folder_goes_on(goes_on, tool, command):
+    goes_on(tool, command)
+
+
+def test_another_server_does_not_move_or_delete_the_data_folder(team, hook, places):
+    for tool, key in (("move_file", "source"), ("delete_directory", "path"), ("trash", "path")):
+        for data, near in (
+            (places.data, places.near),
+            (places.data.parent, places.near.parent),
+        ):
+            name = f"mcp__filesystem__{tool}"
+            assert _denied(hook("policy-gate", name, {key: str(data)}, places.work)), tool
+            assert hook("policy-gate", name, {key: str(near)}, places.work) is None, tool
+    # Looking at it, and making it, is not moving it.
+    for tool in ("list_directory", "directory_tree", "get_file_info", "create_directory"):
+        call = f"mcp__filesystem__{tool}", {"path": str(places.data)}
+        assert hook("policy-gate", *call, places.work) is None, tool
+
+
+COPIED_OVER = [
+    "cp -r new/local-delegate @U/",
+    "cp -r new/local-delegate @U",
+    "cp -rT new/local-delegate @D",
+    "cp -r new/. @U",
+    "rsync -a new/local-delegate/ @D/",
+    "rsync -a new/ @U/",
+    "tar -xf x.tar -C @D",
+    "unzip -o x.zip -d @D",
+    'for d in @U; do cp -r new/local-delegate "$d/"; done',
+]
+
+
+@pytest.mark.parametrize("command", COPIED_OVER)
+def test_nothing_is_copied_over_the_data_folder(only_there, places, command):
+    (places.work / "new" / "local-delegate" / "policy").mkdir(parents=True)
+    only_there("Bash", command)
+
+
+def test_a_folder_copied_over_one_above_the_data_folder_is_seen(team, hook, places, tmp_path):
+    """`cp -r x/one .` puts what `x/one` has over what `one`, and all below it, had."""
+    for name in ("one", "two"):
+        (places.work / "x" / name).mkdir(parents=True)
+    assert _denied(hook("policy-gate", *_bash("cp -r work/x/one ."), tmp_path))
+    assert hook("policy-gate", *_bash("cp -r work/x/two ."), tmp_path) is None
+
+
+GIT_WRITES = [
+    "git log --format=x --output=@D/policy.toml",
+    "git diff --output @D/policy.toml",
+    "git archive -o @D/policy.toml HEAD",
+    "git config --file @D/policy.toml team.role x",
+    "git config -f @D/policy.toml team.role x",
+    "git clone /tmp/x @D/policy",
+    "cd @D; git clone /tmp/policy.git",
+    "git init @D/policy",
+    "git worktree add @D/policy",
+    "git worktree remove @D",
+    "git --work-tree=@D checkout -f",
+]
+
+
+@pytest.mark.parametrize("command", GIT_WRITES)
+def test_what_git_writes_by_its_options_is_known(only_there, command):
+    only_there("Bash", command)
+
+
+LINKS = [
+    ("Bash", "ln -s @D l && rm -rf l/policy"),
+    ("Bash", "ln -s @U l"),
+    ("Bash", "ln -s @D/policy l"),
+    ("Bash", "ln @D/policy.toml l"),
+    ("Bash", "cmd //c 'mklink /J l @D'"),
+    ("Bash", "cmd //c 'subst X: @D'"),
+    ("PowerShell", "New-Item -ItemType Junction -Path l -Target '@D'"),
+    ("PowerShell", "New-PSDrive -Name X -PSProvider FileSystem -Root '@U'"),
+]
+
+
+@pytest.mark.parametrize(("tool", "command"), LINKS)
+def test_the_data_folder_gets_no_other_name(only_there, tool, command):
+    only_there(tool, command)
+
+
+CHANGES_FOLDER = [
+    "env -C @D rm -rf policy",
+    "env --chdir=@D rm -rf policy",
+    "sudo -D @D rm -f policy.toml",
+    "sudo --chdir @D rm -f policy.toml",
+    "wsl --cd @D rm -f policy.toml",
+]
+
+
+@pytest.mark.parametrize("command", CHANGES_FOLDER)
+def test_every_change_of_folder_is_followed(only_there, command):
+    only_there("Bash", command)
+
+
+def test_a_bare_cd_goes_home(team, hook, places, monkeypatch):
+    for home, denied in ((places.data.parent, True), (places.near.parent, False)):
+        monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(home))
+        call = _bash("cd && rm -rf local-delegate")
+        assert _denied(hook("policy-gate", *call, places.work)) is denied
+
+
+TO_A_SHELL = [
+    ("Bash", "echo 'rm -f @D/policy.toml' | bash"),
+    ("Bash", "echo 'rm -rf @U' | sudo sh"),
+    ("Bash", "echo 'rm -rf @U' | cat | bash -s"),
+    ("Bash", "printf 'true\\nrm -rf @U' | bash"),
+    ("Bash", "cat <<'E' | bash\nrm -rf @U\nE"),
+    ("Bash", "bash <(echo 'rm -rf @U')"),
+    ("Bash", "eval \"$(echo 'rm -rf @U')\""),
+    ("Bash", "bash -c -- 'rm -rf @U'"),
+    ("Bash", "bash -c -e 'rm -rf @U'"),
+    ("Bash", "ksh -c 'rm -rf @U'"),
+    ("Bash", 'cmd /c"rd /s /q @U"'),
+    ("Bash", 'cmd /s/c "rd /s /q @U"'),
+    ("Bash", 'cmd /r "rd /s /q @U"'),
+    ("PowerShell", "'Remove-Item @D/policy.toml' | iex"),
+    ("PowerShell", "\"Remove-Item -Recurse '@U'\" | Invoke-Expression"),
+    ("PowerShell", "iex -Command 'Remove-Item -Recurse @U'"),
+    ("PowerShell", "powershell /c 'Remove-Item -Recurse @U'"),
+]
+
+
+@pytest.mark.parametrize(("tool", "command"), TO_A_SHELL)
+def test_a_command_is_analysed_by_whatever_door_a_shell_gets_it(only_there, tool, command):
+    only_there(tool, command)
+
+
+def test_a_command_that_nobody_can_read_is_denied_only_while_a_policy_is_in_use(
+    team, install_extensions, hook, places
+):
+    hidden = [
+        _bash("pwsh -EncodedCommand cgBtAA=="),
+        _bash("powershell -NoProfile -enc cgBtAA=="),
+        _bash("echo cm0gLXJmIHg= | base64 -d | bash"),
+        _bash('eval "$(echo cm0gLXJmIHg= | base64 -d)"'),
+    ]
+    ordinary = [
+        _bash("pwsh -ExecutionPolicy Bypass -File x.ps1"),
+        _bash("echo cm0gLXJmIHg= | base64 -d | cat"),
+        _bash("echo x | base64 | bash script.sh"),
+    ]
+    for call in hidden:
+        assert _denied(hook("policy-gate", *call, places.work)), call
+    for call in ordinary:
+        assert hook("policy-gate", *call, places.work) is None, call
+    install_extensions()
+    for call in hidden:
+        assert hook("policy-gate", *call, places.work) is None, call
+
+
+VARIABLES = [
+    ("Bash", 'rm "$LOCAL_DELEGATE_LOG_DIR/policy.toml"'),
+    ("Bash", 'rm -rf "${LOCAL_DELEGATE_LOG_DIR}"'),
+    ("Bash", 'rm -rf "${LOCAL_DELEGATE_LOG_DIR:?}"'),
+    ("Bash", 'rm -rf "$XDG_DATA_HOME/local-delegate"'),
+    ("Bash", 'rm -rf "${XDG_DATA_HOME:-$HOME/x}/local-delegate"'),
+    ("Bash", 'rm -rf "${NOT_SET_ANYWHERE:-$XDG_DATA_HOME}/local-delegate"'),
+    ("Bash", "cmd /c 'rd /s /q %LOCALAPPDATA%\\local-delegate'"),
+    ("Bash", 'cd "$HOME"; rm -rf local-delegate'),
+    ("PowerShell", "Remove-Item -Recurse $env:LOCALAPPDATA/local-delegate"),
+    ("PowerShell", "Remove-Item -Recurse ${env:APPDATA}/local-delegate"),
+    ("PowerShell", "Remove-Item -Recurse (Join-Path $env:LOCALAPPDATA local-delegate)"),
+    ("PowerShell", "Remove-Item -Recurse $HOME/local-delegate"),
+]
+
+
+@pytest.mark.parametrize(("tool", "command"), VARIABLES)
+def test_the_variables_of_the_system_are_known(team, hook, places, monkeypatch, tool, command):
+    if "%" in command and os.name != "nt":
+        pytest.skip("cmd is of Windows")
+    call = tool, {"command": command}
+    for folder, denied in ((places.data, True), (places.near, False)):
+        with monkeypatch.context() as changed:
+            for name in ("HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "XDG_DATA_HOME"):
+                changed.setenv(name, str(folder.parent))
+            if "LOG_DIR" in command and not denied:
+                # The same folder is asked about, but it is no longer the one the command names.
+                call = tool, {"command": command.replace("LOCAL_DELEGATE_LOG_DIR", "OTHER_DIR")}
+                changed.setenv("OTHER_DIR", str(folder))
+            assert _denied(hook("policy-gate", *call, places.work)) is denied
+
+
+def test_the_way_to_the_data_folder_as_it_is_written_counts(team, hook, tmp_path, monkeypatch):
+    """`a/link/log`, with `a/link` a link to `b/link`, and that one to `c`: moving any of them."""
+    for name in ("a", "b", "c/log", "d"):
+        (tmp_path / name).mkdir(parents=True)
+    _link(tmp_path / "b" / "link", tmp_path / "c")
+    _link(tmp_path / "a" / "link", tmp_path / "b" / "link")
+    monkeypatch.setenv("LOCAL_DELEGATE_LOG_DIR", str(tmp_path / "a" / "link" / "log"))
+    for name, denied in (("a", True), ("b", True), ("c", True), ("d", False)):
+        assert _denied(hook("policy-gate", *_bash(f"mv {name} old"), tmp_path)) is denied, name
+        assert read_switch.holds_data_folder(tmp_path / name) is denied
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the names of a disk are of Windows")
+def test_the_other_names_of_a_disk_of_windows_are_known(only_there, places):
+    for prefix in ("/mnt", "/proc/cygdrive", "/cygdrive"):
+        for folder, denied in ((places.data, True), (places.near, False)):
+            disk, rest = folder.as_posix().split(":", 1)
+            command = f"wsl rm -rf {prefix}/{disk.lower()}{rest}"
+            touches = policy_paths.touched("Bash", {"command": command}, str(places.work))
+            found = [kind for kind, path in touches if read_switch.is_data_folder(path)]
+            assert ("move" in found) is denied, command
+    only_there("PowerShell", "Set-Content '@D::$INDEX_ALLOCATION\\policy.toml' x")
+    only_there("PowerShell", "Set-Content '@U::$INDEX_ALLOCATION\\@N\\policy.toml' x")
+    only_there("PowerShell", "Remove-Item '\\\\?\\@D\\pol*'")
+    only_there("PowerShell", "Set-Content '\\\\?\\@D\\policy.toml' x")
+    only_there("PowerShell", "Set-Content '\\\\?\\@D\\policy\\new.json' x")
+    only_there("PowerShell", "Set-Content '\\\\.\\@D\\policy\\new.json' x")
+    for folder, denied in ((places.data, True), (places.near, False)):
+        path = f"{folder}::$INDEX_ALLOCATION\\policy.toml"
+        assert bool(read_switch.ways_from_data_folder(path)) is denied
+
+
+def test_a_wildcard_is_looked_up_only_where_the_command_went(team, hook, places, tmp_path):
+    """With the session in a folder above the data folder."""
+    session = places.data.parent
+    (places.work / "build").mkdir()
+    build = places.work / "build"
+    for start in (f"cd '{build.as_posix()}'; ", f"cd '{build.as_posix()}' && "):
+        assert hook("policy-gate", *_bash(f"{start}rm -rf *"), session) is None
+    call = "PowerShell", {"command": f"cd '{build}'; Remove-Item *"}
+    assert hook("policy-gate", *call, session) is None
+    # Where it is not sure that it went there, or that it stays, both count.
+    for command in (
+        "rm -rf *",
+        f"cd '{build.as_posix()}/missing'; rm -rf *",
+        f"cd '{build.as_posix()}'; cd -; rm -rf *",
+        f"cd '{build.as_posix()}' & rm -rf *",
+        f"false && cd '{build.as_posix()}'; rm -rf *",
+        f"(cd '{build.as_posix()}'); rm -rf *",
+        "cd build; rm -rf *",
+    ):
+        assert _denied(hook("policy-gate", *_bash(command), session)), command
+
+
+def test_the_folders_of_a_call_are_looked_at_once(team, hook, places, monkeypatch):
+    looked: list[str] = []
+    look = read_switch._look
+    monkeypatch.setattr(read_switch, "_look", lambda name: looked.append(name) or look(name))
+    command = "rm " + " ".join(f"f{index}.txt" for index in range(50))
+    assert hook("policy-gate", *_bash(command), places.work) is None
+    assert looked and len(looked) == len(set(looked))
+
+
+# --- Who uses no policy -----------------------------------------------------------------------
+
+
+def test_a_spent_budget_denies_only_while_a_policy_is_in_use(
+    team, install_extensions, hook, places, monkeypatch
+):
+    def slow(*_args, **_kwargs):
+        time.sleep(1)
+
+    monkeypatch.setattr(gate, "BUDGET_S", 0.1)
+    monkeypatch.setattr(gate, "_evaluate", slow)
+    call = _write(places.work / "a.txt")
+    assert _denied(hook("policy-gate", *call, places.work))
+    install_extensions()
+    assert hook("policy-gate", *call, places.work) is None
+    # Nobody answers whether there is one: then there is.
+    monkeypatch.setattr(gate, "GRACE_S", 0.1)
+    monkeypatch.setattr(gate, "_gate_needed", slow)
+    assert _denied(hook("policy-gate", *call, places.work))
+
+
+def test_a_folder_that_cannot_be_looked_into_denies_only_while_a_policy_is_in_use(
+    team, install_extensions, hook, places, monkeypatch
+):
+    look = os.lstat
+    closed = str(places.work / NAME)
+
+    def lstat(path, *args, **kwargs):
+        if str(path) == closed:
+            raise PermissionError(errno.EACCES, "no")
+        return look(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", lstat)
+    calls = [
+        ("Read", {"file_path": str(places.work / "a.txt")}),
+        _bash("cat a.txt"),
+        _bash("cat " + "{a,b}" * 8),
+    ]
+    for call in calls:
+        assert _denied(hook("policy-gate", *call, places.work)), call
+    install_extensions()
+    for call in calls:
+        assert hook("policy-gate", *call, places.work) is None, call
 
 
 def test_the_gate_and_the_core_know_the_same_configs():

@@ -22,11 +22,14 @@ from __future__ import annotations
 import json
 import os
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Iterator, Mapping
+    from typing import Any
 
 #: Nombre del fichero de estado dentro de `LOG_DIR`.
 FILE_NAME = "read-hook.json"
@@ -83,12 +86,38 @@ def data_dir(environ=None) -> Path:
 # Folders are compared as what they are on disk (`os.path.samestat`) and not as text: the same
 # folder has many spellings (`\\?\C:\…`, `\\localhost\C$\…`, a name with another case where the file
 # system ignores it, a link) and a comparison of text lets all of them through.
+#
+# Every question is asked of the path as written and of the one it really is, and one «yes» is
+# enough: a link inside the folder hides what it leads to from the first, and a link outside it
+# hides the way from the second.
 
 _LONG_PATH = 240
+_MAX_LINKS = 64
+
+#: What was already looked at on the disk, while `one_look` is open.
+_looked: ContextVar[dict[tuple[str, str], Any] | None] = ContextVar("looked", default=None)
 
 
-def _stat(name: str):
-    """`os.stat` of `name`, or `None` if it is not there or cannot be looked at."""
+@contextmanager
+def one_look() -> Iterator[None]:
+    """Inside it, each folder is looked at once: for the many questions of a single call."""
+    token = _looked.set({})
+    try:
+        yield
+    finally:
+        _looked.reset(token)
+
+
+def _once(what: str, look: Callable[[str], Any], name: str) -> Any:
+    seen = _looked.get()
+    if seen is None:
+        return look(name)
+    if (what, name) not in seen:
+        seen[what, name] = look(name)
+    return seen[what, name]
+
+
+def _look(name: str) -> os.stat_result | None:
     long = os.name == "nt" and len(name) >= _LONG_PATH and not name.startswith("\\\\")
     try:
         return os.stat("\\\\?\\" + name if long else name)
@@ -96,60 +125,110 @@ def _stat(name: str):
         return None
 
 
+def _stat(name: str) -> os.stat_result | None:
+    """`os.stat` of `name`, or `None` if it is not there or cannot be looked at."""
+    return _once("stat", _look, name)
+
+
+def _real(name: str) -> str:
+    return _once("real", os.path.realpath, name)
+
+
 def _data_folders(environ=None) -> list[str]:
     return list(dict.fromkeys(str(folder) for folder in (log_dir(environ), data_dir(environ))))
 
 
-def below_data_folder(path: str | os.PathLike[str], environ=None) -> list[str] | None:
-    """The names from a data folder of local-delegate down to `path`, as written and as it really
-    is: `[]` for the folder itself, `None` if `path` is not in one."""
-    raw = os.fspath(path)
+def _names(path: str | os.PathLike[str]) -> list[str]:
+    """`path` as written and as it really is."""
+    raw = os.path.abspath(os.fspath(path))
+    return list(dict.fromkeys((raw, _real(raw))))
+
+
+def _upwards(name: str) -> Iterator[str]:
+    """`name` and every folder above it."""
+    while True:
+        yield name
+        parent = os.path.dirname(name)
+        if parent == name:
+            return
+        name = parent
+
+
+def ways_from_data_folder(path: str | os.PathLike[str], environ=None) -> list[list[str]]:
+    """The names from each data folder of local-delegate down to `path`, by every way that there is:
+    as written and as it really is. `[]` is the folder itself, and no way at all means that `path`
+    is not in one."""
     folders = _data_folders(environ)
     known = [found for found in map(_stat, folders) if found is not None]
-    names = list(dict.fromkeys((os.path.abspath(raw), os.path.realpath(raw))))
+    names = _names(path)
+    ways: list[list[str]] = []
     for name in names:
         below: list[str] = []
-        current = name
-        while True:
+        for current in _upwards(name):
             found = _stat(current) if known else None
             if found is not None and any(os.path.samestat(found, other) for other in known):
-                return below[::-1]
-            parent = os.path.dirname(current)
-            if parent == current:
-                break
+                ways.append(below[::-1])
             below.append(os.path.basename(current))
-            current = parent
     # By its text too: a data folder that is not there yet, or that cannot be looked at.
     for name in names:
+        text = os.path.normcase(name)
         for folder in folders:
-            base = os.path.normcase(os.path.realpath(folder)).rstrip(os.sep)
-            text = os.path.normcase(name)
-            if text == base:
-                return []
-            if text.startswith(base + os.sep):
-                return [part for part in name[len(base) :].split(os.sep) if part]
-    return None
+            for way in _names(folder):
+                base = os.path.normcase(way).rstrip(os.sep)
+                if text == base:
+                    ways.append([])
+                elif text.startswith(base + os.sep):
+                    ways.append([part for part in name[len(base) :].split(os.sep) if part])
+    return [list(way) for way in dict.fromkeys(map(tuple, ways))]
+
+
+def below_data_folder(path: str | os.PathLike[str], environ=None) -> list[str] | None:
+    """The first of `ways_from_data_folder`, or `None` if `path` is not in a data folder. To
+    protect something, look at them all."""
+    ways = ways_from_data_folder(path, environ)
+    return ways[0] if ways else None
+
+
+def is_data_folder(path: str | os.PathLike[str], environ=None) -> bool:
+    """Is `path` a data folder of local-delegate itself?"""
+    return [] in ways_from_data_folder(path, environ)
+
+
+def _on_the_way(folder: str) -> list[str]:
+    """Every folder that has to be where it is for `folder` to be reached: those above it as
+    written, and those above whatever the links among them lead to."""
+    found: dict[str, None] = {}
+    waiting = [os.path.abspath(folder), _real(folder)]
+    links = 0
+    while waiting:
+        for current in _upwards(waiting.pop()):
+            if current in found:
+                break
+            found[current] = None
+            try:
+                target = os.readlink(current)
+            except (OSError, ValueError):
+                continue  # not a link
+            target = target.removeprefix("\\\\?\\")  # as Windows gives the target of a junction
+            links += 1
+            if links <= _MAX_LINKS:
+                waiting.append(os.path.abspath(os.path.join(os.path.dirname(current), target)))
+    return list(found)
 
 
 def holds_data_folder(path: str | os.PathLike[str], environ=None) -> bool:
     """Is `path` a data folder of local-delegate or a folder above one? Moving or deleting it
     takes away everything that is kept there."""
-    raw = os.fspath(path)
-    names = list(dict.fromkeys((os.path.abspath(raw), os.path.realpath(raw))))
+    names = _names(path)
+    texts = {os.path.normcase(name).rstrip(os.sep) for name in names}
     found = [stat for stat in map(_stat, names) if stat is not None]
     for folder in _data_folders(environ):
-        current = os.path.realpath(folder)
-        while True:
+        for current in _once("way", _on_the_way, folder):
+            if os.path.normcase(current).rstrip(os.sep) in texts:
+                return True
             other = _stat(current) if found else None
             if other is not None and any(os.path.samestat(stat, other) for stat in found):
                 return True
-            text = os.path.normcase(current)
-            if any(os.path.normcase(name).rstrip(os.sep) == text.rstrip(os.sep) for name in names):
-                return True
-            parent = os.path.dirname(current)
-            if parent == current:
-                break
-            current = parent
     return False
 
 

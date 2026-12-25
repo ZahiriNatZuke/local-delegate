@@ -448,6 +448,15 @@ def _present(path: str) -> bool:
     return True
 
 
+def _seen(file: Path) -> bool:
+    """Is there surely an entry at `file`? `_present` also counts what cannot be looked at."""
+    try:
+        os.lstat(_system_path(str(file)))
+    except OSError:
+        return False
+    return True
+
+
 def policy_files(path: str | os.PathLike[str]) -> list[Path]:
     """The policy files that govern `path`: those of every folder above it, both as it is written
     and as it really is (links resolved), nearest first and without repeats.
@@ -542,9 +551,9 @@ def is_protected_config(path: str | os.PathLike[str]) -> bool:
         last = _plain_name(last)
         if last in CLIENT_CONFIGS.get(_plain_name(os.path.basename(folder)), ()):
             return True
-    below = read_switch.below_data_folder(raw)
-    if below is not None and [_plain_name(part) for part in below] == [POLICY_REQUIRED_FILENAME]:
-        return True
+    for below in read_switch.ways_from_data_folder(raw):
+        if [_plain_name(part) for part in below] == [POLICY_REQUIRED_FILENAME]:
+            return True
     return is_extension_state(raw)
 
 
@@ -558,12 +567,13 @@ def is_extension_state(path: str | os.PathLike[str]) -> bool:
     from . import read_switch
 
     names = {_plain_name(str(entry["name"])) for entry in load().extensions}
-    below = read_switch.below_data_folder(os.fspath(path)) if names else None
-    if not below:
-        return False
-    parts = [_plain_name(part) for part in below]
     files = {f"{name}.toml" for name in names}
-    return parts[0] in names or (len(parts) == 1 and parts[0] in files)
+    # By every way down: `<data folder>/other` may be a link to `<data folder>/<name>`.
+    for below in read_switch.ways_from_data_folder(path) if names else ():
+        parts = [_plain_name(part) for part in below]
+        if parts and (parts[0] in names or (len(parts) == 1 and parts[0] in files)):
+            return True
+    return False
 
 
 def policy_required() -> bool:
@@ -718,6 +728,9 @@ def decide(path: str | os.PathLike[str], *, tool: str, origin: str) -> PolicyDec
     files: list[Path] = []
     try:
         files = policy_files(path)
+        if not all(map(_seen, files)) and not gate_needed():
+            # With no policy in use, a folder above that cannot be looked into is not one.
+            files = [file for file in files if _seen(file)]
         if not files:
             return _NO_OPINION
         decision = _evaluate(os.fspath(path), files)
@@ -764,7 +777,7 @@ def decide_config_write(path: str | os.PathLike[str], *, tool: str, origin: str)
     closed and is emitted like `decide`.
     """
     try:
-        if not is_protected_config(path) or not gate_needed():
+        if not gate_needed() or not is_protected_config(path):
             return _NO_OPINION
         rule = RULE_EXTENSION_STATE if is_extension_state(path) else RULE_GATE_CONFIG
         decision = PolicyDecision("block", "enforce", rule, str(path))
@@ -774,8 +787,8 @@ def decide_config_write(path: str | os.PathLike[str], *, tool: str, origin: str)
 
 
 def decide_folder_move(path: str | os.PathLike[str], *, tool: str, origin: str) -> PolicyDecision:
-    """May a client move, rename or delete `path`, if it is a data folder of local-delegate or a
-    folder above one? Never raises.
+    """May a client move, rename, delete or make a link to `path`, or write over it, if it is a
+    data folder of local-delegate or a folder above one? Never raises.
 
     `block` while the gate is needed: the «policy required» marker and the state of the extensions
     go with the folder. Fails closed and is emitted like `decide`.
@@ -783,7 +796,7 @@ def decide_folder_move(path: str | os.PathLike[str], *, tool: str, origin: str) 
     try:
         from . import read_switch
 
-        if not read_switch.holds_data_folder(path) or not gate_needed():
+        if not gate_needed() or not read_switch.holds_data_folder(path):
             return _NO_OPINION
         decision = PolicyDecision("block", "enforce", RULE_GATE_CONFIG, str(path))
     except (Exception, SystemExit) as exc:

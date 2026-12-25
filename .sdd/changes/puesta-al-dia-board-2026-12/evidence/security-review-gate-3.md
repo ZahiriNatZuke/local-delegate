@@ -50,3 +50,33 @@ del tope; `~/…`; rutas relativas tras `cd <carpeta>`; mayúsculas, barra y pun
 administrativo en `Write` y `Edit`; `team.toml::$DATA`; rutas que no existen; enlaces de carpeta fuera de
 `D`; `_validate_target` (orden correcto, salvo 12); `local_job` y el volcado de trozos no escriben donde diga
 el asistente.
+
+## Resultado de los arreglos (2026-12-25)
+
+Arreglados los 14, los probables, los bloqueos de más y el de «quien no usa políticas», por clases y no
+orden a orden:
+
+- **Dos rutas:** `read_switch.ways_from_data_folder` da los descensos de la ruta escrita y de la real;
+  `extensions.is_extension_state` e `is_protected_config` los miran todos (1, 2, 14).
+- **Lo no analizado se niega con la puerta en uso**, salvo que lo que falte sea solo lectura
+  (`policy_gate._unread`; 3 y 4). El «salvo» sale de los tests que ya había: `cat many/*.txt` por encima
+  del tope debe seguir pasando.
+- **La carpeta de datos no recibe toques que no sean de lectura**, y un objetivo que la orden toma de otro
+  sitio se rellena con las palabras de la orden (`policy_paths.Analysis.hole/settle/elsewhere`; 5, 7, 9).
+- `_mcp` da el toque `move` por el nombre de la tool (6); `git_files` y `git_creates` (8); `wrapper_options`
+  y `cd` vacío (10); el texto que llega a un intérprete por tubería se analiza, y el que otro programa
+  transforma antes (`base64 -d | bash`) o llega codificado se niega (11); `_expanded` resuelve las variables
+  del sistema (13).
+- **Hallazgo 12** (`server._refuse_guarded_target`): la pregunta se repite justo antes de abrir el fichero.
+- **Quien no usa políticas:** sin evaluador ni marca, ni un plazo agotado ni una carpeta que no se puede
+  mirar niegan nada.
+
+Tests en `tests/test_policy_gate_escapes.py` (cada uno con su control sobre una carpeta vecina) y
+`tests/test_boilerplate_target_checks.py`. Mutantes: 38 de 38 detectados en la puerta, más el del
+hallazgo 12. Latencia de la puerta sin política en uso (mediana de 20, antes → ahora): `Read` 5,2 → 6,2 ms;
+`Write` 25,4 → 27,1 ms; Bash corta 42,9 → 38,1 ms; Bash de 120 órdenes 368 → 190 ms.
+
+Sin arreglar, documentado como límite: extraer un archivo comprimido en una carpeta superior a la de datos
+(no se sabe qué lleva sin abrirlo). Bloqueos de más que quedan con la puerta en uso: `find . -delete` desde
+la carpeta personal, `cp x <carpeta de datos>/`, y una orden que nombra una carpeta superior en un tramo y
+quita por tubería en otro.
