@@ -360,7 +360,9 @@ def test_the_tagline_uses_claude_tokens(monkeypatch, tmp_path):
 @backend_mock.mock
 def test_the_output_receipt_uses_claude_tokens(monkeypatch, tmp_path):
     """Salida a fichero de `local_boilerplate`: clase `code`, sin numerar → c = 2,41."""
-    code = "x = 1\n" * 100  # 600 caracteres
+    # 600 caracteres en 75 líneas distintas: cien iguales serían un bucle de repetición, que la
+    # tool recorta antes de escribir.
+    code = "".join(f"v{number:02d} = 1\n" for number in range(75))
     _backend(monkeypatch, tmp_path, prompt_tokens=10, text=code.strip())
     dest = tmp_path / "output.py"
     receipt = server.local_boilerplate(spec="un módulo", language="python", target=str(dest))
