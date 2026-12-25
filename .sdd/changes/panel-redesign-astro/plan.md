@@ -35,6 +35,28 @@ todo.
 Orden: dirección y tokens, agregados del servidor, capa de cliente y lógica con sus tests, interfaz,
 servicio y empaquetado, reescritura de los tests de navegador, capturas y documentación, revisión final.
 
+## Contract between the front and the server
+
+Fijado el 2026-12-25 para que los dos frentes trabajen a la vez:
+
+- **Salida construida:** `src/local_delegate/resources/panel/index.html` y el resto de ficheros bajo
+  `src/local_delegate/resources/panel/panel/`, con la huella del contenido en el nombre. En el navegador:
+  página en `/`, ficheros en `/panel/<nombre>`. Versionada, con `-text` en `.gitattributes`.
+- **Datos de arranque:** el `index.html` lleva una vez `<script type="application/json" id="ld-boot">__LD_BOOT__</script>`;
+  el servidor sustituye `__LD_BOOT__` por `{"i18n": {"es": {…}, "en": {…}}, "legacy_values": {…}}`.
+- **Política de contenido:** sin `eval`, sin manejadores en atributos, sin `unsafe-inline`; como mucho un
+  script incrustado corto y estable para el tema, al que el servidor le calcula la huella.
+- **Chart.js** desde `/vendor/chart.umd.min.js` y el favicon desde `/favicon.svg`, como hoy.
+- **API nueva:** `/api/stats` acepta `tz_offset_min` (minutos al este de UTC) y devuelve además
+  `series: {by_day: [{day, net, calls}], by_tool: [{tool, net, calls}], by_model: [{model, calls}],
+  by_source: [{source, calls}], latency_avg_ms}`; la suma de `by_day.net` es `tokens_context_net` y la de
+  `by_day.calls` es `total.calls`.
+- **Convivencia:** el panel viejo (`metrics.HTML`) y sus tests siguen hasta la tarea T10; el servidor sirve
+  el nuevo cuando la salida construida existe.
+- **Reparto:** front = `frontend/**`, `resources/panel/**`, `resources/i18n/*/panel.json` (solo añadir),
+  `tests/test_panel_frontend.py`; servidor = `src/local_delegate/**/*.py`, `pyproject.toml`, `.github/**`,
+  `scripts/*.py` y los demás tests.
+
 ## Ordered tasks
 
 <!-- One checklist item per task: "- [ ] T<n> — title (REQ-NNN, ...)". Close it with [x]; drop it with
