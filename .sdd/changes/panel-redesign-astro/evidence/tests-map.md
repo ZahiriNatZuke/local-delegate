@@ -19,7 +19,7 @@ Los tests de Node están en `frontend/apps/panel/test/` y los corre `test_panel_
 | `test_buttons_inherit_the_body_family` | los botones heredan la familia | se retira | tipografía del marcado viejo (varias familias); el panel nuevo lleva una sola familia empaquetada y el aspecto se revisa con capturas (REQ-025) |
 | `test_the_font_stylesheet_requests_JetBrains_Mono_400` | la hoja de Google Fonts pide JetBrains Mono 400 | se retira | tipografía del marcado viejo (varias familias); el panel nuevo lleva una sola familia empaquetada y el aspecto se revisa con capturas (REQ-025) |
 | `test_the_hero_KPI_shows_the_net_and_the_hint_the_gross_and_returned` | neto, bruto y devuelto | equivalente | `test_panel_ui_saving::test_the_figures_of_the_range` |
-| `test_who_delegated_shows_the_client_net` | ahorro neto por cliente | equivalente | `test_panel_ui_detail::test_who_delegated_lists_each_client_with_its_figures`; nota: el nuevo fija llamadas, reparto y llamadas del mod; el neto por cliente no se comprueba con valor |
+| `test_who_delegated_shows_the_client_net` | ahorro neto por cliente | equivalente | `test_panel_ui_detail::test_who_delegated_lists_each_client_with_its_figures`; el nuevo fija llamadas, reparto, llamadas del mod y el neto de cada cliente |
 | `test_latency_is_in_seconds` | latencia en segundos con coma | equivalente | `test_panel_ui_saving::test_the_figures_of_the_range`; `test_panel_ui_detail::test_a_row_of_activity_says_what_was_delegated` |
 | `test_cards_only_use_the_panel_fonts` | ninguna tarjeta usa una fuente ajena | se retira | tipografía del marcado viejo (varias familias); el panel nuevo lleva una sola familia empaquetada y el aspecto se revisa con capturas (REQ-025) |
 | `test_cost_quota_and_image_cards_carry_figures_not_paragraphs` | coste, cuota e imágenes como cifras | equivalente | `test_panel_ui_saving::test_cost_shows_the_two_figures_the_tokens_and_the_breakdown`; `test_panel_ui_saving::test_quota_shows_the_calibrated_window_and_says_the_other_is_not`; `test_panel_ui_saving::test_images_of_the_range_come_from_the_log` |
@@ -362,7 +362,7 @@ No sustituyen a ningún test viejo (el recuento de abajo no cambia): fijan lo qu
 | `test_panel_ui_layout::test_the_stuck_navigation_keeps_its_whole_links_on_screen` | Pasa desde `bde0be30`: la cabecera se pega 56 px por encima del borde y los enlaces quedan enteros |
 | `test_panel_ui_states::test_with_reduced_motion_nothing_moves_and_everything_is_there` | movimiento reducido (REQ-007 del cambio) |
 
-Las notas de cobertura parcial de las tablas de arriba (neto por cliente, respaldo al hash, frases exactas
+Las notas de cobertura parcial de las tablas de arriba (respaldo al hash, frases exactas
 de los supuestos, variante sin CSP, orden del script en `<head>`, `swap_config` real) siguen igual: ninguno
 de estos tests las toca.
 

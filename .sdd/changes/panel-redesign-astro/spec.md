@@ -25,6 +25,7 @@ lleva ya construido: quien instala no necesita Node ni internet.
   (actividad, quién delegó, proyectos, hooks, sistema). Una sola página, con secciones.
   - Request: «a lo mejor reubicar la información o mostrarla de una mejor manera»
   - Verify: review capturas a 1440 y 390 px contra el orden descrito en las notas de diseño
+  - Enmienda del 2026-12-26 (tras publicar la 0.58.0, a pedido del dueño al revisar el panel): «y la seccion de maquina yo la moveria del final y la pondria luego de ahorro y antes de equivalente a precio de api». El orden pasa a ser: ahora, ahorro (bloque principal), máquina (el «sistema» de este requisito), desglose (precio de API, gasto, cuota, imágenes y gráficas) y detalle. Va en la 0.58.1.
 - **REQ-003** — Ningún dato del inventario de `research.md` se pierde: cada fila de la tabla «Inventario de
   contenido» está en el panel nuevo, con las mismas condiciones de aparición (solo de pago, solo si hay
   imágenes, solo si la cuota está calibrada, solo si los hooks están activos).

@@ -4,9 +4,9 @@
   "title": "Rediseño del panel del daemon sobre Astro y Tailwind",
   "mode": "standard",
   "traceability": "strict",
-  "status": "verifying",
+  "status": "closed",
   "createdAt": "2026-12-25T23:21:23.797Z",
-  "updatedAt": "2026-12-26T03:51:06.196Z",
+  "updatedAt": "2026-12-26T05:14:30.447Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -22,21 +22,21 @@
     },
     "quality": {
       "status": "approved",
-      "updatedAt": "2026-12-26T03:51:06.196Z",
-      "evidence": "Suite completa sobre la rama integrada: 11606 pasan y 33 saltadas (ninguna por navegador); 304 tests del panel y 61 de Node; build_panel.py --check coincide; ruff limpio; CI del PR #814 con 26 checks en verde (job panel incluido) y 0 alertas de CodeQL.",
+      "updatedAt": "2026-12-26T05:14:29.234Z",
+      "evidence": "Sobre la rama de la 0.58.1: suite completa 11816 pasan, 34 saltadas, 0 fallos; tras los últimos remates, 938 tests del panel, servicio, daemon, extensiones y guardianes pasan; ruff limpio; build_panel.py --check coincide; primer CI del PR #821 con 26 checks en verde.",
       "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-26T05:14:29.749Z",
+      "evidence": "Dos jueces independientes con contexto limpio: conforms-with-notes los dos (review.md). Hallazgos resueltos en tests, código, documentación y registro. El orden nuevo de las secciones lo pidió el dueño tras publicar y consta como enmienda de REQ-002; ningún revisor de diseño independiente lo vio.",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-26T05:14:30.207Z",
+      "evidence": "Nota del vault projects/local-delegate/jornada-2026-12-25-arreglos-de-seguridad-de-equipos.md (secciones «Rediseño del panel», «Decisión de Yohan: Astro y Tailwind» y «La revisión final llegó después de publicar»); punteros en la memoria del proyecto y en los índices globales; memory-lint sin errores (2026-12-26).",
+      "actor": "user"
     }
   },
   "history": [
@@ -112,6 +112,51 @@
       "at": "2026-12-26T03:51:06.196Z",
       "evidence": "Suite completa sobre la rama integrada: 11606 pasan y 33 saltadas (ninguna por navegador); 304 tests del panel y 61 de Node; build_panel.py --check coincide; ruff limpio; CI del PR #814 con 26 checks en verde (job panel incluido) y 0 alertas de CodeQL.",
       "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-26T05:14:29.234Z",
+      "evidence": "Sobre la rama de la 0.58.1: suite completa 11816 pasan, 34 saltadas, 0 fallos; tras los últimos remates, 938 tests del panel, servicio, daemon, extensiones y guardianes pasan; ruff limpio; build_panel.py --check coincide; primer CI del PR #821 con 26 checks en verde.",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-26T05:14:29.482Z",
+      "reason": "Registro corregido con lo que pidieron los dos jueces; sdd check sin errores"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-26T05:14:29.749Z",
+      "evidence": "Dos jueces independientes con contexto limpio: conforms-with-notes los dos (review.md). Hallazgos resueltos en tests, código, documentación y registro. El orden nuevo de las secciones lo pidió el dueño tras publicar y consta como enmienda de REQ-002; ningún revisor de diseño independiente lo vio.",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-26T05:14:29.970Z",
+      "reason": "Conformidad aprobada con dos jueces"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-26T05:14:30.207Z",
+      "evidence": "Nota del vault projects/local-delegate/jornada-2026-12-25-arreglos-de-seguridad-de-equipos.md (secciones «Rediseño del panel», «Decisión de Yohan: Astro y Tailwind» y «La revisión final llegó después de publicar»); punteros en la memoria del proyecto y en los índices globales; memory-lint sin errores (2026-12-26).",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-26T05:14:30.447Z",
+      "reason": "Puertas spec, plan, quality, conformance y memory aprobadas"
     }
   ]
 }

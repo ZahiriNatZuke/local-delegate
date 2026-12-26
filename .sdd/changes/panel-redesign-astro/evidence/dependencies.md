@@ -12,6 +12,6 @@ versión exacta. Notas de Socket consultadas ese día (cadena de suministro / vu
 | `@tailwindcss/vite` | 4.3.5 | Conector de Tailwind con la construcción | 99 / 100 / 88 |
 
 - `pnpm-lock.yaml` solo gana la entrada de la app (`frontend/apps/panel`), sin paquetes nuevos.
-- Chart.js sigue siendo la copia 4.5.1 que el paquete ya lleva en `resources/`; no pasa por pnpm.
+- Chart.js sigue siendo la copia que el paquete ya lleva en `resources/` (4.5.1 en la 0.58.0, 4.6.4 desde la 0.58.1); no pasa por pnpm.
 - Los tests del panel usan `node --test`, sin librería de pruebas.
 - Nada de esto llega a quien instala local-delegate: el paquete lleva la página ya construida.
