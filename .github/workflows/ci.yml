@@ -560,12 +560,12 @@ jobs:
               base + "local-delegate/.claude-plugin/plugin.json",
               base + "local-delegate/hooks/hooks.json",
               base + "local-delegate/register.js",
-              base + "local-delegate/mod/common.js",
-              base + "local-delegate/mod/pinned-tools.js",
           ]
           missing = [n for n in need if n not in names]
           if missing:
               sys.exit(f"faltan en {wheel}: {missing}")
+          if any(n.startswith(base + "local-delegate/mod/") for n in names):
+              sys.exit("la rueda lleva las piezas del mod además de register.js")
           if any(n.startswith(base + "local-delegate/bin/") for n in names):
               sys.exit("la raíz del plugin no debe llevar bin/")
           register = zipfile.ZipFile(wheel).read(base + "local-delegate/register.js").decode()
