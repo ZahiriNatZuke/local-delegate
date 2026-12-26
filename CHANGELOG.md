@@ -6,6 +6,12 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Añadido
+
+- **Página de seguridad en la web pública**, en español e inglés: un dibujo de qué sale de la máquina
+  y qué no, las órdenes para verificar una versión y cómo avisar de un fallo. El enlace «Seguridad»
+  del pie y de la barra lleva ahora a ella, y ella a la página completa de la wiki.
+
 ## [0.58.0] - 2026-12-25
 
 ### Añadido

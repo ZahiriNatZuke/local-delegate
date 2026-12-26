@@ -1,0 +1,138 @@
+---
+import Base from "../layouts/Base.astro";
+import { languages, verifyCommands, type SecurityCopy } from "../content/security";
+import Colophon from "./Colophon.astro";
+import Command from "./Command.astro";
+import FlowDiagram from "./FlowDiagram.astro";
+import TopBar from "./TopBar.astro";
+interface Props { copy: SecurityCopy }
+const { copy } = Astro.props;
+const nav = "block py-2 no-underline hover:underline hover:decoration-2";
+const root = "https://zahirinatzuke.github.io/local-delegate/";
+const releases = "https://github.com/ZahiriNatZuke/local-delegate/releases";
+const commands = [copy.verify.provenance, copy.verify.sbom].map((label, i) => ({ label, text: verifyCommands[i] }));
+---
+<Base lang={copy.lang} title={copy.title} description={copy.description} canonical={root + copy.path}>
+  {languages.filter((l) => l.lang !== copy.lang).map((l) => <link slot="head" rel="alternate" hreflang={l.lang} href={root + l.path} />)}
+  <script slot="head" is:inline>document.documentElement.classList.add("js");</script>
+
+  <a class="skip" href="#main">{copy.skip}</a>
+  <header class="bg-sky">
+    <TopBar>
+      <Fragment slot="links">
+        <a class={nav} href="index.html#install">{copy.nav.install}</a>
+        <a class={nav} href="index.html#figures">{copy.nav.figures}</a>
+        <a class={nav} href={copy.nav.servicesPath}>{copy.nav.services}</a>
+        <a class={nav} href={copy.path} aria-current="page">{copy.h1}</a>
+      </Fragment>
+      <Fragment slot="lang">
+        {languages.map((l) => <a href={l.path} hreflang={l.lang} lang={l.lang} aria-label={l.name} aria-current={l.lang === copy.lang ? "page" : undefined}>{l.lang.toUpperCase()}</a>)}
+      </Fragment>
+    </TopBar>
+    <div class="wrap split items-end pt-stack pb-stack">
+      <h1 class="text-display tracking-[-0.035em]">{copy.h1}</h1>
+      <p class="text-lead lg:pb-2">{copy.lead}</p>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="data" class="pt-section pb-section">
+      <div class="wrap">
+        <h2 class="text-head" id="flow-heading">{copy.flow.heading}</h2>
+        <div class="mt-stack"><FlowDiagram flow={copy.flow} /></div>
+        <div class="split mt-section">
+          {[copy.remote, copy.stored].map((block) => (
+            <div class="border-t-2 pt-6">
+              <h3 class="text-title">{block.heading}</h3>
+              <ul class="mt-4 grid gap-2.5">
+                {block.items.map((item) => <li class="border-b border-line pb-2.5">{item}</li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <section id="verify" class="bg-slab py-section text-on-slab">
+      <div class="wrap split">
+        <div>
+          <h2 class="text-head">{copy.verify.heading}</h2>
+          <p class="mt-7 max-w-[44ch]">{copy.verify.intro}</p>
+          <p class="mt-4 max-w-[44ch]"><a class="inline-block py-2" href={releases}>{copy.verify.releases}</a></p>
+        </div>
+        <div class="verify grid min-w-0 content-start gap-9">
+          <p class="text-lead">{copy.verify.download}</p>
+          <ol class="grid min-w-0 gap-9">
+            {commands.map((command) => (
+              <li class="grid min-w-0 gap-3"><h3 class="text-title">{command.label}</h3><Command text={command.text} label={copy.copy.button} /></li>
+            ))}
+          </ol>
+          <p>{copy.verify.proves}</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="report" class="py-section">
+      <div class="wrap split">
+        <h2 class="text-head">{copy.report.heading}</h2>
+        <div>
+          <p class="text-lead">{copy.report.how}</p>
+          <p class="mt-4">{copy.report.include}</p>
+          <p class="mt-4 text-ink-soft">{copy.report.expect}</p>
+          <p class="mt-7 flex max-w-none flex-wrap items-center gap-x-8 gap-y-3">
+            <a class="btn" href={copy.report.advisory}>{copy.report.cta}</a>
+            <a class="inline-block py-2" href={copy.report.policyUrl}>{copy.report.policy}</a>
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot bg-ground pt-section pb-10 text-on-ground">
+    <div class="wrap">
+      <a class="btn quiet" href={copy.wiki.url}>{copy.wiki.label}</a>
+      <p class="mt-section flex max-w-none flex-wrap gap-x-8 text-base"><Colophon /></p>
+    </div>
+  </footer>
+
+  <p class="sr-only" id="copy-status" role="status"></p>
+  <script is:inline type="application/json" id="copy-states" set:html={JSON.stringify(copy.copy)} />
+  <script is:inline>
+(function () {
+  var text = JSON.parse(document.getElementById("copy-states").textContent);
+  var status = document.getElementById("copy-status");
+  var active = null;
+  var timer;
+  function reset() {
+    clearTimeout(timer);
+    if (!active) return;
+    delete active.dataset.state;
+    active.querySelector(".label").textContent = text.button;
+    active = null;
+  }
+  function show(button, state, label, message) {
+    reset();
+    active = button;
+    button.dataset.state = state;
+    button.querySelector(".label").textContent = label;
+    status.textContent = "";
+    setTimeout(function () { status.textContent = message; }, 50);
+    timer = setTimeout(reset, 1800);
+  }
+  // No clipboard or no permission: leave the command selected, ready for the keyboard.
+  function failed(button) {
+    getSelection().selectAllChildren(button.parentElement.querySelector("code"));
+    show(button, "failed", text.selected, text.failed);
+  }
+  document.querySelectorAll("[data-copy]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      if (!navigator.clipboard) return failed(button);
+      navigator.clipboard.writeText(button.dataset.copy).then(
+        function () { show(button, "copied", text.copied, text.done); },
+        function () { failed(button); }
+      );
+    });
+  });
+})();
+  </script>
+</Base>

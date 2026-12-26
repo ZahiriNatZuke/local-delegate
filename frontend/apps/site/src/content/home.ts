@@ -17,7 +17,8 @@ export const es = {
   nav_install: "Instalar",
   nav_figures: "Cifras",
   nav_services: '<a class="block py-2 no-underline hover:underline hover:decoration-2" href="servicios.html">Servicios</a>',
-  foot_security: '<a class="inline-block py-2" href="https://github.com/ZahiriNatZuke/local-delegate/wiki/Security">Seguridad</a>',
+  nav_security: '<a class="block py-2 no-underline hover:underline hover:decoration-2" href="seguridad.html">Seguridad</a>',
+  foot_security: '<a class="inline-block py-2" href="seguridad.html">Seguridad</a>',
 
   hero_h1: 'Lo mecánico no tiene por\u00a0qué\u00a0ir a <span class="hl">la nube</span>',
   hero_prop: "Delega los pasos mecánicos de tu agente de código a modelos de tu propia GPU y guarda la cuota de tu suscripción para lo difícil.",
@@ -112,7 +113,8 @@ export const en: Record<Key, string> = {
   nav_install: "Install",
   nav_figures: "Figures",
   nav_services: '<a class="block py-2 no-underline hover:underline hover:decoration-2" href="services.html">Services</a>',
-  foot_security: '<a class="inline-block py-2" href="https://github.com/ZahiriNatZuke/local-delegate/wiki/Security.en">Security</a>',
+  nav_security: '<a class="block py-2 no-underline hover:underline hover:decoration-2" href="security.html">Security</a>',
+  foot_security: '<a class="inline-block py-2" href="security.html">Security</a>',
 
   hero_h1: 'Mechanical work doesn\u2019t have to go to <span class="hl">the cloud</span>',
   hero_prop: "Delegate the mechanical steps of your coding agent to models on your own GPU, and keep your subscription quota for the hard parts.",
