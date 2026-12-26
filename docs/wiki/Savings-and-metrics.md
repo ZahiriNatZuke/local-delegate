@@ -893,17 +893,19 @@ Solo lee el `LOG_DIR` y los transcripts, e imprime cifras: no escribe nada ni sa
 ## La web
 
 Dashboard en `http://127.0.0.1:9393`. Con `local-delegate serve` vive en el daemon singleton;
-el modo `stdio` conserva la web embebida por compatibilidad. La página va en cuatro partes, en este
+el modo `stdio` conserva la web embebida por compatibilidad. La página va en cinco partes, en este
 orden:
 
 1. **Ahora**: el estado del backend y de cada modelo, lo que está en curso y la última delegación.
-2. **Ahorro**: el contexto conservado y sus cifras; los bloques de
-   [coste equivalente](#coste-equivalente-a-precio-de-api), [cuota](#cuota) e
-   [imágenes](#imágenes), cada uno escondido si `/api/stats` no trae su clave; y las gráficas del
-   ahorro en el tiempo, el origen del input (`path` frente a `inline`), el ahorro por herramienta y
-   las llamadas por modelo.
-3. **Detalle**: la actividad reciente, quién delegó, por proyecto y las sugerencias de los hooks.
-4. **Máquina**: RAM y VRAM, los procesos del backend, su rendimiento y las tools disponibles.
+2. **Ahorro**: el contexto conservado y sus cifras.
+3. **Máquina**: RAM y VRAM, los procesos del backend, su rendimiento y las tools disponibles. No
+   depende del rango ni del proyecto elegidos.
+4. **Desglose**: los bloques de [coste equivalente](#coste-equivalente-a-precio-de-api),
+   [cuota](#cuota) e [imágenes](#imágenes), cada uno escondido si `/api/stats` no trae su clave; y
+   las gráficas del ahorro en el tiempo, el origen del input (`path` frente a `inline`), el ahorro
+   por herramienta y las llamadas por modelo. Con un rango sin delegaciones, la sección entera se
+   esconde.
+5. **Detalle**: la actividad reciente, quién delegó, por proyecto y las sugerencias de los hooks.
 
 Entre «Ahora» y «Ahorro» están los filtros: un selector de **rango** (Hoy / 7 días / 30 días / mes
 anterior / todo el histórico / personalizado) que decide qué llama al backend, no solo un filtro

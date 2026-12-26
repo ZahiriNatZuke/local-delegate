@@ -548,15 +548,17 @@ It only reads `LOG_DIR` and transcripts, and prints figures: it does not write a
 ## The web
 
 Dashboard at `http://127.0.0.1:9393`. With `local-delegate serve` it lives in the singleton daemon;
-`stdio` mode keeps the embedded web for compatibility. The page has four parts, in this order:
+`stdio` mode keeps the embedded web for compatibility. The page has five parts, in this order:
 
 1. **Now**: the state of the backend and of each model, what is in progress and the last delegation.
-2. **Savings**: the context preserved and its figures; the blocks of
-   [API price equivalent](#api-price-equivalent-cost), [quota](#quota) and [images](#images), each
-   hidden if `/api/stats` does not bring its key; and the charts of savings over time, origin of the
-   input (`path` versus `inline`), savings by tool and calls by model.
-3. **Detail**: recent activity, who delegated, by project and the hook suggestions.
-4. **Machine**: RAM and VRAM, the backend processes, its performance and the available tools.
+2. **Savings**: the context preserved and its figures.
+3. **Machine**: RAM and VRAM, the backend processes, its performance and the available tools. It does
+   not depend on the chosen range or project.
+4. **Breakdown**: the blocks of [API price equivalent](#api-price-equivalent-cost), [quota](#quota)
+   and [images](#images), each hidden if `/api/stats` does not bring its key; and the charts of
+   savings over time, origin of the input (`path` versus `inline`), savings by tool and calls by
+   model. With a range that has no delegations, the whole section is hidden.
+5. **Detail**: recent activity, who delegated, by project and the hook suggestions.
 
 Between "Now" and "Savings" sit the filters: a **range** selector (Today / 7 days / 30 days /
 previous month / all history / custom) that decides what the backend is asked for, not just a visual
