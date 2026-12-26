@@ -90,6 +90,35 @@ def test_a_built_file_is_served_and_cached_for_long(panel, name, content_type):
 
 
 @pytest.mark.parametrize(
+    "name", ["app.js", "coin.original.svg", "app.Bx1a2.js", "LICENSE.txt", "sub/deep.js"]
+)
+def test_a_file_without_a_fingerprint_is_asked_for_again(panel, name):
+    target = panel / "panel" / name
+    target.parent.mkdir(exist_ok=True)
+    target.write_bytes(b"x")
+    response = _client().get(f"/panel/{name}")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_every_file_of_the_built_panel_carries_its_fingerprint():
+    """What lives under `/panel/` is kept a year by the browser: a new content needs a new name."""
+    files = [f for f in (metrics.PANEL_DIR / "panel").rglob("*") if f.is_file()]
+    assert files
+    assert [f.name for f in files if not metrics._FINGERPRINT_RE.fullmatch(f.name)] == []
+    # Control: the names a hand would give do not pass.
+    for plain in ("app.js", "coin.original.svg", "app.min.css", "jost-latin.woff2"):
+        assert not metrics._FINGERPRINT_RE.fullmatch(plain), plain
+
+
+@pytest.mark.parametrize("path", ["/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"])
+def test_there_are_no_automatic_documentation_pages(path):
+    assert _client().get(path).status_code == 404
+    # Control: the same app does answer.
+    assert _client().get("/api/status").status_code == 200
+
+
+@pytest.mark.parametrize(
     ("name", "content_type"),
     [
         ("a.mjs", "text/javascript; charset=utf-8"),

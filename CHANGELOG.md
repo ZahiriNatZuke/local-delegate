@@ -6,6 +6,13 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Seguridad
+
+- El daemon ya no sirve las páginas de documentación automática (`/docs`, `/redoc` y
+  `/openapi.json`): cargaban ficheros de un tercero y no llevaban la política de contenido del panel.
+- La caché de un año del panel queda solo para los ficheros con huella de contenido en el nombre; el
+  resto se vuelve a pedir.
+
 ## [0.58.0] - 2026-12-25
 
 ### Añadido
