@@ -6,6 +6,12 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Añadido
+
+- **`local-delegate service stop` y `service start`**: paran y arrancan el daemon de verdad, y lo
+  confirman. Úsalo antes de reinstalar la herramienta: en Windows, apagar solo la tarea programada
+  dejaba el proceso vivo y la reinstalación fallaba con «Acceso denegado» (#820).
+
 ### Seguridad
 
 - **El daemon no arranca fuera de la máquina sin token cuando una extensión exige autenticación.**

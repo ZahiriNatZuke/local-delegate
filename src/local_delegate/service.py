@@ -1,4 +1,4 @@
-"""`local-delegate service install|uninstall|status`: el daemon al iniciar sesión (REQ-034).
+"""`local-delegate service install|uninstall|status|start|stop`: el daemon como servicio (REQ-034).
 
 Registra el daemon en el gestor de servicios **del usuario** de cada sistema, con los nombres
 canónicos que busca `update` (`update.TASK_NAME`, `LAUNCH_LABEL`, `SYSTEMD_UNIT`), así que el
@@ -28,7 +28,6 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -42,11 +41,7 @@ TEST_NAME_PREFIX = "local-delegate-test-"
 SERVE_ARGS = ["-m", "local_delegate", "serve", "--log-level", "warning"]
 
 
-@dataclass
-class Names:
-    task: str
-    label: str
-    unit: str
+Names = update.ServiceNames
 
 
 def names(env: Mapping[str, str] | None = None) -> Names:
@@ -70,7 +65,7 @@ def serve_executable(platform: str | None = None, python: str | None = None) -> 
 
 
 def _plist_path(home: Path, n: Names) -> Path:
-    return home / "Library" / "LaunchAgents" / f"{n.label}.plist"
+    return update.launch_agent_plist(home, n.label)
 
 
 def launch_agent_log_dir(home: Path) -> Path:
@@ -301,3 +296,13 @@ def status(
         return 0
     print(t("cli.service.status.absent", name=what))
     return 1
+
+
+def stop(*, opts: update.Options | None = None, env: Mapping[str, str] | None = None) -> int:
+    """Stops the daemon, service and process, and confirms it (#820)."""
+    return update.stop_daemon(opts or update.Options(home=Path.home()), names(env))
+
+
+def start(*, opts: update.Options | None = None, env: Mapping[str, str] | None = None) -> int:
+    """Starts the daemon through its mechanism and waits until it answers."""
+    return update.start_daemon(opts or update.Options(home=Path.home()), names(env))

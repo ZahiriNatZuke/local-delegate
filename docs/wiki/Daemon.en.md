@@ -224,6 +224,32 @@ If the name does not match, `update` fails to find the service and falls back (t
 
 There is no need to write the templates by hand: `local-delegate service install` registers the daemon upon login using the names from the table, `service status` indicates if it is registered (exit code 0 or 1), and `service uninstall` removes it. On Windows, it creates the task using the environment's `pythonw.exe`, direct and without a window, with `InteractiveToken` (never S4U or "run whether user is logged on or not"): the port token and backend key are read from the Credential Manager, and that only works with the user's session open. On macOS, it writes the LaunchAgent, and on Linux, the `systemd --user` unit. It is idempotent: repeating `install` replaces what was registered, and `local-delegate update` finds it using the same names. The following sections explain what the command does internally, for those who prefer to register it manually.
 
+`service stop` really stops the daemon, service and process, and checks that its port went quiet;
+`service start` starts it through the same mechanism (or detached when there is no service) and waits
+until it answers. Stopping the service by hand is not enough: on Windows `schtasks /End` can leave the
+process alive. `service stop` only terminates the process the daemon itself confirmed on `/api/daemon`,
+and exits with 0 when it ended up stopped (also if it already was) or with 1 when it is still up or
+another process holds the port. `service start` exits with 0 when the daemon answers. Neither touches
+the inference backend. On macOS, `stop` unloads the LaunchAgent and `start` (or `update`) loads it
+again. `service uninstall` removes the registration but can leave the process running: run
+`service stop` first.
+
+### Updating the package
+
+If you installed with `uv tool`, stop the daemon before reinstalling. On Windows, with the daemon
+running the reinstall fails with “Access is denied” and can leave the tool half removed.
+
+```bash
+local-delegate service stop
+uv tool upgrade local-delegate-mcp
+local-delegate update
+```
+
+If you installed with a pinned version or with extras, replace the second line with the matching
+`uv tool install` (see [Troubleshooting](Troubleshooting.en.md)). `update` restores hooks, skill and
+blocks that were left out of date, and brings the daemon back up if any client uses it; if none does,
+start it with `local-delegate service start`.
+
 ### Windows without a visible window
 
 A task marked as `Hidden` remains hidden in the Task Scheduler, but a console executable can still display a window. There are two cases depending on whether or not you need to decrypt a secret.

@@ -146,8 +146,12 @@ This includes **Claude Code hooks**: if those in `~/.claude/hooks/local-delegate
 **What `update` DOES NOT do: update the CLI itself if you installed it with `uv tool`.** It tells you this upon completion, with the command:
 
 ```bash
+local-delegate service stop   # stops the daemon before reinstalling
 uv tool upgrade local-delegate-mcp
+local-delegate update         # restores what is out of date and starts the daemon
 ```
+
+What each step does is described in [Updating the package](Daemon.en.md#updating-the-package).
 
 It does not execute it itself, and it's not laziness: `uv tool` reinstalls the entire environment, which is **the same one from which `update` is currently running**. Tested on Windows, the reinstallation fails when deleting `Scripts/` —the process has it locked— *after* having deleted the package, so it leaves the installation broken: `uv tool list` starts saying "Failed find package" and the executable breaks. That is why you perform the second step yourself, from another terminal.
 

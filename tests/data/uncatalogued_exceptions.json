@@ -1471,7 +1471,7 @@
       "reason": "nombre de campo de la estructura CREDENTIALW de wincred.h, que ctypes exige tal cual"
     },
     {
-      "file": "src/local_delegate/service.py",
+      "file": "src/local_delegate/update.py",
       "text": "Library",
       "kind": "machine_name",
       "reason": "componente de ruta de macOS (~/Library/LaunchAgents)"
