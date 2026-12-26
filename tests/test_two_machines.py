@@ -144,6 +144,11 @@ def _environment(home: Path, log_dir: Path, machine: str, backend: str, **extra:
     log_dir.mkdir(parents=True, exist_ok=True)
     env.update(
         {
+            # This tree's sources, also when the interpreter is the one of another checkout.
+            "PYTHONPATH": os.pathsep.join(
+                str(Path(__file__).resolve().parents[1] / part)
+                for part in ("tests/child_isolation", "src")
+            ),
             "PYTHONIOENCODING": "utf-8",
             "LOCAL_DELEGATE_LANG": "es",
             "LOCAL_DELEGATE_LOG_DIR": str(log_dir),

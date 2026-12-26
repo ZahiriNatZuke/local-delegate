@@ -51,7 +51,7 @@ def _environment(home: Path, log_dir: Path) -> dict:
     log_dir.mkdir(parents=True, exist_ok=True)
     env.update(
         {
-            "PYTHONPATH": _SRC,
+            "PYTHONPATH": os.pathsep.join([str(Path(__file__).with_name("child_isolation")), _SRC]),
             "PYTHONIOENCODING": "utf-8",
             "LOCAL_DELEGATE_LANG": "es",
             "LOCAL_DELEGATE_LOG_DIR": str(log_dir),
