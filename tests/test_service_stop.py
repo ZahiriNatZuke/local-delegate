@@ -262,6 +262,123 @@ def test_stop_does_not_unload_a_launch_agent_that_is_not_loaded(make, tmp_path):
     assert not machine.ran(["launchctl", "bootout"])
 
 
+# --- uninstall ---------------------------------------------------------------
+
+REMOVE_PREFIX = {
+    "win32": ["schtasks", "/Delete"],
+    "darwin": ["launchctl", "bootout"],
+    "linux": ["systemctl", "--user", "disable"],
+}
+
+
+def _uninstall(opts, platform, env=None):
+    return service.uninstall(platform=platform, env=env or {}, opts=opts)
+
+
+def _register(platform, home):
+    """The file that `service install` leaves behind, where there is one."""
+    if platform == "darwin":
+        return _write_plist(home)
+    if platform == "linux":
+        unit = home / ".config" / "systemd" / "user" / update.SYSTEMD_UNIT
+        unit.parent.mkdir(parents=True)
+        unit.write_text("[Unit]", "utf-8")
+        return unit
+    return None
+
+
+@pytest.mark.parametrize("platform", MECHANISMS)
+def test_uninstall_terminates_the_live_daemon_and_then_removes(
+    make, monkeypatch, tmp_path, platform
+):
+    file = _register(platform, tmp_path)
+    machine, opts = make(platform)
+    registered_at_kill: list[bool] = []
+    real_kill = machine.kill
+
+    def kill(pid, sig):
+        # The registration (file, or the Windows task) must still be there.
+        removed = machine.ran(["schtasks", "/Delete"]) or (file is not None and not file.exists())
+        registered_at_kill.append(not removed)
+        real_kill(pid, sig)
+
+    monkeypatch.setattr(update.os, "kill", kill)
+    assert _uninstall(opts, platform) == 0
+    assert machine.killed == [PID] and registered_at_kill == [True]
+    assert file is None or not file.exists()
+    if platform == "win32":
+        assert machine.ran(REMOVE_PREFIX[platform])
+
+
+@pytest.mark.parametrize("platform", MECHANISMS)
+def test_uninstall_without_a_live_daemon_sends_no_signal(make, tmp_path, platform):
+    file = _register(platform, tmp_path)
+    machine, opts = make(platform, pid=None)
+    assert _uninstall(opts, platform) == 0
+    assert machine.killed == []
+    assert file is None or not file.exists()
+
+
+@pytest.mark.parametrize("platform", MECHANISMS)
+def test_uninstall_without_a_service_still_stops_the_confirmed_daemon(make, capsys, platform):
+    machine, opts = make(platform, registered=False)
+    assert _uninstall(opts, platform) == 0
+    assert machine.killed == [PID]
+    assert not machine.ran(REMOVE_PREFIX[platform])
+    assert "was not registered" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("platform", MECHANISMS)
+def test_uninstall_keeps_the_registration_while_the_daemon_answers(
+    make, capsys, tmp_path, platform
+):
+    file = _register(platform, tmp_path)
+    machine, opts = make(platform, signal_kills=False)
+    assert _uninstall(opts, platform) == 1
+    removals = [
+        c for c in machine.calls if c[: len(REMOVE_PREFIX[platform])] == REMOVE_PREFIX[platform]
+    ]
+    # On macOS `bootout` is also how it is stopped: once, and the plist stays.
+    assert len(removals) == (1 if platform == "darwin" else 0)
+    assert file is None or file.exists()
+    assert "was not removed" in capsys.readouterr().out
+
+
+def test_uninstall_removes_but_exits_nonzero_when_the_port_stays_taken(make, capsys):
+    machine, opts = make("win32", pid=None, foreign_listener=True)
+    assert _uninstall(opts, "win32") == 1
+    assert machine.ran(REMOVE_PREFIX["win32"]) and machine.killed == []
+    assert "no daemon confirms it" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("platform", MECHANISMS)
+def test_uninstall_under_a_test_name_never_touches_the_real_service(make, platform):
+    machine, opts = make(platform)
+    env = {service.TEST_NAME_ENV: "local-delegate-test-x"}
+    assert _uninstall(opts, platform, env) == 0
+    assert machine.killed == [] and machine.pid in (PID, None)
+    text = " ".join(" ".join(c) for c in machine.calls)
+    assert "local-delegate-test-x" in text
+    for real in (update.TASK_NAME, update.LAUNCH_LABEL, update.SYSTEMD_UNIT):
+        assert real not in text
+
+
+@pytest.mark.parametrize("platform", MECHANISMS)
+def test_stop_under_a_test_name_never_signals_the_process_on_the_port(make, platform):
+    machine, opts = make(platform)
+    env = {service.TEST_NAME_ENV: "local-delegate-test-x"}
+    assert service.stop(opts=opts, env=env) == 1
+    assert machine.killed == []
+
+
+def test_status_counts_an_unloaded_launch_agent_as_registered(make, tmp_path):
+    _write_plist(tmp_path)
+    machine, _ = make("darwin")
+    machine.loaded = False
+    code = service.status(runner=machine.runner, platform="darwin", env={}, home=tmp_path)
+    assert code == 0
+
+
 # --- CLI ---------------------------------------------------------------------
 
 

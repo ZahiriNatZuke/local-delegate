@@ -229,8 +229,9 @@ process alive. `service stop` only terminates the process the daemon itself conf
 and exits with 0 when it ended up stopped (also if it already was) or with 1 when it is still up or
 another process holds the port. `service start` exits with 0 when the daemon answers. Neither touches
 the inference backend. On macOS, `stop` unloads the LaunchAgent and `start` (or `update`) loads it
-again. `service uninstall` removes the registration but can leave the process running: run
-`service stop` first.
+again. `service uninstall` first stops the daemon the way `stop` does and then removes
+the registration; it also stops a daemon that was answering with no service registered. If the daemon
+still answers after that, it removes nothing and exits with 1, so you can close it and run it again.
 
 ### Updating the package
 
