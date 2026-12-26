@@ -4,9 +4,9 @@
   "title": "Puesta al día del tablero de diciembre: cierres, mediciones, paquete de confianza y edición para equipos",
   "mode": "standard",
   "traceability": "strict",
-  "status": "implementing",
+  "status": "verifying",
   "createdAt": "2026-12-24T02:20:48.250Z",
-  "updatedAt": "2026-12-24T02:40:54.641Z",
+  "updatedAt": "2026-12-26T03:50:49.841Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,10 +21,10 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-26T03:50:49.841Z",
+      "evidence": "Suite completa sobre la rama integrada: 11606 pasan y 33 saltadas (ninguna por navegador); ruff check y ruff format limpios; uv lock --check; CI del PR #814 con 26 checks en verde y 0 alertas de CodeQL; personal-harness sdd check sin errores.",
+      "actor": "user"
     },
     "conformance": {
       "status": "pending",
@@ -97,6 +97,21 @@
       "to": "implementing",
       "at": "2026-12-24T02:40:54.641Z",
       "reason": "puertas spec y plan aprobadas"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-26T03:50:49.569Z",
+      "reason": "Tareas cerradas o descartadas con motivo; versión 0.58.0 publicada (PR #814)."
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-26T03:50:49.841Z",
+      "evidence": "Suite completa sobre la rama integrada: 11606 pasan y 33 saltadas (ninguna por navegador); ruff check y ruff format limpios; uv lock --check; CI del PR #814 con 26 checks en verde y 0 alertas de CodeQL; personal-harness sdd check sin errores.",
+      "actor": "user"
     }
   ]
 }

@@ -199,7 +199,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Verification: `pytest tests/test_read_escape_measure.py -q` con transcripts sintéticos de Claude Code y de Codex; corrida real de 30 y 90 días
   - Depends on: none
 - [x] T17 — Banco real de la medición de control con cuatro brazos (REQ-009, REQ-010)
-  - Nota del cierre: de la medición de control (REQ-010) solo queda hecho el banco; correrla está aplazado por orden del dueño (T26).
+  - Nota del cierre: **REQ-010 no está cumplido.** La etiqueta está aquí solo para que el requisito conserve una tarea viva en la trazabilidad: de la medición de control queda hecho el banco; correrla está aplazado por orden del dueño (T26).
   - Files or modules: `scripts/control_measurement.py`, `tests/test_control_measurement.py`
   - Verification: `pytest tests/test_control_measurement.py -q`; `--dry-run` con coste estimado y huella de `~/.claude.json` sin cambios
   - Depends on: none
@@ -293,7 +293,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Verification: CI del repo de equipos en verde contra `local-delegate-mcp==0.58.0`
   - Depends on: T30
 - [x] T31 — Project 3: tarjetas a «Hecho», descartadas anotadas y tarjetas nuevas para lo que queda (REQ-030, REQ-011)
-  - Nota del cierre: la regla de `pinned_tools` y del bloque de `CLAUDE.md` (REQ-011) no se aplicó; sin medición no cambia nada y sus tarjetas, bloqueadas, lo dicen (T27).
+  - Nota del cierre: **REQ-011 no está cumplido.** La etiqueta está aquí solo para la trazabilidad: la regla de `pinned_tools` y del bloque de `CLAUDE.md` no se aplicó porque no se midió; no cambia nada y sus tarjetas, bloqueadas, dicen que está aplazado (T27).
   - Files or modules: Project 3
   - Verification: `gh project item-list 3 --owner ZahiriNatZuke`
   - Depends on: T30

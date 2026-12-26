@@ -4,9 +4,9 @@
   "title": "Rediseño del panel del daemon sobre Astro y Tailwind",
   "mode": "standard",
   "traceability": "strict",
-  "status": "understanding",
+  "status": "verifying",
   "createdAt": "2026-12-25T23:21:23.797Z",
-  "updatedAt": "2026-12-25T23:50:26.749Z",
+  "updatedAt": "2026-12-26T03:51:06.196Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,10 +21,10 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-26T03:51:06.196Z",
+      "evidence": "Suite completa sobre la rama integrada: 11606 pasan y 33 saltadas (ninguna por navegador); 304 tests del panel y 61 de Node; build_panel.py --check coincide; ruff limpio; CI del PR #814 con 26 checks en verde (job panel incluido) y 0 alertas de CodeQL.",
+      "actor": "user"
     },
     "conformance": {
       "status": "pending",
@@ -61,6 +61,56 @@
       "status": "approved",
       "at": "2026-12-25T23:50:26.749Z",
       "evidence": "Revisión con contexto limpio (personal-sdd-plan-reviewer): aprobar con cambios; los 15 cambios y su decisión están en evidence/plan-review.md y el contrato entre frentes en plan.md",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-26T03:50:50.397Z",
+      "reason": "Registro del estado: la investigación está en research.md desde el 2026-12-25; el estado no se avanzó mientras se trabajaba."
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-26T03:51:03.166Z",
+      "reason": "Registro del estado al cierre: el trabajo de esta fase se hizo el 2026-12-25 (research.md, spec.md y plan.md aprobados, implementación en la 0.58.0); el estado no se avanzó mientras se trabajaba."
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-26T03:51:03.730Z",
+      "reason": "Registro del estado al cierre: el trabajo de esta fase se hizo el 2026-12-25 (research.md, spec.md y plan.md aprobados, implementación en la 0.58.0); el estado no se avanzó mientras se trabajaba."
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-26T03:51:04.284Z",
+      "reason": "Registro del estado al cierre: el trabajo de esta fase se hizo el 2026-12-25 (research.md, spec.md y plan.md aprobados, implementación en la 0.58.0); el estado no se avanzó mientras se trabajaba."
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-26T03:51:04.802Z",
+      "reason": "Registro del estado al cierre: el trabajo de esta fase se hizo el 2026-12-25 (research.md, spec.md y plan.md aprobados, implementación en la 0.58.0); el estado no se avanzó mientras se trabajaba."
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-26T03:51:05.346Z",
+      "reason": "Registro del estado al cierre: el trabajo de esta fase se hizo el 2026-12-25 (research.md, spec.md y plan.md aprobados, implementación en la 0.58.0); el estado no se avanzó mientras se trabajaba."
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-26T03:51:06.196Z",
+      "evidence": "Suite completa sobre la rama integrada: 11606 pasan y 33 saltadas (ninguna por navegador); 304 tests del panel y 61 de Node; build_panel.py --check coincide; ruff limpio; CI del PR #814 con 26 checks en verde (job panel incluido) y 0 alertas de CodeQL.",
       "actor": "user"
     }
   ]
