@@ -468,12 +468,12 @@ def execute(args: argparse.Namespace) -> int:
         if task["id"] in chosen
     ]
     estimate = adoption.estimate(len(pending), args.cost_per_run)
-    spends = not (args.dry_run or args.check)
-    if spends and results.is_file() and not args.resume:
-        raise BenchError("ya hay results.jsonl en el banco: usa --resume o un --bench nuevo")
-    if spends and not bench.confirm(len(pending), args.cost_per_run, yes=args.yes):
-        print("Cancelado.")
-        return 1
+    if not (args.dry_run or args.check):
+        if results.is_file() and not args.resume:
+            raise BenchError("ya hay results.jsonl en el banco: usa --resume o un --bench nuevo")
+        if not bench.confirm(len(pending), args.cost_per_run, yes=args.yes):
+            print("Cancelado.")
+            return 1
     with bench.guard("prepare"):
         pieces = bench.prepare(root, python=args.tool_python, install_command=args.install_command)
     print(f"piezas de local-delegate {pieces.version} ({pieces.language})", file=sys.stderr)

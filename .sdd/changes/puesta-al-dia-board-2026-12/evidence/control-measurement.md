@@ -2,8 +2,7 @@
 
 Fecha: 2026-12-26. Piezas medidas: local-delegate 0.58.2 (es). Fuentes: `D:\ld-control\results.jsonl`
 (60 filas), `D:\ld-control\run.log` (informe JSON al final) y la salida de
-`D:\Projects\ld-wt-bench\scripts\control_recount.py --bench D:/ld-control` (ese script no está en
-esta rama).
+`scripts/control_recount.py --bench D:/ld-control`.
 
 ## Método
 
