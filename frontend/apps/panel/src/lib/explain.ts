@@ -1,7 +1,7 @@
 // The long explanations of the dialogs, as lines of text. None of them calls the equivalent cost
 // money in your pocket, and without calibration there is no quota percentage.
 import type { BackendStats } from "../api/backendStats.ts";
-import type { Quota, QuotaWindow, Spend, SpendRow, Stats } from "../api/stats.ts";
+import type { CostRow, Quota, QuotaWindow, Spend, SpendRow, Stats } from "../api/stats.ts";
 import { dec1, dollars, fmtLocalTs, int, plural } from "./format.ts";
 import { T } from "./i18n.ts";
 
@@ -25,46 +25,69 @@ export function testsLines(stats: Stats | null): string[] {
 const FAMILIES = ["new", "previous"];
 const THREADS = ["main", "subagent"];
 
-export function costLines(stats: Stats | null): string[] {
+export interface Fact { label: string; text: string }
+export interface CostFacts { lead: string; caution: string; facts: Fact[] }
+
+/** The equivalent cost explained: the figure, what it is not, and each assumption with its name. */
+export function costFacts(stats: Stats | null): CostFacts | null {
   const cost = stats?.cost;
-  if (!cost) return [];
+  if (!cost) return null;
   const { figure, bar = {}, fallback = {}, n_origin = {}, n_declared = {}, density = {}, unpriced, outside_base, table } = cost;
-  const lines = [
-    figure ? T("cost.line.figure", { low: dollars(figure.low_bound), estimate: dollars(figure.estimate) })
-      : T("cost.line.no_figure", { reason: cost.reason ?? "" }),
-    T("cost.line.not_money"),
-  ];
-  if (figure) lines.push(T("cost.line.two_numbers"));
-  lines.push(T("cost.line.coverage", {
+  const facts: Fact[] = [];
+  const fact = (name: string, line: string, vars?: Record<string, string>) =>
+    facts.push({ label: T(`cost.fact.${name}`), text: T(`cost.line.${line}`, vars) });
+  if (figure) fact("numbers", "two_numbers");
+  fact("coverage", "coverage", {
     at_call: plural(bar.at_call || 0, "unit.attributed"), backfilled: int(bar.backfilled || 0),
     pending: int(bar.pending || 0), assumed: int(bar.assumed || 0), excluded: int(bar.excluded || 0),
-  }));
+  });
   const thread = fallback.thread ?? "";
-  lines.push(T("cost.line.assumed_model", {
+  fact("assumed_model", "assumed_model", {
     n: int(bar.with_assumed_model || 0), valued: int(bar.valued || 0), name: fallback.name ?? "",
     thread: THREADS.includes(thread) ? T(`cost.thread.${thread}`) : thread,
     invalid: fallback.invalid ? T("cost.line.invalid_variable", { variable: fallback.variable ?? "" }) : "",
-  }));
-  lines.push(T("cost.line.rereads", {
+  });
+  fact("rereads", "rereads", {
     backfill: int(n_origin.backfill || 0), aggregate: int(n_origin.aggregate || 0), declared: int(n_origin.declared || 0),
     main: int(n_declared.main), subagent: int(n_declared.subagent),
-  }));
+  });
   const origin = density.origin ?? {};
   const families = Object.entries(density.families ?? {})
     .map(([family, n]) => `${FAMILIES.includes(family) ? T(`cost.family.${family}`) : family} ${int(n)}`).join(", ");
-  lines.push(T("cost.line.density", {
+  fact("density", "density", {
     families: families || T("cost.family.none"), measured: int(origin.measured || 0),
     unnumbered: int(origin.unnumbered || 0), conservative: int(origin.conservative || 0),
     family_density: int(density.family_density || 0), assumed_family: int(density.assumed_family || 0),
-  }));
+  });
   if (unpriced?.n)
-    lines.push(T("cost.line.unpriced", { what: plural(unpriced.n, "unit.unpriced"), ids: (unpriced.ids ?? []).join(", ") }));
-  lines.push(T("cost.line.outside", {
+    fact("unpriced", "unpriced", { what: plural(unpriced.n, "unit.unpriced"), ids: (unpriced.ids ?? []).join(", ") });
+  fact("outside", "outside", {
     images: plural(outside_base?.images || 0, "unit.image"), files: plural(outside_base?.output_to_file || 0, "unit.output_file"),
-  }));
-  lines.push(T("cost.line.counterfactual"));
-  lines.push(T("cost.line.prices", { date: table?.consulted || T("cost.line.no_date") }));
-  return lines;
+  });
+  fact("compared", "counterfactual");
+  fact("prices", "prices", { date: table?.consulted || T("cost.line.no_date") });
+  return {
+    lead: figure ? T("cost.line.figure", { low: dollars(figure.low_bound), estimate: dollars(figure.estimate) })
+      : T("cost.line.no_figure", { reason: cost.reason ?? "" }),
+    caution: T("cost.line.not_money"),
+    facts,
+  };
+}
+
+const TOP_COST = 5;
+/** The dearest rows and, together, the others: `rest` adds up what the table leaves out. */
+export function foldCost(rows: CostRow[]): { top: CostRow[]; rest: { n: number; cases: number; T: number; low_bound: number; estimate: number } | null } {
+  // Without a positive T there was no saving, and its figure is not one to add.
+  const value = (row: CostRow) => (row.T > 0 ? row.estimate : 0);
+  const sorted = [...rows].sort((a, b) => value(b) - value(a));
+  // One row alone would take the same place as "Others (1)".
+  if (sorted.length <= TOP_COST + 1) return { top: sorted, rest: null };
+  const others = sorted.slice(TOP_COST);
+  const sum = (of: (row: CostRow) => number) => others.reduce((total, row) => total + of(row), 0);
+  return {
+    top: sorted.slice(0, TOP_COST),
+    rest: { n: others.length, cases: sum((r) => r.cases), T: sum((r) => r.T), low_bound: sum((r) => (r.T > 0 ? r.low_bound : 0)), estimate: sum(value) },
+  };
 }
 
 export const isCalibrated = (w: QuotaWindow | null | undefined): boolean => w?.status === "calibrated";

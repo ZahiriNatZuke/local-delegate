@@ -27,6 +27,8 @@ export const state = {
   stats: null as Stats | null,
   events: null as Events | null,
   hooks: null as Hooks | null,
+  /** When the daemon last answered a probe, by the visitor's clock. */
+  heardAt: null as string | null,
   errors: {} as Partial<Record<Resource, ApiError>>,
 
   preset: "today",
@@ -40,7 +42,15 @@ export const state = {
   pageRows: [] as UsageEvent[],
 };
 
+/** The log is empty: nobody has delegated yet, in this range or in any other. */
+export const neverUsed = () => !!state.inflight && !state.inflight.last_event;
+
 /** Local, remote or paid, from the fastest answer that knows it. */
 export const backendKind = () => state.backend?.backend_kind ?? state.status?.backend?.kind ?? null;
 export const backendOrigin = () => state.backend?.origin ?? state.status?.backend?.origin ?? null;
 export const backendHost = () => state.backend?.host ?? state.status?.backend?.host ?? state.status?.base_url ?? "";
+
+/** Whether "local models" and "the GPU" would be wrong for these figures: the backend is a paid API, or
+    the range has work done somewhere else. */
+export const servedElsewhere = () => backendKind() === "paid"
+  || (state.stats?.by_backend ?? []).some((row) => row.backend === "remote" && row.calls > 0);

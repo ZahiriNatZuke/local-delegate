@@ -4,16 +4,17 @@ import { dec1, int, megabytes, plural } from "../lib/format.ts";
 import { T } from "../lib/i18n.ts";
 import { shortTool } from "../lib/labels.ts";
 import { state } from "../lib/state.ts";
-import { systemRows } from "../lib/systemRows.ts";
+import { memoryLevel, systemRows } from "../lib/systemRows.ts";
 
-/** A row with its bar. A full memory is a warning; a busy GPU is just work. */
-function meter(label: string, amount: string, pct: number, memory: boolean): HTMLElement {
-  const tone = memory && pct >= 88 ? "bad" : memory && pct >= 70 ? "warn" : "";
+/** A row with its bar. A busy GPU is just work: only the memories have a level that warns. */
+function meter(label: string, amount: string, pct: number, memory?: "ram" | "vram"): HTMLElement {
+  const { tone, word } = memory ? memoryLevel(memory, pct) : { tone: "", word: "" };
   const bar = h("div", { class: "meter-bar", "aria-hidden": "true" });
   setVar(bar, "--level", `${Math.max(0, Math.min(100, pct))}%`);
   return h("div", { class: "meter", "data-tone": tone },
     h("div", { class: "meter-text" }, h("span", {}, label),
-      h("span", { class: "num" }, amount ? h("b", {}, amount) : null, amount ? ` · ${int(pct)} %` : h("b", {}, `${int(pct)} %`))),
+      h("span", { class: "num" }, amount ? h("b", {}, amount) : null, amount ? ` · ${int(pct)} %` : h("b", {}, `${int(pct)} %`),
+        word ? h("b", { class: "level-word" }, ` · ${word}`) : null)),
     bar);
 }
 
@@ -29,9 +30,9 @@ export function paintSystem(): void {
   const { ram, vram } = system;
   const extra = systemRows(system);
   paint(byId("system-body"), [ram, vram, extra.rows], () => [
-    ram ? meter(T("system.ram"), `${dec1(ram.used_gb)} / ${dec1(ram.total_gb)} GiB`, ram.pct, true) : null,
-    vram?.gpu_util_pct != null ? meter(T("system.gpu_load"), "", vram.gpu_util_pct, false) : null,
-    vram ? meter("VRAM", `${dec1(vram.used_mb / 1024)} / ${dec1(vram.total_mb / 1024)} GiB`, vram.pct, true) : null,
+    ram ? meter(T("system.ram"), `${dec1(ram.used_gb)} / ${dec1(ram.total_gb)} GiB`, ram.pct, "ram") : null,
+    vram?.gpu_util_pct != null ? meter(T("system.gpu_load"), "", vram.gpu_util_pct) : null,
+    vram ? meter("VRAM", `${dec1(vram.used_mb / 1024)} / ${dec1(vram.total_mb / 1024)} GiB`, vram.pct, "vram") : null,
     ...extra.rows.map((row) => h("div", { class: "pair" }, h("span", {}, row.label),
       row.value === null ? h("span", { class: "soft" }, "—")
         : row.href
@@ -45,7 +46,7 @@ export function paintSystem(): void {
         h("thead", {}, h("tr", {}, h("th", { scope: "col" }, T("system.col.process")),
           ...["PID", "RAM", "VRAM"].map((name) => h("th", { scope: "col", class: "num" }, name)))),
         h("tbody", {}, ...processes.map((p) => h("tr", {},
-          h("td", { class: "machine" }, p.name, p.self ? h("span", { class: "chip" }, T("system.daemon_chip")) : null),
+          h("td", { class: "process" }, h("span", { class: "machine" }, p.name), p.self ? h("span", { class: "chip" }, T("system.daemon_chip")) : null),
           h("td", { class: "num" }, String(p.pid)), h("td", { class: "num" }, megabytes(p.ram_mb || 0)),
           h("td", { class: "num" }, p.vram_mb != null ? megabytes(p.vram_mb) : "—"))))))
     : h("p", { class: "empty" }, T("system.no_processes"))]);

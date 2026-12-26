@@ -50,6 +50,20 @@ export function setTitle(element: Element, title: string): void {
 export const setVar = (element: HTMLElement, name: string, value: string | number) =>
   element.style.setProperty(name, String(value));
 
+export const MAX_SHEETS = 24;
+/** One sheet per piece of a document: full, done; empty, still to go. */
+export const sheets = (): HTMLElement =>
+  h("span", { class: "sheets", "aria-hidden": "true" }, h("i", { class: "units on-field" }), h("i", { class: "units on-field empty" }));
+export function fillSheets(element: HTMLElement, pieces: { done: number; total: number } | null | undefined): void {
+  const [full, empty] = [...element.children] as HTMLElement[];
+  element.hidden = !pieces || pieces.total > MAX_SHEETS;
+  if (element.hidden || !pieces) return;
+  full!.hidden = !pieces.done;
+  empty!.hidden = pieces.done >= pieces.total;
+  setVar(full!, "--n", pieces.done);
+  setVar(empty!, "--n", pieces.total - pieces.done);
+}
+
 const painted = new WeakMap<Element, string>();
 /** Rebuilds `element` only when what it says changed, so a poll does not steal focus or scroll. */
 export function paint(element: Element, said: unknown, build: () => Child[]): boolean {
@@ -111,20 +125,30 @@ export function paragraphs(lines: string[], options: { lead?: boolean; code?: bo
   });
 }
 
-export interface Column { key: string; num?: boolean; name?: boolean }
+/** `short`: another key for the head where the screen is narrow. `id`: what the styles call the column. */
+export interface Column { key: string; num?: boolean; short?: string; id?: string }
 export type Cell = string | { text: string; title?: string; class?: string } | Node;
 
 /** A table of figures. The first column names the row. */
-export function table(columns: Column[], rows: Cell[][], rowClass: (index: number) => string = () => ""): HTMLElement {
-  const align = (i: number) => (columns[i]?.num ? "num" : "");
+export function table(columns: Column[], rows: Cell[][], options: { rowClass?: (index: number) => string; class?: string } = {}): HTMLElement {
+  // With a class, the narrow layout turns each row into blocks: the roles keep it a table for screen
+  // readers and `data-label` carries the head of the figures that go below the first line.
+  const stacked = !!options.class;
+  const role = (name: string) => (stacked ? name : "");
   const cell = (value: Cell, i: number) => {
-    if (typeof value === "string") return h("td", { class: align(i) }, value);
-    if (value instanceof Node) return h("td", { class: align(i) }, value);
-    return h("td", { class: `${align(i)} ${value.class ?? ""}`.trim(), title: value.title }, value.text);
+    const column = columns[i]!;
+    const props = { role: role("cell"), "data-col": column.id, "data-label": stacked ? T(column.key) : "" };
+    const align = column.num ? "num" : "";
+    if (typeof value === "string" || value instanceof Node) return h("td", { ...props, class: align }, value);
+    return h("td", { ...props, class: `${align} ${value.class ?? ""}`.trim(), title: value.title }, value.text);
   };
-  return h("div", { class: "scroll-x" }, h("table", {},
-    h("thead", {}, h("tr", {}, ...columns.map((c) => h("th", { scope: "col", class: c.num ? "num" : "" }, T(c.key))))),
-    h("tbody", {}, ...rows.map((row, i) => h("tr", { class: rowClass(i) }, ...row.map(cell))))));
+  const head = (c: Column) => (c.short
+    ? [h("span", { class: "wide" }, T(c.key)), h("span", { class: "narrow" }, T(c.short))] : [T(c.key)]);
+  return h("div", { class: "scroll-x" }, h("table", { class: options.class, role: role("table") },
+    h("thead", { role: role("rowgroup") }, h("tr", { role: role("row") }, ...columns.map((c) =>
+      h("th", { scope: "col", role: role("columnheader"), "data-col": c.id, class: c.num ? "num" : "" }, ...head(c))))),
+    h("tbody", { role: role("rowgroup") }, ...rows.map((row, i) =>
+      h("tr", { role: role("row"), class: options.rowClass?.(i) }, ...row.map(cell))))));
 }
 
 /** Fills the fixed texts of the page: `data-t` (text), `data-t-rich`, `data-t-title`, `data-t-aria`. */

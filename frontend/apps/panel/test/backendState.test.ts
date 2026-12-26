@@ -3,7 +3,7 @@ import { beforeEach, test } from "node:test";
 import type { Backend } from "../src/api/backend.ts";
 import type { InflightCall } from "../src/api/inflight.ts";
 import {
-  backendBadge, fieldOf, modelState, roleChips, servesModel, sortModels, statusChip, visibleState,
+  activeFirst, backendBadge, fieldOf, modelState, roleChips, servesModel, sortModels, statusContradicts, visibleState,
   type BackendView,
 } from "../src/lib/backendState.ts";
 import { T } from "../src/lib/i18n.ts";
@@ -129,5 +129,11 @@ test("roles: main, fallback, none, and nothing without a catalogue", () => {
 });
 
 test("the status chip accepts any value", () => {
-  assert.deepEqual(["loaded", "unloaded", "starting", null, undefined].map(statusChip), ["loaded", "unloaded", "neutral", null, null]);
+  // The backend's word shows only when it says something else than the row.
+  assert.deepEqual([statusContradicts("cold", "unloaded"), statusContradicts("mounted", "loaded"), statusContradicts("processing", "ready"),
+    statusContradicts("loading", "starting"), statusContradicts("unknown", "loaded"), statusContradicts("cold", null)], Array(6).fill(false));
+  assert.deepEqual([statusContradicts("cold", "loaded"), statusContradicts("mounted", "unloaded"), statusContradicts("cold", "sleeping")], [true, true, true]);
+  const row = (id: string, state: "cold" | "processing" | "local_queue" | "mounted" | "unknown", dimmed = false) => ({ id, state, dimmed });
+  assert.deepEqual(activeFirst([row("a", "cold"), row("b", "mounted"), row("c", "local_queue"), row("d", "processing"), row("e", "cold")]).map((r) => r.id), ["d", "c", "b", "a", "e"]);
+  assert.deepEqual(activeFirst([row("a", "unknown", true), row("b", "unknown", true)]).map((r) => r.id), ["a", "b"]);
 });

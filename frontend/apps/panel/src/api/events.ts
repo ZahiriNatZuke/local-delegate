@@ -31,7 +31,8 @@ export interface UsageEvent {
   steps?: { kind?: string }[] | null;
   program_only?: boolean;
   coalesced?: boolean;
-  connection_failure?: boolean;
+  /** Why there was no connection. Old lines only say that there was none. */
+  connection_failure?: string | boolean | null;
   output_to_file?: boolean;
   input_unit?: string | null;
   density?: Record<string, DensityCell> | null;
@@ -40,6 +41,8 @@ export interface UsageEvent {
   fallback_reason?: string | null;
   fallback_class?: string | null;
   error_class?: string | null;
+  /** What the tool or the backend said, as the log has it. */
+  error?: string | null;
   reasoning_chars?: number | null;
   reasoning_skipped?: string | null;
   backend_params?: {

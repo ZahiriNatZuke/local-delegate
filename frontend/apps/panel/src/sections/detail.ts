@@ -1,10 +1,10 @@
 import type { UsageEvent } from "../api/events.ts";
-import { modelMarks, pieceMark, slowText, splitText, type Mark } from "../lib/activity.ts";
-import { byId, h, icon, paint, setText, table, type Column } from "../lib/dom.ts";
+import { failureText, modelMarks, pieceMark, slowText, splitText, type Mark } from "../lib/activity.ts";
+import { byId, h, icon, paint, setText, setVar, table, type Column } from "../lib/dom.ts";
 import { dec1, fmtLocalTs, fmtNum, fmtSec, int, percent, plural, share } from "../lib/format.ts";
 import { T } from "../lib/i18n.ts";
 import { labelFor, projectLabel, shortTool } from "../lib/labels.ts";
-import { state } from "../lib/state.ts";
+import { neverUsed, state } from "../lib/state.ts";
 
 const PAGE = 10;
 const chip = (mark: Mark) => h("span", { class: "chip", "data-kind": mark.kind, title: mark.title }, mark.text);
@@ -15,17 +15,19 @@ function activityRow(e: UsageEvent, index: number): HTMLElement {
   const slow = slowText(e);
   const split = splitText(e);
   const origin = e.backend || "unknown";
-  const cause = failed && e.error_class ? T("activity.cause_title", { cause: e.error_class }) : "";
+  const why = failureText(e);
+  const cause = why ? T("activity.cause_title", { cause: why }) : "";
   const cell = (name: string, ...children: Parameters<typeof h>[2][]) => h("td", { role: "cell", class: `at-${name}` }, ...children);
   return h("tr", { role: "row", "data-i": index, "data-failed": failed },
     cell("time", h("time", { class: "num", datetime: e.ts, title: e.ts }, fmtLocalTs(e.ts))),
     cell("tool",
       h("button", { type: "button", class: "row-open", "data-event": `${e.ts} ${e.tool}`, "aria-haspopup": "dialog",
         "aria-label": T("activity.row_aria", { tool: e.tool ?? "", model: e.model ?? "" }), title: e.tool }, shortTool(e.tool) || "?"),
-      pieces ? chip(pieces) : null),
+      pieces ? chip(pieces) : null,
+      why ? chip({ text: labelFor("failureClass", e.error_class), title: cause, kind: "bad" }) : null),
     cell("model", h("span", { class: "machine", title: e.model }, e.model || "?"), ...modelMarks(e).map(chip)),
-    cell("input", h("span", { title: labelFor("source", e.source) }, e.source || "–")),
-    cell("compute", h("span", { title: e.backend_host || T("label.no_data") }, labelFor("origin", origin))),
+    cell("input", h("span", { class: e.source === "path" ? "soft" : "", title: labelFor("source", e.source) }, e.source || "–")),
+    cell("compute", h("span", { class: origin === "local" ? "soft" : "", title: e.backend_host || T("label.no_data") }, labelFor("origin", origin))),
     cell("chars", h("span", { class: "num" }, `${int(Number(e.chars_in) || 0)} → ${int(Number(e.chars_out) || 0)}`)),
     cell("latency",
       h("span", { class: "num" }, fmtSec(e.latency_ms)),
@@ -36,6 +38,9 @@ function activityRow(e: UsageEvent, index: number): HTMLElement {
 }
 
 const COLUMNS = ["time", "tool", "model", "input", "compute", "chars", "latency", "ok"];
+
+/** An empty range and a log where nothing was ever written are two different things. */
+const emptyText = () => T(!state.events ? "state.loading" : neverUsed() ? "backend.none_yet" : "activity.empty");
 
 export function paintActivity(): void {
   const events = state.events?.events ?? [];
@@ -49,8 +54,10 @@ export function paintActivity(): void {
 
   const body = byId("activity-body");
   const focused = body.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.event : undefined;
-  const rebuilt = paint(body, events.length ? rows : [!!state.events], () => {
-    if (!events.length) return [h("p", { class: "empty" }, T(state.events ? "activity.empty" : "state.loading"))];
+  const rebuilt = paint(body, events.length ? rows : [emptyText(), state.preset], () => {
+    if (!events.length) return [h("p", { class: "empty" }, emptyText()),
+      state.events && !neverUsed() && state.preset !== "all"
+        ? h("button", { type: "button", id: "show-all", class: "ctl", "data-testid": "show-all" }, T("range.show_all")) : null];
     // The roles keep it a table for screen readers where the narrow layout turns rows into blocks.
     return [h("table", { class: "activity", role: "table", "aria-label": T("activity.title") },
       h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, ...COLUMNS.map((name) =>
@@ -60,6 +67,7 @@ export function paintActivity(): void {
   if (rebuilt && focused)
     [...body.querySelectorAll<HTMLElement>("[data-event]")].find((el) => el.dataset.event === focused)?.focus();
 
+  byId("detail").dataset.empty = String(!!state.events && !events.length);
   byId("pager").hidden = pages < 2;
   setText(byId("pager-info"), `${state.page + 1} / ${pages}`);
   byId<HTMLButtonElement>("pager-previous").disabled = state.page === 0;
@@ -76,16 +84,23 @@ export function paintClients(): void {
   const codex = rows.some((row) => (row.codex_calls || 0) > 0);
   const unknown = rows.some((row) => (row.unknown_caller_calls || 0) > 0);
   const some = (n = 0, title = "") => (n ? { text: int(n), title } : { text: "0", class: "soft" });
-  const columns: Column[] = [{ key: "clients.col.client" },
+  const columns: Column[] = [{ key: "clients.col.client", id: "name" },
     ...["delegations", "backend_calls", "net", "share", "main", "subagent", "mod", ...(codex ? ["codex"] : []), ...(unknown ? ["unknown"] : [])]
-      .map((name) => ({ key: `clients.col.${name}`, num: true }))];
+      .map((name) => ({ key: `clients.col.${name}`, num: true, id: name }))];
   paint(byId("clients-body"), rows, () => [table(columns, rows.map((row) => [
     { text: labelFor("client", row.client), title: row.client },
     int(row.calls), int(row.backend_calls), int(row.tokens_net), share(row.calls, total),
     some(row.main_calls), some(row.subagent_calls),
     some(row.mod_calls, T("clients.mod_calls", { n: int(row.mod_calls || 0) })),
     ...(codex ? [some(row.codex_calls)] : []), ...(unknown ? [some(row.unknown_caller_calls)] : []),
-  ]))]);
+  ]), { class: "stacked clients" })]);
+}
+
+/** The part of the total, as a bar that leads the eye from the name to its figures. */
+function shareBar(part: number, total: number): HTMLElement {
+  const bar = h("i", { "aria-hidden": "true" });
+  setVar(bar, "--part", `${total ? (100 * part) / total : 0}%`);
+  return h("span", { class: "share" }, bar, h("span", { class: "num" }, share(part, total)));
 }
 
 export function paintProjects(): void {
@@ -95,12 +110,13 @@ export function paintProjects(): void {
   setText(byId("projects-head"), plural(rows.length, "unit.project"));
   const total = rows.reduce((sum, row) => sum + row.calls, 0);
   paint(byId("projects-body"), [rows, state.project], () => [table(
-    [{ key: "projects.col.project" }, { key: "projects.col.delegations", num: true }, { key: "projects.col.net", num: true }, { key: "projects.col.share", num: true }],
+    [{ key: "projects.col.project", id: "name" }, { key: "projects.col.share", id: "share" },
+      { key: "projects.col.delegations", short: "projects.short.delegations", num: true }, { key: "projects.col.net", short: "projects.short.net", num: true }],
     rows.map((row) => [
       { text: projectLabel(row), title: row.project === "none" ? "" : row.path || row.project, class: row.name && row.project !== "none" ? "" : "soft" },
-      int(row.calls), int(row.tokens_net), share(row.calls, total),
+      shareBar(row.calls, total), int(row.calls), int(row.tokens_net),
     ]),
-    (i) => (state.project && rows[i]!.project === state.project ? "selected" : ""))]);
+    { rowClass: (i) => (state.project && rows[i]!.project === state.project ? "selected" : "") })]);
 }
 
 /** Hidden without telemetry: a zero would read as "the hooks suggest nothing", which nobody knows. */

@@ -116,6 +116,7 @@ export interface Stats {
   backend_calls?: number;
   estimated_events?: number;
   fallback_events?: number;
+  by_backend?: { backend: string; calls: number }[];
   by_client?: ClientRow[];
   by_project?: ProjectRow[];
   cost?: Cost | null;
