@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import html
+import importlib.util
 import itertools
 import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -102,8 +104,29 @@ def _rows() -> list[dict]:
         {"model_requested": "a", "routing": "affinity"},
         {"ok": False, "error_class": "configuracion"},
         {"fallback_class": "timeout"},
+        # Only `ok` exactly false is a failure.
+        {"ok": None},
+        {"ok": 0},
     )
-    return rows + [{**base, **caller, "source": "path", "chars_in": 8_000, **e} for e in extras]
+    rows += [{**base, **caller, "source": "path", "chars_in": 8_000, **e} for e in extras]
+    return rows + _density_rows()
+
+
+def _density_rows() -> list[dict]:
+    """One row per way the server resolves a density: the panel follows the row, never its own."""
+    base = {"ts": "2026-12-20T12:00:00+00:00", "tool": "local_summarize", "model": "m", "ok": True}
+    text = {**base, "source": "path", "chars_in": 4_000, "tokens_in": 1_100, "tokens_out": 90}
+    opus = {"caller_model": "claude-opus-5-5"}
+    haiku = {"caller_model": "claude-haiku-4-5"}
+    image = {"tool": "local_describe_image", "input_unit": "bytes", "path": "C:/img/shot.png"}
+    return [
+        {**text, **opus, "path": "C:/docs/guide.md"},
+        {**text, **opus, "source": "inline", "chars_out": 4_000, "output_to_file": True},
+        {**text, **haiku, "path": "C:/docs/notes.md"},
+        {**text, **opus, "path": "C:/data/dump.bin"},
+        {**text, **haiku, **image, "chars_in": 250_000, "chars_out": 800},
+        {**text, "caller_model": "claude-unknown-9", "path": "C:/src/app.py"},
+    ]
 
 
 #: Name in the panel -> name in the server.
@@ -156,6 +179,22 @@ console.log(JSON.stringify(rows.map(acct)));
     assert any(js["net"] > 0 for js in seen)
     assert any(js["net"] < 0 for js in seen)
     assert any(js["cause"] == "configuration" for js in seen)
+    cells = [row["density"]["text"] for row in rows if row["density"]["text"]]
+    assert {origin for _c100, origin in cells} >= {"measured", "unnumbered", "conservative"}
+    assert {row["family"] for row in rows} >= {"new", "previous"}
+    assert any("assumed_family" in row["marks"] for row in rows)
+
+
+def test_the_js_uses_a_single_failure_predicate():
+    """`ok: null`, `ok: 0` and a missing `ok` are not failures: the rule is `ok === false`."""
+    # `response.ok` is the one of HTTP, not of a delegation.
+    loose = re.compile(
+        r"!\s*(?!response\b)[\w?.]+\.ok\b|\b(?!response\b)[\w?]+\.ok\s*(?:\?(?!\?)|&&|\|\|)"
+    )
+    sources = {f.name: f.read_text(encoding="utf-8") for f in _sources(".ts", ".astro")}
+    assert sorted(name for name, text in sources.items() if loose.search(text)) == []
+    assert any("e.ok === false" in text for text in sources.values())
+    assert loose.search("if (!e.ok) return") and loose.search("e.ok ? 'ok' : 'err'")
 
 
 # --- The source ----------------------------------------------------------------------------------
@@ -248,6 +287,221 @@ def test_the_markup_has_no_text_of_its_own():
         for piece in re.findall(r">([^<>]+)<", body):
             said = html.unescape(piece).strip()
             assert not said or said in allowed, f"{file.name}: {said!r}"
+
+
+#: What a person reads that is the same in every language: units, names and acronyms.
+UNIT_WORDS = frozenset(
+    {"s", "min", "h", "d", "M", "mil M", "B", "KiB", "MiB", "GiB", "UTC", "RAM", "VRAM",
+     "RAM / VRAM", "PID", "p50", "p95", "v"}
+)  # fmt: skip
+#: Names of DOM nodes the program compares against; never painted.
+NODE_NAMES = frozenset({"P", "B", "I", "CODE", "SPAN", "DIV", "BR", "ApiError"})
+READ_ATTRIBUTES = ("title", "aria-label", "alt", "placeholder")
+#: Where a string is read by a person: these properties, keys and calls.
+_SINK_PROPERTIES = frozenset(
+    {"textContent", "innerText", "title", "alt", "placeholder", "ariaLabel"}
+)
+_SINK_KEYS = frozenset({"title", "text", "alt", "placeholder", "aria-label"})
+_SINK_CALLS = frozenset({"setText", "setTitle", "h"})
+#: Strings with spaces or capitals that a program reads: selectors, classes, errors of a developer.
+_MACHINE_KEYS = frozenset({"class", "className", "rel", "family", "d"})
+_MACHINE_CALLS = frozenset(
+    {
+        "querySelector",
+        "querySelectorAll",
+        "matchMedia",
+        "closest",
+        "Error",
+        "ApiError",
+        "super",
+        "add",
+    }
+)
+
+
+def _tokenizer():
+    """The JavaScript tokenizer of the name detector: it knows comments, regex and templates."""
+    name = "detect_spanish_names"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name].tokenize_js
+
+
+def _place(tokens: list, index: int) -> str:
+    """Where the string at `index` goes: "sink", "machine" or "" (the code does not say)."""
+    if index and tokens[index - 1].value in ("==", "===", "!=", "!=="):
+        return "machine"  # a value compared with
+    depth = 0
+    for at in range(index - 1, -1, -1):
+        kind, value = tokens[at].kind, tokens[at].value
+        before = tokens[at - 1].value if at else ""
+        if kind != "punct":
+            continue
+        if value in (")", "]", "}"):
+            depth += 1
+        elif value in ("(", "[", "{"):
+            if depth:
+                depth -= 1
+            elif value == "(" and before in _MACHINE_CALLS:
+                return "machine"
+            elif value == "(" and before in _SINK_CALLS:
+                # The first argument of `h` is the tag.
+                return "" if before == "h" and at == index - 1 else "sink"
+            elif value == "(" and tokens[at - 1].kind == "name":
+                return ""  # the argument of another call: a name of something, not a text
+        elif not depth and value == "," and tokens[at - 1].value in READ_ATTRIBUTES:
+            if at >= 3 and tokens[at - 3].value == "setAttribute":
+                return "sink"
+        elif not depth and value == ";":
+            return ""
+        elif not depth and value == ":":
+            if before in _MACHINE_KEYS:
+                return "machine"
+            if before in _SINK_KEYS:
+                return "sink"
+            if at >= 2 and tokens[at - 2].value in ("{", ","):
+                return ""  # the value of another key of an object
+        elif not depth and value in ("=", "+="):
+            if before in _MACHINE_KEYS:
+                return "machine"
+            if before in _SINK_PROPERTIES:
+                return "sink"
+    return ""
+
+
+def _written_by_hand(source: str) -> list[str]:
+    """The strings of a module that a person would read and that did not come from the catalogue."""
+    tokens = _tokenizer()(source)
+    found = []
+    for index, token in enumerate(tokens):
+        if token.kind not in ("string", "template"):
+            continue
+        said = token.value.strip()
+        if not re.search(r"[^\W\d_]", said) or said in UNIT_WORDS | NODE_NAMES:
+            continue
+        place = _place(tokens, index)
+        if place == "machine" or re.fullmatch(r"[Mm][-\d .,A-Za-z]*\d[Zz]?", said):
+            continue  # the last one is the path of an icon
+        # Words: several of them, one next to a value, a capital or a letter English does not have.
+        words = token.value != said or " " in said or said[0].isupper() or not said.isascii()
+        # In a sink any word is read; a key of the catalogue or a class is not a word.
+        if words or (place == "sink" and re.fullmatch(r"[^\W\d_]+[.!?…:]?", said)):
+            found.append(said)
+    return found
+
+
+def test_the_modules_write_no_text_of_their_own():
+    """REQ-045 for `.ts`, where nearly everything is painted: the words come from the catalogue."""
+    found = {
+        file.relative_to(SOURCE).as_posix(): said
+        for file in _sources(".ts")
+        if (said := _written_by_hand(file.read_text(encoding="utf-8")))
+    }
+    assert found == {}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "element.textContent = 'cargando';",
+        "element.title = `Open the panel`;",
+        "element.title = busy ? 'ocupado' : '';",
+        "element.setAttribute('aria-label', 'cerrar');",
+        "setText(element, 'sin datos');",
+        "setText(element, `${count} llamadas`);",
+        "h('span', { class: 'chip' }, 'nuevo');",
+        "h('span', { title: 'todavía' });",
+        "const chip = { text: `waited ${seconds} s` };",
+        "const head = 'Latencia';",
+        "return `Nothing to show for ${range}`;",
+    ],
+)
+def test_a_literal_text_in_a_module_is_caught(line):
+    assert _written_by_hand(line), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "element.textContent = T('kpi.latency.label');",
+        "element.title = row.title; if (element.title === 'x') return;",
+        "setText(element, `${int(n)} ${T('unit.chars_short')}`);",
+        "h('span', { class: 'chip model-status', title: row.status }, said);",
+        "element.querySelector('tbody button');",
+        "const size = `${value} GiB`; // Una frase en un comentario",
+        "throw new Error(`missing element: #${id}`);",
+        "element.dataset.tone = 'bad';",
+        "setText(element, row.project === 'none' ? '' : row.name);",
+        "h('th', { scope: 'col', role: 'columnheader' }, icon('cross'));",
+    ],
+)
+def test_machine_text_and_keys_in_a_module_are_not_caught(line):
+    assert _written_by_hand(line) == [], line
+
+
+def test_a_real_module_with_one_word_left_untranslated_is_caught():
+    source = (SOURCE / "sections" / "now.ts").read_text(encoding="utf-8")
+    said = 'T(state.inflight ? "backend.idle" : "state.loading")'
+    mutated = source.replace(said, '"ocioso"')
+    assert mutated != source
+    assert _written_by_hand(mutated) == ["ocioso"]
+
+
+def _attributes_by_hand(source: str, keys: set[str]) -> list[str]:
+    """Literal `title`, `aria-label`, `alt` and `placeholder` of a `.astro` file. A component takes
+    the key of a text; an element of the page takes no literal at all."""
+    body = source.split("---", 2)[2] if source.startswith("---") else source
+    body = re.sub(r"\{/\*.*?\*/\}|<!--.*?-->", "", body, flags=re.DOTALL)
+    literal = re.compile(
+        rf"""(?<![\w-])(?:{"|".join(READ_ATTRIBUTES)})\s*=\s*\{{?\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`)"""
+    )
+    found = []
+    for match in literal.finditer(body):
+        said = next(group for group in match.groups() if group is not None).strip()
+        opened = re.findall(r"<([A-Za-z][\w.-]*)", body[: match.start()])
+        component = bool(opened) and opened[-1][0].isupper()
+        if not re.search(r"[^\W\d_]", said) or said in UNIT_WORDS | {"local-delegate"}:
+            continue
+        if not (component and said in keys):
+            found.append(said)
+    return found
+
+
+def _panel_keys() -> set[str]:
+    texts = json.loads((CATALOG / "es" / "panel.json").read_text(encoding="utf-8"))
+    return {key.removeprefix("panel.") for key in texts}
+
+
+def test_the_attributes_a_person_reads_come_from_the_catalogue():
+    found = {
+        file.name: said
+        for file in _sources(".astro")
+        if (said := _attributes_by_hand(file.read_text(encoding="utf-8"), _panel_keys()))
+    }
+    assert found == {}
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        '<button title="Cerrar el panel"></button>',
+        "<button aria-label='Close'></button>",
+        '<img alt={"una captura"} />',
+        "<input placeholder={`Search here`} />",
+        '<button title="activity.title"></button>',
+        '<Block title="Latencia del modelo" />',
+    ],
+)
+def test_a_literal_attribute_is_caught(markup):
+    assert _attributes_by_hand(markup, {"activity.title"}), markup
+
+
+def test_keys_and_values_from_code_are_not_literal_attributes():
+    markup = '<Block title="activity.title" /><b data-t-title="help.title" title={name} aria-hidden="true"></b>'
+    assert _attributes_by_hand(markup, {"activity.title"}) == []
 
 
 # --- The built page ------------------------------------------------------------------------------

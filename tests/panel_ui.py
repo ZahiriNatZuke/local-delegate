@@ -322,7 +322,6 @@ def ready(page: Page) -> None:
 def serve(monkeypatch) -> Iterator[Panel]:
     from conftest import CUT_DAEMON
 
-    monkeypatch.delenv("LOCAL_DELEGATE_PANEL", raising=False)
     monkeypatch.setattr(config, "HOOK_TELEMETRY_LOG", None)
     monkeypatch.setattr(metrics, "_NAMES_BACKFILL_TRIED", {})
     port = _SHARED[CUT_DAEMON].port

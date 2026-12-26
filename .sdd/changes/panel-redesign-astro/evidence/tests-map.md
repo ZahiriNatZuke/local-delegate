@@ -78,7 +78,7 @@ Los tests de Node están en `frontend/apps/panel/test/` y los corre `test_panel_
 | Test | Qué fijaba | Estado | Equivalente o motivo |
 |---|---|---|---|
 | `test_the_panel_serves_the_mod_block_once` | el bloque del mod pegado una vez en el HTML | se retira | el panel nuevo importa `common.js` al construir (`lib/backendState.ts`); no hay texto pegado |
-| `test_panel_and_band_say_the_same` | panel y banda del mod dicen el mismo estado de backend | se adapta | la fuente es la misma por importación; Node `backendState.test.ts` «two failures in a row before saying it is down»; hay que quitar la parte que extrae del HTML viejo o retirarlo |
+| `test_panel_and_band_say_the_same` | panel y banda del mod dicen el mismo estado de backend | se retira | el panel importa `visibleState` del `common.js` del mod: hay una sola copia y nada que comparar; la conducta la fija Node `backendState.test.ts` «two failures in a row before saying it is down» |
 
 ## `tests/test_hooks_telemetry_api.py`
 
@@ -112,14 +112,14 @@ Los tests de Node están en `frontend/apps/panel/test/` y los corre `test_panel_
 | `test_the_race_is_closed_by_the_backfill` | relleno cierra la carrera (API) | se queda | no depende de la plantilla: se queda tal cual |
 | `test_api_stats_carries_cost_quota_and_images` | claves de `/api/stats` | se queda | no depende de la plantilla: se queda tal cual |
 | `test_the_quota_does_not_depend_on_the_range` | cuota ajena al rango (API) | se queda | no depende de la plantilla: se queda tal cual |
-| `test_an_old_point_expires_without_regenerating` | caducidad de puntos y su texto | se adapta | quedan los asserts de API; el render de la razón: `test_panel_ui_dialogs::test_the_explanation_says_machine_values_in_words` |
-| `test_warning_against_a_rejection` | aviso de rechazo y su texto | se adapta | quedan los asserts de API; render: `test_panel_ui_dialogs::test_the_explanation_says_machine_values_in_words` (aviso) y Node `rows.test.ts` «cost, quota and spend never make a figure up» |
+| `test_an_old_point_expires_without_regenerating` | caducidad de puntos y su texto | se adapta | restaurado con sus aserciones de API (tras la revisión final); el texto de la razón: `test_panel_ui_dialogs::test_the_explanation_says_machine_values_in_words` |
+| `test_warning_against_a_rejection` | aviso de rechazo y su texto | se adapta | restaurado con sus aserciones de API (estado calibrado y el campo `warning` de `/api/stats`, con gemelo sin rechazo); el texto en pantalla: `test_panel_ui_dialogs::test_the_explanation_says_machine_values_in_words` |
 | `test_a_malformed_point_is_dropped_without_bringing_the_response_down` | punto roto (API) | se queda | no depende de la plantilla: se queda tal cual |
 | `test_discard_reasons_are_said_in_words` | motivos de descarte en palabras | equivalente | `test_panel_ui_dialogs::test_the_explanation_says_machine_values_in_words` |
-| `test_empty_home` | máquina sin datos: API y texto de cuota | se adapta | quedan los asserts de API; render: Node `rows.test.ts` «cost, quota and spend never make a figure up» |
+| `test_empty_home` | máquina sin datos: API y texto de cuota | se adapta | restaurado con sus aserciones de API; el texto de la cuota: Node `rows.test.ts` «cost, quota and spend never make a figure up». La orden `local-delegate recompute-cost` que pintaba el panel viejo ya no se comprueba: el catálogo del panel nuevo no la nombra |
 | `test_the_dashboard_does_not_read_claude` | el panel no abre `~/.claude` | se queda | no depende de la plantilla: se queda tal cual |
 | `test_api_stats_opens_no_sockets` | `/api/stats` sin red | se queda | no depende de la plantilla: se queda tal cual |
-| `test_forbidden_phrases` | frases prohibidas en HTML, API, textos y mensajes | se adapta | se queda salvo `_texts` (node sobre el HTML viejo): sustituir por el catálogo, que ya recorre |
+| `test_forbidden_phrases` | frases prohibidas en HTML, API, textos y mensajes | se adapta | restaurado sobre la página construida, `/api/stats`, los catálogos es y en y los tres mensajes a Claude |
 | `test_cost_text_with_the_bar_and_the_fallback` | respaldo y supuestos del coste en palabras | equivalente | `test_panel_ui_dialogs::test_the_explanation_says_machine_values_in_words`; Node `rows.test.ts` «cost, quota and spend never make a figure up»; nota: las frases exactas de los supuestos ya no se fijan una a una |
 | `test_families_are_said_in_words` | familias de tokenizador en palabras | equivalente | `test_panel_ui_dialogs::test_the_explanation_says_machine_values_in_words` |
 | `test_a_row_without_saving_shows_no_dollars` | fila sin ahorro sin dólares | equivalente | `test_panel_ui_saving::test_cost_shows_the_two_figures_the_tokens_and_the_breakdown` |
@@ -270,7 +270,7 @@ Los tests de Node están en `frontend/apps/panel/test/` y los corre `test_panel_
 | Test | Qué fijaba | Estado | Equivalente o motivo |
 |---|---|---|---|
 | `test_a_non_ascii_credential_is_refused_without_raising` | puerta del puerto, identidad, orígenes, hooks o mod | se queda | no depende de la plantilla: se queda tal cual |
-| `test_the_gate_answers_401_to_non_ascii_credentials` | puerta del puerto, identidad, orígenes, hooks o mod | se queda | no depende de la plantilla: se queda tal cual |
+| `test_the_gate_answers_401_to_non_ascii_credentials` | puerta del puerto, identidad, orígenes, hooks o mod | se queda | restaurado tras la revisión final: se había borrado con la plantilla y no dependía de ella |
 | `test_identity_proof_is_the_hmac_of_the_nonce_and_never_the_token` | puerta del puerto, identidad, orígenes, hooks o mod | se queda | no depende de la plantilla: se queda tal cual |
 | `test_identity_rejects_a_nonce_that_is_not_16_to_64_lowercase_hex` | puerta del puerto, identidad, orígenes, hooks o mod | se queda | no depende de la plantilla: se queda tal cual |
 | `test_identity_without_a_token_has_nothing_to_prove` | puerta del puerto, identidad, orígenes, hooks o mod | se queda | no depende de la plantilla: se queda tal cual |
@@ -366,13 +366,51 @@ Las notas de cobertura parcial de las tablas de arriba (neto por cliente, respal
 de los supuestos, variante sin CSP, orden del script en `<head>`, `swap_config` real) siguen igual: ninguno
 de estos tests las toca.
 
+## Tests borrados que no estaban en esta tabla
+
+Los halló la revisión final al comparar por programa los nombres de `d572db82` con los de hoy.
+
+| Test viejo | Fichero | Resultado | Equivalente o motivo |
+|---|---|---|---|
+| `test_dashboard_identifies_shared_mcp_daemon` | `test_metrics` | equivalente | `test_panel_ui_now::test_the_system_shows_memory_gpu_and_processes` |
+| `test_dashboard_computes_ranges_in_local_time` | `test_metrics` | equivalente | Node `range.test.ts`; `test_panel_ui_controls::test_each_preset_asks_the_three_routes_for_the_same_local_range` |
+| `test_empty_states_use_the_dashboard_typography` | `test_metrics` | retirado | regla `.empty` de la plantilla vieja, que mezclaba varias familias; el panel nuevo lleva una sola |
+| `test_web_fonts_can_be_disabled_for_zero_third_party_requests` | `test_metrics` | retirado | ya no hay tipografías remotas ni variable; lo cubren `test_panel_frontend::test_the_page_asks_nobody_else` y `test_doctor_retired_names::test_the_retired_web_fonts_variable_is_announced` |
+| `test_dashboard_survives_without_chart_js` | `test_metrics` | equivalente | `test_panel_ui_states::test_without_chart_js_the_panel_goes_on` |
+| `test_the_js_uses_a_single_failure_predicate` | `test_metrics` | restaurado | `test_panel_frontend::test_the_js_uses_a_single_failure_predicate` y las filas `ok: null` y `ok: 0` de la paridad |
+| `test_dashboard_requests_the_kpis_from_the_server` | `test_metrics` | equivalente | `test_panel_ui_saving::test_the_figures_of_the_range` |
+| `test_acct_parity_between_python_and_the_dashboard_js` | `test_metrics` | equivalente | `test_panel_frontend::test_the_detail_of_a_delegation_counts_like_the_server`, ampliado con las variantes de densidad |
+| `test_the_js_follows_python` | `test_metrics` | equivalente | Node `accounting.test.ts` «saved and returned go through the resolved density»; la paridad ampliada |
+| `test_the_dashboard_marks_the_operations_with_fallback` | `test_metrics` | equivalente | Node `rows.test.ts` «activity marks»; `test_panel_ui_detail::test_the_marks_of_a_row` |
+| `test_the_page_carries_both_catalogs_without_closing_its_script` | `test_metrics` | equivalente | `test_panel_serving::test_the_page_carries_the_boot_data` y `::test_a_closing_tag_inside_a_text_does_not_break_the_page` |
+| `test_panel_splits_processing_from_queued` | `test_inflight_state` | equivalente | `test_panel_ui_now::test_calls_are_grouped_by_state_with_their_wait_piece_host_and_job` |
+| `test_panel_without_state_keeps_one_list` | `test_inflight_state` | restaurado | `test_panel_ui_now::test_calls_without_a_state_keep_one_list` |
+| `test_panel_shows_the_host_only_when_it_comes` | `test_inflight_state` | restaurado | Node `rows.test.ts` «in progress: the machine shows only when the call says one» |
+| `test_panel_queued_chunk_says_it_waits` | `test_inflight_state` | restaurado | Node `rows.test.ts` «in progress: what waits, for how long and why» y «what a queued row says in each case» (combinar) |
+| `test_panel_queued_row_title_says_why` | `test_inflight_state` | restaurado | Node `rows.test.ts` «in progress: what a queued row says in each case» |
+| `test_panel_queued_row_shows_the_wait` | `test_inflight_state` | restaurado | Node `rows.test.ts` «in progress: what a queued row says in each case» |
+| `test_panel_queued_titles_are_escaped` | `test_inflight_state` | equivalente | `test_panel_ui_security::test_hostile_names_are_painted_as_text`; `test_panel_frontend::test_the_data_is_painted_as_text` |
+| `test_the_panel_stays_pending_until_its_scanner_exists` | `test_no_uncatalogued_text` | retirado | regla de transición de la lista de pendientes, ya cerrada para `panel` |
+| `test_panel_text_outside_the_catalog_is_caught` | `test_no_uncatalogued_text` | restaurado | `test_panel_frontend::test_a_literal_text_in_a_module_is_caught` y `::test_a_literal_attribute_is_caught` |
+| `test_panel_machine_text_and_keys_are_not_caught` | `test_no_uncatalogued_text` | restaurado | `test_panel_frontend::test_machine_text_and_keys_in_a_module_are_not_caught` y `::test_keys_and_values_from_code_are_not_literal_attributes` |
+| `test_the_real_panel_with_one_word_left_untranslated_is_caught` | `test_no_uncatalogued_text` | restaurado | `test_panel_frontend::test_a_real_module_with_one_word_left_untranslated_is_caught` |
+| `test_the_panel_template_is_scanned_through_scan_source` | `test_no_uncatalogued_text` | retirado | ya no hay plantilla dentro de `metrics.py`; las fuentes las recorre `test_panel_frontend` |
+| `test_without_the_folder_the_old_panel_is_served` | `test_panel_serving` | equivalente | `test_panel_serving::test_without_the_folder_the_root_says_how_to_build_it` (ya no hay panel viejo que servir) |
+| `test_a_wrong_build_serves_the_old_panel` | `test_panel_serving` | equivalente | `test_panel_serving::test_a_wrong_build_is_not_served` |
+| `test_the_variable_forces_the_old_panel` | `test_panel_serving` | retirado | `LOCAL_DELEGATE_PANEL` y el panel viejo ya no existen |
+| `test_source_model_in_the_panel` | `test_code_role_inkling` | restaurado | Node `rows.test.ts` «the detail says where each parameter came from» |
+| `test_the_card_shows_the_codex_column_only_when_there_is_one` | `test_codex_attribution` | restaurado | `test_panel_ui_detail::test_the_card_shows_the_codex_column_only_when_there_is_one` |
+| `test_js_tokenizer_finds_the_five_panel_control_names` | `test_detect_spanish_names` | equivalente | `test_detect_spanish_names::test_the_panel_sources_are_scanned` |
+
+Son 29: 11 restaurados, 13 con equivalente y 5 retirados.
+
 ## Recuento
 
-- Tests revisados: 265.
-- Con equivalente: 135.
-- Se retiran: 23.
+- Tests revisados: 294 (265 de las tablas de arriba y 29 que faltaban en ellas).
+- Con equivalente: 148.
+- Se retiran: 29.
 - Se quedan tal cual (no dependen de la plantilla): 102.
-- Se quedan pero hay que adaptarlos: 5.
+- Adaptados y restaurados: 15 (4 de las tablas, con sus aserciones de API, y 11 de los 29).
 
 ### Ficheros sin ningún test vivo (candidatos a borrarse enteros)
 
@@ -382,12 +420,12 @@ de estos tests las toca.
 - `tests/test_panel_escaping.py`
 - `tests/test_dashboard_states.py`
 - `tests/test_dashboard_js.py`
+- `tests/test_backend_view_shared.py`
 
 Antes de borrarlos: otros módulos importan de ellos (`test_dashboard_project_filter`, `test_backend_view_shared`, `test_dashboard_cost`, `test_panel_role_aliases` usan `_run`, `_extract`, `_globals` o `i18n_prelude` de `test_dashboard_js` y `test_dashboard_states`).
 
 ### Ficheros con tests que se quedan
 
-- `tests/test_backend_view_shared.py` (quedan 1, salen 1): `test_panel_and_band_say_the_same` (adaptar)
 - `tests/test_hooks_telemetry_api.py` (quedan 17, salen 3): `test_counts_suggested_over_the_total`, `test_an_old_event_without_the_suggested_field_counts_as_not_suggested`, `test_without_events_the_rate_is_zero_and_nothing_blows_up`, `test_groups_by_event_category_and_day`, `test_a_missing_category_is_not_lost_in_the_count`, `test_the_lists_come_out_sorted_by_volume`, `test_without_the_variable_the_endpoint_says_so_instead_of_pretending_there_is_nothing`, `test_with_the_variable_but_no_file_it_says_it_is_enabled`, `test_reads_the_real_log`, `test_the_range_filters_as_in_the_rest_of_the_dashboard`, `test_a_corrupt_line_does_not_bring_the_endpoint_down`, `test_the_endpoint_returns_neither_commands_nor_prompts`, `test_groups_the_reads_by_discard_reason`, `test_groups_the_reads_by_extension`, `test_old_telemetry_does_not_get_a_made_up_reason`, `test_the_other_hooks_do_not_count_in_the_read_aim`, `test_mixed_telemetry_gives_the_same_split_as_the_new_one`
 - `tests/test_dashboard_cost.py` (quedan 10, salen 4): `test_the_race_is_closed_by_the_backfill`, `test_api_stats_carries_cost_quota_and_images`, `test_the_quota_does_not_depend_on_the_range`, `test_an_old_point_expires_without_regenerating` (adaptar), `test_warning_against_a_rejection` (adaptar), `test_a_malformed_point_is_dropped_without_bringing_the_response_down`, `test_empty_home` (adaptar), `test_the_dashboard_does_not_read_claude`, `test_api_stats_opens_no_sockets`, `test_forbidden_phrases` (adaptar)
 - `tests/test_backend_kind_panel.py` (quedan 12, salen 1): `test_backend_kind_follows_the_backend`, `test_stats_local_has_no_spend_block`, `test_stats_paid_reports_real_cost_and_table_price`, `test_spend_does_not_make_up_a_price`, `test_spend_ignores_garbage_costs`, `test_shipped_cloud_prices_table_loads`, `test_status_and_backend_carry_the_kind`, `test_paid_backend_never_asks_llamaswap_stats`, `test_local_backend_still_asks_llamaswap_stats`, `test_system_hides_vram_and_processes_for_paid`, `test_local_status_local_keeps_vram_and_has_no_spend`, `test_local_status_paid_shows_spend_and_no_vram`

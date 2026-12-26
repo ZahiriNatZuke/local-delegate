@@ -13,6 +13,10 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   publicar en la red local sin token sigue permitido, con su aviso.
 - Todas las acciones del flujo de publicación van fijadas por commit, también `checkout` y
   `setup-uv`, y un test lo exige.
+- El daemon ya no sirve las páginas de documentación automática (`/docs`, `/redoc` y
+  `/openapi.json`): cargaban ficheros de un tercero y no llevaban la política de contenido del panel.
+- La caché de un año del panel queda solo para los ficheros con huella de contenido en el nombre; el
+  resto se vuelve a pedir.
 
 ### Cambiado
 

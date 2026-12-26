@@ -20,6 +20,9 @@ from pathlib import Path
 
 import hook_telemetry_view as view
 import pytest
+from starlette.applications import Starlette
+from starlette.responses import PlainTextResponse
+from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from local_delegate import config, hook_entry
@@ -46,6 +49,30 @@ def test_a_non_ascii_credential_is_refused_without_raising():
     # Control: un token que sí es no ASCII, presentado tal cual, entra (la comparación es por bytes).
     assert auth.is_request_authorized(_basic("u", "ñandú"), "ñandú") is True
     assert auth.is_request_authorized(_basic("u", "ñandu"), "ñandú") is False
+
+
+def _gate() -> TestClient:
+    async def page(_request):
+        return PlainTextResponse("inside")
+
+    return TestClient(auth.protect(Starlette(routes=[Route("/", page)]), TOKEN))
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Authorization": "Bearer ñandú".encode("latin-1")},
+        {"Authorization": _basic("u", "ñandú")},
+        {"Cookie": f"{auth.COOKIE}=999999999999.ñandú".encode("latin-1")},
+        {"Cookie": f"{auth.COOKIE}=ñ.ñ".encode("latin-1")},
+    ],
+    ids=["bearer", "basic", "cookie-signature", "cookie-garbage"],
+)
+def test_the_gate_answers_401_to_non_ascii_credentials(headers):
+    response = _gate().get("/", headers=headers)
+    assert response.status_code == 401
+    # Control: the same gate lets the good token through.
+    assert _gate().get("/", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 200
 
 
 # --- Panel: prueba de identidad del daemon (REQ-017) --------------------------------------------------

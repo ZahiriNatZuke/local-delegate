@@ -154,7 +154,7 @@ def test_who_delegated_lists_each_client_with_its_figures(panel: Panel):
         [
             row(5, caller_kind="main", tool_use_id="toolu_plugin_1", **noted),
             row(10, caller_kind="subagent", **noted),
-            row(15, client="codex-mcp-client", caller_kind="main", **noted),
+            row(15, client="codex-mcp-client", caller_kind="main", chars_in=400_000, **noted),
         ]
     )
     page = panel.open()
@@ -169,6 +169,15 @@ def test_who_delegated_lists_each_client_with_its_figures(panel: Panel):
     # The mod's calls are counted apart, without leaving the total.
     mod = first.get_by_title(text("clients.mod_calls", n="1"))
     expect(mod).to_have_text("1")
+    # Each client carries its own net saving, the one the server computed for it.
+    nets = {entry["client"]: entry["tokens_net"] for entry in data["by_client"]}
+    assert len(set(nets.values())) == 2, nets
+    for client, label in (
+        ("claude-code", text("label.client.claude-code")),
+        ("codex-mcp-client", "Codex"),
+    ):
+        line = page.locator("#clients tbody tr").filter(has_text=label)
+        expect(line.locator("th, td").nth(3)).to_have_text(f"{nets[client]:,}".replace(",", "."))
     # No row has an unknown caller: that column is not there.
     headers = page.locator("#clients th")
     expect(headers.filter(has_text=text("clients.col.unknown"))).to_have_count(0)
@@ -358,3 +367,19 @@ def test_an_empty_range_offers_the_whole_history(panel: Panel):
     expect(page.locator("#range")).to_have_value("all")
     expect(_rows(page)).to_have_count(1)
     expect(button).to_have_count(0)
+
+
+@pytest.mark.parametrize("codex_calls", [0, 2], ids=["without", "with"])
+def test_the_card_shows_the_codex_column_only_when_there_is_one(panel: Panel, codex_calls):
+    write_log([row(5)])
+
+    def patch(data: dict) -> dict:
+        data["by_client"][0]["codex_calls"] = codex_calls
+        return data
+
+    panel.patches["stats"] = patch
+    page = panel.open()
+    expect(page.locator("#clients tbody tr")).to_have_count(1)
+    headers = page.locator("#clients th")
+    column = headers.filter(has_text=text("clients.col.codex"))
+    expect(column).to_have_count(1 if codex_calls else 0)

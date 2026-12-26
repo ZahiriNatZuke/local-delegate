@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import inspect
 import io
 import json
 import os
@@ -20,11 +21,21 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from local_delegate import attribution, pricing, quota, recompute
+from local_delegate import attribution, cost, pricing, quota, recompute, server
 from local_delegate import config as cfg
 from local_delegate.web import metrics
 
 FROZEN_PRICES = Path(__file__).parent / "fixtures" / "frozen_prices.json"
+CATALOG = Path(__file__).resolve().parents[1] / "src" / "local_delegate" / "resources" / "i18n"
+#: REQ-045: wording that would sell an estimate as money or quota saved.
+FORBIDDEN_PHRASES = (
+    "ahorraste $",
+    "ahorro en dólares",
+    "dinero ahorrado",
+    "tokens de tu cuota",
+    "ahorro de cuota",
+    "cuota que no gastaste",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -357,3 +368,119 @@ def test_api_stats_opens_no_sockets(env, monkeypatch):
     assert r.status_code == 200
     assert r.json()["cost"]["figure"] is not None  # guarda: la tabla se cargó y se usó
     assert attempts == []
+
+
+# --- What the old template tests also asked of the API -------------------------------------------
+
+
+def test_an_old_point_expires_without_regenerating(env):
+    """Three points that calibrate, one of them ended 61 days ago, and the file not regenerated:
+    the validity is applied when the panel reads it."""
+    logs, _home = env
+    now = _now()
+    _aggregates(
+        logs,
+        [_point(now - timedelta(days=d), c) for d, c in ((61, 150.0), (10, 160.0), (2, 170.0))],
+    )
+    window = _stats()["quota"]["five_hour"]
+    assert window["status"] == "uncalibrated"
+    assert "faltan 1 puntos" in window["reason"]
+
+
+def test_warning_against_a_rejection(env):
+    """REQ-058: calibrated with median(C) = 160 and a rejection still valid with C = 300."""
+    logs, _home = env
+    now = _now()
+    points = [_point(now - timedelta(days=d), c) for d, c in ((20, 150.0), (10, 160.0), (2, 170.0))]
+    _aggregates(logs, points)
+    _write_log(logs, [_line(now - timedelta(hours=1))])
+    quiet = _stats()["quota"]["five_hour"]
+    assert quiet["status"] == "calibrated" and not quiet.get("warning")
+    _aggregates(logs, [*points, _point(now - timedelta(days=5), 300.0, source="rejection")])
+    metrics._FILE_CACHE.clear()
+    warned = _stats()["quota"]["five_hour"]
+    assert warned["status"] == "calibrated"
+    assert "probable uso en otras superficies" in warned["warning"]
+
+
+def test_empty_home(env):
+    """A machine without data: no `~/.claude` and no `cost-aggregates.json`. The cost uses the
+    fallback and the declared `N`, the quota says there is no data, and a corrupt file does not
+    bring `/api/stats` down."""
+    logs, home = env
+    assert not (home / ".claude").exists()
+    _write_log(logs, [_line(_now() - timedelta(hours=1))])
+
+    j = _stats()
+    bar = j["cost"]["bar"]
+    assert bar["pending"] + bar["assumed"] == bar["valued"] == 1
+    assert j["cost"]["n_origin"]["declared"] == 1
+    assert j["cost"]["figure"] is not None
+    assert j["quota"]["five_hour"]["reason"] == "no hay datos de calibración en esta máquina"
+    assert j["quota"]["has_aggregates"] is False
+
+    (logs / recompute.FILE_NAME).write_text("{ this is not JSON", encoding="utf-8")
+    response = TestClient(metrics.app, raise_server_exceptions=False).get("/api/stats")
+    assert response.status_code == 200
+    assert response.json()["quota"]["five_hour"]["reason"] == (
+        "no hay datos de calibración en esta máquina"
+    )
+
+
+def test_forbidden_phrases(env, tmp_path, monkeypatch):
+    """REQ-045 on the page, `/api/stats`, the texts of the panel and the three messages to Claude
+    (the tail note, the receipt of an output file and `approx_tokens`)."""
+    logs, _home = env
+    now = _now()
+    _write_log(
+        logs,
+        [_line(now - timedelta(hours=1)), {**IMAGE, "ts": now.isoformat(timespec="seconds")}],
+    )
+    monkeypatch.setattr(cfg, "FEEDBACK_ENABLED", True)
+
+    catalogs = {
+        language: (CATALOG / language / "panel.json").read_text(encoding="utf-8")
+        for language in ("es", "en")
+    }
+    tail_note = server._savings_feedback(
+        4000,
+        "chars",
+        event=cost.in_flight_row(tool="local_summarize", source="path", path="a.md"),
+    )
+    image_tail_note = server._savings_feedback(
+        250000,
+        "image_bytes",
+        event=cost.in_flight_row(
+            tool="local_describe_image", source="path", path="a.png", input_unit="bytes"
+        ),
+    )
+    receipt = server._write_target(
+        tmp_path / "output.py",
+        "x = 1\n",
+        event=cost.in_flight_row(tool="local_boilerplate", source="inline"),
+    )
+    extract_source = inspect.getsource(server.local_extract)
+    start = extract_source.index('meta["read_server_side"]')
+    approx_tokens = extract_source[start : extract_source.index("}", start) + 1]
+    assert "approx_tokens" in approx_tokens  # guard: the cut found the block
+    assert "tokens de Claude" in tail_note and "tokens de Claude" in receipt
+
+    surfaces = {
+        "page": TestClient(metrics.app).get("/").text,
+        "/api/stats": json.dumps(_stats(), ensure_ascii=False),
+        "catalog es": catalogs["es"],
+        "catalog en": catalogs["en"],
+        "tail_note": tail_note,
+        "image_tail_note": image_tail_note,
+        "receipt": receipt,
+        "approx_tokens": approx_tokens,
+    }
+    for name, said in surfaces.items():
+        for phrase in FORBIDDEN_PHRASES:
+            assert phrase not in said.lower(), f"«{phrase}» in {name}"
+    # The label and the note of REQ-045 are there.
+    spanish = json.loads(catalogs["es"])
+    assert spanish["panel.cost.title"] == "Equivalente a precio de API"
+    assert "no es dinero que hayas ahorrado: tu suscripción es de tarifa plana" in (
+        spanish["panel.cost.line.not_money"].lower()
+    )
