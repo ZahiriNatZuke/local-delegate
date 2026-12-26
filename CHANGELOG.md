@@ -6,6 +6,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-25
+
 ### Añadido
 
 - **Puntos de extensión**: otros paquetes instalados en el mismo entorno pueden añadir
@@ -106,6 +108,9 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - Bancos de medición en `scripts/` (escapes de lectura, medición de control y citas),
   `medir_enfriamiento.py` retirado en favor de `measure_cooldown.py` (con `--json` en UTF-8) y el
   vigilante de precios decide por el check `ci-gate`.
+- **Los tests de navegador vuelven a correr en Windows**: desde la 0.57.0 la suite aislaba
+  `LOCALAPPDATA`, Playwright dejaba de encontrar su navegador y los 67 tests del panel se saltaban sin
+  avisar. La suite recuerda ahora dónde está el navegador.
 
 ### Dependencias
 
@@ -5824,7 +5829,8 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.6...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.6...v0.58.0
 [0.57.6]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.5...v0.57.6
 [0.57.5]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.4...v0.57.5
 [0.57.4]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.3...v0.57.4
