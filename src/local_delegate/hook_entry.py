@@ -54,7 +54,9 @@ import os
 import re
 import sys
 
-TYPE_CHECKING = False
+#: Type checkers take the name for true. At run time it is whatever `typing` says if something
+#: already loaded it, and false otherwise: `typing` is never imported just to ask.
+TYPE_CHECKING = getattr(sys.modules.get("typing"), "TYPE_CHECKING", False)
 if TYPE_CHECKING:  # `pathlib` alone takes longer to load than the policy gate to answer
     from pathlib import Path
     from typing import Self

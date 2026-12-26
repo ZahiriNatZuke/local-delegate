@@ -44,7 +44,7 @@ MCP_PREFIX = "mcp__"
 OWN_MCP_SERVERS = frozenset({"local-delegate", "local_delegate"})
 
 #: Familia de cada verbo de shell que lee un fichero.
-_FAMILY = {
+FAMILY = {
     **dict.fromkeys(("cat", "type", "get-content", "gc", "more", "less", "bat", "tac"), "cat"),
     **dict.fromkeys(("head", "tail"), "head_tail"),
     "sed": "sed",
@@ -56,9 +56,9 @@ _FAMILY = {
     **dict.fromkeys(("nl", "xxd", "od", "strings", "jq", "yq", "hexdump"), "other"),
 }
 #: Verbos que solo leen en PowerShell (en Bash, `type` dice qué es un comando).
-_POWERSHELL_ONLY = frozenset({"type", "gc", "sc", "ac"})
+POWERSHELL_ONLY = frozenset({"type", "gc", "sc", "ac"})
 #: Opciones que llevan valor, por familia (para no tomar el valor por el fichero).
-_VALUE_FLAGS = {
+VALUE_FLAGS = {
     "head_tail": {"-n", "-c"},
     "sed": {"-e", "-f"},
     "awk": {"-f", "-v", "-F"},
@@ -79,13 +79,13 @@ _VALUE_FLAGS = {
     },
 }
 #: Verbos que escriben un fichero, por cómo se saca el destino.
-_WRITE_COPY = frozenset({"cp", "mv", "copy-item", "move-item", "cpi", "mi", "copy", "move"})
-_WRITE_CONTENT = frozenset({"set-content", "add-content", "out-file", "sc", "ac"})
+WRITE_COPY = frozenset({"cp", "mv", "copy-item", "move-item", "cpi", "mi", "copy", "move"})
+WRITE_CONTENT = frozenset({"set-content", "add-content", "out-file", "sc", "ac"})
 #: Destinos de una redirección que no son un fichero.
-_NULL_TARGETS = frozenset({"/dev/null", "$null", "nul", "null", "&1", "&2"})
-_ASSIGNMENT = lazy_pattern(r"^[A-Za-z_][A-Za-z0-9_]*=")
+NULL_TARGETS = frozenset({"/dev/null", "$null", "nul", "null", "&1", "&2"})
+ASSIGNMENT = lazy_pattern(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _GIT_BASH_DRIVE = lazy_pattern(r"^/([a-zA-Z])/(.*)$")
-_ABSOLUTE = lazy_pattern(r"^([A-Za-z]:[\\/]|[\\/]|~)")
+ABSOLUTE = lazy_pattern(r"^([A-Za-z]:[\\/]|[\\/]|~)")
 #: Nombres de tools de otros MCP que leen (por la parte tras el servidor).
 _MCP_READ = lazy_pattern(
     r"(^|_)(read|get_file|file_contents|get_note|convert_to_markdown|get_page|fetch_file|cat)"

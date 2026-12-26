@@ -693,7 +693,7 @@ _RSYNC_VALUES = frozenset(
 _ROBOCOPY_TAKES = frozenset({"mir", "mov", "move", "purge"})
 #: What gives a folder another name: a drive, a mount.
 _RENAMES_FOLDER = frozenset({"mount", "new-psdrive", "ndr", "subst"})
-_COPIES = cw._WRITE_COPY | {"install", "link", "ln"}
+_COPIES = cw.WRITE_COPY | {"install", "link", "ln"}
 _COPY_MOVES = frozenset({"mi", "move", "move-item", "mv"})
 _COPY_VALUES = frozenset({"-S", "-g", "-m", "-o", "--group", "--mode", "--owner", "--suffix"})
 #: Commands that take from the pipe the files to work on.
@@ -731,7 +731,7 @@ _GIT_LOOKS = _GIT_READS | {
 _FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 _FIND_FILES = frozenset({"-fls", "-fprint", "-fprint0", "-fprintf"})
 _LINK_TYPES = frozenset({"hardlink", "junction", "symboliclink"})
-_NULL_TARGETS = cw._NULL_TARGETS | {"/dev/stderr", "/dev/stdout", "/dev/tty"}
+_NULL_TARGETS = cw.NULL_TARGETS | {"/dev/stderr", "/dev/stdout", "/dev/tty"}
 _CMD_SWITCH = cw.lazy_pattern(r"/[A-Za-z]{1,2}(?::.*)?")
 _TREE_SWITCH = cw.lazy_pattern(r"//?([A-Za-z]{1,10})(?::(.*))?")
 #: `/c`, `/r` or `/k` of `cmd`, behind its other switches and with the command stuck to it.
@@ -1310,10 +1310,10 @@ class Analysis:
                 folders += _named(args, "-path", "-literalpath")
                 found = _named(args, "-filter", "-include")
                 patterns = [p for one in found for p in one.split(",") if p]
-        elif cw._FAMILY.get(verb) == "grep" and (
+        elif cw.FAMILY.get(verb) == "grep" and (
             verb in {"ag", "rg"} or any(c in _letters(a) for a in args for c in "rRl")
         ):
-            folders = _operands(args, cw._VALUE_FLAGS["grep"])[1:]
+            folders = _operands(args, cw.VALUE_FLAGS["grep"])[1:]
         elif verb == "git" and "ls-files" in args:
             folders = []
         if folders is not None:
@@ -1368,7 +1368,7 @@ class Analysis:
             whole |= bool(method) and takes
             block = verb in {"%", "foreach-object"}  # what is inside is a command of its own
             whole |= piped and verb in _FROM_PIPE and not copies and not block
-            whole |= piped and verb in cw._WRITE_CONTENT and not self.content_targets(args)
+            whole |= piped and verb in cw.WRITE_CONTENT and not self.content_targets(args)
             whole |= followed and verb not in _LOOPS and (not copies or bool(_operands(args)))
         if whole:
             for kind in ("write", "move") if takes else ("write",):
@@ -1398,15 +1398,15 @@ class Analysis:
             return True
         if self.dialect == POWERSHELL and verb.startswith(_SAYING_CMDLETS):
             return True
-        if cw._FAMILY.get(verb) in {None, "python"}:
+        if cw.FAMILY.get(verb) in {None, "python"}:
             method = self.method(command) if self.dialect == POWERSHELL else ""
             return bool(method) and (
                 method.startswith(_LOOKING_METHODS)
                 or (command.word[:1] in {".", "$"} and not method.startswith(_TAKING_METHODS))
             )
-        if cw._FAMILY[verb] == "sed":
+        if cw.FAMILY[verb] == "sed":
             return not any(a.startswith("--in-place") or "i" in _cluster(a) for a in command.args)
-        if cw._FAMILY[verb] in {"awk", "other"}:
+        if cw.FAMILY[verb] in {"awk", "other"}:
             return not any(a in {"-i", "--inplace", "--in-place"} for a in command.args)
         return True
 
@@ -1453,7 +1453,7 @@ class Analysis:
         """Do the words of `command`, or its output, name the files of another command?"""
         if reads:
             return True
-        if command.verb in cw._FAMILY or command.verb in _READERS:
+        if command.verb in cw.FAMILY or command.verb in _READERS:
             return False  # its output is the content of its files, not their names
         return opened or (self.dialect != BASH and pipes)
 
@@ -1477,7 +1477,7 @@ class Analysis:
                 words[i] = word.split("=", 1)[1]
                 self.set_variable(word[1:].split("=", 1)[0], [w for w in words[i:] if w])
                 i += not words[i]
-            elif self.dialect == BASH and cw._ASSIGNMENT.match(word):
+            elif self.dialect == BASH and cw.ASSIGNMENT.match(word):
                 name, _equals, value = word.partition("=")
                 self.name([value])
                 said = _said(_words_of(value))
@@ -1542,7 +1542,7 @@ class Analysis:
         verb, args = command.verb, command.args
         shell = self.dialect != BASH
         self.makes_folder |= verb in _MAKE_FOLDERS
-        family = cw._FAMILY.get(verb)
+        family = cw.FAMILY.get(verb)
         if not verb:
             return
         if verb in _MOVES:
@@ -1598,12 +1598,12 @@ class Analysis:
             names = [a for a in args if not _CMD_SWITCH.fullmatch(a)]
             self.add("write", names[:1])
             self.links(names[1:], names[0] if names else ".")
-        elif verb in cw._WRITE_CONTENT and (shell or verb not in cw._POWERSHELL_ONLY):
+        elif verb in cw.WRITE_CONTENT and (shell or verb not in cw.POWERSHELL_ONLY):
             self.add("write", self.content_targets(args))
         elif verb in _FILE_VERBS or verb in _RENAMES:
             self.file_verb(verb, args)
         elif verb in _READERS or (
-            family not in {None, "python"} and (shell or verb not in cw._POWERSHELL_ONLY)
+            family not in {None, "python"} and (shell or verb not in cw.POWERSHELL_ONLY)
         ):
             self.reader(verb, family, args)
         elif verb in _LOOPS:
@@ -1616,7 +1616,7 @@ class Analysis:
         else:
             self.unknown(command, opened or (taken and shell), inner)
             return
-        if verb in _FILE_VERBS | _RENAMES | _COPIES | cw._WRITE_CONTENT and (
+        if verb in _FILE_VERBS | _RENAMES | _COPIES | cw.WRITE_CONTENT and (
             self.dialect == POWERSHELL and any(map(_SPLAT.fullmatch, args))
         ):
             self.doubt("built_path")  # `Remove-Item @options`
@@ -1805,7 +1805,7 @@ class Analysis:
             "other": any(a in {"-i", "--inplace", "--in-place"} for a in args),
             None: verb in {"iconv", "sort"} and any(a.startswith(("-o", "--o")) for a in args),
         }.get(family, False)
-        operands = _operands(args, cw._VALUE_FLAGS.get(family or "", ()))
+        operands = _operands(args, cw.VALUE_FLAGS.get(family or "", ()))
         named = _named(args, "-path", "-literalpath") if self.dialect != BASH else []
         kind = "edit" if writes else "read"
         if family in {"awk", "grep", "sed"} and verb not in {"findstr", "select-string", "sls"}:
@@ -2064,7 +2064,7 @@ class Analysis:
             self.stage(command, False, False, inner)
             self.name(a for a in command.args if "{}" not in a)
             writes |= command.verb not in _HARMLESS | _READERS and (
-                command.verb not in cw._FAMILY or not self.looks(command)
+                command.verb not in cw.FAMILY or not self.looks(command)
             )
         if not safe:
             if "-delete" in args:
@@ -2184,7 +2184,7 @@ class Lookup:
         there: list[str] = []
         if analysis.start:
             there = [p for p in self.at(analysis.start) if os.path.isabs(p) and self.enters(p)]
-            if there and cw._ABSOLUTE.match(analysis.start):
+            if there and cw.ABSOLUTE.match(analysis.start):
                 self.folders = there
         self.folders = self.walk(self.folders, analysis.moves)
         #: Where the commands run, without the folder of the session if it is sure that they left.

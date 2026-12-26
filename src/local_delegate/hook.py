@@ -22,7 +22,9 @@ import os
 import sys
 from collections.abc import Callable
 
-TYPE_CHECKING = False
+#: Type checkers take the name for true. At run time it is whatever `typing` says if something
+#: already loaded it, and false otherwise: `typing` is never imported just to ask.
+TYPE_CHECKING = getattr(sys.modules.get("typing"), "TYPE_CHECKING", False)
 if TYPE_CHECKING:  # `typing` would be loaded in every call
     from typing import NoReturn
 
