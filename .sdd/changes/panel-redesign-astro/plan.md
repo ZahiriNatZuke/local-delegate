@@ -92,13 +92,13 @@ Fijado el 2026-12-25 para que los dos frentes trabajen a la vez:
   - Depends on: T6
 - [ ] T8 — Servicio desde el daemon: página, ficheros bajo `/panel/`, caché, política de contenido, tipografía empaquetada y `LOCAL_DELEGATE_WEB_FONTS` retirada (REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-020)
   - Files or modules: `src/local_delegate/web/metrics.py`, `src/local_delegate/config.py`, `src/local_delegate/deprecations.py`, `tests/test_web_auth.py`, `tests/test_host_guard.py`, `tests/test_panel_stdio_token_and_empty_host.py`, `tests/test_extensions.py`, `tests/test_panel_escaping.py`, `tests/test_panel_xss_ui.py`, `tests/test_vendor.py`
-  - Verification: 401 sin credencial en la página y en cada fichero; la ruta de una extensión de prueba responde; ninguna petición sale del origen; cabecera con `default-src 'self'`; `scripts/check_vendor.py`
-  - Depends on: T6
+  - Verification: 401 sin credencial en la página y en cada fichero; la ruta de una extensión de prueba responde; ninguna petición sale del origen; cabecera completa de `evidence/plan-review.md`; `scripts/check_vendor.py`; sin salida construida, la raíz responde con un mensaje claro
+  - Depends on: none (programa contra el contrato, con ficheros de prueba)
 - [ ] T9 — Salida construida versionada, en la rueda y el sdist, con chequeo de CI de que coincide con la reconstrucción (REQ-018, REQ-019)
   - Files or modules: `src/local_delegate/resources/panel/`, `.gitattributes`, `pyproject.toml`, `scripts/build_panel.py`, `.github/workflows/ci.yml`, `.github/workflows/publish.yml`, `tests/test_ci_gate.py`
   - Verification: `uv build` y abrir el panel desde la rueda en un entorno limpio sin Node; el chequeo falla si se toca un fichero construido a mano (control positivo)
   - Depends on: T8
-- [ ] T10 — Reescritura de los tests de navegador y tabla antes/después (REQ-003, REQ-004, REQ-022)
+- [ ] T10 — Corte: integración de front y servidor, retirada de la plantilla vieja con sus tests y su paso de CI, reescritura de los tests de navegador y tabla antes/después (REQ-003, REQ-004, REQ-022)
   - Files or modules: `tests/test_dashboard_ui.py`, `tests/test_dashboard_project_filter.py`, `tests/test_backend_view_shared.py`, `tests/test_hooks_telemetry_api.py`, `tests/test_dashboard_cost.py`, `tests/test_backend_kind_panel.py`, `tests/test_smoke.py`, `tests/test_site.py`, `evidence/tests-map.md`
   - Verification: `evidence/tests-map.md` con cada test de hoy y su equivalente o el motivo de retirarlo; suite completa en verde
   - Depends on: T6, T8
@@ -142,7 +142,11 @@ Fijado el 2026-12-25 para que los dos frentes trabajen a la vez:
 
 ## Plan review
 
-- [ ] Every requirement maps to at least one task and verification step.
-- [ ] Risky or destructive operations have safeguards and rollback.
-- [ ] Dependencies and configuration changes are explicit.
-- [ ] The plan does not include unrelated work.
+Revisado con contexto limpio el 2026-12-25: aprobar con cambios. Los 15 cambios y su decisión están en
+`evidence/plan-review.md` y mandan sobre el texto de las tareas donde difieran (dependencias de T8, tarea de
+corte T10, job `panel` de CI, cabecera de la política de contenido, entradas de la construcción).
+
+- [x] Every requirement maps to at least one task and verification step.
+- [x] Risky or destructive operations have safeguards and rollback.
+- [x] Dependencies and configuration changes are explicit.
+- [x] The plan does not include unrelated work.

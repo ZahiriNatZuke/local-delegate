@@ -6,19 +6,19 @@
   "traceability": "strict",
   "status": "understanding",
   "createdAt": "2026-12-25T23:21:23.797Z",
-  "updatedAt": "2026-12-25T23:21:23.797Z",
+  "updatedAt": "2026-12-25T23:50:26.749Z",
   "gates": {
     "spec": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-25T23:50:26.473Z",
+      "evidence": "Yohan aprobó el 2026-12-25 las cuatro decisiones abiertas («De acuerdo con todos»); requisitos REQ-001 a REQ-026 en spec.md, con las ambigüedades de la revisión resueltas en evidence/plan-review.md (fila 14)",
+      "actor": "user"
     },
     "plan": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-25T23:50:26.749Z",
+      "evidence": "Revisión con contexto limpio (personal-sdd-plan-reviewer): aprobar con cambios; los 15 cambios y su decisión están en evidence/plan-review.md y el contrato entre frentes en plan.md",
+      "actor": "user"
     },
     "quality": {
       "status": "pending",
@@ -46,6 +46,22 @@
       "to": "understanding",
       "at": "2026-12-25T23:21:23.797Z",
       "reason": "SDD change created"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-25T23:50:26.473Z",
+      "evidence": "Yohan aprobó el 2026-12-25 las cuatro decisiones abiertas («De acuerdo con todos»); requisitos REQ-001 a REQ-026 en spec.md, con las ambigüedades de la revisión resueltas en evidence/plan-review.md (fila 14)",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-25T23:50:26.749Z",
+      "evidence": "Revisión con contexto limpio (personal-sdd-plan-reviewer): aprobar con cambios; los 15 cambios y su decisión están en evidence/plan-review.md y el contrato entre frentes en plan.md",
+      "actor": "user"
     }
   ]
 }
