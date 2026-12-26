@@ -990,6 +990,20 @@ def test_the_doctor_check_says_the_state(install_extensions):
     assert checks_extensions.extensions_state(PORT_TOKEN)[0] == checks.OK
     status, _detail, hint = checks_extensions.extensions_state("")
     assert status == checks.WARN and "LOCAL_DELEGATE_WEB_TOKEN" in hint
+
+
+def test_the_doctor_check_says_the_daemon_does_not_start_like_this(install_extensions, monkeypatch):
+    """Beyond loopback, without a port token, an extension that asks for the gate stops the daemon."""
+    install_extensions(HEALTHY)
+    monkeypatch.setattr(config, "WEB_HOST", "0.0.0.0")
+    status, _detail, hint = checks_extensions.extensions_state("")
+    assert status == checks.MISSING and "0.0.0.0" in hint and "LOCAL_DELEGATE_WEB_TOKEN" in hint
+    assert checks_extensions.extensions_state(PORT_TOKEN)[0] == checks.OK  # control: with a token
+    monkeypatch.setattr(config, "WEB_HOST", "127.0.0.1")
+    assert checks_extensions.extensions_state("")[0] == checks.WARN  # control: on loopback
+
+
+def test_the_doctor_check_names_a_broken_extension(install_extensions):
     install_extensions(HEALTHY, RAISING)
     status, detail, hint = checks_extensions.extensions_state(PORT_TOKEN)
     assert status == checks.MISSING and "raising" in hint

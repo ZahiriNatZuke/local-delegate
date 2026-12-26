@@ -1194,11 +1194,13 @@ def _owns_daemon_port(opts: Options, pid: object, port: int) -> bool:
 
     The answer comes from whoever listens on the port: another machine behind a port forward,
     another user's process or a bogus `-1` (every process of the user on POSIX). Only a real pid
-    that is also the local owner of the port is signalled.
+    that also listens on the port on this machine is signalled. Several processes may listen on
+    the same port number, each on its own interface (#822): the daemon is one of them, not
+    necessarily the first one listed.
     """
     if type(pid) is not int or pid <= 1 or pid == os.getpid():
         return False
-    return _port_owner(opts, port) == pid
+    return pid in _port_owners(opts, port)
 
 
 def _terminate(opts: Options, pid: int | None, out) -> None:
@@ -1424,8 +1426,13 @@ _NO_PEER = ("0.0.0.0:0", "[::]:0")
 _SS_PID = re.compile(r"\bpid=(\d+)")
 
 
-def _port_owner(opts: Options, port: int) -> int | None:
-    """Pid de quien escucha en el puerto, por el mecanismo de cada sistema."""
+def _port_owners(opts: Options, port: int) -> list[int]:
+    """Pids of everyone listening on the port, on any interface, by the mechanism of each system.
+
+    More than one is ordinary: a program that forwards the same port number on another interface
+    (a tunnel, a VPN) listens beside the daemon (#822).
+    """
+    found: list[int] = []
     if sys.platform == "win32":
         for protocol in ("TCP", "TCPv6"):
             done = opts.runner(["netstat", "-ano", "-p", protocol])
@@ -1437,17 +1444,15 @@ def _port_owner(opts: Options, port: int) -> int | None:
                     and fields[2] in _NO_PEER
                     and fields[-1].isdigit()
                 ):
-                    return int(fields[-1])
-        return None
-    done = opts.runner(["lsof", "-ti", f"tcp:{port}", "-sTCP:LISTEN"])
-    first = done.stdout.strip().splitlines()
-    if first and first[0].strip().isdigit():
-        return int(first[0])
-    if sys.platform.startswith("linux"):
-        # A minimal distribution ships without `lsof`; `ss` comes with iproute2.
-        found = _SS_PID.search(opts.runner(["ss", "-H", "-ltnp", f"sport = :{port}"]).stdout)
-        return int(found.group(1)) if found else None
-    return None
+                    found.append(int(fields[-1]))
+    else:
+        done = opts.runner(["lsof", "-ti", f"tcp:{port}", "-sTCP:LISTEN"])
+        found = [int(line) for line in done.stdout.split() if line.isdigit()]
+        if not found and sys.platform.startswith("linux"):
+            # A minimal distribution ships without `lsof`; `ss` comes with iproute2.
+            listing = opts.runner(["ss", "-H", "-ltnp", f"sport = :{port}"]).stdout
+            found = [int(pid) for pid in _SS_PID.findall(listing)]
+    return list(dict.fromkeys(found))
 
 
 def _process_name(opts: Options, pid: int) -> str:
@@ -1472,11 +1477,15 @@ def restart_backend(opts: Options, out=print) -> int:
     if not port_number:
         out(t("install.update.backend_no_port", url=config.BASE_URL))
         return 1
-    pid = _port_owner(opts, port_number)
+    owners = _port_owners(opts, port_number)
+    # Of everyone listening on that port number, llama-swap if it is there (#822).
+    named = [(owner, _process_name(opts, owner)) for owner in owners]
+    pid, name = next((pair for pair in named if "llama-swap" in pair[1].lower()), (None, ""))
+    if pid is None and named:
+        pid, name = named[0]
     if not pid:
         out(t("install.update.port_free", port=port_number))
     else:
-        name = _process_name(opts, pid)
         # Dos confirmaciones antes de señalar, igual que con el daemon: el propio docstring de
         # `backend_origin` avisa de que la heurística del host falla con un túnel.
         if "llama-swap" not in name.lower():

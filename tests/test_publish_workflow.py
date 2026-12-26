@@ -25,7 +25,7 @@ if not WORKFLOW.is_file():
 SHA_PIN = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 SIGNING_ACTIONS = (
     "actions/attest-build-provenance",
-    "actions/attest-sbom",
+    "actions/attest",
     "actions/upload-artifact",
     "actions/download-artifact",
 )
@@ -90,7 +90,9 @@ def test_the_files_sent_to_pypi_are_the_ones_signed(workflow):
     download = steps[_index(steps, uses="actions/download-artifact")]
     assert download["with"]["name"] == upload["with"]["name"]
     provenance = steps[_index(steps, uses="actions/attest-build-provenance")]
-    sbom = steps[_index(steps, uses="actions/attest-sbom")]
+    # `actions/attest-sbom` was deprecated in favour of `actions/attest`, with the same inputs.
+    sbom = steps[_index(steps, uses="actions/attest")]
+    assert not any(str(step.get("uses", "")).startswith("actions/attest-sbom@") for step in steps)
     assert provenance["with"]["subject-path"] == "dist/*"
     assert sbom["with"]["subject-path"] == "dist/*"
     assert sbom["with"]["sbom-path"].startswith("sbom/local-delegate-mcp-")

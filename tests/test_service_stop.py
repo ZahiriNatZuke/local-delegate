@@ -422,7 +422,7 @@ def _run(command, opts, platform):
 def test_a_bogus_pid_gets_no_signal(make, monkeypatch, command, platform, pid):
     machine, opts = make(platform, pid=pid, registered=False)
     # Even if the port seemed to be owned by it.
-    monkeypatch.setattr(update, "_port_owner", lambda opts, port: pid)
+    monkeypatch.setattr(update, "_port_owners", lambda opts, port: [pid])
     _run(command, opts, platform)
     assert machine.killed == []
 
@@ -491,14 +491,50 @@ def test_a_listener_is_found_whatever_language_netstat_speaks(make):
         f"  TCP    127.0.0.1:{port}    0.0.0.0:0    ABHÖREN    {PID}\n"
     )
     opts.runner = lambda argv: subprocess.CompletedProcess(argv, 0, output, "")
-    assert update._port_owner(opts, port) == PID
+    assert update._port_owners(opts, port) == [PID]
+
+
+OTHER = 6636
+
+
+@pytest.mark.parametrize("command", ["stop", "uninstall", "restart"])
+@pytest.mark.parametrize("platform", MECHANISMS)
+def test_the_daemon_is_stopped_beside_another_listener_on_the_same_port(make, command, platform):
+    """#822: a tunnel listens on the same port number on another interface, and is listed first."""
+    machine, opts = make(platform, registered=False)
+    real = machine.runner
+    port = checks.daemon_host_port()[1]
+
+    def runner(argv):
+        done = real(argv)
+        if argv[0] == "netstat" and argv[-1] == "TCP":
+            first = f"  TCP    100.64.0.7:{port}    0.0.0.0:0    LISTENING    {OTHER}\n"
+            return subprocess.CompletedProcess(argv, 0, first + done.stdout, "")
+        if argv[0] == "lsof" and done.stdout:
+            return subprocess.CompletedProcess(argv, 0, f"{OTHER}\n{done.stdout}", "")
+        return done
+
+    opts.runner = runner
+    if command == "restart":
+        assert update.restart_daemon(opts, out=lambda *a: None) == 0
+    else:
+        assert _run(command, opts, platform) == 0
+    assert machine.killed == [PID]  # the daemon, and never the other listener
+
+
+def test_only_listeners_of_the_port_can_be_signalled(make):
+    """Control of #822: being listed beside the daemon does not make any pid a target."""
+    _, opts = make("win32", registered=False)
+    port = checks.daemon_host_port()[1]
+    assert update._owns_daemon_port(opts, PID, port)
+    assert not update._owns_daemon_port(opts, PID + 1, port)
 
 
 @pytest.mark.parametrize("answers", [True, False], ids=["same-pid", "gone"])
 def test_the_second_signal_needs_the_pid_to_answer_again(make, monkeypatch, answers):
     machine, opts = make("linux", signal_kills=False)
     # Even if it still held the port: a pid that stops answering is not confirmed any more.
-    monkeypatch.setattr(update, "_port_owner", lambda opts, port: PID)
+    monkeypatch.setattr(update, "_port_owners", lambda opts, port: [PID])
     real = machine.runner
 
     def runner(argv):
