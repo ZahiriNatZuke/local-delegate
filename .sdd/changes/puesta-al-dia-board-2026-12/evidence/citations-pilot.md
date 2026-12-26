@@ -9,13 +9,15 @@ corridas previstas.
 - **No hay veredicto.** Las citas siguen como estaban, encendidas por defecto, y esto no dice nada a favor
   ni en contra de ellas.
 
-## Repeticiones de esa misma delegación, sola
+## Repeticiones de esa misma delegación
 
 | Cómo | Citas | Resultado |
 |---|---|---|
-| Por el daemon | encendidas | terminó en 67 s, 1 299 tokens de salida, sin dividir ningún trozo |
-| MCP en un proceso aparte, carpeta de datos nueva | apagadas | a los 7,5 min seguía en el trozo 3, con trozos divididos; cortada a los 8 |
-| MCP en un proceso aparte, carpeta de datos normal | apagadas | a los 2 min 17 s iba por el trozo 2; cortada a los 150 s |
+| Por el daemon, sola | encendidas | terminó en 67 s, 1 299 tokens de salida, sin dividir ningún trozo |
+| MCP en un proceso aparte, carpeta de datos nueva | apagadas | a los 7,5 min seguía en el trozo 3, con trozos divididos |
+
+Otras dos repeticiones no valen: el proceso de la anterior seguía vivo tras el corte y ocupaba la gráfica.
 
 En el código, `LOCAL_DELEGATE_CITATIONS` solo cambia lo que el programa añade después de la respuesta del
-modelo, así que la causa no está aclarada. Antes de repetir el piloto hay que encontrarla.
+modelo, y en la medición de control ese mismo tipo de proceso resumió 49 KB en 38 a 74 s. La causa no está
+aclarada; con una sola repetición buena por lado, no se puede decir cuál de las diferencias la provoca.
