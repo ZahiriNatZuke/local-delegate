@@ -322,13 +322,16 @@ def test_huge_figures_and_long_names_stay_in_their_box(panel: Panel, width):
     assert result["seen"] > 10 and not result["out"], result
 
 
+@pytest.mark.parametrize(
+    ("language", "locale"), [("es", "es-UY"), ("en", "en-US")], ids=["es", "en"]
+)
 @pytest.mark.parametrize("viewport", [SMALL, DESKTOP], ids=["small", "desktop"])
-def test_the_navigation_reaches_every_section_in_order(panel: Panel, viewport):
+def test_the_navigation_reaches_every_section_in_order(panel: Panel, viewport, language, locale):
     write_log([row(n) for n in range(1, 11)])
-    page = panel.open(viewport=viewport)
-    nav = page.get_by_role("navigation", name=text("section.nav"))
+    page = panel.open(viewport=viewport, locale=locale)
+    nav = page.get_by_role("navigation", name=text("section.nav", language))
     links = nav.get_by_role("link")
-    expect(links).to_have_text([text(f"section.{name}") for name in _SECTIONS])
+    expect(links).to_have_text([text(f"section.{name}", language) for name in _SECTIONS])
     if viewport == SMALL:
         # Its own row, big enough for a finger, and the work in progress still in the first view.
         for index in range(5):
@@ -338,7 +341,7 @@ def test_the_navigation_reaches_every_section_in_order(panel: Panel, viewport):
         assert len({links.nth(i).bounding_box()["y"] for i in range(5)}) == 1
         assert page.locator("#calls-running li >> nth=0").evaluate(_IS_SHOWN)
     for section in reversed(_SECTIONS):
-        link = nav.get_by_role("link", name=text(f"section.{section}"), exact=True)
+        link = nav.get_by_role("link", name=text(f"section.{section}", language), exact=True)
         expect(link).to_have_attribute("href", f"#{section}")
         link.click()
         expect(page.locator(f"#{section}")).to_be_in_viewport()

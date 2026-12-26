@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 
 from local_delegate.web import metrics
 
+CHART_LIBRARY = "/vendor/chart.umd.min.js"
+
 
 def main() -> int:
     installed = Path(metrics.__file__).resolve()
@@ -31,12 +33,16 @@ def main() -> int:
     if not any(address.endswith(".js") for address in linked):
         print(f"the page links no program of its own: {linked}")
         return 1
-    for address in linked:
-        status = client.get(address).status_code
-        if status != 200:
-            print(f"{address} answered {status}")
+    # The drawing library is asked for too: without its file the daemon answers 200 with nothing.
+    for address in [*linked, CHART_LIBRARY]:
+        answer = client.get(address)
+        if answer.status_code != 200:
+            print(f"{address} answered {answer.status_code}")
             return 1
-    print(f"OK: the panel and {len(linked)} of its files are served from {installed.parent}")
+        if not answer.content:
+            print(f"{address} came back empty")
+            return 1
+    print(f"OK: the panel, {len(linked)} of its files and the drawing library: {installed.parent}")
     return 0
 
 

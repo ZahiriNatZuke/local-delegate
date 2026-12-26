@@ -269,24 +269,33 @@ def test_every_known_value_has_its_text():
                 assert f"panel.label.{kind}.{value}" in texts
 
 
+def _markup_texts(text: str) -> list[str]:
+    """The texts an `.astro` file writes itself between its tags, instead of by a catalogue key."""
+    allowed = {"local-delegate", "local·delegate", "–", "tok", "0 %", "100 %", "ES", "EN", "/", "%"}
+    body = text.split("---", 2)[2] if text.startswith("---") else text
+    body = re.sub(
+        r"<script\b.*?</script\b[^>]*>|\{/\*.*?\*/\}|<!--.*?-->",
+        "",
+        body,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    # What is inside braces is code; from the inside out, because they nest.
+    while (bare := re.sub(r"\{[^{}]*\}", "", body)) != body:
+        body = bare
+    pieces = (html.unescape(piece).strip() for piece in re.findall(r">([^<>]+)<", body))
+    return [said for said in pieces if said and said not in allowed]
+
+
 def test_the_markup_has_no_text_of_its_own():
     """REQ-045 for `.astro`: a text for people comes from the catalogue, by its key."""
-    allowed = {"local-delegate", "local·delegate", "–", "tok", "0 %", "100 %", "ES", "EN", "/", "%"}
     for file in _sources(".astro"):
-        text = file.read_text(encoding="utf-8")
-        body = text.split("---", 2)[2] if text.startswith("---") else text
-        body = re.sub(
-            r"<script\b.*?</script\b[^>]*>|\{/\*.*?\*/\}|<!--.*?-->",
-            "",
-            body,
-            flags=re.DOTALL | re.IGNORECASE,
-        )
-        # What is inside braces is code; from the inside out, because they nest.
-        while (bare := re.sub(r"\{[^{}]*\}", "", body)) != body:
-            body = bare
-        for piece in re.findall(r">([^<>]+)<", body):
-            said = html.unescape(piece).strip()
-            assert not said or said in allowed, f"{file.name}: {said!r}"
+        assert _markup_texts(file.read_text(encoding="utf-8")) == [], file.name
+
+
+def test_the_guard_over_the_markup_sees_a_text_between_tags():
+    frame = '---\nconst a = "<p>code</p>";\n---\n<section>{a}<!-- <b>note</b> -->%s</section>\n'
+    assert _markup_texts(frame % "<p>Hello there</p>") == ["Hello there"]
+    assert _markup_texts(frame % '<p data-t="section.now"></p><span class="unit">tok</span>') == []
 
 
 #: What a person reads that is the same in every language: units, names and acronyms.

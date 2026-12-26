@@ -26,6 +26,7 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Seguridad
 
+- El panel no se puede incrustar en un marco de otra página (`frame-ancestors 'none'`).
 - **El daemon no arranca fuera de la máquina sin token del puerto cuando una extensión exige
   autenticación** (o no cargó). Antes escuchaba, y solo entraba quien traía un token de la
   extensión. Si usas una extensión así con `LOCAL_DELEGATE_WEB_HOST` fuera de loopback, define

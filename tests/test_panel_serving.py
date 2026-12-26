@@ -59,11 +59,16 @@ def test_the_headers_of_the_page(panel):
     assert headers["content-security-policy"] == (
         f"default-src 'self'; script-src 'self' 'sha256-{digest}'; style-src 'self'; "
         "img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; "
-        "base-uri 'none'; form-action 'none'"
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["referrer-policy"] == "no-referrer"
     assert headers["cache-control"] == "no-cache"
+
+
+def test_no_other_page_can_frame_the_panel(panel):
+    rules = _client().get("/").headers["content-security-policy"].split("; ")
+    assert "frame-ancestors 'none'" in rules
 
 
 def test_the_hash_is_of_the_newlines_the_browser_sees(monkeypatch, tmp_path):

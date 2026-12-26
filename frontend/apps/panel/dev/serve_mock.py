@@ -711,6 +711,7 @@ def index() -> tuple[bytes, str]:
             "object-src 'none'",
             "base-uri 'none'",
             "form-action 'none'",
+            "frame-ancestors 'none'",
         ]
     )
     return page.encode(), policy

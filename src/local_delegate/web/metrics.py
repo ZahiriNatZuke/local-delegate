@@ -1785,6 +1785,8 @@ def content_security_policy(page: str) -> str:
         ["object-src", "'none'"],
         ["base-uri", "'none'"],
         ["form-action", "'none'"],
+        # `default-src` does not cover framing: without this another site could embed the panel.
+        ["frame-ancestors", "'none'"],
     ]
     return "; ".join(" ".join(parts) for parts in rules)
 
