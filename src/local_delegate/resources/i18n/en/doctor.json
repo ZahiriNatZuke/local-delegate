@@ -79,7 +79,7 @@
   "doctor.hint.mcp_enable_in_project": "in Claude Code, inside that project: /mcp → {server} → Enable",
   "doctor.hint.mod_session": "open a new Claude Code session (the mod loads when it starts); if nothing changes, claude --debug says why",
   "doctor.hint.plugin_enable": "enable it: claude plugin enable {plugin}",
-  "doctor.hint.restart": "restart the daemon so it serves the installed version",
+  "doctor.hint.restart": "restart the daemon so it serves the installed version: «local-delegate service stop» and «local-delegate service start»",
   "doctor.hint.serve": "local-delegate serve  (or start the daemon's scheduled task)",
   "doctor.hint.update_hooks": "local-delegate update  (restores the hooks without touching anything else)",
   "doctor.issues.heading": "Open issues with risk signals (manual review before a canary):",

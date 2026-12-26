@@ -190,8 +190,12 @@ con `--restart-backend`, porque reiniciar llama-swap descargaría los modelos de
 terminar, con el comando:
 
 ```bash
+local-delegate service stop   # para el daemon antes de reinstalar
 uv tool upgrade local-delegate-mcp
+local-delegate update         # repone lo desfasado y levanta el daemon
 ```
+
+Qué hace cada paso está en [Actualizar el paquete](Daemon.md#actualizar-el-paquete).
 
 No lo ejecuta él, y no es pereza: `uv tool` reinstala el entorno entero, que es **el mismo desde el
 que `update` se está ejecutando**. Probado en Windows, la reinstalación falla al borrar `Scripts/`

@@ -330,6 +330,32 @@ y en Linux la unidad `systemd --user`. Es idempotente: repetir `install` reempla
 `local-delegate update` lo encuentra por los mismos nombres. Las secciones siguientes explican lo
 que el comando hace por dentro, para quien prefiera registrarlo a mano.
 
+`service stop` para el daemon de verdad, el servicio y el proceso, y comprueba que su puerto dejó de
+responder; `service start` lo arranca por el mismo mecanismo (o desacoplado si no hay servicio) y
+espera a que responda. Parar el servicio a mano no basta: en Windows `schtasks /End` puede dejar vivo
+el proceso. `service stop` solo termina el proceso que el propio daemon confirmó en `/api/daemon`, y
+sale con 0 si quedó parado (también si ya lo estaba) o con 1 si sigue arriba o si otro proceso ocupa
+el puerto. `service start` sale con 0 si el daemon responde. Ninguno toca el backend de inferencia.
+En macOS, `stop` descarga el LaunchAgent y `start` (o `update`) lo vuelve a cargar. `service uninstall`
+quita el registro pero puede dejar el proceso en marcha: ejecuta antes `service stop`.
+
+### Actualizar el paquete
+
+Si instalaste con `uv tool`, para el daemon antes de reinstalar. En Windows, con el daemon en marcha
+la reinstalación falla con «Acceso denegado» y puede dejar la herramienta a medio quitar.
+
+```bash
+local-delegate service stop
+uv tool upgrade local-delegate-mcp
+local-delegate update
+```
+
+Si instalaste con una versión fija o con extras, cambia la segunda línea por el
+`uv tool install` que corresponda (ver
+[Solución de problemas](Troubleshooting.md)). `update` repone hooks, skill y bloques que quedaron
+desfasados y vuelve a levantar el daemon si algún cliente lo usa; si no lo usa ninguno, arráncalo con
+`local-delegate service start`.
+
 ### Windows sin ventana visible
 
 Una tarea marcada como `Hidden` queda oculta en el Programador de tareas, pero un ejecutable de

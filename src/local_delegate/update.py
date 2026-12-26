@@ -87,10 +87,32 @@ _MECHANISM_KEYS = {
 }
 
 
-def mechanism_label(mechanism: str) -> str:
+def mechanism_label(mechanism: str, names: ServiceNames | None = None) -> str:
     """El mecanismo de arranque del daemon contado para una persona, en el idioma vigente."""
     key, name = _MECHANISM_KEYS[mechanism]
+    if names is not None:
+        name = {SCHTASKS: names.task, LAUNCHCTL: names.label, SYSTEMD: names.unit}.get(
+            mechanism, ""
+        )
     return t(key, name=name)
+
+
+@dataclass
+class ServiceNames:
+    """What the daemon is registered as in each service manager (`service.names`)."""
+
+    task: str
+    label: str
+    unit: str
+
+
+def _service_names(names: ServiceNames | None) -> ServiceNames:
+    """The given service names, or the canonical ones `update` looks for."""
+    return names or ServiceNames(TASK_NAME, LAUNCH_LABEL, SYSTEMD_UNIT)
+
+
+def launch_agent_plist(home: Path, label: str) -> Path:
+    return home / "Library" / "LaunchAgents" / f"{label}.plist"
 
 
 # --- Ejecución de comandos, inyectable ---------------------------------------
@@ -132,6 +154,8 @@ class Options:
     clock: Callable[[], float] = None  # pyright: ignore[reportAssignmentType]
 
     spawn: Callable[[list[str]], None] | None = None
+    # Whether someone listens on the port, ours or not. Only `service stop` asks.
+    port_taken: Callable[[str, int], bool] = None  # pyright: ignore[reportAssignmentType]
     # Lo mismo que en `install.Options`: dónde va `language.json` y la regla del idioma (REQ-047).
     data_dir: Path | None = None
     language_probe: Callable | None = None
@@ -151,6 +175,8 @@ class Options:
             self.runner = _default_runner
         if self.daemon_status is None:
             self.daemon_status = checks._default_daemon_status
+        if self.port_taken is None:
+            self.port_taken = checks._port_taken
         if self.sleep is None:
             self.sleep = time.sleep
         if self.clock is None:
@@ -1033,44 +1059,83 @@ def uv_tool_lines(version: str | None) -> list[str]:
 
 
 # --- Control del daemon -------------------------------------------------------
-def _launch_target() -> str:
+def _launch_target(label: str = LAUNCH_LABEL) -> str:
     """Dominio del LaunchAgent. ``os.getuid`` no existe en Windows, y el camino de macOS
     tiene que poder **probarse** desde cualquier sistema: sin esto, doblar el runner no
     alcanza porque la excepción salta antes de llegar a él."""
     uid = getattr(os, "getuid", lambda: 0)()
-    return f"gui/{uid}/{LAUNCH_LABEL}"
+    return f"gui/{uid}/{label}"
 
 
-def detect_mechanism(opts: Options) -> str:
+def _launch_agent_loaded(opts: Options, names: ServiceNames) -> bool:
+    return opts.runner(["launchctl", "print", _launch_target(names.label)]).returncode == 0
+
+
+def detect_mechanism(opts: Options, names: ServiceNames | None = None) -> str:
     """Mecanismo registrado en ESTA máquina.
 
     No basta con ``sys.platform``: estar en Windows no implica que la tarea exista. Se pregunta
     de verdad, y si nadie la tiene registrada se cae al fallback.
+
+    A LaunchAgent that `service stop` unloaded is still registered: its plist is on disk.
     """
+    names = _service_names(names)
     if sys.platform == "win32":
-        done = opts.runner(["schtasks", "/Query", "/TN", TASK_NAME])
+        done = opts.runner(["schtasks", "/Query", "/TN", names.task])
         return SCHTASKS if done.returncode == 0 else FALLBACK
     if sys.platform == "darwin":
-        done = opts.runner(["launchctl", "print", _launch_target()])
-        return LAUNCHCTL if done.returncode == 0 else FALLBACK
-    done = opts.runner(["systemctl", "--user", "cat", SYSTEMD_UNIT])
+        if (
+            _launch_agent_loaded(opts, names)
+            or launch_agent_plist(opts.home, names.label).is_file()
+        ):
+            return LAUNCHCTL
+        return FALLBACK
+    done = opts.runner(["systemctl", "--user", "cat", names.unit])
     return SYSTEMD if done.returncode == 0 else FALLBACK
 
 
-def _stop_start_commands(mechanism: str) -> tuple[list[list[str]], list[list[str]]]:
-    """(comandos para parar, comandos para arrancar) de cada mecanismo.
+def _stop_start_commands(
+    mechanism: str, names: ServiceNames | None = None
+) -> tuple[list[list[str]], list[list[str]]]:
+    """(comandos para parar, comandos para arrancar) de cada mecanismo al REINICIAR.
 
     Están separados porque el de Windows lo necesita: entre parar y arrancar hay que comprobar
     que el proceso murió de verdad. `launchctl kickstart -k` y `systemctl restart` hacen las dos
     cosas en un solo comando y por eso no tienen fase de parada.
     """
+    names = _service_names(names)
     if mechanism == SCHTASKS:
-        return ([["schtasks", "/End", "/TN", TASK_NAME]], [["schtasks", "/Run", "/TN", TASK_NAME]])
+        return (
+            [["schtasks", "/End", "/TN", names.task]],
+            [["schtasks", "/Run", "/TN", names.task]],
+        )
     if mechanism == LAUNCHCTL:
-        return ([], [["launchctl", "kickstart", "-k", _launch_target()]])
+        return ([], [["launchctl", "kickstart", "-k", _launch_target(names.label)]])
     if mechanism == SYSTEMD:
-        return ([], [["systemctl", "--user", "restart", SYSTEMD_UNIT]])
+        return ([], [["systemctl", "--user", "restart", names.unit]])
     return ([], [])
+
+
+def _stop_only_commands(opts: Options, mechanism: str, names: ServiceNames) -> list[list[str]]:
+    """What stops the service without starting it again (`service stop`)."""
+    if mechanism == LAUNCHCTL:
+        # `KeepAlive` respawns a killed process: the job has to be unloaded, if it is loaded.
+        if not _launch_agent_loaded(opts, names):
+            return []
+        return [["launchctl", "bootout", _launch_target(names.label)]]
+    if mechanism == SYSTEMD:
+        return [["systemctl", "--user", "stop", names.unit]]
+    return _stop_start_commands(mechanism, names)[0]
+
+
+def _start_commands(opts: Options, mechanism: str, names: ServiceNames) -> list[list[str]]:
+    """The start commands; a LaunchAgent that is not loaded is loaded, not kickstarted."""
+    if mechanism == LAUNCHCTL and not _launch_agent_loaded(opts, names):
+        plist = launch_agent_plist(opts.home, names.label)
+        return [
+            ["launchctl", "bootstrap", _launch_target(names.label).rpartition("/")[0], str(plist)]
+        ]
+    return _stop_start_commands(mechanism, names)[1]
 
 
 def _spawn_detached(opts: Options, argv: list[str]) -> None:
@@ -1141,6 +1206,45 @@ def _still_serving(opts: Options, pid: int, wait: float = 6.0) -> bool:
     return True
 
 
+def _stop_service(opts: Options, commands: list[list[str]], previous_pid: int | None, out) -> None:
+    """Runs the mechanism's stop commands and terminates the confirmed pid if it survives them."""
+    for argv in commands:
+        done = opts.runner(argv)
+        if done.returncode != 0:
+            detail = done.stderr.strip() or t("install.update.no_detail")
+            out(t("install.update.command_failed", command=" ".join(argv), detail=detail))
+
+    # Parar el SERVICIO no siempre para el PROCESO, y esto se descubrió ejecutándolo: en
+    # Windows la tarea lanza `conhost -> powershell -> launcher`, y el launcher crea el
+    # daemon con `Start-Process`, o sea **desacoplado**. `schtasks /End` termina la cadena
+    # de la tarea y el nieto sobrevive con el puerto tomado; el `/Run` siguiente arranca una
+    # instancia que no puede escuchar, y el reinicio se da por fallido con el daemon viejo
+    # todavía sirviendo. Por eso, si el mismo pid sigue ahí, se le manda la señal — y es
+    # legítimo porque ese pid lo confirmó `/api/daemon`, no un fichero de estado.
+    if commands and previous_pid and _still_serving(opts, previous_pid):
+        out(t("install.update.still_serving_1", pid=previous_pid))
+        out(t("install.update.still_serving_2"))
+        _terminate(opts, previous_pid, out)
+
+
+def _launch_daemon(
+    opts: Options, mechanism: str, names: ServiceNames, previous_pid: int | None, out
+) -> None:
+    """Starts the daemon through its mechanism, detached when there is none or it fails."""
+    if mechanism == FALLBACK:
+        _spawn_detached(opts, _serve_argv())
+        return
+    for argv in _start_commands(opts, mechanism, names):
+        done = opts.runner(argv)
+        if done.returncode != 0:
+            detail = done.stderr.strip() or done.returncode
+            out(t("install.update.command_failed", command=" ".join(argv), detail=detail))
+            out(t("install.update.falling_back"))
+            _terminate(opts, previous_pid, out)
+            _spawn_detached(opts, _serve_argv())
+            break
+
+
 def restart_daemon(opts: Options, out=print) -> int:
     """Reinicia (o levanta) el daemon y **verifica** que quedó arriba. Devuelve fallos."""
     host, port = checks.daemon_host_port()
@@ -1148,7 +1252,8 @@ def restart_daemon(opts: Options, out=print) -> int:
     # REQ-008: el único pid que se maneja es el que devuelve /api/daemon en ESTA ejecución. Un
     # pid reciclado no puede llegar aquí, porque nunca se lee `daemon.json`.
     previous_pid = before.get("pid") if before else None
-    mechanism = detect_mechanism(opts)
+    names = _service_names(None)
+    mechanism = detect_mechanism(opts, names)
 
     if before:
         out(t("install.update.restarting", pid=previous_pid, mechanism=mechanism_label(mechanism)))
@@ -1157,36 +1262,9 @@ def restart_daemon(opts: Options, out=print) -> int:
 
     if mechanism == FALLBACK:
         _terminate(opts, previous_pid, out)
-        _spawn_detached(opts, _serve_argv())
     else:
-        stop_commands, start_commands = _stop_start_commands(mechanism)
-        for argv in stop_commands:
-            done = opts.runner(argv)
-            if done.returncode != 0:
-                detail = done.stderr.strip() or t("install.update.no_detail")
-                out(t("install.update.command_failed", command=" ".join(argv), detail=detail))
-
-        # Parar el SERVICIO no siempre para el PROCESO, y esto se descubrió ejecutándolo: en
-        # Windows la tarea lanza `conhost -> powershell -> launcher`, y el launcher crea el
-        # daemon con `Start-Process`, o sea **desacoplado**. `schtasks /End` termina la cadena
-        # de la tarea y el nieto sobrevive con el puerto tomado; el `/Run` siguiente arranca una
-        # instancia que no puede escuchar, y el reinicio se da por fallido con el daemon viejo
-        # todavía sirviendo. Por eso, si el mismo pid sigue ahí, se le manda la señal — y es
-        # legítimo porque ese pid lo confirmó `/api/daemon`, no un fichero de estado.
-        if stop_commands and previous_pid and _still_serving(opts, previous_pid):
-            out(t("install.update.still_serving_1", pid=previous_pid))
-            out(t("install.update.still_serving_2"))
-            _terminate(opts, previous_pid, out)
-
-        for argv in start_commands:
-            done = opts.runner(argv)
-            if done.returncode != 0:
-                detail = done.stderr.strip() or done.returncode
-                out(t("install.update.command_failed", command=" ".join(argv), detail=detail))
-                out(t("install.update.falling_back"))
-                _terminate(opts, previous_pid, out)
-                _spawn_detached(opts, _serve_argv())
-                break
+        _stop_service(opts, _stop_start_commands(mechanism, names)[0], previous_pid, out)
+    _launch_daemon(opts, mechanism, names, previous_pid, out)
 
     status = wait_until_up(opts, other_than=previous_pid)
     if status is None:
@@ -1195,6 +1273,69 @@ def restart_daemon(opts: Options, out=print) -> int:
     out(t("install.update.daemon_up", version=status.get("version"), pid=status.get("pid")))
     # REQ-013: el backend es un proceso aparte y no se ha tocado.
     out(t("install.update.backend_untouched"))
+    return 0
+
+
+def _wait_until_down(opts: Options, timeout: float = 10.0) -> bool:
+    """True once neither `/api/daemon` answers nor anyone listens on the port."""
+    host, port = checks.daemon_host_port()
+    deadline = opts.clock() + timeout
+    while True:
+        if opts.daemon_status(host, port) is None and not opts.port_taken(host, port):
+            return True
+        if opts.clock() >= deadline:
+            return False
+        opts.sleep(0.5)
+
+
+def stop_daemon(opts: Options, names: ServiceNames | None = None, out=print) -> int:
+    """Stops the daemon (service and process) and checks that its port went quiet (#820)."""
+    host, port = checks.daemon_host_port()
+    before = opts.daemon_status(host, port)
+    # As in `restart_daemon` (REQ-008): only the pid `/api/daemon` confirmed in this run.
+    previous_pid = before.get("pid") if before else None
+    was_down = before is None and not opts.port_taken(host, port)
+    names = _service_names(names)
+    mechanism = detect_mechanism(opts, names)
+
+    if before:
+        label = mechanism_label(mechanism, names)
+        out(t("cli.service.stop.stopping", pid=previous_pid, mechanism=label))
+    # The service is stopped even when nothing answers: it may still be starting up.
+    if mechanism == FALLBACK:
+        _terminate(opts, previous_pid, out)
+    else:
+        _stop_service(opts, _stop_only_commands(opts, mechanism, names), previous_pid, out)
+
+    if not _wait_until_down(opts):
+        status = opts.daemon_status(host, port)
+        if status:
+            out(t("cli.service.stop.still_up", pid=status.get("pid"), port=port))
+        else:
+            out(t("cli.service.stop.port_busy", port=port))
+        return 1
+    out(t("cli.service.stop.already_stopped" if was_down else "cli.service.stop.stopped"))
+    out(t("install.update.backend_untouched"))
+    return 0
+
+
+def start_daemon(opts: Options, names: ServiceNames | None = None, out=print) -> int:
+    """Starts the daemon through its mechanism and waits until it answers (#820)."""
+    host, port = checks.daemon_host_port()
+    before = opts.daemon_status(host, port)
+    if before:
+        version, pid = before.get("version"), before.get("pid")
+        out(t("cli.service.start.already_up", version=version, pid=pid))
+        return 0
+    names = _service_names(names)
+    mechanism = detect_mechanism(opts, names)
+    out(t("install.update.starting", mechanism=mechanism_label(mechanism, names)))
+    _launch_daemon(opts, mechanism, names, None, out)
+    status = wait_until_up(opts)
+    if status is None:
+        out(t("cli.service.start.failed", port=port))
+        return 1
+    out(t("install.update.daemon_up", version=status.get("version"), pid=status.get("pid")))
     return 0
 
 

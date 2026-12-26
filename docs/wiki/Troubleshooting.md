@@ -239,8 +239,12 @@ del entorno de la tool y `uv tool upgrade` la respeta, así que no actualiza nad
 Reinstala sin fijación, con los mismos extras con los que instalaste:
 
 ```bash
+local-delegate service stop   # antes de reinstalar: ver Daemon
 uv tool install "local-delegate-mcp[llamaswap]@latest"   # o local-delegate-mcp@latest sin extras
+local-delegate update
 ```
+
+El porqué del primer paso está en [Actualizar el paquete](Daemon.md#actualizar-el-paquete).
 
 Desde la 0.45.1 (issue #488), `local-delegate update` y
 `local-delegate doctor` lo detectan solos: leen el receipt en la raíz del entorno de la tool (en
