@@ -66,6 +66,7 @@
   "cli.deprecations.removed_in": "it is removed in {version}",
   "cli.deprecations.removed_later": "it will be removed three minor versions later",
   "cli.deprecations.retired": "{old} has had no effect since {version}",
+  "cli.deprecations.retired_unreleased": "{old} no longer has any effect",
   "cli.deprecations.retired_renamed": "{old} has had no effect since {version}: use {new}",
   "cli.deprecations.retired_renamed_unreleased": "{old} has no effect: use {new}",
   "cli.entrypoint.interactive": "local-delegate: with no subcommand, this starts the stdio MCP server and waits on stdin.\n               If you were looking for the commands: local-delegate --help",

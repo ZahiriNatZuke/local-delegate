@@ -33,5 +33,4 @@ def install_fake_panel(monkeypatch, tmp_path: Path, index: str | None = INDEX) -
     for name, content in FILES.items():
         (root / "panel" / name).write_bytes(content)
     monkeypatch.setattr(metrics, "PANEL_DIR", root)
-    monkeypatch.delenv(metrics.PANEL_ENV, raising=False)
     return root

@@ -859,10 +859,6 @@ WEB_PORT = _env_int("LOCAL_DELEGATE_WEB_PORT", 9393)
 WEB_ALLOWED_HOSTS: list[str] = [
     h.strip() for h in _env("LOCAL_DELEGATE_WEB_ALLOWED_HOSTS", "").split(",") if h.strip()
 ]
-# Tipografía de marca desde Google Fonts: único recurso externo del dashboard y puramente
-# cosmético (sin red cae al stack del sistema). `0` la desactiva y deja la página con cero
-# peticiones a terceros. Chart.js se sirve siempre desde el propio paquete.
-WEB_FONTS = _env_flag("LOCAL_DELEGATE_WEB_FONTS", True)
 CHARS_PER_TOKEN = 4  # aproximación del modelo LOCAL: tokens ~ chars / 4 (nunca tokens de Claude)
 # REQ-023 (SDD backend-extra-params): the per-call context check counts the input at
 # CHARS_PER_TOKEN / REASONING_CONTEXT_MARGIN chars per token (2), the dense worst case measured

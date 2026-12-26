@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -78,20 +77,17 @@ def test_no_known_english_name_is_a_false_positive():
     assert false_positives == []
 
 
-def test_js_tokenizer_finds_the_five_panel_control_names():
-    """Con un tokenizador malo se pierde código entero: el primero de la investigación vio 77 de
-    311 declaraciones. Estos cinco nombres están repartidos por todo el `<script>`."""
-    found = det._panel_html(ROOT)
-    assert found is not None, "no se encontró el HTML del panel en metrics.py"
-    html, _line = found
-    scripts = re.findall(
-        r"<script(?![^>]*src=)[^>]*>(.*?)</script[^>]*>", html, re.DOTALL | re.IGNORECASE
-    )
-    declared = {name for name, _l in det.js_declared_names(det.tokenize_js(scripts[-1]))}
-    missing = [n for n in JS_CONTROL_NAMES if n not in declared]
-    assert missing == []
-    # Guarda de «esto llegó a comprobar algo»: el panel declara cientos de nombres.
-    assert len(declared) > 250
+def test_the_panel_sources_are_scanned():
+    """The scan reaches the modules and the ids of the panel, not an empty folder."""
+    if not (ROOT / "frontend").is_dir():
+        pytest.skip("frontend/ is not in the tree (sdist)")
+    scan = det.Scan()
+    det.scan_panel(ROOT, scan)
+    found = {(category, name) for category, _file, _line, name in scan.names}
+    # Positive control: names spread over the modules and one id of a component.
+    assert {("js_identifier", "acct"), ("js_identifier", "claudeTokens")} <= found
+    assert any(category == "dom_id" for category, _name in found)
+    assert len([1 for category, _name in found if category == "js_identifier"]) > 250
 
 
 # --- Control de las heurísticas -----------------------------------------------
@@ -135,7 +131,7 @@ def test_one_function_word_is_not_enough_but_two_are():
 
 # --- Tokenizador de JS ------------------------------------------------------
 def test_regex_with_backtick_does_not_open_a_template():
-    """La trampa de `metrics.py`: `.replace(/`([^`]+)`/g, …)`."""
+    """A regex with backticks: `.replace(/`([^`]+)`/g, …)`."""
     src = "x = s.replace(/`([^`]+)`/g, '<code>$1</code>');\nconst despues = 1;"
     tokens = det.tokenize_js(src)
     assert [t.kind for t in tokens if t.kind in ("regex", "template")] == ["regex"]

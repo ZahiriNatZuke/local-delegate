@@ -10,22 +10,17 @@ from __future__ import annotations
 
 import builtins
 import contextlib
-import inspect
 import io
 import json
 import os
-import re
-import shutil
 import socket
-import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_dashboard_js import i18n_prelude
 
-from local_delegate import attribution, cost, pricing, quota, recompute, server
+from local_delegate import attribution, pricing, quota, recompute
 from local_delegate import config as cfg
 from local_delegate.web import metrics
 
@@ -50,16 +45,6 @@ def _frozen_prices(request, monkeypatch):
     yield
     monkeypatch.undo()
     pricing.load_prices.cache_clear()
-
-
-FORBIDDEN_PHRASES = (
-    "ahorraste $",
-    "ahorro en dólares",
-    "dinero ahorrado",
-    "tokens de tu cuota",
-    "ahorro de cuota",
-    "cuota que no gastaste",
-)
 
 
 @pytest.fixture
@@ -165,65 +150,6 @@ def _aggregates(logs: Path, points: list[dict]) -> None:
 # --- node: las funciones puras del panel --------------------------------------------------------
 
 
-def _extract(header: str) -> str:
-    """Recorta una función (o un objeto) del `<script>` balanceando llaves."""
-    source = metrics.HTML
-    i = source.index(header)
-    depth, j = 0, i
-    while True:
-        if source[j] == "{":
-            depth += 1
-        elif source[j] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[i : j + 1]
-        j += 1
-
-
-_FUNCTIONS = (
-    "function fmtNum(",
-    "function plural(",
-    "function dollars(",
-    "function costText(",
-    "function quotaText(",
-    "function imagesText(",
-)
-
-
-def _texts(tmp_path, stats: dict, lang: str = "es") -> dict[str, str]:
-    """`costText`, `quotaText` y `imagesText` del panel sobre esa respuesta, en node."""
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node no está en el PATH")
-    windows = re.search(r"const WINDOWS = \[.*?\];", metrics.HTML).group(0)
-    prelude = (
-        i18n_prelude(lang) + "\nconst F = {format: n => fmtNum(n, 0)};\n"
-        "const F1 = {format: n => fmtNum(n, 1)};\n"
-        + _extract("const THREAD_TXT = {")
-        + ";\n"
-        + windows
-        + "\n"
-    )
-    body = (
-        f"const j = {json.dumps(stats)};\n"
-        "console.log(JSON.stringify({cost: costText(j).join('\\n'), "
-        "quota: quotaText(j).join('\\n'), images: imagesText(j).join('\\n')}));\n"
-    )
-    program = tmp_path / "texts.mjs"
-    program.write_text(
-        "\n".join([prelude, *(_extract(f) for f in _FUNCTIONS), body]), encoding="utf-8"
-    )
-    output = subprocess.run(
-        [node, str(program)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30,
-        check=True,
-    )
-    return json.loads(output.stdout)
-
-
 # --- La barra y el relleno (REQ-007) -------------------------------------------------------------
 
 
@@ -299,39 +225,6 @@ def test_the_quota_does_not_depend_on_the_range(env):
     assert c["seven_day"]["status"] == "uncalibrated"
 
 
-def test_an_old_point_expires_without_regenerating(env, tmp_path):
-    """Escenario de la spec: tres puntos que calibran, uno con `end` hace 61 días, y el JSON sin
-    regenerar: el panel aplica la vigencia al leer."""
-    logs, _home = env
-    now = _now()
-    _aggregates(
-        logs,
-        [_point(now - timedelta(days=d), c) for d, c in ((61, 150.0), (10, 160.0), (2, 170.0))],
-    )
-    j = _stats()
-    c = j["quota"]
-    assert c["five_hour"]["status"] == "uncalibrated"
-    assert "faltan 1 puntos" in c["five_hour"]["reason"]
-    text = _texts(tmp_path, j)["quota"]
-    assert "faltan 1 puntos" in text
-    assert "de una ventana de 5 h" not in text  # ningún % sin calibrar (REQ-059)
-
-
-def test_warning_against_a_rejection(env, tmp_path):
-    """REQ-058: calibrado con mediana(C) = 160 y un rechazo vigente con C = 300."""
-    logs, _home = env
-    now = _now()
-    points = [_point(now - timedelta(days=d), c) for d, c in ((20, 150.0), (10, 160.0), (2, 170.0))]
-    points.append(_point(now - timedelta(days=5), 300.0, source="rejection"))
-    _aggregates(logs, points)
-    _write_log(logs, [_line(now - timedelta(hours=1))])
-    j = _stats()
-    assert j["quota"]["five_hour"]["status"] == "calibrated"  # guarda: el aviso solo va calibrado
-    text = _texts(tmp_path, j)["quota"]
-    assert "probable uso en otras superficies" in text
-    assert "de una ventana de 5 h" in text
-
-
 def test_a_malformed_point_is_dropped_without_bringing_the_response_down(env):
     """REQ-061 sobre `cost-aggregates.json` editado a mano: los puntos rotos se saltan y cuentan
     como `linea_corrupta` (en su tipo, o en los dos si el tipo no se lee), y los buenos calibran."""
@@ -353,60 +246,6 @@ def test_a_malformed_point_is_dropped_without_bringing_the_response_down(env):
     assert q["five_hour"]["points"] == 3
     assert q["five_hour"]["discards"]["corrupt_line"] == 4
     assert q["seven_day"]["discards"]["corrupt_line"] == 2
-
-
-def test_discard_reasons_are_said_in_words(tmp_path):
-    """Los motivos de descarte llegan como valores de máquina en inglés y el panel los dice en
-    palabras, también los tres que antes no tenían rótulo (`overlapping`, `expired`, `reset`).
-
-    Control: mutante «`DISCARD` con la clave vieja `delta_pequeno`» → sale «small delta 1»."""
-    discards = {"small_delta": 1, "overlapping": 2, "expired": 3, "reset": 4, "corrupt_line": 5}
-    stats = {
-        "quota": {
-            "five_hour": {
-                "status": "uncalibrated",
-                "reason": "faltan 3 puntos",
-                "points": 0,
-                "rejection_points": 0,
-                "discards": discards,
-                "drift": False,
-                "reset": None,
-            },
-            "has_aggregates": True,
-            "command": "local-delegate recompute-cost",
-        }
-    }
-    text = _texts(tmp_path, stats)["quota"]
-    assert (
-        "descartes: variación pequeña 1, solapado 2, caducado 3, reinicio 4, línea corrupta 5"
-        in text
-    )
-
-
-def test_empty_home(env, tmp_path):
-    """Escenario «otra máquina sin datos»: ni `~/.claude` ni `cost-aggregates.json`. El coste usa el
-    respaldo y el `N` declarado; la cuota dice que no hay datos y qué comando los genera. Y un
-    `cost-aggregates.json` corrupto no tumba `/api/stats`."""
-    logs, home = env
-    assert not (home / ".claude").exists()
-    _write_log(logs, [_line(_now() - timedelta(hours=1))])
-
-    j = _stats()
-    b = j["cost"]["bar"]
-    assert b["pending"] + b["assumed"] == b["valued"] == 1
-    assert j["cost"]["n_origin"]["declared"] == 1
-    assert j["cost"]["figure"] is not None
-    q = j["quota"]
-    assert q["five_hour"]["reason"] == "no hay datos de calibración en esta máquina"
-    assert q["has_aggregates"] is False
-    text = _texts(tmp_path, j)["quota"]
-    assert "no hay datos de calibración en esta máquina" in text
-    assert "local-delegate recompute-cost" in text
-
-    (logs / recompute.FILE_NAME).write_text("{ esto no es JSON", encoding="utf-8")
-    r = TestClient(metrics.app, raise_server_exceptions=False).get("/api/stats")
-    assert r.status_code == 200
-    assert r.json()["quota"]["five_hour"]["reason"] == "no hay datos de calibración en esta máquina"
 
 
 # --- Lo que el panel no hace (REQ-012, REQ-073) --------------------------------------------------
@@ -518,149 +357,3 @@ def test_api_stats_opens_no_sockets(env, monkeypatch):
     assert r.status_code == 200
     assert r.json()["cost"]["figure"] is not None  # guarda: la tabla se cargó y se usó
     assert attempts == []
-
-
-def test_forbidden_phrases(env, tmp_path, monkeypatch):
-    """REQ-045 sobre el HTML, la respuesta de `/api/stats`, los textos del panel y los tres
-    mensajes a Claude de T4 (coletilla, recibo de salida a fichero y `approx_tokens`)."""
-    logs, _home = env
-    now = _now()
-    _write_log(
-        logs,
-        [_line(now - timedelta(hours=1)), {**IMAGE, "ts": now.isoformat(timespec="seconds")}],
-    )
-    monkeypatch.setattr(cfg, "FEEDBACK_ENABLED", True)
-
-    html = TestClient(metrics.app).get("/").text
-    stats = _stats()
-    texts = _texts(tmp_path, stats)
-    tail_note = server._savings_feedback(
-        4000,
-        "chars",
-        event=cost.in_flight_row(tool="local_summarize", source="path", path="a.md"),
-    )
-    image_tail_note = server._savings_feedback(
-        250000,
-        "image_bytes",
-        event=cost.in_flight_row(
-            tool="local_describe_image", source="path", path="a.png", input_unit="bytes"
-        ),
-    )
-    receipt = server._write_target(
-        tmp_path / "output.py",
-        "x = 1\n",
-        event=cost.in_flight_row(tool="local_boilerplate", source="inline"),
-    )
-    extract_source = inspect.getsource(server.local_extract)
-    i = extract_source.index('meta["read_server_side"]')
-    approx_tokens = extract_source[i : extract_source.index("}", i) + 1]
-    assert "approx_tokens" in approx_tokens  # guarda: el recorte encontró el bloque
-    assert "tokens de Claude" in tail_note and "tokens de Claude" in receipt  # guarda
-
-    surfaces = {
-        "html": html,
-        "metrics.HTML": metrics.HTML,
-        "/api/stats": json.dumps(stats, ensure_ascii=False),
-        "costText": texts["cost"],
-        "quotaText": texts["quota"],
-        "imagesText": texts["images"],
-        "tail_note": tail_note,
-        "image_tail_note": image_tail_note,
-        "receipt": receipt,
-        "approx_tokens": approx_tokens,
-    }
-    assert "cuota que no gastaste" not in html
-    assert "ahorro de cuota" not in html.lower()
-    for name, text in surfaces.items():
-        for phrase in FORBIDDEN_PHRASES:
-            assert phrase not in text.lower(), f"«{phrase}» en {name}"
-    # El rótulo y la nota de REQ-045 sí están.
-    assert "Equivalente estimado a precio de API: entre $" in texts["cost"]
-    assert "no es dinero que hayas ahorrado: tu suscripción es de tarifa plana" in (
-        texts["cost"].lower()
-    )
-
-
-def test_cost_text_with_the_bar_and_the_fallback(env, tmp_path):
-    """node: el rótulo nombra el respaldo con su número, y los supuestos de REQ-044 están todos."""
-    logs, _home = env
-    now = _now()
-    old = now - timedelta(days=45)  # sin relleno y fuera del plazo: `supuesto`
-    _write_log(logs, [_line(old, 0), _line(now - timedelta(hours=1), 1)])
-    j = _stats(now - timedelta(days=60), now)
-    assert j["cost"]["bar"]["assumed"] == 1  # guarda: la fila vieja cayó donde debía
-    text = _texts(tmp_path, j)["cost"]
-    assert "2 de 2 con modelo supuesto: Opus 5.5 en subagente" in text
-    assert "cota baja con estos supuestos" in text
-    assert "neto de la respuesta de la tool" in text.lower()
-    assert "si Claude hubiera leído el fichero entero una vez con Read" in text
-    assert "No descuenta las relecturas del mismo fichero (medidas entre ~3 % y ~30 %)" in text
-    assert "Precios de la tabla del paquete del 20" in text
-    assert (
-        "Relecturas (N): 0 del relleno, 0 de la mediana de su grupo, 2 con el valor declarado"
-        in text
-    )
-
-
-def test_families_are_said_in_words(env, tmp_path):
-    """Las familias de tokenizador llegan como `new` y `previous` y el panel las dice en palabras.
-
-    Control: mutante «`FAMILY` con la clave vieja `nueva`» → sale «new 2»."""
-    logs, _home = env
-    _write_log(logs, [_line(_now() - timedelta(hours=1))])
-    j = _stats()
-    assert j["cost"]["density"]["families"] == {"new": 1}  # guarda: la fila trae la familia
-    j["cost"]["density"]["families"] = {"new": 2, "previous": 1}
-    text = _texts(tmp_path, j)["cost"]
-    assert "familia de tokenizador (nueva 2, anterior 1)" in text
-
-
-def test_a_row_without_saving_shows_no_dollars(env, tmp_path):
-    """Arreglo tras T10: una fila del desglose con T ≤ 0 (la tool devolvió más de lo que leyó) dice
-    «sin ahorro» en vez de «$0,00 $0,00». node, sobre las filas de `/api/stats`."""
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node no está en el PATH")
-    logs, _home = env
-    now = _now()
-    negative = _line(
-        now - timedelta(hours=2),
-        1,
-        chars_in=100,
-        chars_out=500,
-        caller_model="claude-sonnet-5-5",
-        caller_kind="subagent",
-        caller_effort="medium",
-    )
-    _write_log(logs, [_line(now - timedelta(hours=1), 0), negative])
-    breakdown = _stats(now - timedelta(days=1), now)["cost"]["breakdown"]
-    by_t = sorted(breakdown, key=lambda g: g["T"])
-    assert len(by_t) == 2 and by_t[0]["T"] < 0 < by_t[1]["T"]  # guarda: una de cada
-    assert by_t[0]["estimate"] == 0.0  # sin signo: redondea a cero
-
-    program = tmp_path / "cells.mjs"
-    program.write_text(
-        "\n".join(
-            [
-                i18n_prelude(),
-                *(_extract(f) for f in ("function fmtNum(", "function dollars(")),
-                _extract("function costCells("),
-                f"const rowsIn = {json.dumps(by_t)};",
-                "console.log(JSON.stringify(rowsIn.map(costCells)));",
-            ]
-        ),
-        encoding="utf-8",
-    )
-    output = subprocess.run(
-        [node, str(program)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30,
-        check=True,
-    )
-    without_saving, with_saving = json.loads(output.stdout)
-    assert "sin ahorro" in without_saving
-    assert "$" not in without_saving
-    assert "sin ahorro" not in with_saving
-    assert with_saving.count("$") == 2

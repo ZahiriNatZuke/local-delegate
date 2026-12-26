@@ -8,7 +8,6 @@ falta, el precio de `cloud-prices.json`. Un servidor simulado hace de backend: n
 from __future__ import annotations
 
 import json
-import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -253,18 +252,3 @@ def test_local_status_paid_shows_spend_and_no_vram(monkeypatch, env):
 
 
 # --- la vista del panel ------------------------------------------------------------------------
-
-
-def test_panel_has_spend_card_and_every_key_in_both_languages():
-    page = metrics.render_index()
-    assert 'id="spendCard"' in page
-    assert 'id="dlgSpend"' in page
-    assert 'id="bstatsSub"' in page
-    keys = set(re.findall(r"T\('(spend\.[a-z_.]+)'", page))
-    keys |= set(re.findall(r'data-i18n(?:-title|-aria)?="(spend\.[a-z_.]+)"', page))
-    keys.add("backend.kind_paid")
-    assert len(keys) > 10
-    for lang in i18n.LANGUAGES:
-        cat = i18n.catalog(lang)
-        missing = {k for k in keys if f"panel.{k}" not in cat}
-        assert not missing, (lang, missing)

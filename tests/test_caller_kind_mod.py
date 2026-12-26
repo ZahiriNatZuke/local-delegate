@@ -211,5 +211,9 @@ def test_a_mod_row_counts_in_the_n_aggregates_of_the_main_thread(tmp_path):
 def test_the_panel_script_does_not_classify_by_caller_kind():
     """The panel's JS takes the columns `/api/stats` computes with `caller_column`; if it ever
     read `caller_kind` itself it would need a mirror of `thread_of` and a test that both agree."""
-    source = Path(metrics.__file__).read_text(encoding="utf-8")
-    assert "caller_kind" not in source
+    sources = Path(__file__).resolve().parents[1] / "frontend" / "apps" / "panel" / "src"
+    if not sources.is_dir():
+        pytest.skip("frontend/ is not in the tree (sdist)")
+    modules = sorted(sources.rglob("*.ts"))
+    assert modules, "positive control: the panel has modules to read"
+    assert not [m.name for m in modules if "caller_kind" in m.read_text(encoding="utf-8")]

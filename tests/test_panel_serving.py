@@ -161,13 +161,22 @@ def test_a_link_that_leaves_the_folder_is_not_followed(panel, tmp_path):
     assert _client().get("/panel/link.js").status_code == 404
 
 
-def test_without_the_folder_the_old_panel_is_served(monkeypatch, tmp_path):
+def _assert_not_built(client: TestClient, lang: str = "en") -> None:
+    response = client.get("/", params={"lang": lang})
+    assert response.status_code == 503
+    assert response.headers["content-type"].startswith("text/plain")
+    assert response.headers["cache-control"] == "no-store"
+    assert i18n.t_lang(lang, "common.panel_not_built.title") in response.text
+    assert "python scripts/build_panel.py" in response.text
+    assert client.get("/api/stats").status_code == 200
+
+
+@pytest.mark.parametrize("lang", ["es", "en"])
+def test_without_the_folder_the_root_says_how_to_build_it(monkeypatch, tmp_path, lang):
     install_fake_panel(monkeypatch, tmp_path)
     monkeypatch.setattr(metrics, "PANEL_DIR", tmp_path / "absent")
-    response = _client().get("/")
-    assert 'id="ld-boot"' not in response.text
-    assert "default-src" not in response.headers["content-security-policy"]
-    assert "cache-control" not in response.headers
+    _assert_not_built(_client(), lang)
+    assert metrics.render_index() is None
 
 
 @pytest.mark.parametrize(
@@ -175,16 +184,9 @@ def test_without_the_folder_the_old_panel_is_served(monkeypatch, tmp_path):
     [INDEX.replace("__LD_BOOT__", "{}"), INDEX + "<!-- __LD_BOOT__ -->", None],
     ids=["no marker", "twice", "no index"],
 )
-def test_a_wrong_build_serves_the_old_panel(monkeypatch, tmp_path, index):
+def test_a_wrong_build_is_not_served(monkeypatch, tmp_path, index):
     install_fake_panel(monkeypatch, tmp_path, index)
-    page = _client().get("/").text
-    assert 'id="ld-boot"' not in page
-    assert "/vendor/chart.umd.min.js" in page
-
-
-def test_the_variable_forces_the_old_panel(panel, monkeypatch):
-    monkeypatch.setenv(metrics.PANEL_ENV, "legacy")
-    assert 'id="ld-boot"' not in _client().get("/").text
+    _assert_not_built(_client())
 
 
 def test_chart_js_is_revalidated_with_a_strong_etag():

@@ -8,15 +8,13 @@ from __future__ import annotations
 
 import inspect
 import json
-import shutil
-import subprocess
 from datetime import UTC, datetime, timedelta
 
 import backend_mock
 import httpx2
 import pytest
 
-from local_delegate import attribution, config, cost, legacy_names, server
+from local_delegate import attribution, config, cost, server
 from local_delegate.web import metrics
 
 
@@ -40,59 +38,7 @@ def _row(**kw) -> dict:
     return base
 
 
-def _extract_js_function(source: str, header: str) -> str:
-    i = source.index(header)
-    depth, j = 0, i
-    while True:
-        if source[j] == "{":
-            depth += 1
-        elif source[j] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[i : j + 1]
-        j += 1
-
-
-def _acct_in_js(tmp_path, cases: list[dict]) -> list[dict]:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node no está en el PATH")
-    entry = tmp_path / "cases.json"
-    entry.write_text(json.dumps(cases), encoding="utf-8")
-    program = tmp_path / "acct.mjs"
-    program.write_text(
-        "import {readFileSync} from 'node:fs';\n"
-        "const CPT = 4;\n"
-        "const tok = c => Math.floor(c/CPT);\n"
-        f"const LEGACY_VALUES = {json.dumps(legacy_names.PANEL_VALUE_ALIASES)};\n"
-        f"{_extract_js_function(metrics.HTML, 'function legacyValue(')}\n"
-        f"{_extract_js_function(metrics.HTML, 'function claudeTokens(')}\n"
-        f"{_extract_js_function(metrics.HTML, 'function acct(e){')}\n"
-        f"const casos = JSON.parse(readFileSync({json.dumps(str(entry))}, 'utf-8'));\n"
-        "console.log(JSON.stringify(casos.map(acct)));\n",
-        encoding="utf-8",
-    )
-    output = subprocess.run(
-        [node, str(program)], capture_output=True, text=True, timeout=30, check=True
-    )
-    return json.loads(output.stdout)
-
-
 # --- Las dos copias solo dividen -----------------------------------------------------------------
-
-
-def test_without_density_both_give_zero(tmp_path):
-    """Una fila SIN fundir no trae `density`: Python y JS dan 0, no una cifra con un respaldo
-    inventado (REQ-033). Una fusión olvidada se ve."""
-    row = _row(path="C:/docs/guia.md")
-    assert "density" not in row  # guarda: de verdad está sin fundir
-    assert server.claude_tokens(4000, kind="text", event=row) == 0
-    assert server.claude_tokens(400, kind="returned", event=row) == 0
-    (js,) = _acct_in_js(tmp_path, [row])
-    assert (js.get("saved"), js.get("returned")) == (0, 0)
-    # Control de que la misma fila, fundida, sí da tokens en las dos copias.
-    (merged,) = cost.merge([row], log_dir=tmp_path)
-    assert server.claude_tokens(4000, kind="text", event=merged) == 2000  # 4000 × 100 // 200
 
 
 def test_the_same_py_with_haiku_gives_fewer_tokens():
@@ -173,30 +119,6 @@ def test_family_marks():
 
 
 # --- Imágenes fuera del neto (REQ-038) ----------------------------------------------------------
-
-
-def test_an_image_does_not_subtract_from_the_net(tmp_path):
-    """Escenario de la spec, con el evento de imagen del hermano: los campos del contrato no
-    cambian, pero `saved = returned = net = 0` en las dos copias."""
-    event = {
-        "tool": "local_describe_image",
-        "source": "path",
-        "chars_in": 250000,
-        "chars_out": 800,
-        "ok": True,
-        "tokens_in": 1200,
-        "tokens_out": 200,
-    }
-    (row,) = cost.merge([event], log_dir=tmp_path)
-    a = metrics._accounting(row)
-    assert a["saved"] == 0
-    assert (a.get("returned"), a.get("net")) == (0, 0)
-    assert a.get("bytes_saved_image") == 250000
-    assert a.get("chars_returned") == 800
-    assert row["density"] == {"text": None, "returned": None, "output": None}
-    (js,) = _acct_in_js(tmp_path, [row])
-    assert (js.get("saved"), js.get("returned"), js.get("net")) == (0, 0, 0)
-    assert (js.get("bytesSavedImage"), js.get("charsReturned")) == (250000, 800)
 
 
 # --- Fusión (REQ-006) ----------------------------------------------------------------------------

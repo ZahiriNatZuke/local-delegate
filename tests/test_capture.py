@@ -12,7 +12,7 @@ Aquí se comprueban las dos mitades, las dos deterministas y sin red:
   enseña un badge que ya no corresponde.
 
 Lo que **no** se comprueba, a propósito: si el diseño del dashboard cambió. Exigiría hashear
-`web/metrics.py`, que se toca por razones que no afectan al aspecto, y un check que grita en falso
+el panel construido, que cambia por razones que no afectan al aspecto, y un check que grita en falso
 acaba ignorado. Ese caso queda como riesgo aceptado, igual que los PNG de marca y la `og-image`.
 """
 
@@ -35,7 +35,8 @@ SCREENSHOT_BY_THEME = {
     "light": ROOT / "docs" / "assets" / "dashboard-light.png",
 }
 SCRIPT = ROOT / "scripts" / "dev" / "capture_dashboard.py"
-PANEL = ROOT / "src" / "local_delegate" / "web" / "metrics.py"
+#: The modules of the panel that talk to the daemon, one per resource.
+PANEL_API = ROOT / "frontend" / "apps" / "panel" / "src" / "api"
 
 # Lo que el script deja pasar al servidor real, con su motivo. Es una lista corta y explícita a
 # propósito: crecer aquí es una decisión, no un descuido.
@@ -121,7 +122,10 @@ def test_the_screenshot_does_not_publish_real_data_through_an_unmocked_endpoint(
     Se comparan los endpoints que la página **pide** —no los que el servidor expone— porque solo
     puede filtrar lo que el navegador llega a preguntar.
     """
-    requested = set(re.findall(r"fetch\('(/api/[a-z/]+)", PANEL.read_text(encoding="utf-8")))
+    if not PANEL_API.is_dir():
+        pytest.skip("frontend/ is not in the tree (sdist)")
+    source = "".join(f.read_text(encoding="utf-8") for f in sorted(PANEL_API.glob("*.ts")))
+    requested = set(re.findall(r'"(/api/[a-z/]+)"', source))
     mocked = set(
         re.findall(r"^\s*'(/api/[a-z/]+)':", SCRIPT.read_text(encoding="utf-8"), re.MULTILINE)
     )

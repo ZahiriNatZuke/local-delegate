@@ -630,11 +630,7 @@ def test_the_summary_of_a_codex_session(usage_dir):
     assert _stats(f"&session={OTHER_SESSION}")["total"]["calls"] == 0
 
 
-def test_the_card_shows_the_codex_column_only_when_there_is_one():
-    source = Path(metrics.__file__).read_text(encoding="utf-8")
-    assert "const showCodex = rows.some(c => (c.codex_calls||0) > 0);" in source
-    assert "showCodex ? '<th>' + T('clients.col.codex')" in source
-    assert "showCodex ? callerCell(c.codex_calls||0)" in source
+def test_the_codex_column_has_its_texts():
     for lang in ("es", "en"):
         catalog = json.loads(
             (Path(i18n.__file__).parent / "resources" / "i18n" / lang / "panel.json").read_text(

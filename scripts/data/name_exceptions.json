@@ -956,7 +956,7 @@
       "entries": [
         {
           "name": "de-DE",
-          "file": "src/local_delegate/web/metrics.py",
+          "file": "frontend/apps/panel/src/sections/charts.ts",
           "reason": "dato de un tercero: etiqueta de idioma BCP 47 que se pasa a `toLocaleString` y a Chart.js; `de` es alemán (cierre del frente A, lote 4)"
         }
       ]
@@ -980,19 +980,9 @@
       "title": "Palabra inglesa que el léxico toma por española",
       "entries": [
         {
-          "name": "meterHTML",
-          "file": "src/local_delegate/web/metrics.py",
-          "reason": "«meter» = medidor (inglés): pinta las barras `.meter` de la tarjeta Sistema; el léxico lo lee como el verbo español (ola A8b, decisión 7)"
-        },
-        {
           "name": "quotaMeter",
-          "file": "src/local_delegate/web/metrics.py",
+          "file": "frontend/apps/panel/src/sections/saving.ts",
           "reason": "«meter» = medidor (inglés): nombre nuevo de `medidorCuota` en A8b, mismo falso positivo que `meterHTML`"
-        },
-        {
-          "name": "test_the_calibrated_quota_appears_as_a_meter",
-          "file": "tests/test_dashboard_ui.py",
-          "reason": "«meter» = medidor (inglés), mismo caso que `meterHTML` (cierre del frente A, lote 4)"
         },
         {
           "name": "nobody-blocked-me.md",
@@ -1006,7 +996,7 @@
         },
         {
           "name": "*quota.meter.*",
-          "file": "src/local_delegate/web/metrics.py",
+          "file": "frontend/apps/panel/src/sections/saving.ts",
           "reason": "«meter» = medidor (inglés): claves del catálogo del medidor de cuota que pinta `quotaMeter` (B4); mismo falso positivo que `meterHTML` (cierre del cambio, release 0.36.0)"
         },
         {
@@ -1015,9 +1005,14 @@
           "reason": "«meter» = medidor (inglés): las mismas claves en el catálogo inglés (B4) (cierre del cambio, release 0.36.0)"
         },
         {
-          "name": "_BOTH_LOCALES",
-          "file": "tests/test_dashboard_ui.py",
-          "reason": "«locales» es el plural inglés de *locale* (los dos `locale` del navegador de los tests del panel, B4); el léxico lo lee como el adjetivo español (cierre del cambio, release 0.36.0)"
+          "name": "meter*",
+          "file": "frontend/apps/panel/src/sections/*.ts",
+          "reason": "«meter» = medidor (inglés): las barras de medida del panel (clases e ids de la tarjeta Sistema y del medidor de cuota)"
+        },
+        {
+          "name": "quota-meter",
+          "file": "frontend/apps/panel/src/sections/saving.ts",
+          "reason": "«meter» = medidor (inglés): las barras de medida del panel (clases e ids de la tarjeta Sistema y del medidor de cuota)"
         }
       ]
     },
@@ -2289,16 +2284,6 @@
           "name": "es[-_]*",
           "file": "tests/test_language.py",
           "reason": "códigos de idioma (`es-ES`, `es_ES`, `es_ES.UTF-8`) que son la entrada de los casos de la regla del idioma (REQ-018), no nombres en español (ola B0a)"
-        },
-        {
-          "name": "es[-_]*",
-          "file": "tests/test_dashboard_js.py",
-          "reason": "código de idioma (`es-ES`) del idioma del navegador con que se prueba la elección del idioma del panel (REQ-020, B4), no un nombre en español (cierre del cambio, release 0.36.0)"
-        },
-        {
-          "name": "es[-_]*",
-          "file": "tests/test_dashboard_ui.py",
-          "reason": "código de idioma (`es-ES`) del `locale` del navegador de los tests del panel en los dos idiomas (REQ-020, B4) (cierre del cambio, release 0.36.0)"
         },
         {
           "name": "es[-_]*",

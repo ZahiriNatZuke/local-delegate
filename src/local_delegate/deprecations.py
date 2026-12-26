@@ -54,11 +54,12 @@ class DeprecatedName:
         return self.kind == "retired"
 
 
-# Vacío desde la 0.41.0 (SDD claude-plugin-and-mods, retire-seven-names): los siete nombres que
-# la 0.35.0 renombró y la 0.38.0 retiró se avisaron hasta la 0.40.x y salieron del registro (la
-# lista, en el CHANGELOG de la 0.41.0): nadie los lee ni avisa de ellos. La maquinaria se queda
-# para el próximo renombrado.
-DEPRECATED_NAMES: tuple[DeprecatedName, ...] = ()
+# Los siete nombres que la 0.35.0 renombró y la 0.38.0 retiró se avisaron hasta la 0.40.x y
+# salieron del registro en la 0.41.0 (la lista, en el CHANGELOG): nadie los lee ni avisa de ellos.
+DEPRECATED_NAMES: tuple[DeprecatedName, ...] = (
+    # The web fonts of the old panel: the built panel carries its own (panel-redesign-astro).
+    DeprecatedName("retired", "LOCAL_DELEGATE_WEB_FONTS", None, "UNRELEASED", "0.60.0"),
+)
 
 
 def parse_version(version: str) -> tuple[int, int, int]:
@@ -138,8 +139,14 @@ def class_problems(entries: tuple[DeprecatedName, ...] = DEPRECATED_NAMES) -> li
 
 
 def env_vars() -> tuple[DeprecatedName, ...]:
-    """Variables de entorno obsoletas: alias y retiradas con sucesor cuya superficie es el entorno."""
-    return tuple(e for e in DEPRECATED_NAMES if effective_kind(e) == "env_var")
+    """Variables de entorno obsoletas: alias, retiradas con sucesor cuya superficie es el entorno y
+    retiradas sin sucesor con forma de variable."""
+    return tuple(
+        e
+        for e in DEPRECATED_NAMES
+        if effective_kind(e) == "env_var"
+        or (e.is_retired and e.new is None and re.fullmatch(r"[A-Z][A-Z0-9_]+", e.old))
+    )
 
 
 def switch_files() -> tuple[DeprecatedName, ...]:

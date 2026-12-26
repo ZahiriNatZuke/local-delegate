@@ -293,12 +293,11 @@ def test_the_built_panel_stays_light():
     assert weight <= MAX_BUILT_BYTES, f"{weight} bytes"
 
 
-def test_the_daemon_serves_the_built_page_and_all_it_links(monkeypatch):
-    monkeypatch.delenv(metrics.PANEL_ENV, raising=False)  # `conftest.py` asks for the old one
+def test_the_daemon_serves_the_built_page_and_all_it_links():
     client = TestClient(metrics.app, client=("127.0.0.1", 50000))
     response = client.get("/")
     assert response.status_code == 200
-    assert 'id="ld-boot"' in response.text, "the daemon served the previous panel"
+    assert 'id="ld-boot"' in response.text
     assert "style-src 'self'" in response.headers["content-security-policy"]
     linked = set(re.findall(r"""(?:src|href)="(/[^"#]+)\"""", response.text))
     linked |= {

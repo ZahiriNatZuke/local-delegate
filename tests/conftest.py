@@ -18,6 +18,15 @@ import pytest
 
 from local_delegate import config, i18n, install, shell_profiles
 
+#: Where Playwright keeps its browsers on Windows, read before the suite moves `LOCALAPPDATA`.
+#: Without it every browser test skips on Windows with "no browser installed" and nobody notices
+#: (it happened from 0.57.0 to 0.58.0). An explicit `PLAYWRIGHT_BROWSERS_PATH` wins.
+_WINDOWS_BROWSERS = (
+    Path(os.environ["LOCALAPPDATA"]) / "ms-playwright"
+    if os.name == "nt" and os.environ.get("LOCALAPPDATA")
+    else None
+)
+
 #: Idioma con el que corre la suite (REQ-043): los asserts en español valen en cualquier máquina.
 #: Los tests de inglés y los de detección lo sobrescriben con su `monkeypatch`.
 SUITE_LANGUAGE = "es"
@@ -65,15 +74,13 @@ def isolate_runtime_logs(tmp_path, monkeypatch):
     # suite run with delegation off would fail). macOS takes it from HOME, which the switch tests
     # simulate themselves.
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "default-data"))
+    if _WINDOWS_BROWSERS and "PLAYWRIGHT_BROWSERS_PATH" not in os.environ:
+        monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(_WINDOWS_BROWSERS))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "default-data"))
     # Concurrency PC+Mac, lot 4: the suite's backend (`http://test-backend/v1`) is remote, and no
     # daemon serves its turn. Off by default, so a test's event is what it was before the remote
     # turn client; the tests of the client set `TURN_URL` themselves.
     monkeypatch.setattr(config, "TURN_URL", "off")
-    # panel-redesign-astro: while both panels live together, the suite sees the old one whether or
-    # not `resources/panel/` holds a build. The tests of the built panel remove the variable and use
-    # their own folder (`tests/panel_fake.py`). Retired with the old panel (cut-over task).
-    monkeypatch.setenv("LOCAL_DELEGATE_PANEL", "legacy")
     _reset_languages()
     yield
     _reset_languages()

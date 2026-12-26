@@ -26,5 +26,7 @@
   "common.backend_params.warning.context_overflow": "In role {role}, reasoning does not fit in the model context: the call goes without reasoning.",
   "common.backend_params.warning.file_busy": "`backend-params.json` is locked by another write: nothing was changed; try again.",
   "common.backend_params.warning.file_write_failed": "`backend-params.json` could not be written: the previous file stays as it was.",
-  "common.autostart.exe_invalid": "LLAMASWAP_EXE={path} is not an absolute path to an existing file: llama-swap is not started. Set the full path of the executable, or unset the variable to look it up in PATH."
+  "common.autostart.exe_invalid": "LLAMASWAP_EXE={path} is not an absolute path to an existing file: llama-swap is not started. Set the full path of the executable, or unset the variable to look it up in PATH.",
+  "common.panel_not_built.fix": "From a clone of the repository, run: python scripts/build_panel.py\nIf you installed the package from PyPI, reinstall it. The API (/api/*) keeps answering.",
+  "common.panel_not_built.title": "The local-delegate panel is not built: its page is missing or incomplete."
 }

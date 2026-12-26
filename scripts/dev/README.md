@@ -1,12 +1,11 @@
 # scripts/dev — bancos de prueba manuales
 
 Herramientas de desarrollo que **no** forman parte del paquete ni del CI. Existen porque hay
-tres cosas de este proyecto que ninguna suite automática verifica bien:
+cosas de este proyecto que ninguna suite automática verifica bien:
 
 | Qué no cubre la suite | Cómo se prueba aquí |
 |---|---|
 | El panel «En curso» con delegaciones vivas de verdad | [`fake_backend.py`](./fake_backend.py) |
-| Que los rangos del dashboard usen tu hora local | [`dashboard_timezone_check.py`](./dashboard_timezone_check.py) |
 | Que el instalador no pise configuración ajena | `--home` contra un HOME simulado (abajo) |
 
 Se montaron durante el desarrollo de la 0.11.0 y en su momento se perdieron al cerrar la
@@ -39,24 +38,7 @@ curl -s http://127.0.0.1:9494/api/inflight | python -m json.tool
 
 Usa un `LOG_DIR` de usar y tirar: así el log real no se contamina con eventos de prueba.
 
-## 2. Zona horaria del dashboard
-
-```bash
-uv sync --group dev --group ui && uv run playwright install chromium
-python scripts/dev/dashboard_timezone_check.py --url http://127.0.0.1:9494/ --check-live
-```
-
-> **Los dos grupos, siempre.** Playwright vive en el grupo `ui` porque arrastra un navegador de
-> ~150 MB que no todo el mundo necesita; un `uv sync` a secas lo **desinstala**, y entonces esto y
-> las capturas dejan de funcionar sin que nada avise. Antes ni siquiera estaba declarado, que es
-> por lo que esa trampa se pisó más de una vez. El navegador se instala aparte y solo una vez.
-
-Abre el dashboard en Chromium con `timezone_id` forzado y compara qué instante calcula
-`computeRange('today')` en cada zona. `--check-live` fuerza además los cuatro estados del
-indicador manipulando `state` y llamando a `updateLive()`, en vez de esperar 30 minutos a que
-caiga en reposo.
-
-## 3. Instalador contra un HOME simulado
+## 2. Instalador contra un HOME simulado
 
 `--home` existe justamente para esto y `--no-client-cli` evita invocar el binario `claude` real:
 
@@ -71,7 +53,7 @@ intacto, que el `config.toml` de Codex parsee, y que después de `uninstall` los
 existían queden **byte a byte** como estaban. `tests/test_install.py` cubre esto contra
 `tmp_path`; el paso manual sirve para probarlo en tu sistema real antes de tocar tu HOME.
 
-## 4. Hooks de Codex contra un Codex de verdad
+## 3. Hooks de Codex contra un Codex de verdad
 
 [`codex_hooks_live.py`](./codex_hooks_live.py) instala y desinstala los hooks de Codex (#669) en un
 HOME simulado y le pregunta a `codex app-server` qué hooks ve (`hooks/list`, lo mismo que `/hooks`),

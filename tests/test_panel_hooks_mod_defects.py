@@ -20,9 +20,6 @@ from pathlib import Path
 
 import hook_telemetry_view as view
 import pytest
-from starlette.applications import Starlette
-from starlette.responses import PlainTextResponse
-from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from local_delegate import config, hook_entry
@@ -49,30 +46,6 @@ def test_a_non_ascii_credential_is_refused_without_raising():
     # Control: un token que sí es no ASCII, presentado tal cual, entra (la comparación es por bytes).
     assert auth.is_request_authorized(_basic("u", "ñandú"), "ñandú") is True
     assert auth.is_request_authorized(_basic("u", "ñandu"), "ñandú") is False
-
-
-def _gate() -> TestClient:
-    async def page(_request):
-        return PlainTextResponse("dentro")
-
-    return TestClient(auth.protect(Starlette(routes=[Route("/", page)]), TOKEN))
-
-
-@pytest.mark.parametrize(
-    "headers",
-    [
-        {"Authorization": "Bearer ñandú".encode("latin-1")},
-        {"Authorization": _basic("u", "ñandú")},
-        {"Cookie": f"{auth.COOKIE}=999999999999.ñandú".encode("latin-1")},
-        {"Cookie": f"{auth.COOKIE}=ñ.ñ".encode("latin-1")},
-    ],
-    ids=["bearer", "basic", "cookie-signature", "cookie-garbage"],
-)
-def test_the_gate_answers_401_to_non_ascii_credentials(headers):
-    response = _gate().get("/", headers=headers)
-    assert response.status_code == 401
-    # Control: la misma puerta deja pasar el token bueno.
-    assert _gate().get("/", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 200
 
 
 # --- Panel: prueba de identidad del daemon (REQ-017) --------------------------------------------------
@@ -307,45 +280,6 @@ def test_the_hook_steps_aside_only_for_a_mod_that_is_switched_on(tmp_path, monke
 
 
 # --- Panel: el espejo JS de `_accounting` no suma texto (REQ-016) ---------------------------------------
-
-
-def _js_function(source: str, header: str) -> str:
-    start = source.index(header)
-    depth = 0
-    for index in range(source.index("{", start), len(source)):
-        depth += {"{": 1, "}": -1}.get(source[index], 0)
-        if depth == 0:
-            return source[start : index + 1]
-    raise AssertionError(header)
-
-
-def test_the_dashboard_accounting_does_not_add_text_as_text(tmp_path):
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node no está en el PATH")
-    program = tmp_path / "acct.mjs"
-    program.write_text(
-        "const tok = c => Math.floor(c / 4);\n"
-        "const claudeTokens = (n) => Math.floor(n / 4);\n"
-        "const legacyValue = (_kind, value) => value;\n"
-        f"{_js_function(metrics.HTML, 'function acct(e){')}\n"
-        "const rows = [\n"
-        "  {chars_in: 'abc', chars_out: '12 KB', chunks: 'x', tokens_in: 'y', source: 'path'},\n"
-        "  {chars_in: '4000', chars_out: '400', chunks: '2', source: 'path'},\n"
-        "  {chars_in: 4000, chars_out: 400, chunks: 2, tokens_in: 7, tokens_out: 3, source: 'path'},\n"
-        "];\n"
-        "console.log(JSON.stringify(rows.map(acct)));\n",
-        encoding="utf-8",
-    )
-    done = subprocess.run([node, str(program)], capture_output=True, text=True, timeout=30)
-    assert done.returncode == 0, done.stderr
-    garbage, as_text, numbers = json.loads(done.stdout)
-    for field in ("calls", "tokensIn", "tokensOut", "saved", "returned", "charsSavedText"):
-        assert isinstance(garbage[field], int | float), (field, garbage[field])
-    assert garbage["charsSavedText"] == 0 and garbage["calls"] == 1
-    # Un número escrito como texto vale lo que dice; uno escrito como número, igual.
-    assert as_text["calls"] == 2 and as_text["charsSavedText"] == 4000
-    assert numbers["calls"] == 2 and numbers["tokensIn"] == 7 and numbers["tokensOut"] == 3
 
 
 # --- Mod: lo que hace de verdad, con `node` -------------------------------------------------------------

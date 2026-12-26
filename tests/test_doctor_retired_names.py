@@ -102,6 +102,19 @@ def test_the_home_as_a_project_is_not_reported_twice(monkeypatch, tmp_path):
     assert _probe(tmp_path).detail.count(OLD) == _probe_without_projects(tmp_path).detail.count(OLD)
 
 
+def test_the_retired_web_fonts_variable_is_announced(monkeypatch, tmp_path):
+    """panel-redesign-astro: the real registry entry, a retired name without a successor."""
+    name = "LOCAL_DELEGATE_WEB_FONTS"
+    assert name in {entry.old for entry in deprecations.env_vars()}
+    monkeypatch.setattr(config, "DEPRECATED_ENV_VALUES", {name: "0"})
+    monkeypatch.setattr(config, "HOOK_TELEMETRY_LOG", None)
+    (tmp_path / ".claude").mkdir()
+    result = _probe(tmp_path)
+    assert result.status == checks.WARN
+    assert name in result.detail and "UNRELEASED" not in result.detail
+    assert f"quita {name}" in result.fix_hint
+
+
 def _probe_without_projects(tmp_path):
     (tmp_path / ".claude.json").write_text("{}")
     return _probe(tmp_path)

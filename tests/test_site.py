@@ -245,21 +245,18 @@ def test_the_dashboard_serves_that_same_favicon():
 
 
 def test_the_dashboard_header_carries_the_canonical_mark():
-    """El icono del header **es** el favicon, no una copia parecida.
+    """The header's icon **is** the favicon, not a look-alike.
 
-    Hasta la 0.17.0 ahí había un SVG dibujado a mano: al unificar la marca se actualizó el
-    favicon y el header se quedó con el icono anterior, así que el panel enseñaba una marca y
-    su propia pestaña otra. Ahora se inyecta el mismo fichero y no pueden separarse.
+    Up to 0.17.0 there was a hand-drawn SVG there: unifying the brand updated the favicon and left
+    the header with the old icon. The build of the panel bakes the same file in; this looks at the
+    built page, so a build left behind after a change of brand fails here.
     """
     from local_delegate.web import metrics
 
     page = metrics.render_index()
-    canonical = PACKAGE_FAVICON.read_text(encoding="utf-8").strip()
+    canonical = PACKAGE_FAVICON.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
 
-    assert canonical in page, "el header no lleva el favicon canónico"
-    assert "__BRAND_MARK__" not in page, "quedó el marcador sin sustituir"
-    # Un solo <svg> dentro del contenedor de marca: si alguien vuelve a escribir uno a mano al
-    # lado del inyectado, esto lo caza.
+    assert canonical in page, "the header does not carry the canonical favicon"
     mark = page.split('<span class="mark"', 1)[1].split("</span>", 1)[0]
     assert mark.count("<svg") == 1
 

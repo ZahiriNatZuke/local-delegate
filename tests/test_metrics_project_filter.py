@@ -129,7 +129,7 @@ def test_every_project_is_shown_by_default_and_include_self_is_ignored(logs, ext
 
 def test_the_page_has_no_own_repo_switch_and_has_the_project_filter():
     page = TestClient(metrics.app).get("/").text
-    assert 'id="project"' in page and 'id="projectsCard"' in page
+    assert 'id="project"' in page and 'id="projects"' in page
     for marker in ("include_self", "ld-self", "dlgSelf", "selfInfo", 'id="self"'):
         assert marker not in page, marker
 

@@ -71,13 +71,15 @@ def test_allowed_models_derived_from_roles():
 
 
 def test_dashboard_html_present():
+    """The package ships the built panel."""
     from local_delegate.web import metrics
 
-    assert metrics.HTML.lstrip().startswith("<!doctype html>")
-    assert "<script>" in metrics.HTML
+    page = metrics.render_index()
+    assert page is not None
+    assert page.lstrip().lower().startswith("<!doctype html>")
+    assert "<script" in page
 
 
-# --- F7: main() delega a los subcomandos CLI opt-in sin arrancar el servidor MCP -------
 def test_main_dispatches_known_cli_subcommand(monkeypatch):
     import sys
 
