@@ -185,12 +185,18 @@ def _sleep(seconds: float) -> None:
     time.sleep(seconds)
 
 
-def _bootstrap_macos(runner: Runner, n: Names, plist: Path) -> subprocess.CompletedProcess:
-    runner(["launchctl", "bootout", _launch_target(n.label)])  # idempotente: puede no estar
+def _wait_unloaded(runner: Runner, n: Names) -> bool:
+    """True once launchd no longer knows the job: `bootout` returns before that."""
     for _ in range(_UNLOAD_CHECKS):
         if runner(["launchctl", "print", _launch_target(n.label)]).returncode != 0:
-            break
+            return True
         _sleep(_BOOT_PAUSE)
+    return False
+
+
+def _bootstrap_macos(runner: Runner, n: Names, plist: Path) -> subprocess.CompletedProcess:
+    runner(["launchctl", "bootout", _launch_target(n.label)])  # idempotente: puede no estar
+    _wait_unloaded(runner, n)
     done = runner(["launchctl", "bootstrap", f"gui/{_uid()}", str(plist)])
     for _ in range(_BOOT_ATTEMPTS - 1):
         if done.returncode == 0:
@@ -302,8 +308,8 @@ def uninstall(
     if platform == "win32":
         done = runner(["schtasks", "/Delete", "/TN", n.task, "/F"])
     elif platform == "darwin":
-        # `stop` already unloaded it: a second `bootout` would fail.
-        if runner(["launchctl", "print", _launch_target(n.label)]).returncode == 0:
+        # `stop` already unloaded it, maybe not finished yet: a second `bootout` would fail.
+        if not _wait_unloaded(runner, n):
             done = runner(["launchctl", "bootout", _launch_target(n.label)])
         _plist_path(home, n).unlink(missing_ok=True)
     else:

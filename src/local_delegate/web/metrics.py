@@ -1909,9 +1909,12 @@ def run_in_thread(host: str | None = None, port: int | None = None):
         # y `/api/*` sin credencial aunque `LOCAL_DELEGATE_WEB_TOKEN` estuviera puesta. Sus clientes
         # (el mod, el CLI, `doctor`, el navegador) ya mandan ese token: no saben qué proceso tiene
         # el puerto.
-        guarded = host_guard.protect(
-            auth.protect(app, token_source.daemon_token(), config.WEB_SESSION_SECONDS), host
-        )
+        token = token_source.daemon_token()
+        guarded = host_guard.protect(auth.protect(app, token, config.WEB_SESSION_SECONDS), host)
+        # The same refusal as the daemon, after `protect` has mounted the routes of extensions.
+        if auth.refuses_to_listen(host, token):
+            logger.warning(i18n.t("cli.daemon.refuse_open_host", host=host))
+            return None
         cfg = uvicorn.Config(guarded, host=host, port=port, log_level="warning", access_log=False)
         server = uvicorn.Server(cfg)
         server.install_signal_handlers = lambda: None  # type: ignore[method-assign]

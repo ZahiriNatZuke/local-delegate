@@ -55,7 +55,7 @@ from typing import Any
 
 import anyio.to_thread
 
-from .. import extensions, i18n
+from .. import config, extensions, i18n
 
 _REALM = 'Basic realm="local-delegate", charset="UTF-8"'
 
@@ -526,6 +526,16 @@ class PortToken:
             f"local-delegate: {text}\n".encode(),
             (b"www-authenticate", challenge.encode("ascii")),
         )
+
+
+def refuses_to_listen(host: str, token: str) -> bool:
+    """An extension asks for the gate of the port and there is no token to open it with: beyond this
+    machine nothing listens. Without an extension that asks for it, publishing on the local network
+    without a token stays allowed, with its warning. Ask it after `protect`, which may mark an
+    extension broken and so raise the gate."""
+    if config._is_loopback_host(host) or token:
+        return False
+    return extensions.load().gate_required
 
 
 def protect(app, token: str, duration: int = DEFAULT_DURATION):

@@ -23,6 +23,7 @@ import anyio
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
+from filelock import FileLock
 from panel_fake import APP_JS, install_fake_panel
 
 from local_delegate import (
@@ -485,6 +486,65 @@ def test_a_router_that_cannot_be_mounted_breaks_its_extension(install_extensions
     assert not loaded.gate_required
     assert serve().get("/api/status").status_code == 401
     assert loaded.broken == ["odd"]
+
+
+class _UnmountableRouter:
+    routes = ()
+
+
+@pytest.mark.parametrize(("host", "starts"), [("0.0.0.0", False), ("127.0.0.1", True)])
+def test_serve_refuses_after_an_extension_breaks_while_mounting(
+    install_extensions, monkeypatch, tmp_path, host, starts
+):
+    """The extension loads well; only building the app finds it broken."""
+    ran = []
+
+    class Server:
+        started = True
+
+        def __init__(self, _config):
+            pass
+
+        def run(self):
+            ran.append(True)
+
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(config, "AUTOSTART", False)
+    monkeypatch.setattr(config, "WEB_TOKEN", "")
+    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "")
+    monkeypatch.setattr(daemon, "_port_available", lambda _host, _port: True)
+    monkeypatch.setattr(daemon.uvicorn, "Server", Server)
+    install_extensions(odd=lambda r: r.add_web_router(_UnmountableRouter()))
+    try:
+        assert daemon.serve(host, 19393) == (0 if starts else 1)
+    finally:
+        turn_api.disable()
+    assert bool(ran) is starts
+    assert not (tmp_path / "daemon.json").exists()
+    with FileLock(str(tmp_path / "daemon.lock")).acquire(timeout=0):
+        pass
+
+
+@pytest.mark.parametrize(("token", "starts"), [("", False), (PORT_TOKEN, True)])
+def test_the_embedded_web_refuses_an_open_port_too(install_extensions, monkeypatch, token, starts):
+    ran = []
+
+    class Server:
+        def __init__(self, _config):
+            pass
+
+        def run(self):
+            ran.append(True)
+
+    monkeypatch.setattr(config, "WEB_TOKEN", token)
+    monkeypatch.setattr(metrics.token_source, "daemon_token", lambda: token)
+    monkeypatch.setattr(metrics.uvicorn, "Server", Server)
+    install_extensions(odd=lambda r: r.add_web_router(_UnmountableRouter()))
+    thread = metrics.run_in_thread(host="0.0.0.0", port=1)
+    assert (thread is not None) is starts
+    if thread is not None:
+        thread.join(timeout=5)
+    assert bool(ran) is starts
 
 
 def test_routes_without_a_gate_are_served_as_the_open_port_is(install_extensions, serve):

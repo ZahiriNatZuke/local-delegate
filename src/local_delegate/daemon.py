@@ -29,7 +29,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
-from . import autostart, cancellation, config, extensions, i18n, server, token_source, turn_leases
+from . import autostart, cancellation, config, i18n, server, token_source, turn_leases
 from .web import auth, host_guard, metrics, turn_api
 
 MCP_PATH = "/mcp"
@@ -511,6 +511,8 @@ def query_daemon(host: str, port: int, timeout: float = 1.0) -> dict | None:
             )
             response.raise_for_status()
             data = response.json()
+        if not isinstance(data, dict):
+            return None
         if data.get("service") == "local-delegate" and data.get("mode") == "daemon":
             return data
     except (httpx2.HTTPError, ValueError, TypeError):
@@ -686,12 +688,13 @@ def serve(host: str | None = None, port: int | None = None, log_level: str = "wa
 
 
 def _refuses_to_listen(host: str) -> bool:
-    """An extension asks for the gate of the port and there is no token to open it with: beyond this
-    machine the daemon does not listen. Without an extension that asks for it, publishing on the
-    local network without a token stays allowed, with its warning."""
-    if config._is_loopback_host(host) or token_source.daemon_token():
+    """`auth.refuses_to_listen`, said on the console and in the error log: `pythonw` has no console."""
+    if not auth.refuses_to_listen(host, token_source.daemon_token()):
         return False
-    return extensions.load().gate_required
+    message = i18n.t("cli.daemon.refuse_open_host", host=host)
+    _console_print(message)
+    _log.error(message)
+    return True
 
 
 def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | None) -> int:
@@ -740,7 +743,6 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
             return 1
 
         if _refuses_to_listen(host):
-            _console_print(i18n.t("cli.daemon.refuse_open_host", host=host))
             return 1
 
         if config.AUTOSTART:
@@ -748,14 +750,18 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
 
         # #777: reap marks left by a previous process at startup, not only when a panel polls.
         server.inflight_snapshot()
+        # #576: a client that resets before being accepted must not take the listener down.
+        app = _AcceptResetGuard(build_app(host, port))
+        # Again: mounting its routes is what finds some extensions broken, which raises the gate.
+        if _refuses_to_listen(host):
+            return 1
+
         payload = _daemon_payload(host, port)
         payload["started_at"] = int(time.time())
         _write_state(payload)
         _console_print(f"local-delegate daemon -> {payload['mcp_url']}")
         _console_print(f"dashboard -> {payload['dashboard_url']}")
 
-        # #576: a client that resets before being accepted must not take the listener down.
-        app = _AcceptResetGuard(build_app(host, port))
         watch = _ListenerWatch()
         uvicorn_config = uvicorn.Config(
             app,

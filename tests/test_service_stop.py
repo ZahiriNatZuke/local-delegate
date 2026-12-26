@@ -6,11 +6,12 @@ come from `update.Options` (and `os.kill` from monkeypatch). No real process is 
 
 from __future__ import annotations
 
+import os
 import subprocess
 
 import pytest
 
-from local_delegate import cli, service, update
+from local_delegate import checks, cli, install, service, update
 
 PID = 41176
 MECHANISMS = ["win32", "darwin", "linux"]
@@ -40,6 +41,9 @@ class Machine:
         start_brings: int | None = 500,
         respawns: int | None = None,
         foreign_listener: bool = False,
+        owner: int | None = None,
+        agent_brings: int | str | None = "same",
+        unload_delay: int = 0,
     ):
         self.platform = platform
         self.pid = pid
@@ -50,6 +54,11 @@ class Machine:
         self.start_brings = start_brings
         self.respawns = respawns
         self.foreign_listener = foreign_listener
+        # Who listens on the port; None means the daemon that answers.
+        self.owner = owner
+        self.agent_brings = start_brings if agent_brings == "same" else agent_brings
+        self.unload_delay = unload_delay
+        self.unloading = 0
         self.calls: list[list[str]] = []
         self.killed: list[int] = []
         self.spawned: list[list[str]] = []
@@ -58,20 +67,34 @@ class Machine:
     def runner(self, argv):
         self.calls.append(list(argv))
         code = 0
-        if argv[:2] == ["launchctl", "print"]:
-            code = 0 if self.loaded else 1
+        listener = self.pid if self.owner is None else self.owner
+        output = ""
+        if argv[0] == "netstat":
+            port = checks.daemon_host_port()[1]
+            if listener is not None and argv[-1] == "TCP":
+                output = f"  TCP    127.0.0.1:{port}    0.0.0.0:0    LISTENING    {listener}\n"
+        elif argv[0] == "lsof":
+            output = "" if listener is None else f"{listener}\n"
+        elif argv[:2] == ["launchctl", "print"]:
+            code = 0 if self.loaded or self.unloading else 1
+            self.unloading = max(0, self.unloading - 1)
+        elif argv[:2] == ["launchctl", "bootout"] and not self.loaded:
+            code = 3
         elif argv[:2] == ["schtasks", "/Query"] or argv[2:3] == ["cat"]:
             code = 0 if self.registered else 1
         elif argv[: len(STOP_PREFIX[self.platform])] == STOP_PREFIX[self.platform]:
+            if argv[0] == "launchctl":
+                self.unloading = self.unload_delay
             self.loaded = False
             if self.stop_kills:
                 self.pid = None
         elif argv[:2] == ["launchctl", "bootstrap"]:
             self.loaded = True
-            self.pid = self.start_brings
+            # The lock is taken while a daemon runs: the agent's own `serve` exits.
+            self.pid = self.agent_brings if self.pid is None else self.pid
         elif argv[: len(START_PREFIX[self.platform])] == START_PREFIX[self.platform]:
             self.pid = self.start_brings
-        return subprocess.CompletedProcess(argv, code, "", "")
+        return subprocess.CompletedProcess(argv, code, output, "")
 
     def kill(self, pid, sig):
         self.killed.append(pid)
@@ -102,6 +125,7 @@ def make(monkeypatch, tmp_path):
         monkeypatch.setattr(update.sys, "platform", platform)
         machine = Machine(platform, **kwargs)
         monkeypatch.setattr(update.os, "kill", machine.kill)
+        monkeypatch.setattr(service, "_sleep", lambda seconds: None)
         opts = update.Options(
             home=tmp_path,
             runner=machine.runner,
@@ -377,6 +401,147 @@ def test_status_counts_an_unloaded_launch_agent_as_registered(make, tmp_path):
     machine.loaded = False
     code = service.status(runner=machine.runner, platform="darwin", env={}, home=tmp_path)
     assert code == 0
+
+
+# --- only a verified pid is signalled ----------------------------------------
+
+
+def _run(command, opts, platform):
+    if command == "stop":
+        return service.stop(opts=opts, env={})
+    if command == "uninstall":
+        return service.uninstall(platform=platform, env={}, opts=opts)
+    return update.restart_daemon(opts)
+
+
+@pytest.mark.parametrize("command", ["stop", "uninstall", "restart"])
+@pytest.mark.parametrize("platform", ["win32", "linux"])
+@pytest.mark.parametrize(
+    "pid", [-1, 0, 1, True, "123", os.getpid()], ids=["-1", "0", "1", "bool", "text", "own"]
+)
+def test_a_bogus_pid_gets_no_signal(make, monkeypatch, command, platform, pid):
+    machine, opts = make(platform, pid=pid, registered=False)
+    # Even if the port seemed to be owned by it.
+    monkeypatch.setattr(update, "_port_owner", lambda opts, port: pid)
+    _run(command, opts, platform)
+    assert machine.killed == []
+
+
+@pytest.mark.parametrize("command", ["stop", "uninstall", "restart"])
+@pytest.mark.parametrize("platform", ["win32", "linux"])
+@pytest.mark.parametrize("pid", [PID, 10**30], ids=["other", "huge"])
+def test_a_pid_that_does_not_own_the_port_gets_no_signal(make, capsys, command, platform, pid):
+    machine, opts = make(platform, pid=pid, owner=999, registered=False)
+    _run(command, opts, platform)
+    assert machine.killed == []
+    assert "is not terminated" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["stop", "uninstall"])
+def test_without_lsof_nothing_is_signalled_and_it_says_why(make, capsys, command):
+    machine, opts = make("linux", registered=False)
+    real = machine.runner
+
+    def runner(argv):
+        if argv[0] == "lsof":
+            return subprocess.CompletedProcess(argv, 127, "", "not found")
+        return real(argv)
+
+    opts.runner = runner
+    assert _run(command, opts, "linux") == 1
+    assert machine.killed == []
+    assert "lsof" in capsys.readouterr().out
+
+
+def test_an_overflowing_signal_is_reported_and_not_raised(make, monkeypatch, capsys):
+    _, opts = make("linux", registered=False)
+
+    def overflow(pid, sig):
+        raise OverflowError("too big")
+
+    monkeypatch.setattr(update.os, "kill", overflow)
+    assert service.stop(opts=opts, env={}) == 1
+    assert "too big" in capsys.readouterr().out
+
+
+def test_a_listener_is_found_whatever_language_netstat_speaks(make):
+    _, opts = make("win32")
+    port = checks.daemon_host_port()[1]
+    output = (
+        f"  TCP    127.0.0.1:51000    127.0.0.1:{port}    HERGESTELLT    5\n"
+        f"  TCP    127.0.0.1:{port}    0.0.0.0:0    ABHÖREN    {PID}\n"
+    )
+    opts.runner = lambda argv: subprocess.CompletedProcess(argv, 0, output, "")
+    assert update._port_owner(opts, port) == PID
+
+
+@pytest.mark.parametrize("answers", [True, False], ids=["same-pid", "gone"])
+def test_the_second_signal_needs_the_pid_to_answer_again(make, monkeypatch, answers):
+    machine, opts = make("linux", signal_kills=False)
+    # Even if it still held the port: a pid that stops answering is not confirmed any more.
+    monkeypatch.setattr(update, "_port_owner", lambda opts, port: PID)
+    real = machine.runner
+
+    def runner(argv):
+        if argv[:3] == ["systemctl", "--user", "restart"]:
+            if not answers:
+                machine.pid = None
+            return subprocess.CompletedProcess(argv, 1, "", "boom")
+        return real(argv)
+
+    opts.runner = runner
+    update.restart_daemon(opts, out=lambda *a: None)
+    assert machine.killed == ([PID] if answers else [])
+
+
+# --- macOS: an unloaded or broken LaunchAgent --------------------------------
+
+
+@pytest.mark.parametrize("command", ["stop", "uninstall", "restart"])
+def test_a_daemon_beside_an_unloaded_agent_is_terminated(make, tmp_path, command):
+    plist = _write_plist(tmp_path)
+    machine, opts = make("darwin")
+    machine.loaded = False
+    assert _run(command, opts, "darwin") == 0
+    assert machine.killed == [PID]
+    if command == "restart":
+        assert machine.ran(["launchctl", "bootstrap"]) and machine.pid == 500
+    else:
+        assert not machine.ran(["launchctl", "bootout"])
+    assert plist.exists() is (command != "uninstall")
+
+
+def test_install_refreshes_a_daemon_beside_an_unloaded_agent(make, tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "is_simulated_home", lambda home: False)
+    _write_plist(tmp_path)
+    machine, opts = make("darwin")
+    machine.loaded = False
+    actions = update.plan_daemon_restart(opts)
+    assert install.apply(actions, dry_run=False, out=lambda *a: None) == 0
+    assert machine.killed == [PID] and machine.pid == 500
+
+
+@pytest.mark.parametrize("entry", ["start", "restart"])
+def test_an_agent_that_loads_but_never_serves_gives_way(make, tmp_path, capsys, entry):
+    _write_plist(tmp_path)
+    machine, opts = make("darwin", pid=None, agent_brings=None)
+    machine.loaded = False
+    if entry == "start":
+        assert service.start(opts=opts, env={}) == 0
+    else:
+        assert update.restart_daemon(opts) == 0
+    assert machine.ran(["launchctl", "bootout"])
+    assert machine.spawned == [update._serve_argv()] and machine.pid == 500
+    assert "local-delegate service install" in capsys.readouterr().out
+
+
+def test_uninstall_waits_for_a_job_that_takes_time_to_go(make, tmp_path, capsys):
+    plist = _write_plist(tmp_path)
+    machine, opts = make("darwin", stop_kills=True, unload_delay=4)
+    assert service.uninstall(platform="darwin", env={}, opts=opts) == 0
+    bootouts = [c for c in machine.calls if c[:2] == ["launchctl", "bootout"]]
+    assert len(bootouts) == 1 and not plist.exists()
+    assert "Could not remove" not in capsys.readouterr().out
 
 
 # --- CLI ---------------------------------------------------------------------

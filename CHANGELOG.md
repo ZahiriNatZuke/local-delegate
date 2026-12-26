@@ -13,7 +13,9 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - **`local-delegate service stop` y `service start`**: paran y arrancan el daemon de verdad, y lo
   confirman. Úsalo antes de reinstalar la herramienta: en Windows, apagar solo la tarea programada
   dejaba el proceso vivo y la reinstalación fallaba con «Acceso denegado». `service uninstall`
-  también para el daemon antes de quitar el servicio, y no lo quita si sigue en marcha (#820).
+  también para el daemon antes de quitar el servicio, y no lo quita si sigue en marcha. Sin servicio
+  registrado también para un daemon lanzado a mano, y si el puerto lo ocupa otro programa sale con 1
+  (#820).
 
 ### Cambiado
 
@@ -24,9 +26,14 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Seguridad
 
-- **El daemon no arranca fuera de la máquina sin token cuando una extensión exige autenticación.**
-  Antes escuchaba y respondía 401 a todo; ahora lo dice y sale con 1. Sin una extensión así,
-  publicar en la red local sin token sigue permitido, con su aviso.
+- **El daemon no arranca fuera de la máquina sin token del puerto cuando una extensión exige
+  autenticación** (o no cargó). Antes escuchaba, y solo entraba quien traía un token de la
+  extensión. Si usas una extensión así con `LOCAL_DELEGATE_WEB_HOST` fuera de loopback, define
+  `LOCAL_DELEGATE_WEB_TOKEN` antes de actualizar; `doctor` lo avisa. Vale también para la web del
+  modo stdio. Sin una extensión así, publicar en la red local sin token sigue permitido, con su
+  aviso.
+- **`service stop`, `service uninstall` y `update` solo terminan el proceso que de verdad tiene el
+  puerto del daemon**: el pid que contesta se comprueba antes de mandarle ninguna señal.
 - Todas las acciones del flujo de publicación van fijadas por commit, también `checkout` y
   `setup-uv`, y un test lo exige.
 - El daemon ya no sirve las páginas de documentación automática (`/docs`, `/redoc` y
