@@ -579,6 +579,8 @@ jobs:
                   sys.exit(f"register.js de la rueda sin la pieza {piece}")
           print(f"{wheel}: plugin completo")
           EOF
+          # panel-redesign-astro (REQ-019): the wheel and the sdist carry the built panel.
+          uv run --no-project python scripts/build_panel.py --check-dist "$RUNNER_TEMP/dist"
 
       - name: Instalar en un CLAUDE_CONFIG_DIR vacío sin tocar ~/.claude/plugins
         run: |
@@ -656,6 +658,51 @@ jobs:
       - name: Cost tests (pytest -m perf, serial)
         timeout-minutes: 8
         run: bash scripts/ci_pytest_retry.sh -m perf
+
+  # panel-redesign-astro (REQ-018): the panel of the daemon is versioned already built, inside the
+  # package. Here its sources are tested and built again, and the result has to be the versioned
+  # one, file by file. It blocks through `ci-gate`, like every other job.
+  panel:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # `pnpm --filter` with no matching package ends in 0, and so does `node --test` with no file:
+      # without this step a missing panel would pass.
+      - name: The panel and its tests are in the tree
+        run: |
+          set -euo pipefail
+          [ -f frontend/apps/panel/package.json ] || { echo "::error::frontend/apps/panel is missing"; exit 1; }
+          compgen -G "frontend/apps/panel/test/*.test.ts" > /dev/null \
+            || { echo "::error::frontend/apps/panel/test has no *.test.ts"; exit 1; }
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install the frontend (frozen lockfile)
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Tests of the panel (node --test)
+        working-directory: frontend
+        run: pnpm --filter @local-delegate/panel test
+
+      # It builds in a temporary folder, so the versioned output is not overwritten before
+      # comparing it.
+      - name: The versioned panel is the build of its sources
+        run: python3 scripts/build_panel.py --check
 
   secrets:
     runs-on: ubuntu-26.04

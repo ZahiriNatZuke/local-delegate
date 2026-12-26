@@ -93,6 +93,9 @@ jobs:
           print(f"{wheel}: lleva el mod")
           EOF
 
+      - name: The wheel and the sdist carry the panel
+        run: python3 scripts/build_panel.py --check-dist dist
+
       # El SBOM sale del lockfile con el mismo `uv` que construye: sin dependencias nuevas. Solo las
       # de ejecución (`--no-dev`): es lo que instala quien usa el paquete.
       - name: SBOM (CycloneDX) de las dependencias de ejecución

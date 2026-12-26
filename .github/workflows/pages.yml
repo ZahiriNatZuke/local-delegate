@@ -62,9 +62,10 @@ jobs:
         working-directory: frontend
         run: pnpm install --frozen-lockfile
 
+      # Only the site: the panel of the daemon is versioned built and `ci.yml` checks it.
       - name: Build with Astro
         working-directory: frontend
-        run: pnpm build
+        run: pnpm --filter @local-delegate/site build
 
       # Sin `uv sync`: el script es solo stdlib a propósito, igual que check_vendor.py.
       - name: Inject the version
