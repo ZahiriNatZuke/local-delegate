@@ -69,6 +69,12 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   LaunchAgent o unidad de systemd y sus scripts) y en el `settings.local.json` de cada proyecto.
 - **En Codex, un `tail`, `head` o `Get-Content` que trae el 80 % o más de un documento grande cuenta
   como lectura completa** y recibe el mismo trato que un `cat`, en vez de pasar como lectura parcial.
+- **El resumen local ya no cambia en silencio el número de filas de una tabla.** El programa cuenta
+  las filas de datos, se las da ya contadas al modelo y, si el resumen dice otro total, avisa con el
+  correcto. Las cifras escritas con letra (de cero a cien, en español y en inglés) se comprueban como
+  las de dígitos (#817).
+- **El plural de una sigla ya no se marca como término inventado**: «GPUs» con «GPU» en la entrada no
+  lleva aviso (#818).
 
 ### Seguridad
 

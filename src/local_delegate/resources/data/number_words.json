@@ -1,0 +1,26 @@
+{
+ "_comment": "Closed word lists of number_words.py and of the row-count check of grounding.py (#817). Data, never shown to anyone.",
+ "es": {
+  "units": "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro veinticinco veintiséis veintisiete veintiocho veintinueve",
+  "variants": "veintiún=21 veintiun=21 veintiuna=21 dieciseis=16 veintidos=22 veintitres=23 veintiseis=26",
+  "tens": "treinta cuarenta cincuenta sesenta setenta ochenta noventa",
+  "hundred": "cien=100",
+  "articles": "un una"
+ },
+ "en": {
+  "units": "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen",
+  "tens": "twenty thirty forty fifty sixty seventy eighty ninety"
+ },
+ "above_a_hundred": "ciento cientos doscientos trescientos cuatrocientos quinientos seiscientos setecientos ochocientos novecientos mil millón millones hundred hundreds thousand million billion",
+ "set_phrases": "desde cero|bajo cero|from zero|below zero|por cien|los dos|las dos",
+ "row_claim": {
+  "nouns": "filas? registros? entradas? elementos? [ií]tems? rows? entries records? elements? items?",
+  "whole_after": "de datos|en total|in total|de la tabla|in the table|of the table|of data|y|and|sobre|about|para|for",
+  "total_after": "en total|in total|de la tabla|in the table|of the table",
+  "data_qualifier": "de datos",
+  "table": "tabla table",
+  "of": "de|de la",
+  "between": "de con tiene tenía contiene contenía incluye incluía had lista enumera recoge detalla presenta muestra reúne compara un total los las has contains includes lists shows with of a the",
+  "total_of": "total de|total of"
+ }
+}

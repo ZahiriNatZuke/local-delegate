@@ -120,7 +120,16 @@ y en todos los caminos (llamada única, map-reduce y por secciones), y avisa con
   log de CI con tabuladores, no abre esta revisión, #650), una cifra que la
   entrada no trae en ninguna grafía (`2 862` = `2862`, `2,5` = `2.5`, «tres» = `3`). Fuera de las
   tablas no se mira: un resumen cuenta por su cuenta («3 errores» de un log) y el aviso sería
-  ruido.
+  ruido. Las cifras escritas con letra, de cero a cien, en español y en inglés, se comprueban igual
+  que las escritas con dígitos («veintiséis», «treinta y dos», «twenty-six», «a hundred»); quedan
+  fuera «uno», «una», «un» y «one» sueltos, los ordinales, lo que pasa de cien y las frases hechas
+  («al cien por cien», «desde cero», «los dos») (#817);
+- un recuento de filas de una tabla que no es el real. El programa cuenta las filas de datos (tablas
+  Markdown/GFM, HTML y ARIA; un CSV o TSV solo cuando toda la entrada lo es), se las da ya contadas
+  al modelo y, si el resumen dice otro total («la tabla tiene veintiséis elementos» con 30 filas),
+  el aviso trae el correcto. Un recuento de una parte («3 filas con error») no se juzga (#817);
+- un nombre propio o término técnico que la entrada no trae. El plural de una sigla que sí trae
+  (`GPUs` con «GPU») no cuenta como inventado (#818).
 
 El resumen no se cambia (una cifra puede ser un cálculo y una sigla puede estar bien expandida): el
 aviso dice qué comprobar contra la fuente. Lo que va entre comillas invertidas no se juzga. Lo que
