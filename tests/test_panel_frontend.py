@@ -504,6 +504,175 @@ def test_keys_and_values_from_code_are_not_literal_attributes():
     assert _attributes_by_hand(markup, {"activity.title"}) == []
 
 
+#: What the markup may paint as it is: the brand and the two language codes.
+_MARKUP_WORDS = frozenset({"local-delegate", "local·delegate", "tok", "ES", "EN"})
+_TAG_START = re.compile(r"<(?=[A-Za-z/>])")
+
+
+class _Braces:
+    """The literals between braces of a `.astro` template that a person ends up reading: those of
+    the content, and those of a read attribute. Other attributes are names for the program."""
+
+    def __init__(self, body: str, keys: set[str]) -> None:
+        self.body, self.keys, self.found = body, keys, []
+        self._markup(0)
+
+    def _markup(self, at: int) -> int:
+        """Children of an element (or the whole template); returns after the closing tag."""
+        while at < len(self.body):
+            if self.body[at] == "{":
+                at = self._expression(at + 1, painted=True)
+            elif self.body.startswith("</", at):
+                return self.body.index(">", at) + 1
+            elif _TAG_START.match(self.body, at):
+                at = self._element(at)
+            else:
+                at += 1
+        return at
+
+    def _element(self, at: int) -> int:
+        name = re.compile(r"<([\w.:-]*)").match(self.body, at)[1]
+        at += 1 + len(name)
+        attribute = ""
+        while at < len(self.body) and self.body[at] != ">":
+            if word := re.compile(r"[^\s=/>{}\"']+").match(self.body, at):
+                attribute, at = word[0], word.end()
+            elif self.body[at] in "\"'":
+                at = self.body.index(self.body[at], at + 1) + 1
+            elif self.body[at] == "{":
+                read = attribute in (*READ_ATTRIBUTES, "set:text")
+                component = name[:1].isupper()
+                at = self._expression(at + 1, painted=read, takes_keys=component)
+            else:
+                at += 1
+        void = name in ("br", "img", "input", "meta", "link", "hr", "source", "wbr")
+        if self.body[at - 1] == "/" or void:
+            return at + 1
+        return self._markup(at + 1)
+
+    def _quoted(self, at: int) -> int:
+        """The end of the string or template that opens at `at`."""
+        quote, at = self.body[at], at + 1
+        while self.body[at] != quote:
+            if self.body[at] == "\\":
+                at += 2
+            elif quote == "`" and self.body.startswith("${", at):
+                depth, at = 1, at + 2
+                while depth:
+                    if self.body[at] in "\"'`":
+                        at = self._quoted(at)
+                        continue
+                    depth += {"{": 1, "}": -1}.get(self.body[at], 0)
+                    at += 1
+            else:
+                at += 1
+        return at + 1
+
+    def _expression(self, at: int, *, painted: bool, takes_keys: bool = False) -> int:
+        """The code after a `{`, with the elements in it read as markup; returns after its `}`."""
+        code, depth = [], 0
+        while at < len(self.body):
+            char = self.body[at]
+            before = "".join(code).rstrip()[-1:]
+            if self.body.startswith("/*", at):
+                at = self.body.index("*/", at) + 2
+            elif self.body.startswith("//", at):
+                at = self.body.index("\n", at)
+            elif char in "\"'`":
+                end = self._quoted(at)
+                code.append(self.body[at:end])
+                at = end
+            elif _TAG_START.match(self.body, at) and before in ("", "(", "?", ":", "&", "|", ">"):
+                at = self._element(at)
+                code.append(" 0 ")
+            elif char == "}" and not depth:
+                break
+            else:
+                depth += {"{": 1, "}": -1}.get(char, 0)
+                code.append(char)
+                at += 1
+        if painted:
+            self._read("".join(code), takes_keys)
+        return at + 1
+
+    def _read(self, code: str, takes_keys: bool) -> None:
+        tokens = _tokenizer()(code)
+        calls: list[bool] = []  # one per open parenthesis or bracket: an argument or an index
+        compared = ("==", "===", "!=", "!==")
+        for index, token in enumerate(tokens):
+            previous = tokens[index - 1] if index else None
+            if token.kind == "punct" and token.value in ("(", "["):
+                calls.append(previous is not None and previous.kind == "name")
+            elif token.kind == "punct" and token.value in (")", "]") and calls:
+                calls.pop()
+            if token.kind not in ("string", "template") or any(calls):
+                continue
+            around = [t.value for t in tokens[max(index - 1, 0) : index + 2]]
+            said = token.value.strip()
+            if not re.search(r"[^\W\d_]", said) or set(around) & set(compared):
+                continue
+            if said not in UNIT_WORDS | _MARKUP_WORDS and not (takes_keys and said in self.keys):
+                self.found.append(said)
+
+
+def _braces_by_hand(source: str, keys: set[str]) -> list[str]:
+    body = source.split("---", 2)[2] if source.startswith("---") else source
+    body = re.sub(
+        r"<(script|style)\b.*?</\1\b[^>]*>|<!--.*?-->|<!doctype[^>]*>",
+        "",
+        body,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    return _Braces(body, keys).found
+
+
+def test_the_braces_of_the_markup_hold_no_text_of_their_own():
+    found = {
+        file.name: said
+        for file in _sources(".astro")
+        if (said := _braces_by_hand(file.read_text(encoding="utf-8"), _panel_keys()))
+    }
+    assert found == {}
+
+
+def test_every_component_is_read_to_its_end():
+    """A literal added after the last element of a real file is seen: nothing stops the walk."""
+    for file in _sources(".astro"):
+        source = file.read_text(encoding="utf-8") + '\n<p>{"ocioso"}</p>\n'
+        assert _braces_by_hand(source, _panel_keys()) == ["ocioso"], file.name
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        '<p>{"texto"}</p>',
+        "<p>{'Nothing here'}</p>",
+        "<p>{`Van ${count} llamadas`}</p>",
+        '<p>{busy ? "ocupado" : ""}</p>',
+        "<p>{busy && <b>{'ahora'}</b>}</p>",
+        '<ul>{rows.map((row) => <li title={"Abrir"}>{row}</li>)}</ul>',
+        '<button title={open ? "Cerrar" : "Abrir"}></button>',
+        '<p>{"activity.title"}</p>',
+    ],
+)
+def test_a_literal_between_braces_is_caught(markup):
+    assert _braces_by_hand(markup, {"activity.title"}), markup
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        '<Block title={"activity.title"} />',
+        '<p class={"chip soft"} class:list={["block", extra]} id={`${id}-title`}></p>',
+        '<svg>{name === "info" && <circle r="9" />}</svg>',
+        '<p data-t={`range.${value.replace("-", "_")}`}>{T("panel.title")}</p>',
+        '<p>{unit && <span class="unit">tok</span>}{/* "a comment" */}{count}</p>',
+    ],
+)
+def test_keys_and_names_between_braces_are_not_caught(markup):
+    assert _braces_by_hand(markup, {"activity.title"}) == [], markup
+
+
 # --- The built page ------------------------------------------------------------------------------
 
 
