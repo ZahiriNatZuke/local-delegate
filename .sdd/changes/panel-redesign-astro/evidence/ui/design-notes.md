@@ -57,6 +57,7 @@ ese atributo manda el sistema, y la web, que no lo usa, queda igual.
 | `--ok`, `--warn`, `--bad` | Estado, siempre con palabra o icono al lado. No son el verde de «tu máquina» |
 | `--series-1` … `--series-4` | Series de gráficas, en este orden: verde, azul, ocre, magenta |
 | `--on-ground-soft` | Texto secundario sobre la tierra |
+| `--field-sky`, `--field-sky-soft`, `--field-slab` | Los campos «API de pago» y «sin conexión». En claro son `--sky` y `--slab`; en oscuro se separan entre sí y del papel. Viven en `panel.css`: la web no los ve |
 | `--local-text` | Cifras que se quedaron en tu máquina, como texto sobre papel |
 
 Las cuatro series pasan el validador en los dos temas (banda de luminosidad, separación para daltonismo
@@ -74,17 +75,31 @@ Controles de 36 px en escritorio y 44 en móvil. Foco de 3 px con `--focus`, que
 | --- | --- | --- | --- | --- |
 | Backend | «Consultando el backend…» | El backend no expone modelos | Línea de aviso; se conserva lo último, atenuado | Un fallo suelto no cambia nada; al segundo, «caído» con su causa y filas del catálogo en «desconocido» |
 | En curso | Igual | «Nada en curso» y la última terminada | Línea de aviso | Campos que falten no se pintan |
-| Cifras y coste | «–» en su sitio | Ceros y «–» en latencia; coste sin cifra con su motivo | Línea de aviso en la sección | Gasto, cuota e imágenes solo si tienen datos |
-| Gráficas | Hueco del mismo alto | «Sin actividad en el rango» en vez de ejes vacíos | La misma línea de la sección | Sin Chart.js lo dicen y salen las tablas que hay detrás de cada dibujo |
-| Actividad | «Cargando…» | «Sin actividad en el rango seleccionado» | Línea de aviso en la tabla | Eventos viejos sin campos nuevos |
+| Cifras y coste | «–» en su sitio | Ceros y «–» en latencia; el coste no sale | Línea de aviso en la sección | Gasto, cuota e imágenes solo si tienen datos |
+| Gráficas | Hueco del mismo alto | Ocultas: lo dice «Actividad». Con el registro vacío, «Sin delegaciones todavía» | Línea de aviso en su sitio | Sin Chart.js lo dicen y salen las tablas que hay detrás de cada dibujo |
+| Actividad | «Cargando…» | «Sin actividad en el rango seleccionado» y el botón «Ver todo el histórico»; con el registro vacío, «Sin delegaciones todavía» | Línea de aviso en la tabla | Eventos viejos sin campos nuevos |
 | Clientes, proyectos | Ocultos | Ocultos | Ocultos: el aviso ya lo da «Ahorro» | — |
 | Hooks | Oculto | Oculto si no hay telemetría | La sección sale con su línea de aviso | Sin motivos, solo la primera tabla |
 | Máquina | «Leyendo métricas…» | «Ningún proceso del backend detectado» | Línea de aviso | «—» en lo que no se mide |
 
 Si el propio daemon deja de contestar, el campo pasa a pizarra con «Sin conexión», el indicador de arriba a
-«Sin datos» y lo último que se supo queda atenuado: un «Conectado» viejo en verde sería mentira.
+«Sin conexión», sale la hora del último dato y lo que se supo queda en tinta suave y sin verde, también en
+«Ahorro» y «Detalle». Se atenúa con color, no con opacidad, para conservar el contraste. El indicador mira
+primero el backend: caído o sin acceso, lo dice él también, y nunca «En vivo».
 
 Sin JavaScript: solo la marca y un aviso en los dos idiomas. Nada parpadea mientras carga.
+
+**Umbrales.** RAM: aviso desde 85 % («justa») y alarma desde 93 % («al límite»). VRAM: solo desde 97 %, porque
+llenarla es su trabajo. La carga de la GPU no avisa nunca. Errores en rojo desde el 5 % del rango.
+
+**Backend de pago.** «Generado» y «Entrada procesada» no hablan de modelos locales ni de GPU; el gasto real va
+antes que el equivalente, que baja a tamaño de tabla. Vale también si el rango mezcla los dos orígenes.
+
+## En el móvil
+
+Hasta 760 px la cabecera tiene marca e indicador, y debajo los cuatro enlaces, de 44 px, que son lo único que
+queda pegado arriba al bajar. Al ir a «Ahorro» se ve también el rango. Las tablas anchas pasan a filas de dos
+líneas con lo importante en la primera; un modelo frío ocupa una sola.
 
 ## Movimiento
 
