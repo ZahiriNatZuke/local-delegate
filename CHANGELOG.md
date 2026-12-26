@@ -6,20 +6,148 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-25
+
+### Añadido
+
+- **Puntos de extensión**: otros paquetes instalados en el mismo entorno pueden añadir
+  autenticación por persona o máquina, guardas de llamadas, receptores de eventos, políticas de
+  ficheros, rutas web y subcomandos, con el grupo de entry points `local_delegate.extensions`
+  ([Extensiones](docs/wiki/Extensions.md)). Una identidad que no es administradora solo llega a las
+  rutas registradas para su tipo.
+- **Políticas de ficheros**: un `.local-delegate-policy.toml` puede bloquear rutas (`block`) o
+  limitarlas a un backend propio (`local_only`), en modo `enforce` o `report`. El núcleo no trae
+  evaluador de políticas: lo pone una extensión.
+- **Puerta de política en los clientes**: cuando hay un evaluador instalado, una extensión que no
+  cargó o la política es obligatoria en la máquina, `install` y `update` registran un hook en Claude
+  Code y Codex que consulta la política antes de leer un fichero; el mod de lectura tampoco resume lo
+  bloqueado. En Codex hay que aprobarlo en `/hooks`. Sus límites están en
+  [Seguridad](docs/wiki/Security.md).
+- **`doctor` comprueba las extensiones y la puerta de política** (ya son 45 comprobaciones), y
+  `local_status` lista las extensiones instaladas.
+- **`LOCAL_DELEGATE_PROBE_TIMEOUT_S`** fija cuánto espera el hook de lectura al backend antes de
+  darlo por caído (de 0.1 a 10 segundos). `doctor` avisa si el valor no sirve.
+- **Página de seguridad** en la wiki y `SECURITY` en inglés y español: qué sale de la máquina,
+  modelo de amenaza y cómo verificar una versión.
+- **Página de seguridad en la web pública**, en español e inglés: un dibujo de qué sale de la máquina
+  y qué no, las órdenes para verificar una versión y cómo avisar de un fallo. El enlace «Seguridad»
+  del pie y de la barra lleva ahora a ella, y ella a la página completa de la wiki.
+- **SBOM CycloneDX y attestations de procedencia** en cada versión publicada, para comprobar con
+  `gh attestation verify` de dónde salió el paquete.
+- **`/api/stats` trae `series`** (por día, por herramienta, por modelo, por origen del input y la
+  latencia media) y acepta `tz_offset_min`, el desfase de la zona en minutos, para agrupar por día.
+
 ### Cambiado
 
+- **Una política `local_only` exige declarar el backend como propio**, con
+  `LOCAL_DELEGATE_BACKEND_KIND=llama-swap` o, si está en esta máquina,
+  `LOCAL_DELEGATE_BACKEND_ORIGIN=local`. Que la dirección parezca local no basta.
+- **`update` conserva los paquetes añadidos al entorno de `uv tool`** (`--with`), como las
+  extensiones. Si alguno no se puede escribir en un comando, lo dice en vez de proponer uno que lo
+  perdería.
 - **La web pública está rediseñada**: dibuja el ahorro con hojas que se pueden contar (133 de un
   fichero de 40 000 tokens frente a la única que vuelve), en claro y oscuro, y se lee completa sin
   JavaScript. Las páginas de servicios comparten encabezado y diseño con la portada.
 - **La web se construye con Astro y Tailwind** desde `frontend/`, un workspace de pnpm con los
   estilos compartidos en `packages/ui`; sustituye a la carpeta `site/`. La versión sigue saliendo
   de `pyproject.toml`, y la cifra en dólares, de la tabla de precios del paquete.
+- **El panel del daemon está rehecho con Astro y Tailwind**, con un orden nuevo: ahora, ahorro,
+  detalle y máquina. Las gráficas se calculan en el servidor sobre todo el rango, la política de
+  contenido es más estricta y se sirve sin conexión, con su tipografía empaquetada. Si la salida
+  construida falta, la raíz responde 503 y dice cómo arreglarlo; `/api/*` sigue respondiendo.
+
+### Retirado
+
+- **`LOCAL_DELEGATE_WEB_FONTS`** ya no tiene efecto: el panel no carga fuentes de fuera. `doctor`
+  avisa si sigue puesta.
+
+### Corregido
+
+- **Una tool de texto que entra en bucle ya no entrega el bucle.** Si el final de la respuesta del
+  modelo repite la misma línea, frase o bloque cuatro veces o más, se recorta a la primera copia y,
+  cuando la salida se cortó por `max_tokens` o el bucle ocupa más de un tercio, se reintenta una vez
+  con freno a la repetición. El resultado lleva un aviso que lo dice. Vale para `local_summarize`,
+  `local_explain_code`, `local_lint_summary`, `local_translate`, `local_delegate`,
+  `local_commit_msg` y cada trozo de una entrada troceada (#807). La entrada dice cuánta repetición
+  es legítima: lo que ella repite se conserva tantas veces como lo repite, y una traducción puede
+  llevar tantas filas iguales seguidas como su original. En `local_boilerplate` y
+  `local_describe_image`, donde filas iguales pueden ser lo pedido, solo cuenta como bucle la
+  respuesta que agotó `max_tokens` repitiendo.
+- **`doctor` lee bien el lanzador del daemon en Windows.** La tarea programada se consulta sin
+  depender de la página de códigos de la consola (una ruta con tilde ya no se pierde ni tumba el
+  chequeo) y una línea comentada con `@rem` no cuenta como activa.
+- **En macOS, `doctor` ofrece el puente de Claude Desktop** y avisa de un token escrito en su
+  configuración aunque el fichero sea privado: `install --desktop` ya lo quitaba, pero el
+  diagnóstico lo daba por bueno.
+- **`doctor` avisa de nombres retirados también en el lanzador del daemon** (tarea programada,
+  LaunchAgent o unidad de systemd y sus scripts) y en el `settings.local.json` de cada proyecto.
+- **En Codex, un `tail`, `head` o `Get-Content` que trae el 80 % o más de un documento grande cuenta
+  como lectura completa** y recibe el mismo trato que un `cat`, en vez de pasar como lectura parcial.
+- **El resumen local ya no cambia en silencio el número de filas de una tabla.** El programa cuenta
+  las filas de datos, se las da ya contadas al modelo y, si el resumen dice otro total, avisa con el
+  correcto. Las cifras escritas con letra (de cero a cien, en español y en inglés) se comprueban como
+  las de dígitos (#817).
+- **El plural de una sigla ya no se marca como término inventado**: «GPUs» con «GPU» en la entrada no
+  lleva aviso (#818).
+- **`local_extract` ya no corta un campo que pide una tabla o una lista.** Un campo cuyo nombre pide
+  filas, tabla o lista recibe más presupuesto de salida y, si aun así la respuesta se corta por
+  `max_tokens`, se repite una vez con el tope; si sigue cortada, lo dice el resultado (#819).
+
+### Seguridad
+
+- **El frontend deja fuera `svgo`** (lo trae Astro para una optimización de SVG que la web no usa) y con
+  él `css-select`, `css-what` y `domutils`, que tenían nueve avisos de seguridad abiertos y cuyas
+  versiones corregidas `svgo` aún no acepta. La web construida no cambia.
+- **Una extensión instalada que no carga no se ignora**: el puerto exige credencial, los ficheros de
+  política bloquean y `doctor` lo marca como error.
+- **El modelo no puede escribir un fichero de política** con las tools de local-delegate, y la puerta
+  impide que el asistente lo cambie o que desactive la puerta desde los ajustes del cliente.
+- **La puerta protege también lo que una extensión guarda en la carpeta de datos** (`<nombre>/` y
+  `<nombre>.toml`, con el nombre de su punto de entrada): el asistente no puede borrar ni rehacer su
+  registro de auditoría ni cambiarle el rol. Tampoco puede mover ni borrar la carpeta de datos,
+  `local_boilerplate` no escribe ahí (lo comprueba antes de la inferencia y otra vez justo antes de
+  escribir), y la carpeta se reconoce por lo que es y no por cómo se escribe su ruta (`\\?\C:\…`,
+  nombres cortos de Windows, un enlace o una unión, otra combinación de mayúsculas).
+- **Con una política en uso, la puerta niega lo que no entiende.** Una orden que no se pudo analizar
+  entera se niega salvo que lo que falte sea solo lectura. La carpeta de datos no admite copias
+  encima, enlaces ni otro nombre de unidad, y tampoco se mueve ni se borra por tubería, `xargs`,
+  `find`, un bucle, `robocopy`, `rsync`, `git` u otro servidor MCP. Las rutas escritas con variables
+  del sistema (`$HOME`, `$env:LOCALAPPDATA`, `%APPDATA%`) y las órdenes que llegan a un intérprete
+  por tubería también se analizan. Límite que queda: la puerta analiza órdenes, no aísla el sistema;
+  un programa propio o un enlace duro la esquivan.
+- **La puerta sigue la orden aunque no nombre la carpeta ni el programa.** Entrar en la carpeta de
+  datos y extraer, descargar o borrar «aquí» cuenta como escribir en ella; también lo que `git` hace
+  en la carpeta de `-C`, `GIT_DIR` o `GIT_WORK_TREE`, la edición en masa desde una carpeta superior y
+  una orden guardada en una variable o entregada a `eval`, `Invoke-Expression`, `Start-Process` o un
+  `scriptblock`. `cmd /c "cd /d …"`, el prefijo `FileSystem::` y las comillas tipográficas de
+  PowerShell ya no abren la lectura de un fichero bloqueado. Las tools `Monitor`, `MultiEdit` y
+  `NotebookEdit` pasan por la puerta: tras actualizar, `local-delegate update` la reinstala. Con una
+  política en uso, un programa o una ruta que no se pueden resolver se niegan. Límite que queda,
+  escrito en la wiki: un programa con lenguaje propio (`python -c`, `awk`, `sed` con su orden `w`),
+  un script que se escribe y luego se ejecuta, `ssh` y `docker`.
+- **Quien no usa políticas no ve bloqueos nuevos:** sin política en uso, la puerta ya no niega por
+  agotar su plazo ni por no poder mirar una carpeta superior, ni al leer `nul` o `/dev/null`, y no
+  consulta el disco para rutas de red (una ruta de red inexistente tardaba más de un segundo).
+
+### Interno
+
+- Bancos de medición en `scripts/` (escapes de lectura, medición de control y citas),
+  `medir_enfriamiento.py` retirado en favor de `measure_cooldown.py` (con `--json` en UTF-8) y el
+  vigilante de precios decide por el check `ci-gate`.
+- **La puerta de política no carga lo que no usa**: sin política en uso ya no importa `dataclasses`,
+  `inspect`, `pathlib` ni el clasificador de lecturas. En Linux una orden de consola pasa de 2,0 a 0,6
+  arranques de Python, y un test fija la lista de módulos.
+  La huella de telemetría de los hooks de lectura cubre también `command_words.py`, donde viven
+  ahora parte de sus reglas.
+- **Los tests de navegador vuelven a correr en Windows**: desde la 0.57.0 la suite aislaba
+  `LOCALAPPDATA`, Playwright dejaba de encontrar su navegador y los 67 tests del panel se saltaban sin
+  avisar. La suite recuerda ahora dónde está el navegador.
 
 ### Dependencias
 
-- `filelock` 4.5.3, `uvicorn` 0.56.0, `opentelemetry-api` 1.46.1 y `platformdirs` 4.14.10; de
-  desarrollo, `pytest-xdist` 3.9.0, `playwright` 1.66.0 y `ruff` 0.17.7 (#787, #788, #789,
-  #790, #797).
+- `mcp` 2.4.1, `fastapi` 0.168.4, `httpx2` 2.18.1, `filelock` 4.7.0, `uvicorn` 0.58.0,
+  `opentelemetry-api` 1.46.1 y `platformdirs` 4.14.10; de desarrollo, `pytest-xdist` 3.9.0,
+  `playwright` 1.66.1 y `ruff` 0.17.8 (#787, #788, #789, #790, #797, #809, #810, #811, #812, #813).
 
 ## [0.57.6] - 2026-12-16
 
@@ -5732,7 +5860,8 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.6...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.6...v0.58.0
 [0.57.6]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.5...v0.57.6
 [0.57.5]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.4...v0.57.5
 [0.57.4]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.3...v0.57.4

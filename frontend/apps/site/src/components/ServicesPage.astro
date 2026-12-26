@@ -8,6 +8,7 @@ interface Props { copy: ServicesCopy }
 const { copy } = Astro.props;
 const nav = "block py-2 no-underline hover:underline hover:decoration-2";
 const root = "https://zahirinatzuke.github.io/local-delegate/";
+const security = copy.lang === "es" ? { href: "seguridad.html", name: "Seguridad" } : { href: "security.html", name: "Security" };
 ---
 <Base lang={copy.lang} title={copy.title} description={copy.description} canonical={root + copy.path}>
   {languages.filter((l) => l.lang !== copy.lang).map((l) => <link slot="head" rel="alternate" hreflang={l.lang} href={root + l.path} />)}
@@ -19,6 +20,7 @@ const root = "https://zahirinatzuke.github.io/local-delegate/";
         <a class={nav} href="index.html#install">{copy.nav.install}</a>
         <a class={nav} href="index.html#figures">{copy.nav.figures}</a>
         <a class={nav} href={copy.path} aria-current="page">{copy.h1}</a>
+        <a class={nav} href={security.href}>{security.name}</a>
       </Fragment>
       <Fragment slot="lang">
         {languages.map((l) => <a href={l.path} hreflang={l.lang} lang={l.lang} aria-label={l.name} aria-current={l.lang === copy.lang ? "page" : undefined}>{l.lang.toUpperCase()}</a>)}
@@ -57,7 +59,7 @@ const root = "https://zahirinatzuke.github.io/local-delegate/";
           <a class="btn mt-7" href={copy.discussion}>{copy.cta}</a>
         </div>
       </div>
-      <p class="mt-section flex max-w-none flex-wrap gap-x-8 text-base"><Colophon /></p>
+      <p class="mt-section flex max-w-none flex-wrap gap-x-8 text-base"><Colophon /><a class="inline-block py-2" href={security.href}>{security.name}</a></p>
     </div>
   </footer>
 </Base>

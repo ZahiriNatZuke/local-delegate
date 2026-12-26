@@ -8,3 +8,11 @@ minimumReleaseAge: 1440
 allowBuilds: {}
 verifyStoreIntegrity: true
 saveExact: true
+
+# Astro depends on svgo for an SVG optimisation this site does not turn on. Leaving it out drops
+# css-select, css-what and domutils from the tree, and with them their advisories (GHSA-67qx-9g9r-35qr,
+# GHSA-42h4-gpjh-8xhf, GHSA-4x64-245j-54h4 and six more), whose fixed versions svgo does not accept yet.
+# `tests/test_site.py` checks that the built site does not need it. Take this out when Astro ships a
+# svgo that depends on the fixed versions.
+overrides:
+  svgo: "-"

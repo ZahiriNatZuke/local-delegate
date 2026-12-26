@@ -276,12 +276,14 @@ def _trim(groups: list, vacated: set[int]) -> None:
         groups.pop()
 
 
-def merge(data: dict, python: str, platform: str | None = None) -> tuple[dict, list[str]]:
+def merge(
+    data: dict, python: str, platform: str | None = None, *, only: frozenset[str] = NAMES
+) -> tuple[dict, list[str]]:
     """Our groups in ``data`` (``hooks.json`` parsed): ``(data, names written or rewritten)``.
 
     Raises `RejectedFile` when Codex would reject the file. Depends only on its arguments and, on
     Windows, on the 8.3 name of ``python`` (`short_path`), which does not change between the two
-    passes of `install.update_config_json`.
+    passes of `install.update_config_json`. ``only``: the hooks to place; the rest stay as they are.
     """
     hooks = _hooks_table(data)
     wanted = {spec.name: spec for spec in SPECS}
@@ -293,7 +295,7 @@ def merge(data: dict, python: str, platform: str | None = None) -> tuple[dict, l
         vacated: set[int] = set()
         for index, candidate in enumerate(groups):
             name = our_name(candidate)
-            if name is None:
+            if name is None or (name in NAMES and name not in only):
                 continue
             spec = wanted.get(name)
             if spec is None or spec.event != event or name in placed:
@@ -311,7 +313,7 @@ def merge(data: dict, python: str, platform: str | None = None) -> tuple[dict, l
             if not groups:
                 hooks.pop(event)
     for spec in SPECS:
-        if spec.name in placed:
+        if spec.name in placed or spec.name not in only:
             continue
         groups = hooks.setdefault(spec.event, [])
         fresh = group(spec, python, platform)
@@ -515,6 +517,9 @@ def run(name: str, load_hook_module: Callable[[str], ModuleType]) -> None:
     """
     _mark_seen(name)
     payload = _payload()
+    if name == codex_reads.NAME and codex_reads.policy_answered(payload, load_hook_module):
+        # The policy gate (REQ-019) goes before the switches and everything else.
+        return
     if payload is None:
         return
     common = load_hook_module("hook_common")

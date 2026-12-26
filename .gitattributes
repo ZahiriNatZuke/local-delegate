@@ -56,3 +56,15 @@ tests/fixtures/extract_table_routing/** -text
 
 # The commit-evaluation sources (T71) are verified by SHA-256 too.
 benchmarks/commits-2026-11/fuentes/** -text
+
+# The built dashboard is versioned and CI compares it with a fresh build, byte for byte.
+src/local_delegate/resources/panel/** -text
+
+# Its sources go with LF everywhere, so a build on Windows and one on Linux give the same files. No
+# rule for `frontend/apps/site/**`: two of its files are CRLF on purpose and their hash is checked.
+frontend/apps/panel/** text eol=lf
+frontend/packages/ui/** text eol=lf
+frontend/apps/panel/**/*.png -text
+frontend/apps/panel/**/*.woff2 -text
+frontend/packages/ui/**/*.png -text
+frontend/packages/ui/**/*.woff2 -text

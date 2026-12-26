@@ -855,6 +855,8 @@ de F3 escribe esa config—. Las tareas 22 y 24 editan la config de produccion d
       operacion. La tarea suma `enfriamiento.py` (lineas en `LOG_DIR/enfriamiento-eventos.jsonl` en
       cada transicion), `tests/test_enfriamiento.py` y `scripts/medir_enfriamiento.py`, antes de
       instalar `main` en el daemon. Criterio en `verification.md`, «Criterio de P-4».
+    - Estado de P-4 (2026-12-23): **cerrado como no concluyente** con el corte de 90 dias (17 fallos
+      que cuentan, 1 episodio de 5). Cifras en `verification.md`, «P-4: corte de 90 dias y cierre».
 
 31. **Conformidad de F1: los tres huecos de la revision de resultado**
     - Origen: revision de conformidad del 2026-09-15 (`does-not-conform`), hallazgos B2 y B3,

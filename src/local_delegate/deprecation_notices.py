@@ -15,11 +15,13 @@ from .deprecations import UNRELEASED, DeprecatedName, removal_version
 def warning_text(entry: DeprecatedName) -> str:
     """El aviso de un nombre obsoleto: nombra el viejo, el nuevo y la versión de retirada.
 
-    Un retirado con sucesor aún sin publicar (`UNRELEASED`) usa su propia clave, sin versión, para
+    Un retirado aún sin publicar (`UNRELEASED`) usa su propia clave, sin versión, para
     no imprimir nunca «UNRELEASED» (el mismo motivo que `cli.deprecations.removed_later`).
     """
     if entry.is_retired:
         if entry.new is None:
+            if entry.introduced == UNRELEASED:
+                return i18n.t("cli.deprecations.retired_unreleased", old=entry.old)
             return i18n.t("cli.deprecations.retired", old=entry.old, version=entry.introduced)
         if entry.introduced == UNRELEASED:
             return i18n.t(

@@ -115,7 +115,7 @@ def _synthetic_registry() -> tuple[DeprecatedName, ...]:
                 "retired", f"{old}-gone", f"{new}-gone", "0.38.0", "0.40.0", retired_from=kind
             )
         )
-    # Retirado sin sucesor con forma de variable: no tiene superficie, no sale en ningún lector.
+    # Retirado sin sucesor con forma de variable: lo lee `env_vars`, para que `doctor` lo avise.
     entries.append(DeprecatedName("retired", "LD_RETIRED_TEST_VAR", None, "0.30.0", "0.37.0"))
     return tuple(entries)
 
@@ -132,7 +132,8 @@ def test_each_reader_lists_the_alias_and_the_retired_of_its_surface_only(monkeyp
         for name in (old, f"{old}-gone"):
             found_in = sorted(function for function, names in listed.items() if name in names)
             assert found_in == [_FUNCTION_BY_KIND[kind]], (name, found_in)
-    assert all("LD_RETIRED_TEST_VAR" not in names for names in listed.values())
+    found_in = [function for function, names in listed.items() if "LD_RETIRED_TEST_VAR" in names]
+    assert found_in == ["env_vars"]
 
 
 def test_old_names_are_unique():

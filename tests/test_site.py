@@ -14,6 +14,7 @@ partes es verde sobre cero comprobaciones.
 from __future__ import annotations
 
 import hashlib
+import html
 import importlib.util
 import json
 import os
@@ -42,7 +43,7 @@ if not (ROOT / "scripts").is_dir():
         allow_module_level=True,
     )
 
-# Una página por fichero de `src/pages`: portada y servicios en los dos idiomas.
+# Una página por fichero de `src/pages`: portada, servicios y seguridad.
 PAGES = tuple(sorted(f"{f.stem}.html" for f in (SOURCE / "pages").glob("*.astro")))
 
 
@@ -96,9 +97,10 @@ def _english(page: str) -> dict[str, str]:
     return json.loads(block.group(1))
 
 
-def test_there_is_a_landing_and_one_services_page_per_language():
+def test_there_is_a_landing_and_services_and_security_pages_per_language():
     assert "index.html" in PAGES
-    assert len(PAGES) == 3
+    assert {name for name, _ in SECURITY_PAGES.values()} <= set(PAGES)
+    assert len(PAGES) == 5
 
 
 def test_the_source_carries_the_marker_and_no_literal_version():
@@ -164,6 +166,92 @@ def test_every_page_is_complete_and_does_not_depend_on_other_hosts(site, name):
     loaded = re.findall(r'<(?:script|img|iframe|source)[^>]*\ssrc="([^"]+)"', text)
     loaded += re.findall(r'<link[^>]*rel="(?:stylesheet|preload|icon)"[^>]*href="([^"]+)"', text)
     assert not [u for u in loaded if "//" in u], loaded
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_every_page_links_to_the_security_page_of_the_site(site, name):
+    """The trust pack: the security page is one click away, in the language of each page."""
+    text = (site / name).read_text(encoding="utf-8")
+    english = '<html lang="en"' in text
+    expected = 'href="security.html"' if english else 'href="seguridad.html"'
+    assert expected in text
+
+
+def test_the_english_landing_links_to_the_english_security_page(page):
+    english = _english(page)
+    assert 'href="security.html"' in english["foot_security"]
+    assert 'href="security.html"' in english["nav_security"]
+
+
+def _security_page(lang: str) -> str:
+    """The published name of the security page of a language, read from the page sources."""
+    wanted = f'import {{ {lang} }} from "../content/security";'
+    pages = (SOURCE / "pages").glob("*.astro")
+    return next(f"{f.stem}.html" for f in pages if wanted in f.read_text(encoding="utf-8"))
+
+
+SECURITY_PAGES = {
+    "es": (_security_page("es"), "Security.md"),
+    "en": (_security_page("en"), "Security.en.md"),
+}
+
+
+def _wiki_commands(name: str) -> list[str]:
+    """The commands of the bash blocks in the wiki page, with their continuation lines joined."""
+    text = (ROOT / "docs" / "wiki" / name).read_text(encoding="utf-8").replace("\r\n", "\n")
+    commands: list[str] = []
+    for block in re.findall(r"^```bash\n(.*?)^```", text, re.DOTALL | re.MULTILINE):
+        for line in block.rstrip("\n").split("\n"):
+            if commands and commands[-1].endswith("\\"):
+                commands[-1] += "\n" + line
+            else:
+                commands.append(line)
+    return commands
+
+
+@pytest.mark.parametrize("lang", sorted(SECURITY_PAGES))
+def test_the_security_page_has_its_three_sections_in_order(site, lang):
+    name, wiki = SECURITY_PAGES[lang]
+    text = (site / name).read_text(encoding="utf-8")
+    assert f'<html lang="{lang}"' in text
+    positions = [text.find(f'<section id="{part}"') for part in ("data", "verify", "report")]
+    assert -1 not in positions and positions == sorted(positions), positions
+    assert "/security/advisories/new" in text
+    assert f'/wiki/{wiki.removesuffix(".md")}"' in text
+
+
+@pytest.mark.parametrize("lang", sorted(SECURITY_PAGES))
+def test_the_verification_commands_are_the_ones_in_the_wiki(site, lang):
+    name, wiki = SECURITY_PAGES[lang]
+    text = (site / name).read_text(encoding="utf-8")
+    shown = [html.unescape(c) for c in re.findall(r'data-copy="([^"]*)"', text)]
+    assert shown == _wiki_commands(wiki)
+    assert len(shown) == 2
+
+
+@pytest.mark.parametrize("lang", sorted(SECURITY_PAGES))
+def test_the_security_page_declares_its_metadata_and_its_twin(site, lang):
+    name, _ = SECURITY_PAGES[lang]
+    twin_lang, (twin, _) = next((k, v) for k, v in SECURITY_PAGES.items() if k != lang)
+    text = (site / name).read_text(encoding="utf-8")
+    assert f'<link rel="canonical" href="{BASE}{name}"' in text
+    assert f'<link rel="alternate" hreflang="{twin_lang}" href="{BASE}{twin}"' in text
+    assert re.search(r'<meta name="description" content="[^"]{50,160}"', text)
+    assert f'<a href="{twin}" hreflang="{twin_lang}"' in text
+
+
+@pytest.mark.parametrize("lang", sorted(SECURITY_PAGES))
+def test_the_flow_figure_is_markup_with_a_text_alternative(site, lang):
+    name, _ = SECURITY_PAGES[lang]
+    text = (site / name).read_text(encoding="utf-8")
+    figure = re.search(r"<figure[^>]*>.*?</figure>", text, re.DOTALL)
+    assert figure and "<img" not in figure.group(0)
+    assert 'aria-describedby="flow-alt"' in figure.group(0)
+    assert re.search(r'id="flow-alt"[^>]*>[^<]{100,}<', figure.group(0))
+    for claim in ("LOCAL_DELEGATE_BASE_URL", "pypi.org"):
+        assert claim in figure.group(0)
+    # The panel serves its own typefaces: the page no longer says that it asks another host for them.
+    assert "Google Fonts" not in text
 
 
 def test_the_styles_do_not_load_anything_from_other_hosts(site):
@@ -232,21 +320,18 @@ def test_the_dashboard_serves_that_same_favicon():
 
 
 def test_the_dashboard_header_carries_the_canonical_mark():
-    """El icono del header **es** el favicon, no una copia parecida.
+    """The header's icon **is** the favicon, not a look-alike.
 
-    Hasta la 0.17.0 ahí había un SVG dibujado a mano: al unificar la marca se actualizó el
-    favicon y el header se quedó con el icono anterior, así que el panel enseñaba una marca y
-    su propia pestaña otra. Ahora se inyecta el mismo fichero y no pueden separarse.
+    Up to 0.17.0 there was a hand-drawn SVG there: unifying the brand updated the favicon and left
+    the header with the old icon. The build of the panel bakes the same file in; this looks at the
+    built page, so a build left behind after a change of brand fails here.
     """
     from local_delegate.web import metrics
 
     page = metrics.render_index()
-    canonical = PACKAGE_FAVICON.read_text(encoding="utf-8").strip()
+    canonical = PACKAGE_FAVICON.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
 
-    assert canonical in page, "el header no lleva el favicon canónico"
-    assert "__BRAND_MARK__" not in page, "quedó el marcador sin sustituir"
-    # Un solo <svg> dentro del contenedor de marca: si alguien vuelve a escribir uno a mano al
-    # lado del inyectado, esto lo caza.
+    assert canonical in page, "the header does not carry the canonical favicon"
     mark = page.split('<span class="mark"', 1)[1].split("</span>", 1)[0]
     assert mark.count("<svg") == 1
 
@@ -575,10 +660,26 @@ def test_the_frontend_pins_exact_versions_and_keeps_pnpm_hardened():
     assert (FRONTEND / "pnpm-lock.yaml").is_file()
 
     manifests = [f for f in FRONTEND.rglob("package.json") if "node_modules" not in f.parts]
-    assert len(manifests) == 3, manifests
+    # La raíz, el paquete común, la web y el panel.
+    assert len(manifests) == 4, manifests
     for file in manifests:
         data = json.loads(file.read_text(encoding="utf-8"))
         for group in ("dependencies", "devDependencies"):
             for name, version in data.get(group, {}).items():
                 exact = version == "workspace:*" or re.fullmatch(r"\d+\.\d+\.\d+", version)
                 assert exact, f"{file.parent.name}: {name} no va con versión exacta: {version}"
+
+
+def test_the_frontend_does_not_install_what_the_site_does_not_use():
+    """Astro trae svgo para una optimización que la web no enciende, y con él tres paquetes con avisos
+    de seguridad cuyas versiones corregidas svgo aún no acepta. Fuera del árbol, no hay nada que
+    corregir. Si alguien enciende la optimización, este test le dice por qué no construye."""
+    policy = (FRONTEND / "pnpm-workspace.yaml").read_text(encoding="utf-8")
+    assert re.search(r"^overrides:\n(?:  .*\n)*?  svgo: \"-\"$", policy, re.MULTILINE), policy
+    lock = (FRONTEND / "pnpm-lock.yaml").read_text(encoding="utf-8")
+    for name in ("svgo", "css-select", "css-what", "domutils"):
+        assert not re.search(rf"^  {re.escape(name)}@\d", lock, re.MULTILINE), name
+    # Control: the same search does find a package that is there.
+    assert re.search(r"^  astro@\d", lock, re.MULTILINE)
+    for config in FRONTEND.glob("apps/*/astro.config.*"):
+        assert "svgo" not in config.read_text(encoding="utf-8"), config

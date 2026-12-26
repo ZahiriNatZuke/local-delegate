@@ -43,6 +43,9 @@ AGENTS.md
 src/local_delegate/resources/claude-plugin/local-delegate/register.js
 !tests/fixtures/**/*.jsonl
 
+# Added by ggshield
+.cache_ggshield
+
 # Frontend (pnpm workspace): dependencies and Astro cache. Its `dist/` is already ignored above.
 node_modules/
 .astro/

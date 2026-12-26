@@ -13,7 +13,9 @@ A **variable that is empty or contains only spaces is treated as unset** and tak
 |---|---|---|
 | `LOCAL_DELEGATE_BASE_URL` | `http://127.0.0.1:9292/v1` | OpenAI-compatible endpoint |
 | `LOCAL_DELEGATE_API_KEY` | *(empty)* | Bearer token, if required by the endpoint. On macOS, if missing, it is read from the Keychain (`local-delegate-remote` service) |
-| `LOCAL_DELEGATE_BACKEND_ORIGIN` | `auto` | `local`/`remote` force the computation origin; `auto` deduces it from the `BASE_URL` host (loopback = local). Declare it if you reach the backend via a **tunnel** (`ssh -L 9292:…`, Tailscale port-forward): the endpoint is seen on `127.0.0.1` and the dashboard would report local computation for inference that actually left the machine |
+| `LOCAL_DELEGATE_BACKEND_ORIGIN` | `auto` | `local`/`remote` force the computation origin; `auto` deduces it from the `BASE_URL` host (loopback = local). Declare it if you reach the backend via a **tunnel** (`ssh -L 9292:…`, Tailscale port-forward): the endpoint is seen on `127.0.0.1` and the dashboard would report local computation for inference that actually left the machine. With `remote`, a `local_only` policy is always denied; with `local` and the backend on loopback, it counts as your own |
+| `LOCAL_DELEGATE_BACKEND_KIND` | `auto` | `llama-swap` or `other` (a paid API) force the kind of backend; `auto` deduces it from the `BASE_URL` host. A `local_only` policy requires declaring it: with this one and `LOCAL_DELEGATE_BACKEND_ORIGIN` on `auto` it is denied, even if the host is loopback or in the private network ([Security](Security.en.md)) |
+| `LOCAL_DELEGATE_PROBE_TIMEOUT_S` | depends on the origin | Seconds the read hook waits for `GET /models` before treating the backend as down. Without it: 0.3 local, 1.5 remote and 3 for a paid API. Accepts 0.1 to 10; any other value is ignored, the default deadline is used and `doctor` says so |
 | `LOCAL_DELEGATE_TIMEOUT` | `180` | HTTP Timeout (seconds) |
 | `LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS` | `2` | Maximum simultaneous backend calls per process; in the daemon, this is shared among clients |
 | `LOCAL_DELEGATE_MACHINE_NAME` | *(short machine name)* | Name of this machine in the usage log (`host`) and in the `X-Local-Delegate-Host` header sent to the backend. Only letters, digits, `.`, `_`, and `-` (max. 64). Useful if two machines have the same name. See [Savings & metrics](Savings-and-metrics.en.md#concurrency-origin-machine-and-phases-from-045) |
@@ -100,7 +102,9 @@ Every time a model **enters** cooldown, **re-enters**, or **recovers**, a line i
 | `LOCAL_DELEGATE_COOLDOWN_S` | `120` | wait time for the first time, in seconds |
 | `LOCAL_DELEGATE_COOLDOWN_MAX_S` | `900` | wait limit: after expiring, each failure doubles it up to this point |
 
-> **What counts:** only model failures (a 5xx that is not a load error, a broken response) and a timeout with the model **already loaded**. Connection errors, 4xx errors, a model that could not be loaded, or reasoning that exhausted `max_tokens` do not count; nor do they reset the counter to zero. A success does. The numbers are not measured yet: they are purposefully configurable.
+> **What counts:** only model failures (a 5xx that is not a load error, a broken response) and a timeout with the model **already loaded**. Connection errors, 4xx errors, a model that could not be loaded, or reasoning that exhausted `max_tokens` do not count; nor do they reset the counter to zero. A success does.
+>
+> **The default values (3 failures, 120 s, 900 s cap) are not measured.** The 90-day measurement (2026-09-15 to 2026-12-14) came out "inconclusive": there was 1 episode and the minimum to decide is 5. They stay as a starting point, and they are configurable on purpose.
 >
 > The daemon reads these variables at startup: to change them, it must be restarted.
 
@@ -188,14 +192,15 @@ In `stdio` mode, the same variables only control the legacy embedded web.
 | `LOCAL_DELEGATE_WEB_HOST` | `127.0.0.1` | Web/daemon host. Empty counts as unset (loopback), not as "all interfaces" |
 | `LOCAL_DELEGATE_WEB_PORT` | `9393` | Single web/daemon port |
 | `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS` | *(empty)* | Extra names that the port accepts in the `Host` header, comma-separated. By default, only `127.0.0.1`, `localhost`, `::1`, and `WEB_HOST` itself: a different `Host` receives **421** (defense against DNS rebinding). Add the name used by a front-end proxy here (`tailscale serve`); `*` disables the check. See [Daemon](Daemon.en.md#the-host-of-each-request) |
-| `LOCAL_DELEGATE_WEB_FONTS` | `1` | Brand typography from Google Fonts. `0` disables it and leaves the page with **zero third-party requests** (falls back to the system font stack) |
 | `LOCAL_DELEGATE_WEB_TOKEN` | *(empty)* | Token required for **the entire** daemon port: MCP endpoint, dashboard, and `/api/*`. Empty = no authentication (the usual behavior). Set it if the port is behind a proxy or published. It is also required by the web launched by a `stdio` process when the daemon is not running. On macOS, if missing, it is read from the Keychain (`local-delegate-web-token` service). See [Daemon](Daemon.en.md#port-authentication) |
 | `LOCAL_DELEGATE_REMOTE_WEB_TOKEN` | *(empty)* | Token for the daemon port of the **other** machine (the backend one), to request a turn (`LOCAL_DELEGATE_TURN_URL`). Optional: without it, the backend key (`LOCAL_DELEGATE_API_KEY`) is sent, which that daemon also accepts. On macOS, if missing, it is read from the Keychain (`local-delegate-remote-web-token` service). Never registered |
 | `LOCAL_DELEGATE_WEB_SESSION_DAYS` | `365` | How long the browser session lasts after entering once with the token, renewing on each visit. Only affects the browser: MCP clients and the CLI send the token in every call. `0` disables the session and asks for credentials on every request. See [Daemon](Daemon.en.md#the-browser-session) |
 
 > Chart.js is served from the package itself (`/vendor/chart.umd.min.js`), not from a CDN: the
 > dashboard works on a machine without internet access and does not announce to anyone that you are looking at your
-> metrics. Typography is the only remaining external resource, and it is purely cosmetic.
+> metrics. The typeface also travels in the package: the panel asks third parties for nothing.
+> `LOCAL_DELEGATE_WEB_FONTS`, which turned off the Google fonts of the previous panel, no longer has
+> any effect and `doctor` warns if it is still set.
 
 ## Usage Log
 

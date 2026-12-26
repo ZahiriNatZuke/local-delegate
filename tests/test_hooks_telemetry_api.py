@@ -9,14 +9,12 @@ si la sugerencia se siguió.
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from local_delegate import config, i18n
+from local_delegate import config
 from local_delegate.web import metrics
 
 
@@ -220,154 +218,6 @@ def test_the_endpoint_returns_neither_commands_nor_prompts(monkeypatch, tmp_path
 # --- El JS de la tarjeta, ejecutado de verdad ---------------------------------
 
 
-def _labels_js(page: str) -> str:
-    """Las etiquetas legibles (clave interna → texto del panel) y la tabla de valores viejos que
-    inyecta el servidor, tal como salen en la página servida. Los textos salen del catálogo que
-    inyecta el servidor (`I18N`) por `T`, con el panel en español, como el `locale` de los tests
-    de Playwright (REQ-043)."""
-    parts = [
-        "const LANG = 'es'",
-        *(_extract_js_function(page, header) for header in ("const I18N = {", "function T(")),
-    ] + [
-        _extract_js_function(page, header)
-        for header in (
-            "const LABELS = {",
-            "const LEGACY_VALUES = {",
-            "function humanLabel(",
-            "function labelFor(",
-        )
-    ]
-    return ";\n".join(parts) + ";"
-
-
-def _extract_js_function(source: str, header: str) -> str:
-    """Recorta una función del `<script>` balanceando llaves. Igual que en `test_metrics.py`."""
-    i = source.index(header)
-    depth, j = 0, i
-    while True:
-        if source[j] == "{":
-            depth += 1
-        elif source[j] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[i : j + 1]
-        j += 1
-
-
-def test_the_log_category_is_escaped_before_rendering(tmp_path):
-    """Se **ejecuta** con node, no se busca por grep: lo que importa es qué produce, no qué dice.
-
-    La categoría es el único texto de esta página que no controla el daemon — sale de un fichero
-    que escriben los hooks. El resto del panel interpola directo porque sus datos son propios;
-    aquí no lo son.
-    """
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node no está en el PATH")
-
-    esc_js = _extract_js_function(metrics.HTML, "function escHooks(s){")
-    cases = ["bash", "<img src=x onerror=alert(1)>", None, "a&b", '"comillas"', "it's"]
-    input_file = tmp_path / "cases.json"
-    input_file.write_text(json.dumps(cases), encoding="utf-8")
-
-    program = tmp_path / "esc.mjs"
-    program.write_text(
-        "import {readFileSync} from 'node:fs';\n"
-        f"{esc_js}\n"
-        f"const testCases = JSON.parse(readFileSync({json.dumps(str(input_file))}, 'utf-8'));\n"
-        "console.log(JSON.stringify(testCases.map(escHooks)));\n",
-        encoding="utf-8",
-    )
-    output = subprocess.run(
-        [node, str(program)], capture_output=True, text=True, timeout=30, check=True
-    )
-    result = json.loads(output.stdout)
-
-    assert result[0] == "bash", "el caso normal no se toca"
-    assert result[1] == "&lt;img src=x onerror=alert(1)&gt;"
-    assert result[2] == "", "null se pinta vacío, no como la cadena 'null'"
-    assert result[3] == "a&amp;b"
-    assert result[4] == "&quot;comillas&quot;"
-    assert result[5] == "it&#39;s"
-
-    for rendered in result:
-        assert "<" not in rendered and ">" not in rendered
-
-
-def test_the_card_hides_when_there_is_no_telemetry(tmp_path):
-    """Enseñar ceros diría «los hooks no sugieren nada» leyendo un fichero que no existe.
-
-    Se ejercita la función real con node y tres entradas: sin telemetría, activada pero vacía, y
-    con datos. Comprobarlo por grep sobre el HTML no distinguiría los tres casos.
-    """
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node no está en el PATH")
-
-    page = metrics.render_index()
-    render_js = _extract_js_function(page, "function renderHooks(h){")
-    esc_js = _extract_js_function(page, "function escHooks(s){")
-    # Los formateadores del panel (REQ-030/031): `F` y `F1` son objetos sobre `fmtNum`.
-    fmt_js = _extract_js_function(page, "function fmtNum(")
-    labels_js = _labels_js(page)
-
-    program = tmp_path / "render.mjs"
-    program.write_text(
-        # DOM mínimo: cada `getElementById` devuelve un objeto que apunta lo que le escriben.
-        "const nodes = {};\n"
-        "const elem = () => ({style:{display:'?'}, textContent:'', innerHTML:''});\n"
-        "globalThis.document = {getElementById: id => (nodes[id] ??= elem())};\n"
-        f"{fmt_js}\n"
-        "globalThis.F = {format: n => fmtNum(n, 0)};\n"
-        "globalThis.F1 = {format: n => fmtNum(n, 1)};\n"
-        f"{esc_js}\n"
-        f"{labels_js}\n"
-        f"{render_js}\n"
-        "const results = [];\n"
-        "for (const testCase of [null, {enabled:false}, {enabled:true, total:0},\n"
-        "  {enabled:true, total:10, suggested:3, rate:0.3,\n"
-        "   by_category:[{category:'bash', total:8, suggested:2},\n"
-        "                {category:'<img src=x onerror=alert(1)>', total:2, suggested:1}]}]) {\n"
-        "  for (const k in nodes) delete nodes[k];\n"
-        "  renderHooks(testCase);\n"
-        "  results.push({display: nodes.hooksCard.style.display,\n"
-        "               head: nodes.hooksHead ? nodes.hooksHead.textContent : '',\n"
-        "               body: nodes.hooksBody ? nodes.hooksBody.innerHTML : ''});\n"
-        "}\n"
-        "console.log(JSON.stringify(results));\n",
-        encoding="utf-8",
-    )
-    output = subprocess.run(
-        [node, str(program)], capture_output=True, text=True, timeout=30, check=True
-    )
-    without_data, disabled, empty, with_data = json.loads(output.stdout)
-
-    assert without_data["display"] == "none", "sin respuesta del endpoint, la tarjeta no se enseña"
-    assert disabled["display"] == "none", "telemetría desactivada: no se enseñan ceros"
-    assert empty["display"] == "none", "activada pero sin eventos: tampoco se enseñan ceros"
-
-    assert with_data["display"] == "", "con datos, la tarjeta se enseña"
-    assert "3 de 10" in with_data["head"]
-    assert "30,0 %" in with_data["head"], "el porcentaje va con coma decimal, como el resto"
-    assert "Shell" in with_data["body"]  # `bash`, con su etiqueta legible
-    assert "25,0 %" in with_data["body"], "la tasa por categoría es 2 de 8"
-    # Lo que la tarjeta NO puede dejar de decir: que esto cuenta sugerencias, no delegaciones. Lo
-    # dice el diálogo de información que abre el ⓘ de su cabecera, no un párrafo en el cuerpo.
-    assert "sugieren" not in with_data["body"]
-    dialog = metrics.HTML[metrics.HTML.index('<section id="dlgHooks"') :]
-    dialog = dialog[: dialog.index("</section>")]
-    assert 'data-i18n-html="dialog.hooks.body_html"' in dialog  # el texto sale del catálogo
-    body = i18n.t_lang("es", "panel.dialog.hooks.body_html")
-    assert "Los hooks <b>sugieren</b>; delegar lo decides tú." in body
-    assert 'id="hooksInfo" data-group="hooks"' in metrics.HTML
-
-    # Y que el escapado se USE, no solo que exista. Probar `escHooks` por su cuenta deja pasar
-    # el mutante que quita la llamada — ya ocurrió, y por eso el caso malicioso entra aquí, en
-    # el HTML que produce la función de verdad.
-    assert "<img src=x" not in with_data["body"], "la categoría se pintó sin escapar"
-    assert "&lt;img src=x onerror=alert(1)&gt;" in with_data["body"]
-
-
 # --- Puntería del hook de lectura --------------------------------------------------------------
 #
 # El hook pasó tres semanas avisando sobre lecturas de código sin que se notara, porque la
@@ -483,36 +333,3 @@ def test_mixed_telemetry_gives_the_same_split_as_the_new_one():
     ]
     assert mix["by_reason"] == only_new["by_reason"]
     assert metrics._aggregate_hooks(_read_rows("viejo"))["by_reason"] == (only_new["by_reason"])
-
-
-def test_the_reason_dictionary_gives_the_same_label_to_the_old_and_new_value(tmp_path):
-    """Se ejecuta con node el `labelFor` de la página servida: `mcp_ajeno` y `foreign_mcp` (y el
-    resto de pares viejo/nuevo) tienen que pintarse igual, sin una segunda copia de la tabla."""
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node no está en el PATH")
-    from local_delegate import legacy_names
-
-    pairs = sorted(legacy_names.PANEL_VALUE_ALIASES["hookReason"].items())
-    program = tmp_path / "labels.mjs"
-    program.write_text(
-        f"{_labels_js(metrics.render_index())}\n"
-        f"const aliasPairs = {json.dumps(pairs)};\n"
-        "console.log(JSON.stringify(aliasPairs.map(([v, n]) => [labelFor('hookReason', v),"
-        " labelFor('hookReason', n)])));\n",
-        encoding="utf-8",
-    )
-    output = subprocess.run(
-        [node, str(program)], capture_output=True, text=True, timeout=30, check=True
-    )
-    labels = json.loads(output.stdout)
-
-    assert len(labels) == len(pairs) >= 14
-    assert dict(zip([v for v, _n in pairs], labels, strict=True))["mcp_ajeno"] == [
-        "Por otro MCP",
-        "Por otro MCP",
-    ]
-    for (old, new), (from_old, from_new) in zip(pairs, labels, strict=True):
-        assert from_old == from_new, f"{old} y {new} se pintan distinto"
-        # Y con una etiqueta escrita, no la que inventa `humanLabel` a partir de la clave.
-        assert from_new != new, f"{new} no tiene etiqueta en LABELS.hookReason"

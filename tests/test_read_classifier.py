@@ -628,14 +628,16 @@ def test_settings_hooks_use_the_classifier(monkeypatch, capsys, tmp_path):
 # --- La huella de telemetría ---------------------------------------------------------------------
 
 
-def test_classifier_change_moves_fingerprint(tmp_path):
+@pytest.mark.parametrize("changed", ["read_classifier.py", "command_words.py"])
+def test_classifier_change_moves_fingerprint(tmp_path, changed):
+    """Las reglas viven en dos ficheros: tocar cualquiera abre un tramo nuevo."""
     hooks = tmp_path / "hooks"
     shutil.copytree(HOOKS, hooks, ignore=shutil.ignore_patterns("__pycache__"))
     names = (*SETTINGS_READ_HOOKS, "suggest_delegate_prompt.py", "record_call.py")
     before = {n: common.version_de(str(hooks / n)) for n in names}
     assert all(before.values())
 
-    rules = hooks / "read_classifier.py"
+    rules = hooks / changed
     rules.write_bytes(rules.read_bytes() + b"# a new rule\n")
     after = {n: common.version_de(str(hooks / n)) for n in names}
 

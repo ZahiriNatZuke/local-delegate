@@ -18,3 +18,6 @@
 - [Publishing](Publishing.en)
 - [Repository Configuration](Repo-hardening.en)
 - [Troubleshooting](Troubleshooting.en)
+- [Security](Security.en)
+- [Extensions](Extensions.en)
+- [Team edition](Team-edition.en)

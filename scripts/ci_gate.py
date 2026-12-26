@@ -120,6 +120,8 @@ EXPECTED_JOBS = (
     "plugin (macos-latest)",
     # Los tests de coste (`@pytest.mark.perf`), solos y sin `-n` (SDD ci-root-cause, REQ-002).
     "perf",
+    # The built panel matches its sources, and the tests of its front pass (panel-redesign-astro).
+    "panel",
 )
 
 # El plazo cubre COLA + EJECUCIÓN, que no es lo mismo que el `timeout-minutes` de un job: aquel

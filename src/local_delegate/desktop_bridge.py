@@ -1,10 +1,12 @@
-"""Puente MCP por stdio hacia el daemon HTTP, para el chat de Claude Desktop (REQ-012, solo Windows).
+"""Puente MCP por stdio hacia el daemon HTTP, para el chat de Claude Desktop (REQ-012).
 
+Existe donde hay Claude Desktop: Windows y macOS.
 El chat de Desktop solo arranca MCP locales por stdio, no les pasa el entorno del usuario y no
 expande `${VAR}` en su config (medido el 2026-10-21). La entrada que hasta ahora lo conectaba al
 daemon (`npx mcp-remote … Bearer <token>`) llevaba el token escrito. Este puente la sustituye: lo
-lanza Desktop como `local-delegate desktop-bridge`, lee el token del registro
-(:mod:`token_source`) y reenvía cada mensaje JSON-RPC al `/mcp` del daemon.
+lanza Desktop como `local-delegate desktop-bridge`, lee el token (:mod:`token_source`: en Windows,
+del registro; en macOS, del entorno o del Llavero) y reenvía cada mensaje JSON-RPC al `/mcp` del
+daemon.
 
 Qué hace con el transporte *streamable HTTP* del daemon:
 

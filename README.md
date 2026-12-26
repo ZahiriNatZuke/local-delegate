@@ -265,6 +265,8 @@ swap them for those of your backend.
 | `LOCAL_DELEGATE_BASE_URL` | `http://127.0.0.1:9292/v1` | OpenAI-compatible endpoint |
 | `LOCAL_DELEGATE_API_KEY` | *(empty)* | Bearer token, if your endpoint requires one |
 | `LOCAL_DELEGATE_BACKEND_ORIGIN` | `auto` | `local`/`remote` force the compute origin; `auto` infers it from the host. Set it if you reach the backend through a **tunnel** (`ssh -L`, port-forward): on loopback it would look local |
+| `LOCAL_DELEGATE_BACKEND_KIND` | `auto` | `llama-swap` or `other` (a paid API) force the kind of backend. A `local_only` policy requires the backend to be declared as your own: this variable set to `llama-swap`, or `LOCAL_DELEGATE_BACKEND_ORIGIN=local` with the backend on this machine |
+| `LOCAL_DELEGATE_PROBE_TIMEOUT_S` | by origin | Seconds the read hook waits for the backend before treating it as down (0.1 to 10). Without it: 0.3 local, 1.5 remote and 3 for a paid API |
 | `LOCAL_DELEGATE_TIMEOUT` | `180` | HTTP timeout (seconds) |
 | `LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS` | `2` | Maximum backpressure per process; shared by every daemon client |
 | `LOCAL_DELEGATE_ASK` | `1` | Ask the user (via `elicitation`) instead of failing silently: backend down, model outside the catalog, empty `output_format`. `0` disables it |
@@ -291,7 +293,6 @@ swap them for those of your backend.
 | `LOCAL_DELEGATE_WEB` | `1` | Web embedded in `stdio` mode (`0` to disable it). Since 0.42.0 it asks for the `LOCAL_DELEGATE_WEB_TOKEN` token if set, like the daemon |
 | `LOCAL_DELEGATE_WEB_HOST` / `_PORT` | `127.0.0.1` / `9393` | Host/port of the web or the daemon. Empty counts as unset |
 | `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS` | *(empty)* | Extra names the port accepts in the `Host` header, comma-separated (e.g. the one from `tailscale serve`). By default only loopback and `WEB_HOST`, against DNS rebinding (since 0.42.0: without it, coming in through another name gives 421); `*` disables the check |
-| `LOCAL_DELEGATE_WEB_FONTS` | `1` | Brand typography from Google Fonts (`0` = zero requests to third parties) |
 | `LOCAL_DELEGATE_AUTOSTART` | `0` | Auto-start of llama-swap (opt-in) |
 | `LLAMASWAP_EXE` / `LLAMASWAP_CONFIG` / `LLAMASWAP_LISTEN` | — | Only if `AUTOSTART=1`; `LLAMASWAP_CONFIG` also enables the daemon's turn and affinity (with the `[llamaswap]` extra). `LLAMASWAP_EXE` must be an absolute path to an existing file (otherwise it warns and does not start); without it, `llama-swap` is searched only in the absolute folders of `PATH`, never in the current folder (since 0.44.0) |
 | `LLAMASWAP_WATCH_CONFIG` | `0` | `1` adds `-watch-config` to the auto-started backend |
@@ -465,7 +466,25 @@ The plugin also carries a **mod**, which runs inside Claude Code without spendin
 - Since 0.41, the **read mod** (on by default, option `read_mod_enabled`) summarizes with `local_summarize` the large prose read in full and delivers the summary as the result of the tool itself; with a dialog it asks first. After a summary, writing to that file is rejected until it is actually read. While it acts, the session's read hooks are set aside. To decide what each call reads it asks the daemon, without starting processes (the measured per-`Bash`-call overhead stays within the noise). A missing saved value counts as enabled; if you turned it off in 0.40.0, it turns back on in the plugin's configuration menu. Since 0.44.2 a range read always passes literally in a subagent (without spending the main thread's 80 % margin), in a short file (200 lines or fewer and less than 32 KB) and when the range starts after the last line. Since 0.50.0 it reuses the summary of a file whose text did not change (`summary_reused` in telemetry, not counted as new savings), and the hooks let the read pass when the session does not have the MCP. Since 0.51.0, if Claude Code sends the summary to the background, the read goes literally instead of delivering its notice as the summary, and the header counts the lines the file has at that moment.
 - After updating, open a new Claude Code session: the mods load when the session starts.
 
-On Windows, `install --desktop` adds the **Claude Desktop** chat: it writes an entry that launches `local-delegate desktop-bridge`, an stdio bridge to the daemon that reads the token itself, because Desktop does not pass its environment to the MCP. To go down to 0.39, `uninstall` first. Full details in [Claude Code plugin delivery](./docs/wiki/Claude-plugin.en.md).
+On Windows and macOS, `install --desktop` adds the **Claude Desktop** chat: it writes an entry that launches `local-delegate desktop-bridge`, an stdio bridge to the daemon that reads the token itself, because Desktop does not pass its environment to the MCP. To go down to 0.39, `uninstall` first. Full details in [Claude Code plugin delivery](./docs/wiki/Claude-plugin.en.md).
+
+### Extensions, policies and security
+
+Other packages installed in the same environment can add per-person authentication, call guards,
+event sinks, file policies, web routes and subcommands: [Extensions](./docs/wiki/Extensions.en.md).
+Install them with `uv tool install "local-delegate-mcp[llamaswap]" --with <package>`, and `update`
+keeps them. If an extension does not load, the port requires a credential and `doctor` says so.
+
+A `.local-delegate-policy.toml` file can block paths or restrict them to a backend of your own. **The
+core ships no policy evaluator**: an extension provides it. When there is one, `install` and `update`
+register in Claude Code and Codex a gate that asks the policy before a file is read. It is not an
+operating-system sandbox: what it covers and what it does not is in
+[Security](./docs/wiki/Security.en.md), along with what data leaves your machine and how to verify a
+release.
+
+**Team edition (in development):** a separate, closed-source package under a commercial license that
+installs next to the core; the core stays MIT and complete for one person. What it adds:
+[Team edition](./docs/wiki/Team-edition.en.md).
 
 ### The mod in Codex
 
@@ -492,5 +511,6 @@ The package **never** touches your `config.yaml` on its own — these commands o
 ## Links
 
 - [Wiki](./docs/wiki/Home.en.md) · [Recipes](./docs/recipes)
+- [Security](./docs/wiki/Security.en.md) · [SECURITY](./SECURITY.md) · [Team edition](./docs/wiki/Team-edition.en.md)
 - [CONTRIBUTING](./CONTRIBUTING.md) · [CODE OF CONDUCT](./CODE_OF_CONDUCT.md) · [CHANGELOG](./CHANGELOG.md)
 - [MIT License](./LICENSE)

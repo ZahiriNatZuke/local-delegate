@@ -555,10 +555,3 @@ def test_source_model_in_the_event(inkling):
     params = server._RoleParams("code", bp.effective("code"))
     fields = server._backend_params_log_fields(params)
     assert set(fields["backend_params"]["source"].values()) == {bp.SOURCE_MODEL}
-
-
-def test_source_model_in_the_panel():
-    from local_delegate.web import metrics
-
-    # The panel's mirror of the source: `model` has its own label, it is not painted as «file».
-    assert "'event.source.model'" in metrics.HTML

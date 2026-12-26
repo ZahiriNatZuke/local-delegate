@@ -45,6 +45,7 @@ const states = asJson({ copied: es.copied, copy_selected: es.copy_selected, copy
         <a class={nav} href="#install" data-t="nav_install">{es.nav_install}</a>
         <a class={nav} href="#figures" data-t="nav_figures">{es.nav_figures}</a>
         <T k="nav_services" />
+        <T k="nav_security" />
       </Fragment>
       <Fragment slot="lang">
         <button type="button" data-lang="es" aria-pressed="true" lang="es" aria-label="Español">ES</button>
@@ -234,7 +235,7 @@ const states = asJson({ copied: es.copied, copy_selected: es.copy_selected, copy
           <a class="btn quiet" href={pypi}>PyPI</a>
         </div>
       </div>
-      <p class="mt-section flex max-w-none flex-wrap gap-x-8 text-base"><Colophon /></p>
+      <p class="mt-section flex max-w-none flex-wrap gap-x-8 text-base"><Colophon /><T k="foot_security" /></p>
     </div>
   </footer>
 

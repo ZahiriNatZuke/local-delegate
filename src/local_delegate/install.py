@@ -2163,6 +2163,8 @@ class Options:
     desktop_executable: Path | None = None
     # `sys.platform`, unless a test says otherwise.
     platform: str | None = None
+    # The policy gate of the clients (REQ-019), when one is needed. `update` plans it by itself.
+    policy_gate: bool = True
 
 
 # --- La preferencia de idioma (REQ-047, D11) ----------------------------------
@@ -3322,6 +3324,12 @@ def plan_install(opts: Options) -> list[Action]:
     if "hooks" in opts.components and "codex" in opts.targets:
         actions.append(_codex_hooks_action(opts, codex))
 
+    # REQ-019: whatever the components and `--enable-read-hook` say, and only if a policy asks for it.
+    if opts.policy_gate:
+        actions.extend(
+            _sibling("policy_install").plan(opts.home, opts.targets, ld_bin=opts.claude_ld_bin)
+        )
+
     if "skill" in opts.components and "claude" in opts.targets:
         if retired_skill_dirs(claude / "skills"):
             actions.append(_retire_skills_action(claude / "skills"))
@@ -3890,8 +3898,13 @@ def plan_uninstall(opts: Options) -> list[Action]:
         def _run_settings(path=settings_path, hooks_dir=hooks_dst) -> str:
             if not path.is_file():
                 return t("install.uninstall.no_settings", name=path.name)
-            removed = update_config_json(path, lambda data: strip_hook_settings(data, hooks_dir))
-            return t("install.uninstall.hooks_removed", n=removed)
+
+            def _strip(data: dict) -> tuple[dict, int]:
+                data, gates = _sibling("policy_install").strip(data)
+                data, hooks = strip_hook_settings(data, hooks_dir)
+                return data, gates + hooks
+
+            return t("install.uninstall.hooks_removed", n=update_config_json(path, _strip))
 
         actions.append(
             Action("settings", settings_path, t("install.uninstall.hooks_plan"), _run_settings)

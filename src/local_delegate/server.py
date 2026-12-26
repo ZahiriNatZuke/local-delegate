@@ -55,6 +55,7 @@ from . import (
     cooldown,
     cost,
     cross_fill,
+    extensions,
     extract_schema,
     facts,
     failures,
@@ -71,6 +72,7 @@ from . import (
     llamaswap_config,
     locate,
     matrix,
+    output_loop,
     pace,
     path_guard,
     polarity,
@@ -1062,9 +1064,57 @@ def _check_protected(path: str, mode: str) -> None:
 
 
 def _check_path(path: str, mode: str) -> None:
-    """Every tool path goes through here: the protected list first, then `ALLOWED_DIRS`."""
+    """Every tool path goes through here: the protected list first, then `ALLOWED_DIRS` and, for a
+    read, the policy files that govern it (REQ-019)."""
     _check_protected(path, mode)
     _check_allowed_dir(path)
+    if mode == path_guard.READ:
+        _enforce_policy(path, _policy_decision(path))
+
+
+#: The tool call in course with its `path` already decided, so that it is asked, and audited, once.
+#: Only the wrapper of the call guards sets it.
+_CALL_POLICY: contextvars.ContextVar[tuple[str, str, extensions.PolicyDecision] | None] = (
+    contextvars.ContextVar("local_delegate_call_policy", default=None)
+)
+
+
+def _policy_decision(path: str) -> extensions.PolicyDecision:
+    known = _CALL_POLICY.get()
+    if known is not None and known[1] == path:
+        return known[2]
+    return extensions.decide(path, tool=known[0] if known else "", origin="mcp")
+
+
+def _backend_is_own() -> bool:
+    """May a `local_only` file go to the backend? Only if somebody declared it as their own: what
+    `auto` finds out from the host may be a proxy to a paid API that nobody declared.
+
+    `LOCAL_DELEGATE_BACKEND_KIND=llama-swap` does it (a team server with a public domain too), or
+    `LOCAL_DELEGATE_BACKEND_ORIGIN=local` for one on loopback. A declared `remote` origin denies.
+    """
+    if config.BACKEND_ORIGIN_OVERRIDE == "remote":
+        return False
+    return config.backend_declared_llamaswap() or (
+        config.BACKEND_ORIGIN_OVERRIDE == "local" and _backend_on_loopback()
+    )
+
+
+def _enforce_policy(path: str, decision: extensions.PolicyDecision) -> None:
+    """Raises if `decision` stops the read. In `report` it never does: its event is already out."""
+    if decision.mode != "enforce" or decision.action == "allow":
+        return
+    if decision.action == "local_only" and _backend_is_own():
+        return
+    key = "local_only" if decision.action == "local_only" else "block"
+    raise InputError(
+        i18n.t(
+            f"extensions.policy.{key}",
+            source=decision.source or "-",
+            rule=decision.rule or "-",
+            path=path,
+        )
+    )
 
 
 def _check_allowed_dir(path: str) -> None:
@@ -1075,6 +1125,20 @@ def _check_allowed_dir(path: str) -> None:
     if not any(resolved.is_relative_to(root) for root in config.ALLOWED_DIRS):
         roots = "; ".join(str(r) for r in config.ALLOWED_DIRS)
         raise InputError(i18n.t("mcp.input.outside_allowed", roots=roots, path=path))
+
+
+def _refuse_guarded_target(target: str) -> None:
+    """Raises for a target no tool of ours writes. Asked before the inference and again right
+    before the file is opened: a link put there meanwhile must not be followed."""
+    if extensions.is_policy_file(target):
+        # REQ-019: a model never writes the rules that hold it, whatever their mode says.
+        raise InputError(i18n.t("extensions.policy.target", target=target))
+    guarded = extensions.decide_config_write(target, tool="local_boilerplate", origin="mcp")
+    if guarded.action == "block":
+        # Nor what turns the policy gate off, nor what an extension keeps (its role, its audit
+        # log): the gate of the clients leaves our own tools to the server.
+        raise InputError(i18n.t("extensions.state.target", target=target))
+    _check_path(target, path_guard.WRITE)
 
 
 def _validate_target(target: str, overwrite: bool) -> Path:
@@ -1092,7 +1156,7 @@ def _validate_target(target: str, overwrite: bool) -> Path:
     p = Path(target)
     if not p.is_absolute():
         raise InputError(i18n.t("mcp.input.target_not_absolute", target=target))
-    _check_path(target, path_guard.WRITE)
+    _refuse_guarded_target(target)
     if p.is_dir():
         raise InputError(i18n.t("mcp.input.target_is_dir", target=target))
     # `mkdir(parents=True)` would fail only after the inference was paid: a file standing where a
@@ -1126,6 +1190,8 @@ def _write_target(p: Path, content: str, *, event: dict, overwrite: bool = False
     # linters marca y que ensucia el diff de la primera línea que alguien añada después.
     if content and not content.endswith("\n"):
         content += "\n"
+    # The inference may have taken minutes: what the path leads to is asked again.
+    _refuse_guarded_target(str(p))
     p.parent.mkdir(parents=True, exist_ok=True)
     # newline explícito: el separador del archivo generado no debe depender de en qué sistema
     # operativo corra el daemon.
@@ -1721,6 +1787,10 @@ def _log_event(
             caller = None
         if caller:
             rec["client"] = caller
+        # REQ-018: the user an extension's authenticator resolved; without one there is no field.
+        user = clients.current_user()
+        if user:
+            rec["user"] = user
         # Quién pidió la delegación por dentro: el `tool_use_id` que manda Claude Code y, con la
         # nota del hook y la cola del transcript, el modelo, el hilo y el esfuerzo de quien llama
         # (coste-api-y-cuota, REQ-001 y REQ-003). Su propio `try ... except Exception`: el general
@@ -1932,7 +2002,16 @@ def _log_event(
 
 
 def _write_event(rec: dict) -> None:
-    """Appends one built usage row to the active log and feeds the pace window. May raise OSError."""
+    """Appends one built usage row to the active log and gives it to the extensions' event sinks,
+    also when the log cannot be written. May raise OSError."""
+    try:
+        _append_event(rec)
+    finally:
+        _emit_event(extensions.EVENT_USAGE, rec)
+
+
+def _append_event(rec: dict) -> None:
+    """The row to the active log and to the pace window. May raise OSError."""
     log_path = _current_log_path()
     log_path.parent.mkdir(parents=True, exist_ok=True)
     _append_log_line(log_path, json.dumps(rec, ensure_ascii=False) + "\n")
@@ -1942,6 +2021,33 @@ def _write_event(rec: dict) -> None:
         # ventana se queda sin él (REQ-028).
         with suppress(Exception):
             _pace_references().record(rec)
+
+
+@dataclass
+class _CallEvents:
+    """What the event sinks answered to the events of the tool call in course (REQ-017 c)."""
+
+    count: int = 0
+    refused: extensions.Refused | None = None
+    #: This call got the result of an identical one (`coalesce`) and writes a row of its own.
+    joined: bool = False
+
+
+_CALL_EVENTS: contextvars.ContextVar[_CallEvents | None] = contextvars.ContextVar(
+    "local_delegate_call_events", default=None
+)
+
+
+def _emit_event(kind: str, data: Mapping[str, Any]) -> None:
+    """`data` to every event sink. A `Denied` is kept for the wrapper of the call, which withholds
+    the answer; it is not raised here, where a best-effort `except` could swallow it."""
+    if not extensions.load().registry.event_sinks:
+        return
+    refused = extensions.emit({**data, "event": kind})
+    call = _CALL_EVENTS.get()
+    if call is not None:
+        call.count += 1
+        call.refused = call.refused or refused
 
 
 #: #649: the rows the operation in course holds until it knows whether its result was usable, or
@@ -2248,6 +2354,8 @@ class ChatResult:
     #: The start of the body of an HTTP error answer (never of an ok one), so the caller can tell WHY
     #: a 400 happened. `None` otherwise. It is not logged.
     error_body: str | None = None
+    #: Issue #807: what `_break_output_loop` did to this answer (one of `_LOOP_NOTICES`), or `None`.
+    loop: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2274,6 +2382,8 @@ class Attempt:
     detail: str | None = field(default=None, compare=False)
     #: `usage.cost` of this call (paid API), or `None`. It goes to the event as `backend_cost`.
     cost: float | None = field(default=None, compare=False)
+    #: Issue #807: `ChatResult.loop` of this call, for the operation's notice.
+    loop: str | None = field(default=None, compare=False)
 
 
 #: Las clases que permiten saltar (tabla de F3). Capacidad solo al residente (REQ-018).
@@ -4285,6 +4395,9 @@ def _call_model(
             json_schema_status = "fallback"
         else:
             json_schema_status = "error"
+    if result.ok and _LOOP_GUARD.get() is not None:
+        result, retried = _break_output_loop(model, request_body, result)
+        responses.extend(retried)
     counted = [r.reasoning_chars for r in responses if r.reasoning_chars is not None]
     if counted and sum(counted) != result.reasoning_chars:
         result = replace(result, reasoning_chars=sum(counted))
@@ -4292,6 +4405,76 @@ def _call_model(
     if costs and sum(costs) != result.cost:
         result = replace(result, cost=sum(costs))
     return result, json_schema_status, int((time.monotonic() - t0) * 1000)
+
+
+#: Issue #807: how the loop guard reads the answer of the call in progress, or `None` when it
+#: must not (`_run_chat` turns it off for JSON answers, which have their own validation).
+_LOOP_GUARD: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "local_delegate_loop_guard", default="text"
+)
+_JSON_TOOLS = frozenset({"local_extract", "local_classify"})
+#: Tools whose answer follows the shape of the input: equal rows in, equal rows out.
+_MIRROR_TOOLS = frozenset({"local_translate", "local_delegate"})
+#: Tools whose answer is not a reading of a text that could vouch for its repetition (ten equal
+#: rows of generated code, a table read from an image): only an answer that ran out of tokens
+#: while repeating is taken for a loop.
+_MADE_UP_TOOLS = frozenset({"local_boilerplate", "local_describe_image"})
+#: The brake of the one retry after a loop. `frequency_penalty` is the OpenAI field that llama.cpp
+#: and the paid APIs both take; if a backend rejects it, the trimmed answer is delivered.
+_LOOP_FREQUENCY_PENALTY = 0.5
+#: A loop that fills more than this share of an answer not cut by `max_tokens` is retried too.
+_LOOP_RETRY_SHARE = 1 / 3
+#: The values of `ChatResult.loop`, worst first: each is an `mcp.warning.<value>` notice.
+_LOOP_NOTICES = ("output_loop_retry_trimmed", "output_loop", "output_loop_retry_ok")
+
+
+def _break_output_loop(
+    model: str, body: dict, result: ChatResult
+) -> tuple[ChatResult, list[ChatResult]]:
+    """Issue #807: never hand out an answer that ends in a repetition loop.
+
+    Returns the answer to use and the responses of the extra POST, if any. The repetition is
+    trimmed; an answer cut by `max_tokens`, or mostly repetition, is asked once more with a
+    repetition penalty, and that one is used if it is free of loops.
+    """
+    source = "\n".join(_message_texts(body))
+    text = _strip_think(result.text)
+    mode = _LOOP_GUARD.get()
+    if mode == "made_up" and result.finish_reason != "length":
+        return result, []
+    mirrors = mode == "mirror"
+    loop = output_loop.find_loop(text, source, mirrors)
+    if loop is None:
+        return result, []
+    trimmed = output_loop.trim(text, loop)
+    if result.finish_reason != "length" and loop.share <= _LOOP_RETRY_SHARE:
+        return replace(result, text=trimmed, loop="output_loop"), []
+    penalty = max(body.get("frequency_penalty", 0), _LOOP_FREQUENCY_PENALTY)
+    retry = _send(model, {**body, "frequency_penalty": penalty})
+    if retry.ok and output_loop.find_loop(_strip_think(retry.text), source, mirrors) is None:
+        return replace(retry, loop="output_loop_retry_ok"), [retry]
+    return replace(result, text=trimmed, loop="output_loop_retry_trimmed"), [retry]
+
+
+def _message_texts(body: dict) -> Generator[str, None, None]:
+    """The text of the user messages of a request body (content blocks included)."""
+    for message in body.get("messages", ()):
+        content = message.get("content")
+        if message.get("role") != "user":
+            continue
+        if isinstance(content, str):
+            yield content
+        elif isinstance(content, list):
+            yield from (block["text"] for block in content if block.get("type") == "text")
+
+
+def _loop_notice(attempts: list[Attempt]) -> str:
+    """The notice of the worst loop among the calls of one operation, or ""."""
+    seen = {attempt.loop for attempt in attempts}
+    for kind in _LOOP_NOTICES:
+        if kind in seen:
+            return f"\n\n{WARNING_MARKER}{i18n.t(f'mcp.warning.{kind}')}]"
+    return ""
 
 
 #: What a 400 body says when the backend rejects the structured-output part of the request.
@@ -4333,6 +4516,7 @@ def _attempt(
         result.reasoning_chars,
         _failure_detail(result),
         result.cost,
+        result.loop,
     )
     attempts.append(attempt)
     token = cancellation.current()
@@ -4705,17 +4889,23 @@ def _run_chat(
         size = len(user) if isinstance(user, str) else 0
 
     t0 = time.monotonic()
-    result, json_schema_status, attempts = _with_fallback(
-        model,
-        payload,
-        role=role,
-        explicit=explicit,
-        size=size,
-        json_schema_fallback=json_schema_fallback,
-        op=op,
-        entry_id=entry_id,
-        role_params=role_params,
-    )
+    tool = op.tool if op is not None else ""
+    reading = "mirror" if tool in _MIRROR_TOOLS else "made_up" if tool in _MADE_UP_TOOLS else "text"
+    guard = _LOOP_GUARD.set(None if response_format is not None or tool in _JSON_TOOLS else reading)
+    try:
+        result, json_schema_status, attempts = _with_fallback(
+            model,
+            payload,
+            role=role,
+            explicit=explicit,
+            size=size,
+            json_schema_fallback=json_schema_fallback,
+            op=op,
+            entry_id=entry_id,
+            role_params=role_params,
+        )
+    finally:
+        _LOOP_GUARD.reset(guard)
     return result, int((time.monotonic() - t0) * 1000), json_schema_status, attempts
 
 
@@ -5170,6 +5360,9 @@ def _chat(
         report["truncated_out"] = truncated_out
     elif truncated_out and write_to is None:
         text += truncation_notice
+    loop_notice = _loop_notice(attempts) if result.ok else ""
+    if write_to is None:
+        text += loop_notice
     fallback_info = _fallback_info(model, result, attempts, op.affinity_tried)
     # La afinidad (T15) no es un respaldo ni lleva aviso: queda en el log (REQ-016).
     served = fallback_info["answered_by"] if fallback_info else (op.affinity or model)
@@ -5250,7 +5443,8 @@ def _chat(
     if empty_write:
         return ERROR_PREFIX + i18n.t("mcp.error.empty_output", target=str(write_to))
     if receipt is not None:
-        return receipt + (truncation_notice if truncated_out else "") + fallback_notice
+        notices = (truncation_notice if truncated_out else "") + loop_notice
+        return receipt + notices + fallback_notice
     # `feedback=False` lo usa quien va a PARSEAR el resultado: anexar la línea de ahorro al texto
     # rompería un JSON válido. Ver `local_extract`, que la recoloca dentro de `_local_delegate`.
     if feedback and source == "path" and result.ok and config.FEEDBACK_ENABLED:
@@ -6241,6 +6435,7 @@ def _chat_chunked(
         finish_reason = "length" if truncated_out else "stop"
         if truncated_out:
             text += f"\n\n{WARNING_MARKER}{i18n.t('mcp.warning.output_truncated')}]"
+        text += _loop_notice(all_attempts)
         text += current.notice(len(chunks) > 1)
 
     _log_event(
@@ -7075,6 +7270,7 @@ def _chat_map_reduce(
                     total_chars=_machine(len(content)),
                 )
                 text += f"\n\n{WARNING_MARKER}{notice}]"
+            text += _loop_notice(all_attempts)
             text += current.notice(len(pieces) > 1)
 
     _log_event(
@@ -8828,6 +9024,26 @@ def _string_literal_notice(content: str, *, kind: str) -> Callable[[str, bool], 
 _FIGURE_TABLE_FORMATS = frozenset({"html", "aria", "markdown"})
 
 
+#: #817: how many tables the fact of the prompt names one by one.
+_TABLE_FACT_ITEMS = 10
+
+
+def _table_rows_clause(content: str) -> str:
+    """#817: the rows of each table of `content`, counted by the program, as a fact of the prompt:
+    what the program can count is not asked of the model. `""` without a table."""
+    sizes = table_detect.table_sizes(content)
+    if not sizes:
+        return ""
+    counted = "; ".join(
+        f"tabla {index}: {rows} filas de datos"
+        for index, (rows, _columns) in enumerate(sizes[:_TABLE_FACT_ITEMS], start=1)
+    )
+    return (
+        "\n\nDato ya contado por el programa sobre el contenido entero (si das un número de "
+        f"filas, usa este y no lo recuentes): {counted}."
+    )
+
+
 def _grounding_notice(
     content: str, before: Callable[[str, bool], str], focus: str | None = None
 ) -> Callable[[str, bool], str]:
@@ -8862,6 +9078,13 @@ def _grounding_notice(
             for key, items in (
                 ("mcp.warning.ungrounded_acronyms", found.acronyms),
                 ("mcp.warning.ungrounded_numbers", found.numbers),
+                (
+                    "mcp.warning.ungrounded_row_counts",
+                    [
+                        i18n.t("mcp.warning.ungrounded_row_count_item", written=w, counts=c)
+                        for w, c in found.row_counts
+                    ],
+                ),
                 ("mcp.warning.ungrounded_foreign_words", found.foreign_words),
                 ("mcp.warning.ungrounded_names", found.names),
                 ("mcp.warning.ungrounded_focus_terms", found.focus_only),
@@ -9342,7 +9565,7 @@ def local_summarize(
     literal = sections.literal_focus_terms(clean_focus)
     # La orden de idioma (REQ-028) va con el enfoque: así llega al map, al reduce y a cada trozo
     # del resumen estructurado, que la reciben por `extra`/`reduce_extra`.
-    extra = _focus_clause(clean_focus) + _written_language_clause()
+    extra = _focus_clause(clean_focus) + _table_rows_clause(content) + _written_language_clause()
     # Solo con el modelo largo: el mecánico (4B, entradas cortas) se saltó la «Introducción» en la
     # etapa 1 de la v3 (0,86), y el criterio escrito antes de medir era limitarlo al rol `long`.
     # #539: never on a code file: its `## ` lines live in string literals (test fixtures) and are
@@ -10469,12 +10692,12 @@ def local_extract(
     else:
         single_user = _build(model_content)
 
-        def _single(user: str, into: dict) -> str:
+        def _single(user: str, into: dict, cap: int = out_tokens) -> str:
             return _chat(
                 model,
                 system,
                 user,
-                max_tokens=out_tokens,
+                max_tokens=cap,
                 temperature=0.0,
                 tool="local_extract",
                 role=role,
@@ -10525,13 +10748,35 @@ def local_extract(
         elif not truncated_calls and (mismatches := _extract_mismatches(raw, model_fields, kinds)):
             # #692: a value that breaks its field's type (`true` in a list field): ONE retry that
             # says which field and what type, folded into the same usage row. A cut answer is
-            # never retried here: the redo in halves of #666 is the only retry it gets.
+            # not retried here: see the two branches around this one.
             pending_rows = _DEFERRED_EVENTS.get()
             first_row = len(pending_rows) - 1 if pending_rows else None
             retry_report: dict = {}
             again = _single(single_user + extract_schema.retry_message(mismatches), retry_report)
             _fold_retried_row(first_row)
             calls = 2
+            if _extract_object(again) is not None:
+                raw, report = again, retry_report
+                truncated_calls = 1 if report.get("truncated_out") else 0
+        elif (
+            truncated_calls
+            and out_tokens < extract_schema.MAX_OUTPUT_TOKENS
+            and _extract_object(raw) is None
+            and any(
+                kinds.get(name) in ("list", "scalar")
+                for name in model_fields
+                if name not in model_location
+            )
+        ):
+            # #819: a list or a table that did not fit its cap was a JSON cut in two. ONE retry
+            # with the ceiling, folded into the same usage row; still cut, the answer says so.
+            pending_rows = _DEFERRED_EVENTS.get()
+            first_row = len(pending_rows) - 1 if pending_rows else None
+            retry_report = {}
+            again = _single(single_user, retry_report, extract_schema.MAX_OUTPUT_TOKENS)
+            _fold_retried_row(first_row)
+            calls = 2
+            retried_calls = 1
             if _extract_object(again) is not None:
                 raw, report = again, retry_report
                 truncated_calls = 1 if report.get("truncated_out") else 0
@@ -12180,7 +12425,7 @@ def _describe_config_warnings() -> list[str]:
         token = token_source.web_token()
     except Exception:
         token = config.WEB_TOKEN
-    if config.web_host_open_without_token(token):
+    if config.web_host_open_without_token(token) and not extensions.load().gate_required:
         lines.append(i18n.t("mcp.status.warn.host", host=config.WEB_HOST))
     for item in config.ignored_variables():
         key = "written" if item.written is not None else "hidden"
@@ -12193,6 +12438,23 @@ def _describe_config_warnings() -> list[str]:
                 used=item.used,
             )
         )
+    return lines
+
+
+def _describe_extensions() -> list[str]:
+    """REQ-017: every installed extension with its version and state, and the hooks that failed
+    while running. Nothing without extensions."""
+    loaded = extensions.load()
+    lines = [
+        i18n.t(
+            "extensions.status.ok" if e["ok"] else "extensions.status.broken",
+            name=e["name"],
+            version=e["version"] or "?",
+            error=e["error"] or "",
+        )
+        for e in loaded.extensions
+    ]
+    lines.extend(i18n.t("extensions.status.failure", **row) for row in loaded.failure_rows())
     return lines
 
 
@@ -12486,6 +12748,7 @@ def local_status() -> str:
     lines.extend(_describe_backend_breaker())
     lines.append(_describe_switch())
     lines.extend(_describe_config_warnings())
+    lines.extend(_describe_extensions())
 
     current_log = _current_log_path()
     n_events = 0
@@ -12876,6 +13139,9 @@ def _log_joined(
     work's own row already counts them. `ok` follows the result, so a failure reaches every caller
     in the log as well.
     """
+    call = _CALL_EVENTS.get()
+    if call is not None:
+        call.joined = True
     entry = entry or {}
     text = (
         result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)
@@ -12939,5 +13205,141 @@ def _install_coalescing() -> None:
         tool.fn = _with_coalescing(tool.name, tool.fn)
 
 
+# --- Call guards and event sinks of the extensions (REQ-016, REQ-017 c) -----------------------
+
+
+class CallRefused(ToolError):
+    """An extension stopped a call or withheld its answer. A `ToolError`: the caller reads why."""
+
+
+def _refusal(refused: extensions.Refused, *, withheld: bool) -> CallRefused:
+    moment = "withheld" if withheld else "stopped"
+    if refused.reason is not None:
+        text = i18n.t(
+            f"extensions.call.{moment}", extension=refused.extension, reason=refused.reason
+        )
+    else:
+        text = i18n.t(
+            "extensions.call.guard_failed", extension=refused.extension, cause=refused.cause
+        )
+    return CallRefused(ERROR_PREFIX + text)
+
+
+def _path_argument(kwargs: Mapping[str, Any]) -> str | None:
+    path = kwargs.get("path")
+    return path if isinstance(path, str) else None
+
+
+def _settle_events(tool: str, kwargs: Mapping[str, Any], call: _CallEvents, result: Any) -> None:
+    """Every answer reaches the sinks: with its usage row or, if it wrote none, with a `call`
+    event. Raises `CallRefused` if a sink refused any of them."""
+    if call.count == 0:
+        event: dict[str, Any] = {
+            "ts": _utcnow().isoformat(timespec="seconds"),
+            "tool": tool,
+            "ok": not (
+                result.startswith(ERROR_PREFIX)
+                if isinstance(result, str)
+                else _extract_failed(result)
+            ),
+        }
+        fields = {
+            "path": _path_argument(kwargs),
+            "client": clients.current_client(),
+            "user": clients.current_user(),
+        }
+        event.update({name: value for name, value in fields.items() if value})
+        scope = _CALL_EVENTS.set(call)
+        try:
+            _emit_event(extensions.EVENT_CALL, event)
+        finally:
+            _CALL_EVENTS.reset(scope)
+    if call.refused is not None:
+        raise _refusal(call.refused, withheld=True)
+
+
+def _with_event_sinks(tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """`fn` giving its answer only if no event sink refuses what it did.
+
+    Inside the coalescing: the work of identical calls runs once, and if its row is refused none of
+    them gets the answer.
+    """
+
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if not extensions.load().registry.event_sinks:
+            return fn(*args, **kwargs)
+        call = _CallEvents()
+        scope = _CALL_EVENTS.set(call)
+        try:
+            result = fn(*args, **kwargs)
+        finally:
+            _CALL_EVENTS.reset(scope)
+        _settle_events(tool, kwargs, call, result)
+        return result
+
+    wrapper.__wrapped__ = fn  # type: ignore[attr-defined]
+    wrapper.__event_sinks__ = True  # type: ignore[attr-defined]
+    return wrapper
+
+
+def _with_call_guards(tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """`fn` behind every call guard, outside the coalescing: each caller is asked about, also the
+    one that would only get the result of another. That one's own row is settled here too.
+
+    The policy of its `path` is also decided and enforced here, for the same reason: the caller that
+    joins the work of another never reaches `_check_path`."""
+
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if not extensions.load().watches_calls:
+            return fn(*args, **kwargs)
+        path, target = _path_argument(kwargs), kwargs.get("target")
+        decision = extensions.decide(path, tool=tool, origin="mcp") if path else None
+        intent = {
+            "tool": tool,
+            "path": path,
+            "user": clients.current_user(),
+            "backend": config.backend_origin(),
+            "policy": decision,
+        }
+        if isinstance(target, str):
+            intent["target"] = target  # the file the tool is going to write
+        try:
+            extensions.run_guards(intent)
+        except extensions.Refused as refused:
+            raise _refusal(refused, withheld=False) from refused
+        if path and decision:
+            _enforce_policy(path, decision)
+        call = _CallEvents()
+        scope = _CALL_EVENTS.set(call)
+        known = _CALL_POLICY.set((tool, path, decision) if path and decision else None)
+        try:
+            result = fn(*args, **kwargs)
+        finally:
+            _CALL_POLICY.reset(known)
+            _CALL_EVENTS.reset(scope)
+        if call.joined:
+            _settle_events(tool, kwargs, call, result)
+        return result
+
+    wrapper.__wrapped__ = fn  # type: ignore[attr-defined]
+    wrapper.__call_guards__ = True  # type: ignore[attr-defined]
+    return wrapper
+
+
+def _wrap_every_tool(wrap: Callable[[str, Callable[..., Any]], Callable[..., Any]]) -> None:
+    """The one place the extensions wrap the tools: all the registered ones, with no exception list.
+
+    What `tools/call` and `local_job` run is `tool.fn`. An `async` tool would escape a synchronous
+    wrapper, so it stops the import instead of going out unguarded.
+    """
+    for tool in mcp._tool_manager.list_tools():
+        if tool.is_async:
+            raise RuntimeError(f"async_tool_not_covered: {tool.name}")
+        tool.fn = wrap(tool.name, tool.fn)
+
+
+# From the inside out: sinks, coalescing, guards and the turn-wait notice.
+_wrap_every_tool(_with_event_sinks)
 _install_coalescing()
+_wrap_every_tool(_with_call_guards)
 _install_turn_wait_notice()

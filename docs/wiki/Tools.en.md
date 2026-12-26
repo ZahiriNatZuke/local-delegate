@@ -71,7 +71,9 @@ Since 0.51.0 (#630), the server compares the summary with the entire input, prog
 
 - an expanded acronym in parentheses ("SDD (Dynamic Diagnostic System)", or vice versa) whose words form the acronym and which the input does not expand in such a way;
 - a word with letters that are not from the language of the summary (`ç`, `ã`, `ê`… in a Spanish summary; any accent in an English one) and which does not appear in the input ("deviações"). Only letters count: `m²` or `m³` are not words from another language (#672), and an accent written as a letter plus a combining accent counts the same as the composite letter;
-- only if the input contains an HTML, ARIA, or Markdown table (also GFM; a CSV or a TSV, such as a CI log with tabs, does not trigger this review, #650), a figure that the input does not contain in any spelling (`2 862` = `2862`, `2,5` = `2.5`, "three" = `3`). Outside of tables, it is not checked: a summary counts on its own ("3 errors" from a log) and the warning would be noise.
+- only if the input contains an HTML, ARIA, or Markdown table (also GFM; a CSV or a TSV, such as a CI log with tabs, does not trigger this review, #650), a figure that the input does not contain in any spelling (`2 862` = `2862`, `2,5` = `2.5`, "three" = `3`). Outside of tables, it is not checked: a summary counts on its own ("3 errors" from a log) and the warning would be noise. Figures written as words, from zero to a hundred, in Spanish and English, are checked like digits ("twenty-six", "a hundred", "treinta y dos"); "one", "uno", "una" and "un" on their own, ordinals, anything above a hundred and set phrases ("from zero", "desde cero", "los dos") are left out (#817);
+- a count of table rows that is not the real one. The program counts the data rows (Markdown/GFM, HTML and ARIA tables; a CSV or TSV only when the whole input is one), gives them to the model already counted and, if the summary states another total ("the table has twenty-six elements" over 30 rows), the warning gives the right one. A count of a part ("3 rows with errors") is not judged (#817);
+- a proper name or technical term that the input does not hold. The plural of an acronym it does hold (`GPUs` with "GPU") is not treated as made up (#818).
 
 The summary is not changed (a figure may be a calculation and an acronym may be correctly expanded): the warning says what to check against the source. What is between backticks is not judged. What it does not see: a changed cause or a figure from the table placed in another row, if the figure exists in the input.
 
@@ -213,6 +215,7 @@ Two things worth knowing that were only in the code:
   "functions_with_lines": [{"name": "StepsPanel.onSaveOrder", "start": 317, "end": 321}]
   ```
 - **A line response cut off by `max_tokens` is remade in halves** (#666). If a single call with a lines field is cut off, it is repeated in chunks (and the chunking again starts from whatever is still cut off), and the elements are joined by the program. If it still does not result in JSON, the error states that the cutoff was due to `max_tokens`. When chunking, each chunk cuts at the boundaries of the index blocks and an anchor is first sought within its chunk.
+- **Table or list fields, and a cut response** (#819). A field whose name asks for a table, its rows or a list gets a larger output budget. If the response for a field that is not a lines field (list or text) is cut off by `max_tokens` and leaves no JSON, it is repeated once with the ceiling (4096). If it is still cut, the result carries the error, `truncated` and its warning.
 - **Value from another row** (#650). If the value of a key only appears in a single row or line labeled in the input (HTML table, Markdown, CSV or TSV, JSON key, `label: value`) whose label best matches another requested key, the key goes into `_local_delegate.cross_filled_keys` (`{key: {"row", "other_key"}}`) with a warning. The value is not touched. The value must be the cell (with or without unit) or consist of cells from the row, not a fragment or surrounding prose. Remain silent if the value is repeated in the input, if no other key truly matches the row (two words, or one if one contains the other), in case of ties, with trivial values (booleans, yes/no, a single digit), and with location fields.
 - **Changed negation** (#667). If a phrase in a value contains a negation (`no`, `not`, `don't`, `never`, `nunca`, `ni`, `evitar`...) that its input phrase does not have, or lost the one the input has, the key goes into `_local_delegate.polarity_flipped_keys` (`{key: {"value", "source", "flip"}}`, with `flip` = `added` or `removed`) with a warning. The value is not touched. The phrase of the value is searched for in the input by the first four letters of its words (at least two and 60%), so it also finds it translated between Spanish and English (`revisar`/`review`); and the word that negates the negation must be in the other phrase and not count among the two shared words. A line break within a paragraph does not cut the phrase; a blank line, a list item, a header, or a table cell does. Remain silent if the phrase does not appear, if the input says both things, if the input's negation comes from earlier in the same sentence ("don't review X, the adapters") or from a header or a `...:` line above its list ("## Do not do"), with a double negation ("do not mix without green CI"), with keys whose names contain a negation or a prohibition (`no_reintentar`, `do_not_retry`), with phrases of less than three words with content, with inputs of more than 400,000 characters, and with location fields. It does not see a phrase that the model joins with another until it resembles none of the input, nor languages that do not share roots with the input language.
 - **A small entry with a table goes to the long model** (#586). Below `LOCAL_DELEGATE_LONG_INPUT_CHARS`, if the input contains a `<table` or `<tr` tag (followed by whitespace, `>` or `/`) or a line with two or more `|` followed by its separator line (with `--`), the call goes to the `long` role, also with a single field. Reason: the mechanical model answered with the value from another row in 8 of the 16 small tables measured (and in 7 of 8 keys requested alone); measured by the tool itself, the length did not exceed in any of those 8 (0 of 8 cases) nor failed.
@@ -410,6 +413,22 @@ For a complete installation diagnosis, use `local-delegate doctor` (see
 [Installation](Integration-install.en.md)).
 
 ---
+
+## If the model falls into a loop
+
+Sometimes a model ends its answer repeating the same line, sentence or block until it runs out of
+`max_tokens` (#807). The text tools do not hand that out:
+
+- If the end repeats the same thing four times or more, it is trimmed and the result carries a notice.
+- If the output was cut by `max_tokens` or the repetition takes more than a third, the call is retried
+  once with a repetition penalty (`frequency_penalty`), and that answer is used if it comes out clean.
+- The input says how much repetition is legitimate. What it repeats is kept as many times as it
+  repeats it, and in `local_translate` and `local_delegate` the output may hold as many equal rows in
+  a row as the input, even with another text.
+- In `local_boilerplate` and `local_describe_image`, where ten equal rows may be what was asked for,
+  only an answer that ran out of `max_tokens` while repeating counts as a loop.
+- `local_extract` and `local_classify` do not go through this: their output is JSON and has its own
+  validation.
 
 ## Which model each profile uses
 

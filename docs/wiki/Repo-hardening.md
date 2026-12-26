@@ -11,7 +11,7 @@ tanto se revisa en un PR) y lo que solo existe en los **ajustes de GitHub**.
 
 | Archivo | Qué aporta |
 |---|---|
-| `.github/workflows/ci.yml` | tests, ruff, formato, validación del JS del dashboard y escaneo de secretos en cada PR. `permissions: contents: read` (mínimo privilegio) |
+| `.github/workflows/ci.yml` | tests, ruff, formato, build y pruebas del panel y escaneo de secretos en cada PR. `permissions: contents: read` (mínimo privilegio) |
 | `scripts/ci_gate.py` | el job `ci-gate`: da el veredicto del run mirando los **steps** de cada job, para que un job que GitHub deja sin cerrar no bloquee un merge |
 | `.github/workflows/codeql.yml` | análisis estático de seguridad (semanal + en cada PR) |
 | `.github/workflows/publish.yml` | publicación por OIDC/Trusted Publishing: **sin tokens en secrets**. `permissions: {}` global, ampliado solo en el job |

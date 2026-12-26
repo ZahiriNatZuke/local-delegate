@@ -32,62 +32,30 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 try:  # as `local_delegate.resources.hooks.read_classifier` (daemon, `hook classify`)
-    from . import path_rules
+    from . import command_words, path_rules
 except ImportError:  # as a loose script next to the hooks, with a bare `python`
+    import command_words
     import path_rules
 
-#: Tools sin shell que leen ficheros (y las de shell, que pueden hacerlo).
-READ_TOOLS = ("Read", "Grep")
-SHELL_TOOLS = ("Bash", "PowerShell")
-#: Tools que escriben un fichero (la guarda de REQ-022 las mira).
-WRITE_TOOLS = ("Edit", "MultiEdit", "NotebookEdit", "Write")
-#: Prefijo de las tools de otros MCP. En `--list-tools` va como `mcp__*`.
-MCP_PREFIX = "mcp__"
-#: Nuestro propio MCP: `local_summarize(path=…)` no es una lectura al contexto.
-OWN_MCP_SERVERS = frozenset({"local-delegate", "local_delegate"})
+# What the policy gate needs too lives in `command_words`; these are the names it has here.
+READ_TOOLS = command_words.READ_TOOLS
+SHELL_TOOLS = command_words.SHELL_TOOLS
+WRITE_TOOLS = command_words.WRITE_TOOLS
+MCP_PREFIX = command_words.MCP_PREFIX
+_FAMILY = command_words.FAMILY
+_POWERSHELL_ONLY = command_words.POWERSHELL_ONLY
+_VALUE_FLAGS = command_words.VALUE_FLAGS
+_WRITE_COPY = command_words.WRITE_COPY
+_WRITE_CONTENT = command_words.WRITE_CONTENT
+_NULL_TARGETS = command_words.NULL_TARGETS
+_ASSIGNMENT = command_words.ASSIGNMENT
+_ABSOLUTE = command_words.ABSOLUTE
+resolve = command_words.resolve
+wrapped_words = command_words.wrapped_words
+mcp_reader = command_words.mcp_reader
 
-#: Familia de cada verbo de shell que lee un fichero.
-_FAMILY = {
-    **dict.fromkeys(("cat", "type", "get-content", "gc", "more", "less", "bat", "tac"), "cat"),
-    **dict.fromkeys(("head", "tail"), "head_tail"),
-    "sed": "sed",
-    **dict.fromkeys(("awk", "gawk"), "awk"),
-    **dict.fromkeys(
-        ("grep", "egrep", "fgrep", "rg", "ag", "findstr", "select-string", "sls"), "grep"
-    ),
-    **dict.fromkeys(("python", "python3", "py", "pythonw"), "python"),
-    **dict.fromkeys(("nl", "xxd", "od", "strings", "jq", "yq", "hexdump"), "other"),
-}
-#: Verbos que solo leen en PowerShell (en Bash, `type` dice qué es un comando).
-_POWERSHELL_ONLY = frozenset({"type", "gc", "sc", "ac"})
-#: Opciones que llevan valor, por familia (para no tomar el valor por el fichero).
-_VALUE_FLAGS = {
-    "head_tail": {"-n", "-c"},
-    "sed": {"-e", "-f"},
-    "awk": {"-f", "-v", "-F"},
-    "grep": {"-e", "-f", "-A", "-B", "-C", "-m", "--max-count", "-g", "-t", "--type"},
-    "other": set(),
-    "cat": {
-        "-totalcount",
-        "-head",
-        "-first",
-        "-tail",
-        "-last",
-        "-skip",
-        "-encoding",
-        "-readcount",
-        "-delimiter",
-        "-path",
-        "-literalpath",
-    },
-}
 #: Prefijos que no son el verbo: se saltan para llegar a él.
 _WRAPPERS = frozenset({"sudo", "time", "command", "exec", "nohup", "env"})
-#: Verbos que escriben un fichero, por cómo se saca el destino.
-_WRITE_COPY = frozenset({"cp", "mv", "copy-item", "move-item", "cpi", "mi", "copy", "move"})
-_WRITE_CONTENT = frozenset({"set-content", "add-content", "out-file", "sc", "ac"})
-#: Destinos de una redirección que no son un fichero.
-_NULL_TARGETS = frozenset({"/dev/null", "$null", "nul", "null", "&1", "&2"})
 #: Extensiones que `Read` no entrega como texto: el resumen local no las sustituye.
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico"})
 DOCUMENT_EXTENSIONS = frozenset({".pdf", ".ipynb"})
@@ -151,16 +119,7 @@ _HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 _SED_RANGE = re.compile(r"^(\d+)(?:,(\d+))?p$")
 _SED_QUIET = re.compile(r"-[a-zA-Z]*n[a-zA-Z]*")
 _NEGATIVE_NUMBER = re.compile(r"-\d+")
-_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_GIT_BASH_DRIVE = re.compile(r"^/([a-zA-Z])/(.*)$")
-_ABSOLUTE = re.compile(r"^([A-Za-z]:[\\/]|[\\/]|~)")
-#: Nombres de tools de otros MCP que leen (por la parte tras el servidor).
-_MCP_READ = re.compile(
-    r"(^|_)(read|get_file|file_contents|get_note|convert_to_markdown|get_page|fetch_file|cat)"
-)
 _PY_READS = ("open(", "read_text", "read_bytes", "readlines")
-#: Caracteres que impiden saber a qué fichero apunta una ruta (comodines, variables, código).
-_UNRESOLVABLE = "*?$`<>|\n"
 
 #: Prioridad de los alcances para elegir LA lectura de un comando con varias.
 _SCOPE_PRIORITY = {"whole": 0, "range": 1, "partial": 2, "unclassifiable": 3}
@@ -181,6 +140,10 @@ class Access:
     #: La salida de su tubería acaba en un fichero (`cat a | head > b`, `| Out-File b`): nada de
     #: la lectura entra al contexto. El guard de Codex no la cuenta como lectura literal (#707).
     to_file: bool = False
+    #: What `head`, `tail` or `Get-Content` asked for: `("head", N)`, `("tail", N)` (the last N) or
+    #: `("from", N)` (`tail -n +N`). For the Codex guard and the escape meter, which know how many
+    #: lines the file has; the scope of the read does not change with it.
+    count: tuple[str, int] | None = None
 
 
 # --- Trocear el comando ----------------------------------------------------------------------------
@@ -361,6 +324,33 @@ def _is_absolute(path: str) -> bool:
     return bool(_ABSOLUTE.match(path))
 
 
+def _line_count(family: str | None, verb: str, args: list[str]) -> tuple[str, int] | None:
+    """`Access.count` of a `head`, a `tail` or a `Get-Content`."""
+    if family == "cat":
+        for name, flags in (
+            ("tail", ("-tail", "-last")),
+            ("head", ("-totalcount", "-head", "-first")),
+        ):
+            n = _int(_flag_value(args, *flags))
+            if n is not None:
+                return name, n
+        return None
+    if family != "head_tail" or any(a.startswith(("-c", "--bytes")) for a in args):
+        return None
+    text = _flag_value(args, "-n", "--lines")
+    for arg in args if text is None else []:
+        if arg.startswith("--lines="):
+            text = arg[len("--lines=") :]
+        elif arg.startswith("-n") and len(arg) > 2:
+            text = arg[2:]
+        elif _NEGATIVE_NUMBER.fullmatch(arg):
+            text = arg[1:]
+    n = _int(text)
+    if n is None:
+        return None
+    return ("from" if verb == "tail" and str(text).startswith("+") else verb), n
+
+
 # --- Lecturas de shell -----------------------------------------------------------------------------
 
 
@@ -438,7 +428,7 @@ def _shell_read(
             return None
         path = positional[-1]
     via = f"shell_{family}" + ("_pipe" if piped else "")
-    return Access("read", via, scope, path, lines)
+    return Access("read", via, scope, path, lines, count=_line_count(_FAMILY.get(verb), verb, args))
 
 
 def _shell_writes(verb: str, args: list[str], tool: str) -> list[str]:
@@ -571,27 +561,21 @@ def classify_tool(name: str, tool_input: dict) -> Access | None:
         return Access(
             "write", "write_tool", "unclassifiable", path if isinstance(path, str) else None
         )
-    if name.startswith(MCP_PREFIX):
-        parts = name.split("__")
-        if (
-            len(parts) >= 3
-            and parts[1] not in OWN_MCP_SERVERS
-            and _MCP_READ.search(parts[-1].lower())
-        ):
-            path = next(
-                (
-                    tool_input.get(k)
-                    for k in ("path", "file_path", "filePath", "uri")
-                    if tool_input.get(k)
-                ),
-                None,
-            )
-            if path is None and isinstance(tool_input.get("paths"), list) and tool_input["paths"]:
-                path = tool_input["paths"][0]
-            server = re.sub(r"[^a-z0-9]+", "_", parts[1].lower()).strip("_")
-            return Access(
-                "read", f"mcp_{server}", "unclassifiable", path if isinstance(path, str) else None
-            )
+    if mcp_reader(name):
+        path = next(
+            (
+                tool_input.get(k)
+                for k in ("path", "file_path", "filePath", "uri")
+                if tool_input.get(k)
+            ),
+            None,
+        )
+        if path is None and isinstance(tool_input.get("paths"), list) and tool_input["paths"]:
+            path = tool_input["paths"][0]
+        server = re.sub(r"[^a-z0-9]+", "_", name.split("__")[1].lower()).strip("_")
+        return Access(
+            "read", f"mcp_{server}", "unclassifiable", path if isinstance(path, str) else None
+        )
     return None
 
 
@@ -635,35 +619,61 @@ def simple_whole_dump(found: Sequence[Access]) -> str | None:
 # --- Rutas y salida del contrato -------------------------------------------------------------------
 
 
-def _expand_home(path: str, environ) -> str:
-    """`os.path.expanduser` con la carpeta personal de `environ` (la del cliente, en el daemon).
-
-    Solo `~` y `~/…`; `~usuario` queda para `os.path.expanduser`, que no mira variables para eso.
-    Sin `environ`, `os.path.expanduser` tal cual (el CLI, con el entorno del cliente)."""
-    if environ is None or not path.startswith("~"):
-        return os.path.expanduser(path)
-    if path != "~" and path[1] not in ("/\\" if os.name == "nt" else "/"):
-        return os.path.expanduser(path)
-    home = str(environ.get("USERPROFILE" if os.name == "nt" else "HOME") or "").strip()
-    if not home:
-        return os.path.expanduser(path)
-    return home + path[1:]
+# --- Commands inside a command ----------------------------------------------------------------------
 
 
-def resolve(path: str | None, cwd: str | None, environ=None) -> str | None:
-    """La ruta absoluta en disco de un operando (con `~`, `/d/…` de Git Bash y el `cwd` de la
-    llamada), o `None` si no se puede saber a qué fichero apunta."""
-    if not path or any(c in path for c in _UNRESOLVABLE):
+def wrapped_command(verb: str, args: list[str]) -> str | None:
+    """The command of `wrapped_words`, or ``None``."""
+    rest = wrapped_words(verb, args)
+    if not rest:
         return None
-    path = _expand_home(path, environ)
-    m = _GIT_BASH_DRIVE.match(path.replace("\\", "/"))
-    if m and os.name == "nt":
-        path = f"{m.group(1).upper()}:/{m.group(2)}"
-    if not os.path.isabs(path):
-        if not cwd:
-            return None
-        path = os.path.join(cwd, path)
-    return os.path.normpath(path)
+    if len(rest) == 1:
+        return _unquote(rest[0])
+    return " ".join(rest)
+
+
+def unbrace(text: str) -> str:
+    """``text`` with the braces of a script block or a group (``if (…) { Set-Content … }``,
+    ``& {Set-Content …}``, ``{ cmd; }``) turned into line breaks, so each command inside is a
+    command of its own for the classifier. A brace opens a block only after a blank, ``(``, ``;``,
+    ``&``, ``|`` or at the start; ``${p}``, ``@{…}``, ``{}``, ``file{,.bak}`` and braces inside
+    quotes stay, and each ``}`` closes the brace it pairs with. One pass."""
+    out = list(text)
+    quote = ""
+    blocks: list[bool] = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch in "`\\" and quote == '"':
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "{":
+            prev = text[i - 1] if i else " "
+            block = (prev.isspace() or prev in "(;&|") and text[i + 1 : i + 2] != "}"
+            blocks.append(block)
+            if block:
+                out[i] = "\n"
+        elif ch == "}" and blocks and blocks.pop():
+            out[i] = "\n"
+        i += 1
+    return "".join(out)
+
+
+def touched(
+    tool_name: str, tool_input: dict, cwd: str | None, environ=None
+) -> list[tuple[str, str]]:
+    """Every file a call may touch, for the policy gate: `policy_paths.touched`, a pass of its own
+    that shares nothing with what the read block counts. Loaded only when the gate asks."""
+    try:
+        from . import policy_paths
+    except ImportError:
+        import policy_paths
+    return policy_paths.touched(tool_name, tool_input, cwd, environ)
 
 
 def summarizable(path: str | None, size: int | None, environ=None) -> bool:

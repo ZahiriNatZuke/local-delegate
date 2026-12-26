@@ -19,8 +19,9 @@ con datos de ejemplo **deterministas**, así que:
   `/api/backend`, así la captura no necesita la clave) y `log_dir`.
 
 Que la segunda promesa se cumpla **no depende de acordarse**: `tests/test_capture.py` compara los
-`/api/*` que la página pide con las claves de `MOCKS`, y un endpoint nuevo sin interceptar rompe el
-test. Se añadió después de descubrir que `/api/hooks` y `/api/stats` llevaban tiempo escapándose y
+`/api/*` que el panel pide (`frontend/apps/panel/src/api/`) con las claves de `MOCKS`, y un endpoint
+nuevo sin interceptar rompe el test. Además, el script corta toda petición a `/api/*` que no tenga
+respuesta de ejemplo y sale con error. Se añadió después de descubrir que `/api/hooks` y `/api/stats` llevaban tiempo escapándose y
 publicando el log real de quien capturaba.
 
 El README avisa de que son «datos de ejemplo». Mantener ese pie es parte del trato.
@@ -65,6 +66,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).parents[2]
 #: `locale` del navegador de la captura: el del README que la enseña (en español).
@@ -136,7 +138,7 @@ def _write_manifest(png: Path, version: str, lang: str, theme: str) -> Path:
 
 # Datos de ejemplo. La semilla fija hace la captura reproducible; los nombres de archivo y el
 # host remoto son inventados a propósito para no filtrar nada de la máquina real.
-SEED_AND_MOCK = """({DENSITY, PRICES_CHECKED}) => {
+BUILD_MOCKS = """({DENSITY, PRICES_CHECKED}) => {
   const TOOLS = ['local_summarize','local_translate','local_extract','local_classify',
     'local_lint_summary','local_boilerplate','local_commit_msg','local_explain_code',
     'local_describe_image','local_delegate'];
@@ -149,7 +151,7 @@ SEED_AND_MOCK = """({DENSITY, PRICES_CHECKED}) => {
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 
   // `/api/events` entrega las filas ya fundidas y con la densidad resuelta (`resolve_density`
-  // en Python); el JS del panel solo divide. Sin `density`, `claudeTokens` da 0 y las series por
+  // en Python); el panel solo divide. Sin `density`, `claudeTokens` da 0 y las series por
   // día saldrían planas. Esta es una resolución de juguete para los datos de ejemplo —familia
   // `new`, clase por la tool o por la extensión `.md`— con los valores de la tabla del paquete.
   const DENS = DENSITY.families.new;
@@ -212,6 +214,30 @@ SEED_AND_MOCK = """({DENSITY, PRICES_CHECKED}) => {
     if (slow) Object.assign(e, {pace_rel: 0.37, slow: true, free_ram_mb: 7680});
   });
   events.sort((a, b) => a.ts.localeCompare(b.ts));
+
+  // Las gráficas salen de `series` de `/api/stats`, que el daemon suma sobre todo el rango: aquí se
+  // suma igual sobre los eventos de ejemplo, con el día en la zona del navegador de la captura.
+  const netOf = (e) => (e.ok === false || e.source !== 'path' || e.tool === 'local_describe_image')
+    ? 0 : aTokens(e.chars_in, e.density.text) - aTokens(e.chars_out, e.density.returned);
+  const dayOf = (e) => new Date(e.ts).toLocaleDateString('en-CA');
+  const grouped = (keyOf, name, withNet) => {
+    const out = new Map();
+    events.forEach((e) => {
+      const key = keyOf(e);
+      const row = out.get(key) || {[name]: key, ...(withNet ? {net: 0} : {}), calls: 0};
+      if (withNet) row.net += netOf(e);
+      row.calls += 1;
+      out.set(key, row);
+    });
+    return [...out.values()];
+  };
+  const SERIES = {
+    by_day: grouped(dayOf, 'day', true).sort((a, b) => a.day.localeCompare(b.day)),
+    by_tool: grouped((e) => e.tool, 'tool', true),
+    by_model: grouped((e) => e.model, 'model', false),
+    by_source: grouped((e) => e.source, 'source', false),
+    latency_avg_ms: Math.round(events.reduce((a, e) => a + e.latency_ms, 0) / events.length),
+  };
 
   // Los cuatro KPIs grandes NO se calculan sobre `events`: el panel los pide a `/api/stats`,
   // porque `/api/events` viene topado y sumar ahí subestimaría. Así que este mock no es opcional
@@ -291,7 +317,9 @@ SEED_AND_MOCK = """({DENSITY, PRICES_CHECKED}) => {
     '/api/events': {meta: {chars_per_token: 4, log_dir: 'D:\\\\datos\\\\local-delegate',
       count: events.length, excluded_tests: 0, tests_in_range: 0,
       project: null, files_read: ['usage-202607.jsonl'],
-      range_from: events[0].ts, range_to: events[events.length - 1].ts}, events},
+      range_from: events[0].ts, range_to: events[events.length - 1].ts},
+      // Como el daemon: lo más reciente primero.
+      events: [...events].reverse()},
     // Un modelo procesando (sale en inflight), otro montado en reposo, el resto frío. Sin
     // `running_ok: true` las filas caerían en «montado»/«frío» (backend que no es llama-swap) y la
     // captura no enseñaría «procesando»; `cause`, `label` y `detail` van a null cuando está
@@ -307,6 +335,8 @@ SEED_AND_MOCK = """({DENSITY, PRICES_CHECKED}) => {
     '/api/inflight': {inflight: [{id: '4242:7', tool: 'local_translate', model: 'gemma4-26b-a4b',
       source: 'path', chars_in: 39110, backend: 'local', elapsed_s: 13.4, chunks: 14, chunk: 9}],
       count: 1, last_event_ts: new Date(now.getTime() - 4000).toISOString(),
+      last_event: {ts: new Date(now.getTime() - 4000).toISOString(), tool: 'local_extract',
+        model: 'gemma3-4b', backend: 'local', chars_in: 18240, latency_ms: 2140, ok: true},
       now: now.toISOString()},
     '/api/system': {ram: {used_gb: 18.4, total_gb: 31.1, free_gb: 12.7, pct: 59},
       vram: {used_mb: 11890, total_mb: 16311, pct: 72.9, gpu_util_pct: 68},
@@ -315,7 +345,7 @@ SEED_AND_MOCK = """({DENSITY, PRICES_CHECKED}) => {
         {pid: 9001, name: 'pythonw.exe', ram_mb: 44, vram_mb: null, self: true}],
       // Cómputo local en Windows: sin la nota de cómputo remoto ni los textos de otra plataforma.
       platform: 'win32', origin: 'local', host: '127.0.0.1:9292'},
-    // La forma la impone renderBackendStats: histogramas con p50/p95 y totales. Con otras
+    // La forma la impone la sección de rendimiento: histogramas con p50/p95 y totales. Con otras
     // claves el panel se pinta con guiones o cae al "sin datos", que es lo que enseñaba la
     // captura anterior aunque el mock dijera available:true.
     '/api/backend/stats': {available: true, stats: {
@@ -369,7 +399,7 @@ SEED_AND_MOCK = """({DENSITY, PRICES_CHECKED}) => {
       // captura saldría como antes. «Imágenes» se deriva de los mismos eventos de ejemplo.
       cost: COST, quota: QUOTA,
       images: {n: stats.img_n, bytes: stats.img_bytes, chars_returned: stats.img_returned},
-      density_table: DENSITY},
+      density_table: DENSITY, series: SERIES},
     // La tarjeta de hooks lee de aquí, y este mock **no es cosmético**: `/api/hooks` se quedó
     // fuera de la lista y el endpoint llegaba al servidor real, así que la captura publicaba la
     // telemetría de quien la regeneraba —conteos por categoría de su propia sesión— justo lo que
@@ -410,69 +440,41 @@ SEED_AND_MOCK = """({DENSITY, PRICES_CHECKED}) => {
     })(),
   };
 
-  const real = window.fetch.bind(window);
-  window.fetch = (input, init) => {
-    const url = String(typeof input === 'string' ? input : input.url);
-    // Se compara el pathname EXACTO, no `includes`: '/api/backend/stats' contiene
-    // '/api/backend', así que un match por substring devolvía el mock del panel de modelos
-    // al panel de rendimiento, y este se pintaba como "sin datos".
-    const path = new URL(url, location.origin).pathname;
-    if (Object.prototype.hasOwnProperty.call(MOCKS, path)) {
-      return Promise.resolve(new Response(JSON.stringify(MOCKS[path]),
-        {status: 200, headers: {'Content-Type': 'application/json'}}));
-    }
-    if (path === '/api/status') {
-      // Versión, catálogo y tools son los reales; el estado del backend se simula igual que
-      // `/api/backend`, porque la app de la captura no tiene la clave del backend y sin ella la
-      // tarjeta se queda en «comprobando». `log_dir` tampoco sale: es una ruta de quien captura.
-      return real(input, init).then((r) => r.json()).then((s) => {
-        const b = MOCKS['/api/backend'];
-        s.backend = Object.assign({}, s.backend, {available: true, models: b.models,
-          models_stale: false, cause: null, label: null, detail: null,
-          origin: b.origin, host: b.host});
-        s.log_dir = MOCKS['/api/events'].meta.log_dir;
-        return new Response(JSON.stringify(s),
-          {status: 200, headers: {'Content-Type': 'application/json'}});
-      });
-    }
-    return real(input, init);
-  };
-
-  // Sin animaciones. El screenshot por CDP espera a que la página quede quieta, y un gráfico
-  // animándose o un badge parpadeando lo dejan colgado hasta el timeout.
-  if (window.Chart) { Chart.defaults.animation = false; Chart.defaults.animations = false; }
-  const style = document.createElement('style');
-  style.textContent = '*,*::before,*::after{animation:none!important;transition:none!important}';
-  document.head.appendChild(style);
-  return events.length;
+  return MOCKS;
 }"""
 
-# `pollInflight` es asíncrona: si se lanza sin esperarla, `updateLive()` repinta con el estado
-# anterior y el indicador sale «EN REPOSO» en vez de enseñar la delegación en curso. Se espera
-# a que resuelva y se repinta al final, ya con todo cargado.
-REFRESH = """async () => {
-  // Los datos de ejemplo cubren 12 días: con el rango en «Hoy» el selector diría una cosa y
-  // el gráfico enseñaría otra.
-  const sel = document.getElementById('range');
-  if (sel) { sel.value = '30'; sel.dispatchEvent(new Event('change')); }
-  // fetchStatus va con await: pinta el panel de backend y, en un segundo fetch, el de
-  // rendimiento. Sin esperarla el screenshot puede salir con ese panel todavía vacío.
-  await fetchStatus();
-  // El badge y las filas del backend salen del sondeo de /api/backend (REQ-028), no de
-  // /api/status: sin esperarlo la tarjeta se queda en «comprobando…» y los modelos «desconocido».
-  await pollBackend();
-  pollSystem();
-  await fetchData();
-  await pollInflight();
-  await new Promise(r => setTimeout(r, 1000));
-  await pollInflight();
-  updateLive();
-  return {
-    live: document.getElementById('liveTxt')?.textContent,
-    canvas: [...document.querySelectorAll('canvas')].length,
-    rows: document.querySelectorAll('tbody tr').length,
-  };
-}"""
+
+async def _answer(route, mocks: dict, unmocked: list[str]) -> None:
+    """Answers every `/api/*` request of the page: with the sample data, or not at all.
+
+    `/api/status` is the real one (version, catalogue and tools), with the state of the backend
+    replaced by the sample's, because the capture app does not hold the backend key, and without
+    `log_dir`, a path of whoever captures. An endpoint with no sample is aborted and reported.
+    """
+    path = urlsplit(route.request.url).path
+    if path in mocks:
+        await route.fulfill(json=mocks[path])
+    elif path == "/api/status":
+        response = await route.fetch()
+        status = await response.json()
+        backend = mocks["/api/backend"]
+        status["backend"] = {
+            **(status.get("backend") or {}),
+            "available": True,
+            "models": backend["models"],
+            "models_stale": False,
+            "cause": None,
+            "label": None,
+            "detail": None,
+            "origin": backend["origin"],
+            "host": backend["host"],
+        }
+        status["base_url"] = "http://127.0.0.1:9292/v1"
+        status["log_dir"] = mocks["/api/events"]["meta"]["log_dir"]
+        await route.fulfill(json=status)
+    else:
+        unmocked.append(path)
+        await route.abort()
 
 
 def _package_tables() -> dict:
@@ -522,6 +524,8 @@ async def run(url: str, out: Path, width: int, timezone: str, theme: str = "dark
                 locale=README_LOCALE,
                 # El panel sigue `prefers-color-scheme` cuando no hay elección guardada.
                 color_scheme=theme,
+                # Sin animaciones: el screenshot espera a que la página quede quieta.
+                reduced_motion="reduce",
             )
             # Un contexto nuevo no trae `localStorage`, pero se borra igual la elección guardada:
             # si algún día el contexto se reutiliza, el tema sigue siendo el pedido.
@@ -529,15 +533,33 @@ async def run(url: str, out: Path, width: int, timezone: str, theme: str = "dark
                 f"try{{localStorage.removeItem('{THEME_STORAGE_KEY}')}}catch(e){{}}"
             )
             page = await context.new_page()
+            # The sample data is built in an empty page, before the panel asks for anything.
+            mocks = await page.evaluate(BUILD_MOCKS, _package_tables())
+            unmocked: list[str] = []
+            await page.route("**/api/**", lambda route: _answer(route, mocks, unmocked))
             await page.goto(url, wait_until="networkidle")
-            total = await page.evaluate(SEED_AND_MOCK, _package_tables())
-            info = await page.evaluate(REFRESH)
-            # Cinco gráficos: el hero, el de ahorro en el tiempo y los tres donuts/barras.
+            # The sample covers 12 days: with the range on "today" the selector would say one
+            # thing and the charts show another.
+            await page.select_option("#range", "30")
+            await page.wait_for_load_state("networkidle")
+            await page.wait_for_timeout(2500)
+            info = await page.evaluate(
+                """() => ({
+                    canvas: [...document.querySelectorAll('canvas')].filter((c) => c.width).length,
+                    rows: document.querySelectorAll('tbody tr').length,
+                    live: document.getElementById('live-text')?.textContent,
+                })"""
+            )
+            if unmocked:
+                print(f"endpoints sin datos de ejemplo: {sorted(set(unmocked))}", file=sys.stderr)
+                return 1
+            # Cinco gráficos: el del ahorro, el de cada día (dos) y las dos clasificaciones.
             if info["canvas"] < 5 or not info["rows"]:
                 print(f"el panel no se pobló como se esperaba: {info}", file=sys.stderr)
                 return 1
             out.parent.mkdir(parents=True, exist_ok=True)
             await page.screenshot(path=str(out), full_page=True)
+            total = len(mocks["/api/events"]["events"])
             print(f"{out} — {total} eventos, indicador «{info['live']}», {info['canvas']} gráficos")
             lang = await page.evaluate("() => document.documentElement.lang")
             manifest = _write_manifest(out, version, lang, theme)

@@ -42,6 +42,7 @@ from pathlib import Path
 
 from . import (
     autostart,
+    checks_extensions,
     checks_plugin,
     claude_plugin,
     completion,
@@ -53,6 +54,7 @@ from . import (
     install_origin,
     install_state,
     plugin_migration,
+    policy_install,
     shell_profiles,
 )
 from .i18n import t
@@ -365,6 +367,9 @@ def plan_repairs(
                 )
             )
 
+    gate = policy_install.plan(opts.home, present, ld_bin=opts.claude_ld_bin)
+    actions.extend(gate)
+
     # Los subagentes con nuestro bloque de catálogo ya puesto (D12). No es un check, porque
     # `doctor` no mira `~/.claude/agents`, pero se informa como una reparación más: solo se
     # reescribe lo de entre los marcadores y solo si no es el catálogo empaquetado.
@@ -393,6 +398,7 @@ def plan_repairs(
             hint
             and check.id not in {r.check_id for r in REPAIRS}
             and check.id not in delivery.handled
+            and not (gate and check.id == checks_extensions.GATE_CHECK)
             # «Run `update`» said from `update`: `plan_completion_refresh` takes care of it.
             and hint != checks.SHELL_COMPLETION_UPDATE_HINT
         ):
@@ -420,6 +426,8 @@ def repair_install_options(
         "write_language": False,
         # La migración de nombres retirados la hace `run_update` antes (REQ-014).
         "migrate_retired_names": False,
+        # `plan_repairs` plans the policy gate once, not once per repair.
+        "policy_gate": False,
         "data_dir": opts.data_dir,
         "language_probe": opts.language_probe,
         "claude_runner": opts.claude_runner,
@@ -979,10 +987,14 @@ def uv_tool_upgrade_command() -> str:
 
     A pinned install (`uv tool install "local-delegate-mcp==X.Y.Z"`) ignores `uv tool upgrade`:
     uv answers «Nothing to upgrade» with exit code 0. An unreadable or unknown receipt keeps the
-    usual command.
+    usual command, which also keeps the packages added with `--with` (uv reads them from the
+    receipt). It is the answer too when one of them cannot be written in a command (`pin.lost`):
+    better a command that moves nothing than one that drops the extension of a policy.
     """
     pin = install_origin.uv_tool_pin()
-    return UV_TOOL_UPGRADE if pin is None else install_origin.uv_tool_reinstall_command(pin)
+    if pin is None or pin.lost:
+        return UV_TOOL_UPGRADE
+    return install_origin.uv_tool_reinstall_command(pin)
 
 
 def uv_tool_lines(version: str | None) -> list[str]:
@@ -1009,6 +1021,9 @@ def uv_tool_lines(version: str | None) -> list[str]:
     pin = install_origin.uv_tool_pin()
     if pin is not None:
         lines.append(t("install.update.uv_tool.pinned", version=pin.version))
+        if pin.lost:
+            # No command that keeps them can be written: say it instead of printing one that drops them.
+            return [*lines, t("install.update.uv_tool.with_lost", names=", ".join(pin.lost))]
     return [
         *lines,
         t("install.update.uv_tool.cannot_1"),

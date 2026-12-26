@@ -207,7 +207,7 @@ the GPU sixteen times gave the same number.
 
 ### The accounting rule
 
-Until 0.32.0, the KPI also summed **failed** delegations —one that could not connect "saved" the entire document— and did not subtract what the tool returned to your context. Both things inflated the number. Now there is a single rule, written identically in Python (`_accounting`) and in the panel's JS (`acct`), tied together by a parity test:
+Until 0.32.0, the KPI also summed **failed** delegations —one that could not connect "saved" the entire document— and did not subtract what the tool returned to your context. Both things inflated the number. Now there is a single rule, written identically in Python (`_accounting`) and in the panel's code (`acct`, which explains each delegation), tied together by a parity test:
 
 | Concept | Counts | Does not count |
 |---|---|---|
@@ -258,11 +258,15 @@ For each delegation, there is a single rule residing in Python (`cost.resolve_de
 - **column**: `Read` format if the input was via `path`, unnumbered otherwise. What is returned to Claude is always unnumbered (structured in `local_extract`, code in `local_boilerplate`, prose in the rest);
 - **cell fallback**, in this order: the exact cell (`measured`); the same unnumbered class (`unnumbered`); the highest unnumbered density of the family (`conservative`). The two fallbacks yield **fewer** tokens than the actual cell, never more, because numbering only adds tokens.
 
-`/api/events` delivers each row already resolved, with `density` (`{"text": [c100, origin], "returned": …, "output": …}`, in hundredths), `family`, and `marks`; Python and the dashboard JS only divide (`amount × 100 // c100`), so the two counts cannot be separated. The savings footer, the file output receipt, and the `tokens_aprox` from `local_extract` say "≈ N Claude tokens" using that same conversion; the `local_describe_image` footer only shows bytes.
+`/api/events` delivers each row already resolved, with `density` (`{"text": [c100, origin], "returned": …, "output": …}`, in hundredths), `family`, and `marks`; Python and the panel's code only divide (`amount × 100 // c100`), so the two counts cannot be separated. The savings footer, the file output receipt, and the `tokens_aprox` from `local_extract` say "≈ N Claude tokens" using that same conversion; the `local_describe_image` footer only shows bytes.
 
 ### Why the counts live on the server
 
-`/api/stats` is the **only** implementation of the accounting; the dashboard requests the KPIs there instead of summing them in the browser. Only the daily series are calculated on the client, because grouping by "your natural day" depends on your time zone and the server does not know it; that JS copy is tied to the Python one by a parity test that executes both with `node` and compares them.
+`/api/stats` is the **only** implementation of the accounting; the panel asks it for the KPIs and
+the series of the charts (`series`) instead of adding in the browser. To group by "your calendar
+day" it sends your zone offset (`tz_offset_min`, minutes east of UTC; without it, UTC). The only
+copy in the client is the one that explains one delegation in its detail, tied to the Python one by
+a test that runs it with `node` and compares.
 
 ## API price equivalent cost
 
@@ -542,17 +546,29 @@ It only reads `LOG_DIR` and transcripts, and prints figures: it does not write a
 
 ## The web
 
-Dashboard at `http://127.0.0.1:9393`. With `local-delegate serve`, it lives in the singleton daemon;
-the `stdio` mode keeps the web embedded for compatibility. KPIs, savings
-time series, bars by tool/model, `path` vs `inline` donut, activity feed, and a **range**
-selector (Today / 7 days / 30 days / previous month / all history / custom) that decides what calls the backend, not just a visual filter: only
-`usage-YYYYMM.jsonl` files whose month intersects the requested range (plus legacy, always a candidate) are opened and parsed. The footer shows how many files were read.
-Tool/model filters remain client-side within the loaded range. The panel also displays
-[equivalent cost](#api-price-equivalent-cost), [quota](#quota), and
-[images](#images) blocks, each hidden if `/api/stats` does not return its key. It only **reads** the JSONLs; it does not interfere with the MCP or the backend (except for the `/api/backend` state proxy, a read-only operation without side effects).
+Dashboard at `http://127.0.0.1:9393`. With `local-delegate serve` it lives in the singleton daemon;
+`stdio` mode keeps the embedded web for compatibility. The page has four parts, in this order:
 
-The six KPI cards have a **fixed size**: they do not change width or height with the figures. Their
-edges align with the two panels above (the first three under models and performance, the last three under GPU and processes); between 880 and 1320 px, three are placed under each panel and, when narrower, they stack. A figure that does not fit is shown with a smaller font or in short form ("45.7k M tok") and the exact value appears on hover; the same applies to cost, quota, and image figures. If a title does not fit with the system fallback font, all six are squeezed equally before being truncated with "..." (since 0.36.1).
+1. **Now**: the state of the backend and of each model, what is in progress and the last delegation.
+2. **Savings**: the context preserved and its figures; the blocks of
+   [API price equivalent](#api-price-equivalent-cost), [quota](#quota) and [images](#images), each
+   hidden if `/api/stats` does not bring its key; and the charts of savings over time, origin of the
+   input (`path` versus `inline`), savings by tool and calls by model.
+3. **Detail**: recent activity, who delegated, by project and the hook suggestions.
+4. **Machine**: RAM and VRAM, the backend processes, its performance and the available tools.
+
+Between "Now" and "Savings" sit the filters: a **range** selector (Today / 7 days / 30 days /
+previous month / all history / custom) that decides what the backend is asked for, not just a visual
+filter (only the `usage-YYYYMM.jsonl` files whose month intersects the requested range are opened and
+parsed, plus the legacy one, always a candidate), the project and the "Tests" switch. The footer
+shows how many files were read. The charts come from `series` of `/api/stats`, which the server
+computes over the **whole** range, not over the rows of the table. The panel only **reads** the
+JSONL; it does not interfere with the MCP or the backend (except the status proxy of
+`/api/backend`, a read with no effects).
+
+The panel is built with Astro and Tailwind (`frontend/apps/panel`) and its built output travels
+inside the package: it is served offline, with its typeface bundled and with a content policy that
+only admits files of the daemon itself.
 
 ### Language
 
@@ -567,7 +583,7 @@ The **Backend processes** row of the System card only counts the `llama-swap` li
 
 The log is written in **UTC** (an unambiguous instant comparable across machines), but the
 dashboard presents everything in **your time zone**: "Today" starts at your midnight, the chart bars
-group by your natural day, the custom range interprets dates as local, and the table shows your time. The footer indicates which zone and offset were applied. Absolute instants (`from`/`to` with offset) are always sent to the server, so it does not need to know your zone.
+group by your natural day, the custom range interprets dates as local, and the table shows your time. The footer indicates which zone and offset were applied. The server receives absolute instants (`from`/`to` with offset) and, to group by day, your zone offset in minutes (`tz_offset_min`).
 
 ### Local vs remote
 

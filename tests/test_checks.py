@@ -114,8 +114,8 @@ def test_registry_ids_are_unique_and_groups_are_known():
 
 
 def test_check_ids_exact():
-    """A6 (REQ-011), REQ-009 and #668: the 43 exact ids, in English. An id is a contract with its readers."""
-    assert len(checks.CHECKS) == 43
+    """A6 (REQ-011), REQ-009 and #668: the 45 exact ids, in English. An id is a contract with its readers."""
+    assert len(checks.CHECKS) == 45
     assert {check.id for check in checks.CHECKS} == {
         "cli.path",
         "cli.published",
@@ -148,6 +148,8 @@ def test_check_ids_exact():
         "mod.loaded",
         "mod.read_overlap",
         "service.daemon",
+        "extensions.policy_gate",
+        "extensions.state",
         "service.backend",
         "service.role_models",
         "service.credential",
@@ -1450,6 +1452,8 @@ _NUMBER_WORDS = {
     41: "cuarenta y un",
     42: "cuarenta y dos",
     43: "cuarenta y tres",
+    44: "cuarenta y cuatro",
+    45: "cuarenta y cinco",
 }
 _NUMBER_WORDS_WITHOUT_NOUN = {
     **_NUMBER_WORDS,
@@ -1490,11 +1494,11 @@ def test_both_wiki_pages_state_how_many_checks_there_really_are():
     es = (wiki / "Integration-install.md").read_text(encoding="utf-8")
     en = (wiki / "Integration-install.en.md").read_text(encoding="utf-8")
     n = len(checks.CHECKS)
-    assert n == 43, "update the English number word below"
+    assert n == 45, "update the English number word below"
     assert f"las {_NUMBER_WORDS[n]} piezas" in es
     assert f"De las {_NUMBER_WORDS[n]} comprobaciones" in es
-    assert "checks all forty-three pieces" in en
-    assert "Of the forty-three checks" in en
+    assert "checks all forty-five pieces" in en
+    assert "Of the forty-five checks" in en
 
 
 # --- El token del puerto del daemon -------------------------------------------
@@ -2511,9 +2515,9 @@ def test_real_registry_old_block_name_in_settings_json_env_is_not_warned(monkeyp
 _UID = 1000
 
 
-def _posix_with_mode(monkeypatch, mode: int, uid: int = _UID):
-    """Pretend to be macOS with the Desktop config at `mode`, owned by `uid` (works on Windows CI)."""
-    monkeypatch.setattr(checks.sys, "platform", "darwin")
+def _posix_with_mode(monkeypatch, mode: int, uid: int = _UID, platform: str = "linux"):
+    """Pretend to be `platform` (no bridge there by default); config at `mode`, owned by `uid`."""
+    monkeypatch.setattr(checks.sys, "platform", platform)
     monkeypatch.setattr(checks.os, "getuid", lambda: _UID, raising=False)
     monkeypatch.setattr(
         checks, "_file_stat", lambda path: SimpleNamespace(st_mode=0o100000 | mode, st_uid=uid)
@@ -2537,6 +2541,15 @@ def test_desktop_literal_token_readable_by_others_outside_windows_warns(tmp_path
 
     assert result.status == checks.WARN, result.detail
     assert result.fix_hint == i18n.t("doctor.probe.desktop_auth.fix_no_bridge")
+
+
+def test_desktop_literal_token_on_macos_offers_the_bridge_as_on_windows(tmp_path, monkeypatch):
+    _posix_with_mode(monkeypatch, 0o600, platform="darwin")
+    home = _with_desktop(make_home(tmp_path), _desktop_entry())
+    result = result_for("service.desktop_auth", _desktop_ctx(home))
+
+    assert result.status == checks.WARN, result.detail
+    assert result.fix_hint == checks.DESKTOP_INSTALL_HINT
 
 
 def test_desktop_literal_token_in_a_private_file_of_another_user_warns(tmp_path, monkeypatch):

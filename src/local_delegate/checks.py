@@ -2,7 +2,7 @@
 
 Antes de este módulo cada subcomando sabía un pedazo del sistema: ``doctor`` solo miraba el
 backend, ``install`` escribía sin verificar y nadie miraba el daemon. Aquí vive **una sola
-definición de «estar a punto»**: los cuarenta y tres elementos del andamiaje, cada uno con un
+definición de «estar a punto»**: los cuarenta y cinco elementos del andamiaje, cada uno con un
 ``probe`` que responde en qué estado está. Los cinco de la entrega por plugin de Claude Code
 viven en ``checks_plugin``, pero se registran aquí como los demás.
 
@@ -13,7 +13,7 @@ Tres reglas ordenan el módulo:
 2. **Lo que no se pudo comprobar es ``unknown``, nunca ``missing``.** Un cliente que no está
    instalado o un fichero ilegible por permisos no significan «falta»: si se reportaran así,
    un ``fix`` posterior sobrescribiría configuración ajena.
-3. **Es una lista, no un framework.** Cuarenta y tres checks son una tupla de objetos con una
+3. **Es una lista, no un framework.** Cuarenta y cinco checks son una tupla de objetos con una
    función; no hay registro dinámico, ni entry points, ni herencia. Si hiciera falta algo de eso,
    el diseño se revisa antes de seguir.
 
@@ -25,9 +25,11 @@ from __future__ import annotations
 
 import json
 import os
+import plistlib
 import re
 import shutil
 import socket
+import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -36,10 +38,13 @@ from importlib import metadata
 from itertools import pairwise
 from pathlib import Path
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
+from xml.parsers.expat import ExpatError
 
 from . import (
     attribution,
     backend_params,
+    checks_extensions,
     checks_plugin,
     claude_plugin,
     clients,
@@ -204,6 +209,137 @@ def _default_daemon_registration() -> dict | None:
     from . import daemon
 
     return daemon.registered_process()
+
+
+#: Scripts a service definition (Windows task, LaunchAgent, systemd unit) may start the daemon with.
+_LAUNCHER_SCRIPT_SUFFIXES = (".bat", ".cmd", ".ps1", ".sh", ".vbs")
+_LAUNCHER_MAX_BYTES = 256 * 1024
+_LAUNCHER_COMMENT_PREFIXES = ("#", "::", "'")
+
+
+def _is_launcher_comment(line: str) -> bool:
+    """A comment line of a shell, PowerShell, VBScript or batch file (`rem`, also as `@rem`)."""
+    text = line.strip().lower().removeprefix("@").lstrip()
+    return text.startswith(_LAUNCHER_COMMENT_PREFIXES) or text.split(None, 1)[:1] == ["rem"]
+
+
+def _decoded(raw: bytes) -> str:
+    """Text of what a console program printed, whatever code page it used. Never raises."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        # A pipe gets the console (OEM) code page, not the system one `text=True` decodes with.
+        return raw.decode("oem" if sys.platform == "win32" else "utf-8", errors="replace")
+
+
+def _console_runner(argv: list[str]) -> subprocess.CompletedProcess:
+    """Runs and captures as text. Never raises: a missing program or a strange byte is an
+    answer, not an exception that would take the rest of the check with it."""
+    from . import autostart
+
+    try:
+        done = subprocess.run(autostart.resolve_argv(argv), capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return subprocess.CompletedProcess(argv, returncode=127, stdout="", stderr=str(exc))
+    return subprocess.CompletedProcess(
+        argv, done.returncode, _decoded(done.stdout or b""), _decoded(done.stderr or b"")
+    )
+
+
+def _read_launcher(path: Path) -> str | None:
+    """The text of a launcher file, or None if it is missing, huge or unreadable."""
+    try:
+        if not path.is_file() or path.stat().st_size > _LAUNCHER_MAX_BYTES:
+            return None
+        raw = path.read_bytes()
+    except (OSError, ValueError):
+        return None
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    return raw.decode("utf-8-sig", errors="replace")
+
+
+def _script_paths(command: str) -> list[Path]:
+    """The launcher scripts named in a command line, quoted or not."""
+    tokens = (quoted or bare for quoted, bare in re.findall(r'"([^"]*)"|([^\s"]+)', command))
+    return [
+        Path(os.path.expandvars(token))
+        for token in tokens
+        if token.lower().endswith(_LAUNCHER_SCRIPT_SUFFIXES)
+    ]
+
+
+def _windows_task(runner, task: str) -> str:
+    """Command and arguments of the daemon's scheduled task; empty if there is none."""
+    done = runner(["schtasks", "/Query", "/TN", task, "/XML"])
+    if done.returncode != 0:
+        return ""
+    # schtasks declares UTF-16, but we already hold decoded text.
+    body = re.sub(r"^\s*<\?xml[^>]*\?>", "", done.stdout or "")
+    try:
+        root = ElementTree.fromstring(body)
+    except ElementTree.ParseError:
+        return ""
+    return "\n".join(
+        " ".join(
+            node.text
+            for tag in ("Command", "Arguments")
+            if (node := action.find("{*}" + tag)) is not None and node.text
+        )
+        for action in root.iterfind(".//{*}Exec")
+    )
+
+
+def _launcher_sources(home: Path, *, platform: str, runner) -> list[tuple[str, str]]:
+    """(where, text) of the daemon's service definition and of the scripts it starts (REQ-005).
+
+    On Windows the definition is the scheduled task, asked to `schtasks` through `runner`
+    (None: not asked). On macOS and Linux it is the plist or the unit under `home`.
+    """
+    from . import service
+
+    names = service.names()
+    sources: list[tuple[str, str]] = []
+    scripts: list[Path] = []
+    if platform == "win32":
+        command = _windows_task(runner, names.task) if runner else ""
+        if command:
+            sources.append((names.task, command))
+            scripts = _script_paths(command)
+    elif platform == "darwin":
+        plist = service._plist_path(home, names)
+        if (text := _read_launcher(plist)) is not None:
+            sources.append((str(plist), text))
+            try:
+                arguments = plistlib.loads(text.encode("utf-8")).get("ProgramArguments", [])
+                scripts = _script_paths(" ".join(f'"{a}"' for a in arguments))
+            except (ValueError, AttributeError, TypeError, ExpatError):
+                pass  # not a plist: its text is a source all the same, only its scripts are unknown
+    else:
+        unit = service._unit_path(home, names)
+        if (text := _read_launcher(unit)) is not None:
+            sources.append((str(unit), text))
+            for line in text.splitlines():
+                key, _, value = line.strip().partition("=")
+                value = value.replace("%h", str(home))
+                if key == "ExecStart":
+                    scripts += _script_paths(value)
+                elif key == "EnvironmentFile":
+                    scripts.append(Path(value.removeprefix("-")))
+    for script in scripts:
+        if (text := _read_launcher(script)) is not None:
+            sources.append((str(script), text))
+    return sources
+
+
+def _default_launcher_sources(home: Path) -> list[tuple[str, str]]:
+    # The scheduled task belongs to the current user, not to whatever home is being diagnosed.
+    own_home = os.path.normcase(os.path.abspath(home)) == os.path.normcase(str(Path.home()))
+    return _launcher_sources(
+        home, platform=sys.platform, runner=_console_runner if own_home else None
+    )
 
 
 def _default_daemon_needs_token(host: str, port: int) -> bool | None:
@@ -570,6 +706,10 @@ class Context:
     # `config.LOG_DIR` (isolated by the suite) and checks the pid; it does not go to the network.
     daemon_registration: Callable[[], dict | None] = field(
         default_factory=lambda f=_default_daemon_registration: f
+    )
+    # REQ-005: (where, text) of the daemon's service definition and launcher scripts.
+    launcher_sources: Callable[[Path], list[tuple[str, str]]] = field(
+        default_factory=lambda f=_default_launcher_sources: f
     )
     # What `backend_view` already asked, so `service.backend` and `service.role_models` share one
     # probe of the backend per run: a second one doubled the wait on a slow or down backend. Out of
@@ -1939,8 +2079,8 @@ def _desktop_connection(entry: dict) -> tuple[str | None, str | None]:
 
 
 def desktop_fix_hint() -> str:
-    """REQ-012: the bridge entry that `install --desktop` writes; outside Windows there is none."""
-    if sys.platform == "win32":
+    """REQ-012: the bridge entry that `install --desktop` writes; only where Desktop exists."""
+    if sys.platform in install.DESKTOP_PLATFORMS:
         return DESKTOP_INSTALL_HINT
     return i18n.t("doctor.probe.desktop_auth.fix_no_bridge")
 
@@ -2037,7 +2177,7 @@ def _probe_desktop_auth(ctx: Context) -> Result:
         return connection  # already broken: that comes first
     if report.literal_token:
         if (
-            sys.platform != "win32"
+            sys.platform not in install.DESKTOP_PLATFORMS
             and not report.unexpanded_variable
             and _readable_only_by_owner(path)
         ):
@@ -2936,8 +3076,37 @@ def _deprecated_names_in_file(
     return found
 
 
+def _mentions(text: str, name: str) -> bool:
+    """True if a launcher names `name` as a whole word outside a comment line."""
+    word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
+    return any(word.search(line) for line in text.splitlines() if not _is_launcher_comment(line))
+
+
+def _project_settings_surfaces(
+    projects: dict, seen: set[str]
+) -> list[tuple[str, Path, list[dict]]]:
+    """The `.claude/settings.local.json` of every project `~/.claude.json` knows (REQ-005)."""
+    out: list[tuple[str, Path, list[dict]]] = []
+    for project in projects:
+        path = Path(project) / ".claude" / "settings.local.json"
+        key = os.path.normcase(os.path.abspath(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            data, _reason = read_json(path)
+        except (OSError, ValueError):
+            continue
+        env = data.get("env") if isinstance(data, dict) else None
+        if isinstance(env, dict):
+            out.append(("doctor.probe.deprecated_names.in_project_env", path, [env]))
+    return out
+
+
 def _retired_name_surfaces(ctx: Context) -> list[tuple[str, Path, list[dict]]]:
     """(texto, ruta, bloques `env`) de `settings.local.json` y `~/.claude.json` (REQ-019).
+
+    Also the `settings.local.json` of each known project (REQ-005).
 
     En `~/.claude.json` se miran solo las entradas MCP cuyo nombre empieza por `local-delegate`,
     la de usuario y las de cada proyecto: el `env` de un servidor ajeno no es asunto nuestro. Un
@@ -2958,6 +3127,9 @@ def _retired_name_surfaces(ctx: Context) -> list[tuple[str, Path, list[dict]]]:
         projects = config_data.get("projects")
         if isinstance(projects, dict):
             servers += [p.get("mcpServers") for p in projects.values() if isinstance(p, dict)]
+            out += _project_settings_surfaces(
+                projects, {os.path.normcase(os.path.abspath(local_path))}
+            )
         blocks = [
             entry["env"]
             for group in servers
@@ -2985,6 +3157,8 @@ def _probe_deprecated_names(ctx: Context) -> Result:
     Retirar algo tiene dos mitades y la segunda se olvida siempre: quitar el código es fácil, y
     quien tenía el nombre viejo en su entorno se queda creyendo que configura algo que ya no lo
     lee nadie. Una variable no falla nunca por sí sola. De ahí este aviso.
+
+    Mira también el lanzador del daemon (REQ-005).
 
     Mira tres sitios, y ninguno sale a la red, así que vive en `environment`: el entorno de la shell
     donde corre `doctor`, el bloque `env` de `~/.claude/settings.json` (de donde heredan los hooks)
@@ -3022,10 +3196,17 @@ def _probe_deprecated_names(ctx: Context) -> Result:
 
     # REQ-019: los mismos nombres también pueden estar en `settings.local.json` (el `env` de la
     # máquina, que no se versiona) y en el `env` de nuestro MCP dentro de `~/.claude.json`.
-    for where_key, _path, blocks in _retired_name_surfaces(ctx):
+    for where_key, path, blocks in _retired_name_surfaces(ctx):
         for entry in deprecations.env_vars():
             if any(entry.old in block for block in blocks):
-                _note(i18n.t(where_key), entry)
+                _note(i18n.t(where_key, path=path), entry)
+
+    # REQ-005: the daemon may get its variables from its launcher, which no file above holds.
+    if deprecations.env_vars():
+        for where, text in ctx.launcher_sources(ctx.home):
+            for entry in deprecations.env_vars():
+                if _mentions(text, entry.old):
+                    _note(i18n.t("doctor.probe.deprecated_names.in_launcher", path=where), entry)
 
     for entry in deprecations.switch_files():
         if (ctx.claude_dir / entry.old).exists():
@@ -3795,10 +3976,34 @@ def _probe_delegation_switch(ctx: Context) -> Result:
     )
 
 
+def _invalid_probe_timeouts(ctx: Context) -> list[tuple[str, str]]:
+    """(where, value) of each unusable `LOCAL_DELEGATE_PROBE_TIMEOUT_S` (REQ-006).
+
+    The hook inherits it from the client, so both the shell and the `env` of `settings.json` count.
+    """
+    from .resources.hooks import hook_common
+
+    environ = os.environ if ctx.environ is None else ctx.environ
+    settings, _reason = read_json(ctx.claude_dir / "settings.json")
+    settings_env = settings.get("env") if settings else None
+    sources = [
+        ("doctor.probe.deprecated_names.in_shell", environ),
+        ("doctor.probe.deprecated_names.in_settings_env", settings_env),
+    ]
+    found: list[tuple[str, str]] = []
+    for where_key, env in sources:
+        if not isinstance(env, Mapping):
+            continue
+        raw = str(env.get(hook_common.PROBE_TIMEOUT_VARIABLE, "")).strip()
+        if raw and hook_common.parse_probe_timeout(raw) is None:
+            found.append((where_key, raw[:40]))
+    return found
+
+
 def _probe_config_warnings(ctx: Context) -> Result:
     """REQ-062, REQ-063 (T53): a panel open beyond loopback without a token, and numeric variables
     written badly that silently fell back to their default. Warns, never blocks; never prints a
-    value whose variable name says it may be a secret."""
+    value whose variable name says it may be a secret. Also an unusable probe deadline (REQ-006)."""
     notes: list[str] = []
     hints: list[str] = []
     if config.web_host_open_without_token(ctx.bridge_token()):
@@ -3815,6 +4020,26 @@ def _probe_config_warnings(ctx: Context) -> Result:
                 used=item.used,
             )
         )
+    probe_timeouts = _invalid_probe_timeouts(ctx)
+    if probe_timeouts:
+        from .resources.hooks import hook_common
+
+        for where_key, value in probe_timeouts:
+            notes.append(
+                i18n.t(
+                    "doctor.probe.config_warnings.probe_timeout",
+                    name=hook_common.PROBE_TIMEOUT_VARIABLE,
+                    value=value,
+                    where=i18n.t(where_key),
+                )
+            )
+        hints.append(
+            i18n.t(
+                "doctor.hint.config_warnings.probe_timeout",
+                low=hook_common.PROBE_TIMEOUT_MIN_S,
+                high=hook_common.PROBE_TIMEOUT_MAX_S,
+            )
+        )
     if not notes:
         return Result(OK, i18n.t("doctor.probe.config_warnings.ok"))
     if config.ignored_variables():
@@ -3823,7 +4048,7 @@ def _probe_config_warnings(ctx: Context) -> Result:
 
 
 # --- El registro --------------------------------------------------------------
-# Cuarenta y tres elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
+# Cuarenta y cinco elementos, en orden de grupo. Una tupla: si esto necesitara alguna vez cargarse
 # solo, el problema no sería el registro sino el diseño.
 #
 # El número se dice en cinco sitios de este módulo y llegó a decir «once» con doce checks ya
@@ -3942,6 +4167,22 @@ CHECKS: tuple[Check, ...] = (
     # F4-hooks-swap (REQ-023): reads `settings.json` and `read-hook.json`, without launching `claude`.
     Check("mod.read_overlap", "scaffold", "doctor.check.mod.read_overlap", _probe_read_overlap),
     Check("service.daemon", "service", "doctor.check.service.daemon", _probe_daemon),
+    # REQ-017: every installed extension with its version and state; one that did not load is an
+    # error, because until it is fixed the port asks for a credential and a policy file blocks.
+    Check(
+        "extensions.state",
+        "service",
+        "doctor.check.extensions.state",
+        lambda ctx: Result(*checks_extensions.extensions_state(ctx.bridge_token())),
+    ),
+    # REQ-019: reads `settings.json` and `hooks.json`. An error if a policy applies on this machine
+    # and a client does not ask it before a direct read.
+    Check(
+        checks_extensions.GATE_CHECK,
+        "service",
+        "doctor.check.extensions.policy_gate",
+        lambda ctx: Result(*checks_extensions.policy_gate_state(ctx.home)),
+    ),
     Check("service.backend", "service", "doctor.check.service.backend", _probe_backend_models),
     # Right after `service.backend`, and with its same view (`Context.backend_view`): one probe.
     Check("service.role_models", "service", "doctor.check.service.role_models", _probe_role_models),
@@ -3994,7 +4235,7 @@ CHECKS: tuple[Check, ...] = (
 
 
 def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tuple[Check, Result]]:
-    """Corre los cuarenta y tres probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
+    """Corre los cuarenta y cinco probes. Un probe que falle es ``unknown``, nunca tumba el diagnóstico.
 
     Con ``groups`` se corren solo los de esos grupos, en el mismo orden del registro. Lo pide
     ``install``: su reporte final habla del andamiaje que acaba de escribir, y correr también
@@ -4008,7 +4249,7 @@ def run_all(ctx: Context, *, groups: tuple[str, ...] | None = None) -> list[tupl
             continue
         try:
             result = check.probe(ctx)
-        except Exception as exc:  # un check roto no debe impedir ver los otros cuarenta y dos
+        except Exception as exc:  # un check roto no debe impedir ver los otros cuarenta y cuatro
             result = Result(UNKNOWN, i18n.t("doctor.probe.failed", error=exc))
         results.append((check, result))
     return results

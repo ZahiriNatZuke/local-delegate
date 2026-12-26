@@ -565,56 +565,48 @@ def scan_python(path: Path, root: Path, scan: Scan) -> None:
             scan.add("string_value", rel, tok.start[0], value)
 
 
-def _panel_html(root: Path) -> tuple[str, int] | None:
-    metrics = root / "src" / "local_delegate" / "web" / "metrics.py"
-    if not metrics.is_file():
-        return None
-    tree = ast.parse(metrics.read_text(encoding="utf-8"))
-    for node in tree.body:
-        if (
-            isinstance(node, ast.Assign)
-            and any(isinstance(t, ast.Name) and t.id == "HTML" for t in node.targets)
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
+#: The sources of the panel: its modules, and the ids its pages and components declare.
+_PANEL_SOURCES = "frontend/apps/panel/src"
+
+
+def _scan_js(source: str, rel: str, scan: Scan) -> None:
+    tokens = tokenize_js(source)
+    for name, line in js_declared_names(tokens):
+        scan.add("js_identifier", rel, line, name)
+    for k, tok in enumerate(tokens):
+        prev = tokens[k - 1] if k else None
+        nxt = tokens[k + 1] if k + 1 < len(tokens) else None
+        if tok.kind == "name" and prev is not None and prev.value in (".", "?."):
+            scan.add("js_property", rel, tok.line, tok.value)
+        elif (
+            tok.kind == "name"
+            and nxt is not None
+            and nxt.value == ":"
+            and prev is not None
+            and prev.value in ("{", ",")
         ):
-            return node.value.value, node.value.lineno
-    return None
+            scan.add("js_key", rel, tok.line, tok.value)
+        elif tok.kind == "string" and _MACHINE_STRING.match(tok.value):
+            keyish = (prev is not None and prev.value == "[") or (
+                nxt is not None and nxt.value == ":"
+            )
+            if keyish or re.search(r"[_\-.]", tok.value):
+                scan.add("js_string", rel, tok.line, tok.value)
 
 
 def scan_panel(root: Path, scan: Scan) -> None:
-    found = _panel_html(root)
-    if found is None:
-        return
-    html, base_line = found
-    rel = "src/local_delegate/web/metrics.py"
-    for m in re.finditer(r"""\bid\s*=\s*["']([^"']+)["']""", html):
-        scan.add("dom_id", rel, base_line + html.count("\n", 0, m.start()), m.group(1))
-    for m in re.finditer(
-        r"<script(?![^>]*src=)[^>]*>(.*?)</script[^>]*>", html, re.DOTALL | re.IGNORECASE
-    ):
-        offset = base_line + html.count("\n", 0, m.start(1)) - 1
-        tokens = tokenize_js(m.group(1))
-        for name, line in js_declared_names(tokens):
-            scan.add("js_identifier", rel, offset + line, name)
-        for k, tok in enumerate(tokens):
-            prev = tokens[k - 1] if k else None
-            nxt = tokens[k + 1] if k + 1 < len(tokens) else None
-            if tok.kind == "name" and prev is not None and prev.value in (".", "?."):
-                scan.add("js_property", rel, offset + tok.line, tok.value)
-            elif (
-                tok.kind == "name"
-                and nxt is not None
-                and nxt.value == ":"
-                and prev is not None
-                and prev.value in ("{", ",")
-            ):
-                scan.add("js_key", rel, offset + tok.line, tok.value)
-            elif tok.kind == "string" and _MACHINE_STRING.match(tok.value):
-                keyish = (prev is not None and prev.value == "[") or (
-                    nxt is not None and nxt.value == ":"
-                )
-                if keyish or re.search(r"[_\-.]", tok.value):
-                    scan.add("js_string", rel, offset + tok.line, tok.value)
+    base = root / _PANEL_SOURCES
+    for path in sorted(base.rglob("*")) if base.is_dir() else []:
+        if path.suffix not in (".ts", ".astro"):
+            continue
+        source = path.read_text(encoding="utf-8")
+        rel = _rel(path, root)
+        scan.add("file_name", rel, 0, path.stem)
+        if path.suffix == ".ts":
+            _scan_js(source, rel, scan)
+            continue
+        for m in re.finditer(r"""\bid\s*=\s*["']([^"']+)["']""", source):
+            scan.add("dom_id", rel, source.count("\n", 0, m.start()) + 1, m.group(1))
 
 
 def _walk_json(value: object, rel: str, scan: Scan) -> None:
@@ -648,6 +640,9 @@ def scan_file_names(root: Path, scan: Scan) -> None:
             continue
         for path in sorted(base.rglob("*")):
             if "__pycache__" in path.parts:
+                continue
+            # The built panel: Astro names its files with a hash of their content, not with words.
+            if _rel(path, root).startswith("src/local_delegate/resources/panel/"):
                 continue
             name = path.name if path.is_dir() else path.stem
             scan.add("file_name", _rel(path, root), 0, name)

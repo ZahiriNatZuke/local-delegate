@@ -199,7 +199,8 @@ def test_a_cut_call_with_only_diff_files_is_not_retried(backend, tmp_path):
     data = server.local_extract(
         fields=["summary", FILES_FIELD], path=_write(tmp_path, text, "mid.patch")
     )
-    assert len(calls) == 1, "the program answers the field: no more calls"
+    # The program answers the field; #819: the cut one left for the model gets one retry.
+    assert len(calls) == 2
     assert data[FILES_FIELD] == expected
 
 
@@ -358,11 +359,12 @@ def test_a_cut_call_too_small_to_split_says_max_tokens(backend, tmp_path):
     assert "lines_unverified" not in meta
 
 
-def test_a_cut_answer_without_location_fields_is_not_retried(backend, tmp_path):
+def test_a_cut_answer_without_location_fields_is_retried_once(backend, tmp_path):
     calls, state = backend
     state["answer"] = lambda call: _ok('{"summary": "algo cort', "length")
     data = server.local_extract(fields=["summary"], path=_write(tmp_path, _skills(), "skills.md"))
-    assert len(calls) == 1
+    # #819: one retry with the ceiling, never the redo in halves of the location fields.
+    assert [call["max_tokens"] for call in calls] == [512, 4096]
     assert data["_local_delegate"]["error"] == i18n.t("mcp.extract.not_json_cut")
     assert "lines_unverified" not in data["_local_delegate"]
 
@@ -372,3 +374,67 @@ def test_an_answer_that_is_not_json_without_a_cut_keeps_its_error(backend, tmp_p
     state["answer"] = lambda call: _ok("no es JSON")
     data = server.local_extract(fields=[EXEC_FIELD], path=_write(tmp_path, _skills(), "skills.md"))
     assert data["_local_delegate"]["error"] == i18n.t("mcp.extract.not_json")
+
+
+# --- #819: a list or table field fits its cap, and a cut answer is retried once --------------------
+
+ROWS_FIELD = "mutant_table"
+ROWS_ANSWER = json.dumps({ROWS_FIELD: [f"M{n} | quitar la regla | falla" for n in range(1, 17)]})
+NOTE = "| Mutante | Cambio | Efecto |\n|---|---|---|\n| M1 | quitar | falla |\n"
+
+
+def _needs(tokens: int):
+    """A model whose full answer takes `tokens`: with a smaller cap it comes back cut."""
+
+    def answer(call):
+        if call["max_tokens"] < tokens:
+            return _ok(ROWS_ANSWER[: len(ROWS_ANSWER) // 2], "length")
+        return _ok(ROWS_ANSWER)
+
+    return answer
+
+
+def test_a_table_field_fits_the_cap_that_cut_it_before(backend, tmp_path):
+    calls, state = backend
+    state["answer"] = _needs(1200)
+    data = server.local_extract(fields=[ROWS_FIELD], path=_write(tmp_path, NOTE, "note.md"))
+    assert len(calls) == 1
+    assert calls[0]["max_tokens"] == 64 + 2048
+    assert len(data[ROWS_FIELD]) == 16
+
+
+def test_a_cut_list_is_retried_once_with_more_room_and_comes_whole(backend, tmp_path):
+    calls, state = backend
+    state["answer"] = _needs(3000)
+    data = server.local_extract(fields=["mutants"], path=_write(tmp_path, NOTE, "note.md"))
+    assert [call["max_tokens"] for call in calls] == [512, 4096]
+    assert "error" not in data.get("_local_delegate", {})
+    assert not data.get("_local_delegate", {}).get("truncated")
+    [row] = _rows(tmp_path)
+    assert row["ok"] is True
+    assert row["chunks"] == 2
+    assert row["steps"][0]["retried"] is True
+
+
+def test_cut_twice_says_so_and_logs_a_failure(backend, tmp_path):
+    calls, state = backend
+    state["answer"] = _needs(10_000)
+    data = server.local_extract(fields=[ROWS_FIELD], path=_write(tmp_path, NOTE, "note.md"))
+    meta = data["_local_delegate"]
+    assert len(calls) == 2, "one retry, never a second"
+    assert meta["truncated"] is True
+    assert meta["retried_calls"] == 1
+    assert meta["error"] == i18n.t("mcp.extract.not_json_cut")
+    [row] = _rows(tmp_path)
+    assert row["ok"] is False
+
+
+@pytest.mark.parametrize(
+    ("field", "answer"),
+    [("title", _ok('{"title": "Plan"}')), ("has_table?", _ok('{"has_table?": tr', "length"))],
+)
+def test_a_short_field_asks_no_more_room_and_is_not_retried(backend, tmp_path, field, answer):
+    calls, state = backend
+    state["answer"] = lambda call: answer
+    server.local_extract(fields=[field], path=_write(tmp_path, NOTE, "note.md"))
+    assert [call["max_tokens"] for call in calls] == [512]

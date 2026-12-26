@@ -118,6 +118,8 @@ def new_id() -> str:
 
 #: El clasificador unico de lectura (REQ-019), junto a los scripts.
 CLASSIFIER_FILE = "read_classifier.py"
+#: Donde viven sus reglas: el clasificador y las palabras que comparte con la puerta de politica.
+CLASSIFIER_FILES = (CLASSIFIER_FILE, "command_words.py")
 #: Hooks cuyas reglas de lectura viven en el clasificador: su huella lo incluye, asi que cambiar una
 #: regla abre un tramo nuevo de P-4 aunque el script no cambie. El clasificador no estampa eventos,
 #: asi que no entra en `HASHED_HOOKS` (`tests/test_hook_boundaries.py`).
@@ -132,8 +134,8 @@ def version_de(script: str) -> str:
     leer una medicion no es que release estaba instalada, sino si el script que corrio era el nuevo
     o el viejo, y eso lo dice el contenido.
 
-    Para los hooks de `CLASSIFIER_HOOKS` la huella es la del script **mas** `read_classifier.py`:
-    las reglas que deciden estan alli.
+    Para los hooks de `CLASSIFIER_HOOKS` la huella es la del script **mas** los ficheros de
+    `CLASSIFIER_FILES`: las reglas que deciden estan alli.
 
     Devuelve `""` si el fichero no se puede leer: un evento sin huella es peor que ninguno, pero
     romperle la lectura al usuario por un hash es mucho peor.
@@ -142,7 +144,8 @@ def version_de(script: str) -> str:
         path = Path(script)
         data = path.read_bytes()
         if path.name in CLASSIFIER_HOOKS:
-            data += (path.parent / CLASSIFIER_FILE).read_bytes()
+            for rules in CLASSIFIER_FILES:
+                data += (path.parent / rules).read_bytes()
         return hashlib.sha256(data).hexdigest()[:8]
     except OSError:
         return ""
@@ -688,6 +691,11 @@ def _health_path() -> Path:
 PROBE_TIMEOUT_LOCAL_S = 0.3
 PROBE_TIMEOUT_REMOTE_S = 1.5
 PROBE_TIMEOUT_PAID_S = 3.0
+# A user-set deadline (REQ-006) replaces the three above. Outside this range, or not a number, it is
+# ignored: under 0.1 s even a local backend times out, and over 10 s every read would hang on it.
+PROBE_TIMEOUT_VARIABLE = "LOCAL_DELEGATE_PROBE_TIMEOUT_S"
+PROBE_TIMEOUT_MIN_S = 0.1
+PROBE_TIMEOUT_MAX_S = 10.0
 _LOCAL_HOST_SUFFIXES = (".local", ".lan", ".ts.net", ".internal", ".home.arpa", ".localdomain")
 
 
@@ -713,13 +721,29 @@ def _host_is_local(host: str) -> bool:
     )
 
 
+def parse_probe_timeout(raw: str) -> float | None:
+    """The deadline written in `LOCAL_DELEGATE_PROBE_TIMEOUT_S`, or None if it is not usable."""
+    try:
+        value = float(raw.strip())
+    except ValueError:
+        return None
+    # NaN fails both comparisons and infinity the upper one: no separate check needed.
+    return value if PROBE_TIMEOUT_MIN_S <= value <= PROBE_TIMEOUT_MAX_S else None
+
+
 def probe_timeout_s(base_url: str | None = None) -> float:
     """Plazo de la sonda: corto para un backend local, mayor para uno remoto o de pago.
 
     `LOCAL_DELEGATE_BACKEND_ORIGIN=local|remote` (un túnel) y `LOCAL_DELEGATE_BACKEND_KIND=other`
     (una API de pago en un host que parece local) mandan sobre lo que dice el host, igual que en
     `config`.
+
+    A valid `LOCAL_DELEGATE_PROBE_TIMEOUT_S` wins over all of them.
     """
+    override = parse_probe_timeout(os.environ.get("LOCAL_DELEGATE_PROBE_TIMEOUT_S", ""))
+    if override is not None:
+        return override
+
     from urllib.parse import urlsplit
 
     url = base_url or os.environ.get("LOCAL_DELEGATE_BASE_URL", "http://127.0.0.1:9292/v1")
@@ -1825,6 +1849,51 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "esta sesion ya no quedan lineas de este fichero para leer literales: otro tramo "
             "tambien se resumiria. En una sesion nueva la cuenta empieza de cero."
         ),
+        # The policy gate (`policy_gate.py`, REQ-019).
+        "policy.block": (
+            "La politica {source} no permite leer `{path}` (regla: {rule}). No intentes llegar a su "
+            "contenido por otra via; si lo necesitas, pideselo a la persona."
+        ),
+        "policy.local_only": (
+            "La politica {source} solo deja procesar `{path}` con un modelo local (regla: {rule}): "
+            "no se puede leer directamente. Usa una tool `local_*` de `local-delegate` con `path`."
+        ),
+        "policy.write": (
+            "La politica {source} esta en vigor: `{path}` no se puede crear, cambiar ni borrar desde "
+            "aqui (regla: {rule}). Lo cambia una persona."
+        ),
+        "policy.link": (
+            "`{path}` esta bajo la politica {source}: desde aqui no se crean enlaces a sus ficheros "
+            "(regla: {rule}), porque daria otro nombre a lo que la politica protege."
+        ),
+        "policy.config": (
+            "Esta maquina tiene una politica de local-delegate y `{path}` decide si se consulta o "
+            "guarda lo que registra: no se puede crear, cambiar ni borrar desde aqui (regla: "
+            "{rule}). Lo cambia una persona."
+        ),
+        "policy.failed": (
+            "`{path}` esta bajo una politica de local-delegate y no se pudo evaluar ({cause}): se "
+            "deniega. `local-delegate doctor` dice que falta."
+        ),
+        "policy.folder": (
+            "Esta maquina tiene una politica de local-delegate y `{path}` es la carpeta donde guarda "
+            "su estado, o la contiene: no se puede mover, borrar, cubrir ni enlazar desde aqui "
+            "(regla: {rule}). Lo hace una persona."
+        ),
+        "policy.hidden": (
+            "Esta maquina tiene una politica de local-delegate y esta orden no dice a la vista lo que "
+            "ejecuta o cambia ({cause}): se deniega. Escribela con el programa y la ruta literales, "
+            "sin codificar ni construirlos con variables."
+        ),
+        "policy.unread": (
+            "Esta maquina tiene una politica de local-delegate y no se pudo analizar entera esta "
+            "llamada ({cause}), asi que no se sabe que cambia: se deniega. Divide la orden en otras "
+            "mas simples."
+        ),
+        "policy.no_provider": (
+            "Hay una politica de local-delegate en {source} y ninguna extension instalada que la "
+            "evalue: no se esta aplicando."
+        ),
         "codex.guard.refused": (
             "`{path}` solo se ha leido resumido: antes de modificarlo, lee literal el tramo que "
             "vas a cambiar, por ejemplo con `sed -n '1,120p'` (con una lectura literal basta; si "
@@ -1942,6 +2011,51 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "Lines {first}-{last} you asked for did not come literally, only this summary, and "
             "this session has no lines of this file left to read literally: another range would "
             "be summarized too. A new session starts the count over."
+        ),
+        # The policy gate (`policy_gate.py`, REQ-019).
+        "policy.block": (
+            "The policy {source} does not allow reading `{path}` (rule: {rule}). Do not try to get "
+            "its content another way; if you need it, ask the person."
+        ),
+        "policy.local_only": (
+            "The policy {source} only allows processing `{path}` with a local model (rule: {rule}): "
+            "it cannot be read directly. Use a `local_*` tool of `local-delegate` with `path`."
+        ),
+        "policy.write": (
+            "The policy {source} is in force: `{path}` cannot be created, changed or deleted from "
+            "here (rule: {rule}). A person changes it."
+        ),
+        "policy.link": (
+            "`{path}` is under the policy {source}: links to its files cannot be made from here "
+            "(rule: {rule}), since they would give another name to what the policy protects."
+        ),
+        "policy.config": (
+            "This machine has a local-delegate policy and `{path}` decides whether it is asked or "
+            "holds what it records: it cannot be created, changed or deleted from here (rule: "
+            "{rule}). A person changes it."
+        ),
+        "policy.failed": (
+            "`{path}` is under a local-delegate policy that could not be evaluated ({cause}): "
+            "denied. `local-delegate doctor` says what is missing."
+        ),
+        "policy.folder": (
+            "This machine has a local-delegate policy and `{path}` is the folder where it keeps its "
+            "state, or holds it: it cannot be moved, deleted, covered or linked from here (rule: "
+            "{rule}). A person does it."
+        ),
+        "policy.hidden": (
+            "This machine has a local-delegate policy and this command does not show what it runs or "
+            "changes ({cause}): it is denied. Write it with the program and the path in full, not "
+            "encoded nor built with variables."
+        ),
+        "policy.unread": (
+            "This machine has a local-delegate policy and this call could not be analysed whole "
+            "({cause}), so nobody knows what it changes: it is denied. Split the command into "
+            "simpler ones."
+        ),
+        "policy.no_provider": (
+            "There is a local-delegate policy in {source} and no installed extension to evaluate "
+            "it: it is not being applied."
         ),
         "codex.guard.refused": (
             "`{path}` has only been read as a summary: before modifying it, read literally the "

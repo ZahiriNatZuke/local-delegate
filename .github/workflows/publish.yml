@@ -5,6 +5,9 @@ name: Publish
 #   2. El registro oficial de MCP, con `mcp-publisher login github-oidc` — tampoco hay secreto:
 #      el registro valida el namespace io.github.ZahiriNatZuke/* contra el token OIDC del propio
 #      workflow.
+# Además deja la prueba de qué se publicó: un SBOM CycloneDX de las dependencias de ejecución y dos
+# attestations firmadas (procedencia del build y SBOM) sobre el wheel y el sdist, que cualquiera
+# comprueba con `gh attestation verify`. El SBOM también queda adjunto a la GitHub Release.
 #
 # Requisito único de PyPI (una vez): un "trusted publisher" para local-delegate-mcp con owner
 # ZahiriNatZuke, repo local-delegate, workflow publish.yml, environment pypi.
@@ -90,10 +93,80 @@ jobs:
           print(f"{wheel}: lleva el mod")
           EOF
 
+      - name: The wheel and the sdist carry the panel
+        run: python3 scripts/build_panel.py --check-dist dist
+
+      # El SBOM sale del lockfile con el mismo `uv` que construye: sin dependencias nuevas. Solo las
+      # de ejecución (`--no-dev`): es lo que instala quien usa el paquete.
+      - name: SBOM (CycloneDX) de las dependencias de ejecución
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p sbom
+          uv export --preview-features sbom-export --format cyclonedx1.5 --frozen --no-dev \
+            --output-file "sbom/local-delegate-mcp-${VERSION}.cdx.json" > /dev/null
+          python3 - "sbom/local-delegate-mcp-${VERSION}.cdx.json" <<'EOF'
+          import json, sys
+          bom = json.load(open(sys.argv[1], encoding="utf-8"))
+          if bom.get("bomFormat") != "CycloneDX" or not bom.get("components"):
+              sys.exit(f"::error::{sys.argv[1]} no es un SBOM CycloneDX con componentes")
+          print(f"{sys.argv[1]}: {len(bom['components'])} componentes")
+          EOF
+
+      # Los mismos ficheros que se suben a PyPI pasan al job `attest`, que es el único con permiso
+      # para firmar y para escribir en la Release: el job que ejecuta el build no lo tiene.
+      - name: Guardar wheel, sdist y SBOM para firmarlos
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            dist/
+            sbom/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publish to PyPI (trusted publishing)
         # --check-url hace el publish idempotente: si la versión ya existe en el índice,
         # salta los archivos ya subidos en vez de fallar (re-ejecuciones sobre un tag existente).
         run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/
+
+  # Firma lo que se publicó. Va después de PyPI a propósito: un fallo de la firma no deja una versión
+  # a medias en PyPI, y este job se puede relanzar solo.
+  attest:
+    needs: [check-version, pypi]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write # adjuntar el SBOM a la GitHub Release
+      id-token: write # firma con la identidad OIDC del workflow
+      attestations: write
+    steps:
+      - name: Recuperar wheel, sdist y SBOM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+
+      - name: Attestation de procedencia del build
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "dist/*"
+
+      - name: Attestation del SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: "dist/*"
+          sbom-path: sbom/local-delegate-mcp-${{ needs.check-version.outputs.version }}.cdx.json
+
+      # `scripts/release.py` crea la Release (y con ella el tag que dispara este workflow), así que
+      # aquí ya existe. Si no existiera, el paso falla: no se salta en silencio.
+      - name: Adjuntar el SBOM a la GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release upload "v${VERSION}" "sbom/local-delegate-mcp-${VERSION}.cdx.json" \
+            --repo "${GITHUB_REPOSITORY}" --clobber
 
   mcp-registry:
     needs: [check-version, pypi]

@@ -297,7 +297,7 @@ la GPU dieciséis veces daban el mismo número.
 Hasta la 0.32.0 el KPI sumaba también las delegaciones **fallidas** —una que no pudo conectar
 «ahorraba» el documento entero— y no restaba lo que la tool devolvía a tu contexto. Las dos cosas
 inflaban el número. Ahora la regla es una sola, escrita igual en Python (`_accounting`) y en el JS
-del panel (`acct`), atadas por un test de paridad:
+del panel (`acct`, con la que se explica cada delegación), atadas por un test de paridad:
 
 | Concepto | Cuenta | No cuenta |
 |---|---|---|
@@ -390,7 +390,7 @@ Para cada delegación, la regla es una sola y vive en Python (`cost.resolve_dens
   dan **menos** tokens que la celda real, nunca más, porque la numeración solo añade tokens.
 
 `/api/events` entrega cada fila ya resuelta, con `density` (`{"text": [c100, origen],
-"returned": …, "output": …}`, en centésimas), `family` y `marks`; Python y el JS del panel
+"returned": …, "output": …}`, en centésimas), `family` y `marks`; Python y el código del panel
 solo dividen (`cantidad × 100 // c100`), así que las dos cuentas no pueden separarse. La coletilla
 de ahorro, el recibo de la salida a fichero y `tokens_aprox` de `local_extract` dicen
 «≈ N tokens de Claude» con esa misma conversión; la coletilla de `local_describe_image`, solo los
@@ -398,10 +398,11 @@ bytes.
 
 ### Por qué las cuentas viven en el servidor
 
-`/api/stats` es la **única** implementación de la contabilidad; el panel pide los KPIs ahí en vez
-de sumar en el navegador. Solo las series por día se calculan en el cliente, porque agrupar por
-«tu día natural» depende de tu zona horaria y el servidor no la conoce; esa copia en JS está atada
-a la de Python por un test de paridad que las ejecuta con `node` y compara.
+`/api/stats` es la **única** implementación de la contabilidad; el panel pide ahí los KPIs y las
+series de las gráficas (`series`) en vez de sumar en el navegador. Para agrupar por «tu día natural»
+le manda el desfase de tu zona (`tz_offset_min`, minutos al este de UTC; sin él, UTC). La única copia
+en el cliente es la que explica una delegación en su detalle, atada a la de Python por un test que
+la ejecuta con `node` y compara.
 
 ## Coste equivalente a precio de API
 
@@ -891,25 +892,30 @@ Solo lee el `LOG_DIR` y los transcripts, e imprime cifras: no escribe nada ni sa
 ## La web
 
 Dashboard en `http://127.0.0.1:9393`. Con `local-delegate serve` vive en el daemon singleton;
-el modo `stdio` conserva la web embebida por compatibilidad. KPIs, serie
-temporal de ahorro, barras por herramienta/modelo, donut `path` vs `inline`, feed de
-actividad, y un selector de **rango** (Hoy / 7 días / 30 días / mes anterior / todo el
-histórico / personalizado) que decide qué llama al backend, no solo un filtro visual: solo
-se abren y parsean los archivos `usage-YYYYMM.jsonl` cuyo mes interseca el rango pedido
-(más el legado, siempre candidato). El pie de página muestra cuántos archivos se leyeron.
-Filtros de tool/modelo siguen siendo client-side dentro del rango cargado. El panel enseña además
-los bloques de [coste equivalente](#coste-equivalente-a-precio-de-api), [cuota](#cuota) e
-[imágenes](#imágenes), cada uno escondido si `/api/stats` no trae su clave. Solo **lee** los
-JSONL; no interfiere con el MCP ni el backend (salvo el proxy de estado de `/api/backend`,
-una lectura sin efectos).
+el modo `stdio` conserva la web embebida por compatibilidad. La página va en cuatro partes, en este
+orden:
 
-Las seis tarjetas de KPIs tienen **tamaño fijo**: no cambian de ancho ni de alto con las cifras. Sus
-bordes casan con los dos paneles de arriba (las tres primeras bajo el de modelos y rendimiento, las
-tres últimas bajo el de GPU y procesos); entre 880 y 1320 px van tres bajo cada panel y, más
-estrecho, se apilan. Una cifra que no cabe se muestra con fuente más pequeña o en forma corta
-(«45,7 mil M tok») y el valor exacto queda al pasar el ratón; lo mismo con las cifras de coste,
-cuota e imágenes. Si un título no cabe con la fuente de reserva del sistema, los seis se aprietan
-por igual antes de recortarse con «…» (desde la 0.36.1).
+1. **Ahora**: el estado del backend y de cada modelo, lo que está en curso y la última delegación.
+2. **Ahorro**: el contexto conservado y sus cifras; los bloques de
+   [coste equivalente](#coste-equivalente-a-precio-de-api), [cuota](#cuota) e
+   [imágenes](#imágenes), cada uno escondido si `/api/stats` no trae su clave; y las gráficas del
+   ahorro en el tiempo, el origen del input (`path` frente a `inline`), el ahorro por herramienta y
+   las llamadas por modelo.
+3. **Detalle**: la actividad reciente, quién delegó, por proyecto y las sugerencias de los hooks.
+4. **Máquina**: RAM y VRAM, los procesos del backend, su rendimiento y las tools disponibles.
+
+Entre «Ahora» y «Ahorro» están los filtros: un selector de **rango** (Hoy / 7 días / 30 días / mes
+anterior / todo el histórico / personalizado) que decide qué llama al backend, no solo un filtro
+visual (solo se abren y parsean los archivos `usage-YYYYMM.jsonl` cuyo mes interseca el rango
+pedido, más el legado, siempre candidato), el proyecto y el interruptor «Pruebas». El pie de página
+muestra cuántos archivos se leyeron. Las gráficas salen de `series` de `/api/stats`, que el servidor
+calcula sobre **todo** el rango, no sobre las filas de la tabla. El panel solo **lee** los JSONL; no
+interfiere con el MCP ni el backend (salvo el proxy de estado de `/api/backend`, una lectura sin
+efectos).
+
+El panel está hecho con Astro y Tailwind (`frontend/apps/panel`) y su salida construida viaja dentro
+del paquete: se sirve sin conexión, con su tipografía incluida y con una política de contenido que
+solo admite ficheros del propio daemon.
 
 ### Idioma
 
@@ -935,8 +941,8 @@ El log se escribe en **UTC** (un instante sin ambigüedad y comparable entre má
 dashboard presenta todo en **tu zona horaria**: "Hoy" empieza a tu medianoche, las barras del
 gráfico agrupan por tu día natural, el rango personalizado interpreta las fechas como locales y
 la tabla muestra tu hora. El pie de página indica qué zona y offset se aplicaron. Al servidor
-siempre se le mandan instantes absolutos (`from`/`to` con offset), así que no necesita conocer
-tu zona.
+se le mandan instantes absolutos (`from`/`to` con offset) y, para agrupar por día, el desfase de tu
+zona en minutos (`tz_offset_min`).
 
 ### Local vs remoto
 

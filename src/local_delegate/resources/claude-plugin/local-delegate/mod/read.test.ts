@@ -401,6 +401,29 @@ test('respects_read_switch_off', async () => {
   expect(on.mcpCalls).toHaveLength(1)
 })
 
+test('policy_denial_gives_neither_content_nor_summary', async () => {
+  // REQ-019: the engine runs the `PreToolUse` hooks after the last `next`, so a summary given here
+  // would never meet the policy gate. The denial comes with the classification.
+  const deny = 'The policy does not allow reading it (rule: secrets/*)'
+  for (const over of [{}, { scope: 'range', range: [1, 90] }, { read_switch: 'inactive' }, { kind: 'write' }]) {
+    for (const dialog of [true, false]) {
+      const env = makeEnv({ dialog, classify: () => readCls({ ...over, policy: { deny } }) })
+      const out = await call(env, { tool: 'Read', file_path: BIG })
+      expect(out).toEqual({ deny })
+      expect(env.nexts).toHaveLength(0)
+      expect(env.mcpCalls).toHaveLength(0)
+      expect(env.asks).toHaveLength(0)
+    }
+  }
+  // A summary kept from before the policy existed is not given either.
+  let policy: Record<string, unknown> = {}
+  const env = makeEnv({ classify: () => readCls(policy) })
+  const before = await call(env, { tool: 'Read', file_path: BIG })
+  expect(before.result.file.content).toContain('SUMMARY OF THE FILE')
+  policy = { policy: { deny } }
+  expect(await call(env, { tool: 'Read', file_path: BIG })).toEqual({ deny })
+})
+
 test('passes_when_classifier_unavailable', async () => {
   for (const answer of [null, 'fail'] as const) {
     const env = makeEnv({ classify: () => answer })

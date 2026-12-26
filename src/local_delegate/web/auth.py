@@ -28,6 +28,17 @@ mantener: no se puede fabricar sin conocer el token, no se puede alargar sin inv
 
 Sin token configurado el middleware ni se instala, de modo que el coste para quien no lo usa es
 exactamente cero.
+
+**Extensions** (`local_delegate.extensions`, REQ-017) change three things, all here so that both
+mounts of the panel (`daemon.build_app` and `metrics.run_in_thread`) get them from `protect`:
+
+- with an authenticator registered, or an installed extension that did not load, the gate goes up
+  even with no port token (then nobody gets in without an authenticator's identity);
+- a Bearer that is not the port token is shown to the authenticators, and the identity found goes
+  into the ASGI scope (`extensions.IDENTITY_SCOPE_KEY`). It never gets a cookie: the session is
+  signed with the port token and stands for it;
+- an identity that is not `admin` only reaches the routes an extension registered for its kind
+  (`ExtensionRoutes`): it is never handed to the core's app, so a new core route is closed to it.
 """
 
 from __future__ import annotations
@@ -39,8 +50,17 @@ import hmac
 import re
 import time
 import urllib.parse
+from collections.abc import Iterable, Iterator
+from typing import Any
+
+import anyio.to_thread
+
+from .. import extensions, i18n
 
 _REALM = 'Basic realm="local-delegate", charset="UTF-8"'
+
+#: The challenge when there is no port token: a browser has nothing to type.
+_BEARER_REALM = 'Bearer realm="local-delegate"'
 
 #: Nombre de la cookie de sesión.
 COOKIE = "ld_session"
@@ -179,6 +199,19 @@ def _presented_token(header: str) -> str | None:
     return None
 
 
+def _presented_bearer(header: str | None) -> str | None:
+    """The Bearer token of the header, or `None`. Extensions' tokens only come this way: a browser
+    would keep a Basic one and send it by itself."""
+    scheme, _, rest = (header or "").partition(" ")
+    return (rest.strip() or None) if scheme.lower() == "bearer" else None
+
+
+def is_admin_request(scope) -> bool:
+    """Did the port's gate let this request through as `admin`?"""
+    identity = extensions.request_identity(scope)
+    return identity is not None and identity.kind == extensions.ADMIN
+
+
 def is_request_authorized(header: str | None, token: str) -> bool:
     """¿La cabecera `Authorization` presenta el token esperado?
 
@@ -279,12 +312,119 @@ def _set_cookie(value: str, duration: int) -> bytes:
     )
 
 
+async def _plain_answer(send, status: int, body: bytes, *headers: tuple[bytes, bytes]) -> None:
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"text/plain; charset=utf-8"),
+                (b"content-length", str(len(body)).encode("ascii")),
+                *headers,
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
+async def _forbidden(send) -> None:
+    await _plain_answer(
+        send, 403, f"local-delegate: {i18n.t('extensions.http.forbidden')}\n".encode()
+    )
+
+
+def _core_routes(app: Any) -> Iterator[Any]:
+    """The routes of `app`, going into what is mounted at its root (the panel under the MCP app)."""
+    for route in getattr(app, "routes", None) or ():
+        mounted = getattr(route, "app", None)
+        if getattr(route, "path", None) == "" and getattr(mounted, "routes", None):
+            yield from _core_routes(mounted)
+        else:
+            yield route
+
+
+def _any_match(routes: Iterable[Any], scope) -> bool:
+    """Does any of these routes own the path? A route with another method owns it too."""
+    from starlette.routing import Match
+
+    # A copy: some routers write into the scope they are asked about.
+    return any(route.matches(dict(scope))[0] is not Match.NONE for route in routes)
+
+
+class ExtensionRoutes:
+    """Serves the web routes of the extensions next to the core's app (REQ-016, REQ-017 e).
+
+    Each identity kind has an app of its own with only the routers that admit it, so what a kind can
+    reach is what its app holds and no path check stands between it and the core. A path of the core
+    is always the core's, whatever an extension registers.
+    """
+
+    def __init__(self, app, loaded: extensions.Loaded) -> None:
+        self.app = app
+        self._core = list(_core_routes(app))
+        self._by_kind: dict[str, Any] = {}
+        usable = [r for r in loaded.registry.web_routers if self._mounts(r, loaded)]
+        for kind in extensions.KINDS:
+            routers = [r.router for r in usable if kind in r.kinds]
+            if routers:
+                self._by_kind[kind] = self._build(routers)
+
+    @staticmethod
+    def _build(routers: Iterable[Any]) -> Any:
+        from fastapi import FastAPI
+
+        app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
+        for router in routers:
+            app.include_router(router)
+        return app
+
+    def _mounts(self, web: extensions.WebRouter, loaded: extensions.Loaded) -> bool:
+        try:
+            self._build([web.router])
+        except Exception as exc:
+            loaded.mark_broken(web.extension, exc)
+            return False
+        return True
+
+    def find(self, kind: str, scope) -> Any | None:
+        """The app that serves this path to `kind`, or `None` if no extension does."""
+        app = self._by_kind.get(kind)
+        if app is None or not _any_match(app.router.routes, scope):
+            return None
+        return None if _any_match(self._core, scope) else app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        # No identity: the port has no gate, and then everyone is what the port token would be.
+        identity = extensions.request_identity(scope) or extensions.PORT_IDENTITY
+        found = self.find(identity.kind, scope)
+        if found is not None:
+            await found(scope, receive, send)
+        elif identity.kind == extensions.ADMIN:
+            await self.app(scope, receive, send)
+        else:
+            await _forbidden(send)
+
+
 class PortToken:
     """Envuelve una app ASGI y exige el token —o una sesión suya— en todas sus rutas."""
 
-    def __init__(self, app, token: str, duration: int = DEFAULT_DURATION) -> None:
+    def __init__(
+        self,
+        app,
+        token: str,
+        duration: int = DEFAULT_DURATION,
+        loaded: extensions.Loaded | None = None,
+    ) -> None:
         self.app = app
+        #: Empty when only the extensions raised the gate: then the port token and its session are
+        #: not looked at (an empty key would sign a cookie anyone can make).
         self.token = token
+        self.broken = loaded.broken if loaded is not None else []
+        self.asks_extensions = loaded is not None and bool(loaded.registry.authenticators)
+        self.strict = loaded is not None and loaded.gate_required
         # `duracion <= 0` desactiva la sesión y deja la puerta como estaba: solo cabecera. Es la
         # salida para quien prefiera que el navegador no guarde nada.
         self.duration = max(0, int(duration))
@@ -307,6 +447,10 @@ class PortToken:
         # `lifespan` no es una petición: lo emite el servidor al arrancar y al parar, y filtrarlo
         # dejaría al server MCP sin arrancar su propio ciclo de vida. Cualquier tipo que no sea
         # `http` pasa de largo por la misma razón.
+        if scope.get("type") == "websocket" and self.strict:
+            # The core has none, and an extension's are not served: nothing to authenticate.
+            await send({"type": "websocket.close", "code": 1008})
+            return
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
@@ -324,36 +468,64 @@ class PortToken:
 
         now = time.time()
 
-        if self.duration:
+        if self.duration and self.token:
             expires = valid_session(_cookies(scope).get(COOKIE), self.token, now)
             if expires is not None:
                 # Renovar solo cuando ya se gastó media vida, en vez de en cada respuesta: así una
                 # sesión en uso no caduca nunca sin poner una `Set-Cookie` en cada carga de página.
                 if expires - now < self.duration / 2:
                     send = self._delivering_session(send, create_session(self.token, self.duration))
-                await self.app(scope, receive, send)
+                await self._serve(extensions.PORT_IDENTITY, scope, receive, send)
                 return
 
-        if is_request_authorized(header, self.token):
+        if self.token and is_request_authorized(header, self.token):
             if self.duration and is_basic(header):
                 send = self._delivering_session(send, create_session(self.token, self.duration))
-            await self.app(scope, receive, send)
+            await self._serve(extensions.PORT_IDENTITY, scope, receive, send)
             return
 
+        failed: str | None = None
+        presented = _presented_bearer(header) if self.asks_extensions else None
+        if presented is not None:
+            try:
+                # In a thread: an authenticator may read a file or a database, and this loop also
+                # serves `/mcp`.
+                identity = await anyio.to_thread.run_sync(extensions.authenticate, presented)
+            except extensions.Refused as refused:
+                identity, failed = None, refused.extension
+            if identity is not None:
+                await self._serve(identity, scope, receive, send)
+                return
+
+        if self.strict and (failed is not None or self.broken):
+            await self._reject_naming(failed, send)
+            return
+
+        # Lo que hace que el navegador pregunte en vez de enseñar un 401 pelado.
         body = b"local-delegate: falta el token del puerto o no es correcto\n"
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 401,
-                "headers": [
-                    (b"content-type", b"text/plain; charset=utf-8"),
-                    (b"content-length", str(len(body)).encode("ascii")),
-                    # Lo que hace que el navegador pregunte en vez de enseñar un 401 pelado.
-                    (b"www-authenticate", _REALM.encode("ascii")),
-                ],
-            }
+        await _plain_answer(send, 401, body, (b"www-authenticate", _REALM.encode("ascii")))
+
+    async def _serve(self, identity: extensions.Identity, scope, receive, send) -> None:
+        """Hands an authenticated request over: `admin` to the app, the rest only to their routes."""
+        scope = {**scope, extensions.IDENTITY_SCOPE_KEY: identity}
+        if identity.kind != extensions.ADMIN and not isinstance(self.app, ExtensionRoutes):
+            await _forbidden(send)
+            return
+        await self.app(scope, receive, send)
+
+    async def _reject_naming(self, failed: str | None, send) -> None:
+        """A 401 that names the extension at fault, never its error (that is for `doctor`)."""
+        if failed is not None:
+            text = i18n.t("extensions.http.authenticator_failed", extension=failed)
+        else:
+            text = i18n.t("extensions.http.broken", extensions=", ".join(self.broken))
+        challenge = _REALM if self.token else _BEARER_REALM
+        await _plain_answer(
+            send,
+            401,
+            f"local-delegate: {text}\n".encode(),
+            (b"www-authenticate", challenge.encode("ascii")),
         )
-        await send({"type": "http.response.body", "body": body})
 
 
 def protect(app, token: str, duration: int = DEFAULT_DURATION):
@@ -362,5 +534,13 @@ def protect(app, token: str, duration: int = DEFAULT_DURATION):
     Se decide aquí y no en quien llama para que exista **un solo** sitio donde se responde «¿este
     puerto está protegido?». Sin token, la app vuelve tal cual: quien no configura nada no paga ni
     una comparación por petición.
+
+    Lo mismo vale sin extensiones. With them, their routes go inside the gate, and an authenticator
+    or a broken extension raises the gate with no token too (REQ-017 a).
     """
-    return PortToken(app, token, duration) if token else app
+    loaded = extensions.load()
+    if loaded.registry.web_routers:
+        app = ExtensionRoutes(app, loaded)  # may mark an extension broken: before the gate
+    if token or loaded.gate_required:
+        return PortToken(app, token, duration, loaded)
+    return app

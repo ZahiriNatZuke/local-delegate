@@ -64,6 +64,8 @@ def test_sdist_carries_what_regenerates_the_mod(built):
     # The wheel's register.js must come from the hook, not from a file shipped in the sdist.
     assert f"src/{PLUGIN}/register.js" not in names
     assert not any(n.startswith("scripts/") for n in names), "scripts/ no va en el sdist"
+    assert not any(n.startswith("docs/trust/") for n in names), "docs/trust/ does not ship"
+    assert "docs/wiki/Security.md" in names  # control: the rest of docs/ does ship
 
 
 def test_wheel_built_from_sdist_carries_register_js_with_its_pieces(built):

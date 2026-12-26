@@ -8,6 +8,7 @@ umbral mal escrito (`>` por `>=`) cambia el resultado sin que nada falle.
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import sys
 from pathlib import Path
@@ -389,66 +390,21 @@ def test_real_main_exits_with_zero(tmp_path, monkeypatch, capsys):
     assert data["test_windows"] == []
 
 
-def _old_name_wrapper():
-    """`scripts/medir_enfriamiento.py`, el envoltorio de REQ-046 con el nombre y las opciones viejas."""
-    spec = importlib.util.spec_from_file_location(
-        "medir_enfriamiento", ROOT / "scripts" / "medir_enfriamiento.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_the_old_options_translate_to_the_new_ones():
-    wrapper = _old_name_wrapper()
-    assert wrapper.translate(
-        [
-            "--desde",
-            "2026-09-16",
-            "--hasta=2026-09-20",
-            "--excluir",
-            "a,b",
-            "--json",
-            "--tmax",
-            "60",
-        ]
-    ) == [
-        "--since",
-        "2026-09-16",
-        "--until=2026-09-20",
-        "--exclude",
-        "a,b",
-        "--json",
-        "--tmax",
-        "60",
-    ]
-
-
-def test_the_documented_p4_command_still_works(logs, monkeypatch, capsys):
-    """REQ-046: el comando de P-4 tal como está escrito (`--desde`) da el mismo informe que el nuevo.
-    Control: quitar `--desde` de `OLD_OPTIONS` → argparse sale con 2 y este test falla."""
-    _five_episodes(logs)
-    logs.measure()  # escribe los ficheros del escenario en LOG_DIR
-    argv = ["--since", "2026-09-16", "--exclude", "2026-09-21T00:00,2026-09-21T23:59:59", "--json"]
-    monkeypatch.setattr(sys, "argv", ["measure_cooldown.py", *argv])
+def test_json_output_is_utf8_on_a_cp1252_console(monkeypatch):
+    """Una consola cp1252 (salida redirigida en Windows) escribía `--json` en cp1252 y el JSON no se
+    leía como UTF-8. Control: quitar el `reconfigure` de `main()` → `UnicodeDecodeError`."""
+    measurement = {"test_windows": [{"label": "sesión de prueba"}]}
+    monkeypatch.setattr(measure_cooldown, "measure", lambda *args, **kwargs: measurement)
+    buffer = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(buffer, encoding="cp1252"))
+    monkeypatch.setattr(sys, "argv", ["measure_cooldown.py", "--json"])
     assert measure_cooldown.main() == 0
-    new = json.loads(capsys.readouterr().out)
-    assert new["episodes"] > 0, "guarda: el escenario cuenta algo"
-    old_argv = [
-        "--desde",
-        "2026-09-16",
-        "--excluir",
-        "2026-09-21T00:00,2026-09-21T23:59:59",
-        "--json",
-    ]
-    monkeypatch.setattr(sys, "argv", ["medir_enfriamiento.py", *old_argv])
-    assert _old_name_wrapper().main() == 0
-    assert json.loads(capsys.readouterr().out) == new
+    sys.stdout.flush()
+    assert json.loads(buffer.getvalue().decode("utf-8")) == measurement
 
 
-def test_the_old_wrapper_prints_the_same_report_with_the_spanish_result(logs, monkeypatch, capsys):
-    """REQ-046: sin `--json`, el envoltorio viejo imprime el mismo informe que el nuevo, y el
-    resultado sale con su rótulo en español aunque el valor interno sea inglés (lote 5).
+def test_the_report_labels_the_result_in_spanish(logs, monkeypatch, capsys):
+    """Sin `--json`, el resultado sale con su rótulo en español aunque el valor interno sea inglés.
     Control: imprimir `m['result']` tal cual → sale «RESULTADO: keep» y este test falla."""
     logs.failures(10)
     _five_episodes(logs)
@@ -462,9 +418,6 @@ def test_the_old_wrapper_prints_the_same_report_with_the_spanish_result(logs, mo
     monkeypatch.setattr(sys, "argv", ["measure_cooldown.py", "--since", "2026-09-16"])
     assert measure_cooldown.main() == 0
     new = capsys.readouterr().out
-    monkeypatch.setattr(sys, "argv", ["medir_enfriamiento.py", "--desde", "2026-09-16"])
-    assert _old_name_wrapper().main() == 0
-    assert capsys.readouterr().out == new
     expected = {"inconclusive": "no concluyente", "keep": "se quedan", "change": "cambiar"}
     assert f"RESULTADO: {expected[measured]}\n" in new
 

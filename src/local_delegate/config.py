@@ -256,12 +256,18 @@ _CGNAT = ipaddress.ip_network("100.64.0.0/10")  # Tailscale
 _LOCAL_SUFFIXES = (".local", ".lan", ".ts.net", ".internal", ".home.arpa", ".localdomain")
 
 
+def backend_declared_llamaswap() -> bool:
+    """Did somebody declare the backend as a llama-swap? What `auto` guesses from the host is not a
+    declaration: a `local_only` policy asks for this one."""
+    return BACKEND_KIND_OVERRIDE in {"llama-swap", "llamaswap"}
+
+
 def backend_is_llamaswap(url: str | None = None) -> bool:
     """True si el backend es (o se asume) un llama-swap; False para una API de pago.
 
     `LOCAL_DELEGATE_BACKEND_KIND=llama-swap|other` fuerza el valor; un valor inválido es `auto`.
     """
-    if BACKEND_KIND_OVERRIDE in {"llama-swap", "llamaswap"}:
+    if backend_declared_llamaswap():
         return True
     if BACKEND_KIND_OVERRIDE in {"other", "paid", "api"}:
         return False
@@ -449,6 +455,9 @@ HOOK_READ_BLOCK: bool = _env_flag("LD_HOOK_READ_BLOCK", False)
 #: hereda el entorno del lanzador; un fichero se lee en cada invocacion. Vacia = el defecto del hook.
 #: Its old name is retired with no effect since 0.38.0; `doctor` and `local_status` warn about it.
 HOOK_READ_SWITCH_FILE: str = _env("LD_HOOK_READ_SWITCH_FILE", "")
+#: Deadline, in seconds, of the read hook's backend probe (REQ-006). The hook reads and validates it
+#: (`hook_common.parse_probe_timeout`); declared here so the inventory of variables is complete.
+HOOK_PROBE_TIMEOUT: str = _env("LOCAL_DELEGATE_PROBE_TIMEOUT_S", "")
 
 
 # --- Raíces permitidas para 'path' en las tools (opt-in) ---------------------
@@ -850,10 +859,6 @@ WEB_PORT = _env_int("LOCAL_DELEGATE_WEB_PORT", 9393)
 WEB_ALLOWED_HOSTS: list[str] = [
     h.strip() for h in _env("LOCAL_DELEGATE_WEB_ALLOWED_HOSTS", "").split(",") if h.strip()
 ]
-# Tipografía de marca desde Google Fonts: único recurso externo del dashboard y puramente
-# cosmético (sin red cae al stack del sistema). `0` la desactiva y deja la página con cero
-# peticiones a terceros. Chart.js se sirve siempre desde el propio paquete.
-WEB_FONTS = _env_flag("LOCAL_DELEGATE_WEB_FONTS", True)
 CHARS_PER_TOKEN = 4  # aproximación del modelo LOCAL: tokens ~ chars / 4 (nunca tokens de Claude)
 # REQ-023 (SDD backend-extra-params): the per-call context check counts the input at
 # CHARS_PER_TOKEN / REASONING_CONTEXT_MARGIN chars per token (2), the dense worst case measured

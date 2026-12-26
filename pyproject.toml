@@ -1,6 +1,6 @@
 [project]
 name = "local-delegate-mcp"
-version = "0.57.6"
+version = "0.58.0"
 description = "Delegate mechanical text tasks to a local OpenAI-compatible LLM endpoint to conserve Claude subscription quota."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -110,6 +110,8 @@ exclude = [
     # Imágenes del README y material de lanzamiento: documentación del repositorio, no del paquete.
     "/docs/assets",
     "/docs/launch",
+    # Borradores para evaluaciones de clientes, pendientes de revisión: no viajan en el paquete.
+    "/docs/trust",
     # Lo regenera el hook de la rueda desde `_build_mod.py`; que lo ignorado en un worktree no se cuele.
     "/src/local_delegate/resources/claude-plugin/local-delegate/register.js",
     # `scripts/` es el taller del repositorio (release, bump de versión, canarios, handshake de
@@ -166,7 +168,7 @@ dev = [
 #    (`playwright install chromium`). Meterlo en `dev` obligaría a todo el que toca el repo a
 #    pagarlo; así lo pide quien lo necesita, y el CI lo instala solo en el job que lo usa.
 #
-# `tests/test_dashboard_ui.py` se salta solo si falta, y lleva su propia guarda para que ese salto
+# `tests/test_panel_ui_*.py` se saltan solos si falta, y llevan su propia guarda para que ese salto
 # no pueda pasar desapercibido en el CI.
 ui = ["playwright>=1.40"]
 

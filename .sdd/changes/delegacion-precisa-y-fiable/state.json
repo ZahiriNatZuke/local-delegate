@@ -3,9 +3,9 @@
   "slug": "delegacion-precisa-y-fiable",
   "title": "Delegacion precisa y fiable: deteccion de fallos, enrutado por reglas, catalogo de modelos y respaldo",
   "mode": "standard",
-  "status": "implementing",
+  "status": "closed",
   "createdAt": "2026-09-11T23:51:58.961Z",
-  "updatedAt": "2026-10-07T11:02:25.506Z",
+  "updatedAt": "2026-12-24T12:38:58.346Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -20,22 +20,22 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-24T12:38:49.479Z",
+      "evidence": "sdd check en verde; suite completa del repo sobre chore/puesta-al-dia-2026-12: 11085 passed, 102 skipped (2026-12-24)",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-24T12:38:50.023Z",
+      "evidence": "review.md: conforms-with-notes; 20 de 20 requisitos pass en verification.md; P-4 no concluyente y P-17 superado, anotados",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-24T12:38:50.528Z",
+      "evidence": "handoff.md escrito; decisiones en la nota del vault projects/local-delegate/jornada-2026-12-23-tablero-y-edicion-para-equipos.md",
+      "actor": "user"
     }
   },
   "history": [
@@ -133,6 +133,58 @@
       "type": "note",
       "at": "2026-11-02T14:22:03.000Z",
       "reason": "Revision del 2026-11-02 de SDD sin cerrar: NO se cierra. F0-F3 hechas y publicadas en 0.28.0 (#169-#199), pero siguen abiertas P-4 (corte de 90 dias de la ventana el 2026-12-14) y P-17, y las puertas quality, conformance y memory. Se cierra con el resultado de ese corte."
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-24T12:38:48.886Z",
+      "reason": "Implementación completa; corte de 90 días de P-4 registrado"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-24T12:38:49.479Z",
+      "evidence": "sdd check en verde; suite completa del repo sobre chore/puesta-al-dia-2026-12: 11085 passed, 102 skipped (2026-12-24)",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-24T12:38:50.023Z",
+      "evidence": "review.md: conforms-with-notes; 20 de 20 requisitos pass en verification.md; P-4 no concluyente y P-17 superado, anotados",
+      "actor": "user"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-24T12:38:50.528Z",
+      "evidence": "handoff.md escrito; decisiones en la nota del vault projects/local-delegate/jornada-2026-12-23-tablero-y-edicion-para-equipos.md",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-24T12:38:57.153Z",
+      "reason": "Puertas aprobadas; cierre del cambio"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-24T12:38:57.785Z",
+      "reason": "Puertas aprobadas; cierre del cambio"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-24T12:38:58.346Z",
+      "reason": "Puertas aprobadas; cierre del cambio"
     }
   ]
 }

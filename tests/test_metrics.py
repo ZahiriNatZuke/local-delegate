@@ -6,8 +6,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
 import time
 from datetime import UTC, datetime
@@ -18,7 +16,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from local_delegate import config, cost, failures, i18n, legacy_names, llamaswap_api, server
+from local_delegate import config, cost, failures, i18n, llamaswap_api, server
 from local_delegate.web import metrics
 
 
@@ -549,12 +547,6 @@ def test_api_system_never_crashes_without_platform_support(monkeypatch):
     }
 
 
-def test_dashboard_identifies_shared_mcp_daemon():
-    client = TestClient(metrics.app)
-    html = client.get("/").text
-    assert "DAEMON MCP" in html
-
-
 def test_sysinfo_smoke():
     """ram/vram/procesos reales: dict con claves esperadas o None/[], nunca excepción."""
     from local_delegate.web import sysinfo
@@ -643,33 +635,13 @@ def test_stats_separates_local_and_remote_compute(tmp_path, monkeypatch):
     assert by_backend["unknown"]["calls"] == 1
 
 
-def test_dashboard_computes_ranges_in_local_time():
-    """El selector 'Hoy' usa la medianoche LOCAL, no la UTC (que corre el día)."""
-    html = TestClient(metrics.app).get("/").text
-    assert "localMidnight" in html and "localDayKey" in html
-    assert "Date.UTC(" not in html  # ya no queda ningún rango calculado en UTC
-
-
-def test_empty_states_use_the_dashboard_typography():
-    """`.empty` vive entre texto monoespaciado; sin font-family propia heredaba la sans.
-
-    Se notaba sobre todo en «sin datos (requiere llama-swap ≥ v236)», rodeado de nombres de
-    modelo, badges y chips en mono — y el propio panel llegaba a enseñar dos estados vacíos con
-    tipografías distintas, porque el de tools usa `.tchip`, que sí la declara.
-    """
-    html = TestClient(metrics.app).get("/").text
-    empty_rule = re.search(r"\.empty\{[^}]*\}", html)
-    assert empty_rule, "no se encontró la regla .empty"
-    assert "font-family:var(--mono)" in empty_rule.group(0)
-
-
 # --- El panel no depende de la red -----------------------------------------------------
 def test_chart_js_is_served_from_the_package_not_a_cdn():
     """El dashboard de una herramienta local-first tiene que funcionar sin salida a internet."""
     client = TestClient(metrics.app)
     html = client.get("/").text
     assert "cdn.jsdelivr.net" not in html
-    assert '<script src="/vendor/chart.umd.min.js">' in html
+    assert 'src="/vendor/chart.umd.min.js"' in html
 
     r = client.get("/vendor/chart.umd.min.js")
     assert r.status_code == 200
@@ -687,29 +659,6 @@ def test_chart_js_is_served_from_the_package_not_a_cdn():
     )
     version = next(f["version"] for f in manifest["files"] if f["file"] == "chart.umd.min.js")
     assert f"Chart.js v{version}" in r.text
-
-
-def test_web_fonts_can_be_disabled_for_zero_third_party_requests(monkeypatch):
-    # La hoja completa con esquema y ruta, no el host suelto: buscar solo "fonts.googleapis.com"
-    # daría por bueno un href a "https://fonts.googleapis.com.otrositio.tld/…", que es un tercero
-    # distinto. Los asserts de ausencia de más abajo sí van por subcadena, y ahí es lo correcto:
-    # cualquier aparición de "googleapis" con WEB_FONTS=False es un fallo.
-    stylesheet = 'href="https://fonts.googleapis.com/css2?'
-    html = TestClient(metrics.app).get("/").text
-    assert stylesheet in html  # por defecto sí, es solo tipografía
-
-    monkeypatch.setattr(config, "WEB_FONTS", False)
-    html = metrics.render_index()
-    assert stylesheet not in html
-    assert "googleapis" not in html and "gstatic" not in html
-    assert "/vendor/chart.umd.min.js" in html  # los gráficos siguen, son locales
-
-
-def test_dashboard_survives_without_chart_js():
-    """Si Chart.js no cargara, el resto del panel (KPIs, tabla, actividad) sigue vivo."""
-    html = TestClient(metrics.app).get("/").text
-    assert "const HAS_CHART = typeof Chart !== 'undefined'" in html
-    assert "if(HAS_CHART) Chart.register" in html
 
 
 # --- Contabilidad del troceado: ahorro frente a coste -------------------------
@@ -1094,282 +1043,6 @@ def test_stats_who_delegated_carries_the_net():
     assert j["by_backend"][0].get("tokens_net") == 1480
 
 
-def test_the_js_uses_a_single_failure_predicate():
-    """REQ-006: `!e.ok` cuenta `ok: null` como fallo; la regla dice `ok` exactamente `false`."""
-    html = metrics.HTML
-    assert "!e.ok" not in html
-    assert "e.ok?'ok':'err'" not in html
-    assert "e.ok===false" in html
-
-
-def test_dashboard_requests_the_kpis_from_the_server():
-    """Una sola implementación de las cuentas: el panel no las recalcula en el cliente."""
-    html = TestClient(metrics.app).get("/").text
-    assert "fetch('/api/stats?'" in html
-
-
-def _extract_js_function(source: str, header: str) -> str:
-    """Recorta una función del <script> inline balanceando llaves (no hay strings con '{' dentro)."""
-    i = source.index(header)
-    depth, j = 0, i
-    while True:
-        if source[j] == "{":
-            depth += 1
-        elif source[j] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[i : j + 1]
-        j += 1
-
-
-def _without_ok(event: dict) -> dict:
-    """`_ev` pone `ok: True` por defecto: el caso «sin clave `ok`» se construye quitándola."""
-    return {k: v for k, v in event.items() if k != "ok"}
-
-
-# Pares (campo en Python, campo en JS) del contrato con `coste-api-y-cuota`, más los de siempre.
-# Empieza por `returned`: es el primero que no existía, así que el control lo nombra.
-_PARITY_FIELDS = (
-    ("returned", "returned"),
-    ("net", "net"),
-    ("saved", "saved"),
-    ("chars_saved_text", "charsSavedText"),
-    ("bytes_saved_image", "bytesSavedImage"),
-    ("chars_saved_output", "charsSavedOutput"),
-    ("chars_returned", "charsReturned"),
-    ("failed", "failed"),
-    ("connection_failed", "connectionFailed"),
-    ("tool", "tool"),
-    ("model", "model"),
-    ("source", "source"),
-    ("unit", "unit"),
-    ("backend_calls", "calls"),
-    ("tokens_in", "tokensIn"),
-    ("tokens_out", "tokensOut"),
-    ("estimated", "estimated"),
-    ("fallback", "fallback"),
-    ("cause", "cause"),
-)
-
-
-def test_acct_parity_between_python_and_the_dashboard_js(tmp_path):
-    """Las series por día se agrupan en el navegador (dependen de tu zona), así que la regla de
-    contabilidad vive por duplicado. Este test ata las dos copias: si divergen, el gráfico
-    contradiría al KPI que tiene encima — el mismo defecto que este change vino a cerrar."""
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node no está en el PATH")
-
-    raw_rows = [
-        # --- Los 12 casos de REQ-001, en este orden ---------------------------------------
-        _ev(tokens_in=1100, tokens_out=90),  # neto positivo
-        _ev(ok=False, error="connect_error", chars_out=144),  # fallo sin tokens
-        _ev(chunks=3, ok=False, tokens_in=900, tokens_out=10),  # fallo troceado con tokens
-        _ev(ok=None),  # `ok: null`: bueno
-        _without_ok(_ev(source="path", chars_in=4000)),  # sin clave `ok`: bueno
-        _ev(ok=0),  # `ok: 0`: bueno
-        _ev(chars_in=400, chars_out=800, tokens_in=120, tokens_out=200),  # neto negativo
-        _ev(chars_in=8000, tokens_in=2100, tokens_out=950, output_to_file=True),  # a fichero, path
-        _ev(
-            tool="local_boilerplate",
-            source="inline",
-            chars_in=40,
-            chars_out=4000,
-            tokens_in=10,
-            tokens_out=950,
-            output_to_file=True,
-        ),  # a fichero, inline
-        _ev(
-            tool="local_describe_image",
-            input_unit="bytes",
-            chars_in=250000,
-            chars_out=800,
-            tokens_in=1200,
-            tokens_out=200,
-        ),  # imagen por `path` con tokens
-        _ev(tool="local_describe_image", input_unit="bytes", chars_in=504780),  # imagen sin tokens
-        _ev(chars_in=3),  # texto por `path` con `chars_in: 3`: bruto 0, neto negativo
-        # --- Los de antes, que siguen cubriendo otras ramas -------------------------------
-        _ev(chars_in=84178, chunks=4, tokens_in=26131, tokens_out=786),
-        _ev(),  # sin tokens: estimado
-        _ev(chars_in=4002, tokens_out=7),  # impar: caza floor contra round
-        _ev(tool="local_describe_image", chars_in=504780, tokens_in=2758, tokens_out=37),
-        _ev(source="inline", tokens_in=1100, tokens_out=90),
-        # F3, tarea 29: un evento con salto y uno con causa de configuración (REQ-013, REQ-019).
-        # Sin ellos la paridad pasaría sin ejercitar las ramas nuevas en ninguna de las dos copias.
-        _ev(
-            model="gemma3-4b",
-            model_requested="gemma4-26b-a4b",
-            fallback_reason="http_500",
-            fallback_class="modelo",
-            chunks=2,
-            tokens_in=1200,
-            tokens_out=90,
-        ),
-        _ev(ok=False, error="config_max_tokens", error_class="configuracion", tokens_in=50),
-        # T15 (REQ-016): la afinidad lleva `model_requested` y NO es un respaldo en ninguna copia.
-        _ev(
-            model="gemma4-26b-a4b",
-            model_requested="gemma3-4b",
-            routing="affinity",
-            affinity_foreign_flight=0,
-            tokens_in=300,
-            tokens_out=40,
-        ),
-        # Los dos campos a la vez: una operación por trozos que saltó y luego falló. Sin este caso
-        # un mutante que invertía el orden de la causa en el JS sobrevivía a la paridad.
-        _ev(
-            ok=False,
-            model_requested="gemma4-26b-a4b",
-            fallback_reason="http_500",
-            fallback_class="modelo",
-            error="http_503",
-            error_class="unclassified",
-            chunks=3,
-        ),
-        # --- coste-api-y-cuota, REQ-037: casos que cambian entre `÷ 4` y la densidad, en orden --
-        # Prosa por `path` de Opus 5.5: familia nueva, columna `read_format`, origen `measured`.
-        _ev(path="C:/docs/guia.md", caller_model="claude-opus-5-5", tokens_in=1100, tokens_out=90),
-        # La misma prosa inline, escrita a fichero: columna `unnumbered` (la de lo que la tool
-        # escribe). Inline no reclama ahorro de entrada, así que es la salida la que cambia.
-        _ev(
-            source="inline",
-            caller_model="claude-opus-5-5",
-            chars_out=4000,
-            tokens_in=10,
-            tokens_out=950,
-            output_to_file=True,
-        ),
-        # `.md` por `path` de Haiku 4.5: familia anterior, su `read_format` sin medir → respaldo (2).
-        _ev(
-            path="C:/docs/notas.md", caller_model="claude-haiku-4-5", tokens_in=1100, tokens_out=90
-        ),
-        # `.bin` por `path`: clase `other`, sin celda → respaldo (3), `conservative`.
-        _ev(path="C:/datos/volcado.bin", caller_model="claude-opus-5-5", tokens_in=900),
-        # Imagen con `chars_returned > 0`: todo 0 (REQ-038).
-        _ev(
-            tool="local_describe_image",
-            input_unit="bytes",
-            path="C:/img/captura.png",
-            caller_model="claude-haiku-4-5",
-            chars_in=250000,
-            chars_out=800,
-            tokens_in=1200,
-            tokens_out=200,
-        ),
-        # Modelo fuera de la tabla: familia nueva supuesta.
-        _ev(path="C:/src/app.py", caller_model="claude-unknown-9", tokens_in=1100),
-        # Issue #436: un fallo de conexión no llegó al backend (0 llamadas), y uno troceado que
-        # perdió la conexión tras dos trozos conserva esas dos.
-        _ev(ok=False, error="connect_error", error_class="endpoint", connection_failure="dns"),
-        _ev(ok=False, error="connect_error", connection_failure="refused", chunks=2),
-        # #687: `local_extract` answered by the program alone: 0 backend calls, 0 local tokens.
-        _ev(
-            tool="local_extract",
-            model="program",
-            program_only=True,
-            path="C:/src/pr.patch",
-            tokens_in=0,
-            tokens_out=0,
-        ),
-        # REQ-098: a call that joined an identical one in flight: no backend call, no saving.
-        _ev(path="C:/src/joined.md", coalesced=True, tokens_in=0, tokens_out=0),
-    ]
-    # Como en producción: las filas pasan antes por la fusión de Python (REQ-006, REQ-037). Sin
-    # relleno en `tmp_path`, las que no traen `caller_model` toman el respaldo declarado.
-    cases = cost.merge(raw_rows, log_dir=tmp_path)
-    from_js = _acct_in_js(node, tmp_path, cases)
-
-    from_py = [metrics._accounting(c) for c in cases]
-    for case, py, js in zip(cases, from_py, from_js, strict=True):
-        for py_field, js_field in _PARITY_FIELDS:
-            # `.get`: un campo que falta en el JS falla por el assert, no por `KeyError`.
-            assert js.get(js_field) == py[py_field], (py_field, case)
-    # Guarda de «esto llegó a comprobar algo» (REQ-001): sin un caso de cada, la paridad de las
-    # ramas nuevas saldría verde con las dos copias rotas.
-    assert any(py["net"] < 0 for py in from_py)
-    assert any(py["failed"] and py["tokens_in"] > 0 for py in from_py)
-    assert any("ok" not in c for c in cases)
-    assert any(py["bytes_saved_image"] > 0 for py in from_py)
-    assert any(py["chars_saved_output"] > 0 for py in from_py)
-    assert any(py["fallback"] for py in from_py)
-    assert any(
-        c.get("routing") == "affinity" and not py["fallback"]
-        for c, py in zip(cases, from_py, strict=True)
-    ), "falta el caso de afinidad"
-    # Filas viejas y nuevas (REQ-006): las dos copias traducen la clase con la misma tabla.
-    assert any(c.get("error_class") == "configuracion" for c in cases), "falta la fila vieja"
-    assert any(c.get("error_class") == "unclassified" for c in cases), "falta la fila nueva"
-    assert any(py["cause"] == "configuration" for py in from_py)
-    # Issue #436: un fallo de conexión sin llamadas, y uno con las que sí se hicieron.
-    assert any(py["connection_failed"] and py["backend_calls"] == 0 for py in from_py)
-    assert any(py["connection_failed"] and py["backend_calls"] == 2 for py in from_py)
-    # #687: a row the program answered alone spends no backend call, in both copies.
-    assert any(
-        c.get("program_only") and py["backend_calls"] == 0 and not py["failed"]
-        for c, py in zip(cases, from_py, strict=True)
-    ), "falta la fila resuelta por programa"
-    assert any(
-        c.get("coalesced") and py["backend_calls"] == 0 and py["saved"] == 0 and not py["failed"]
-        for c, py in zip(cases, from_py, strict=True)
-    ), "falta la fila unida (REQ-098)"
-    # Guarda de REQ-037: un evento de cada origen de celda, de cada familia, y una imagen con
-    # devuelto que da 0 en las dos copias.
-    origins = {c["density"]["text"][1] for c in cases if c["density"]["text"]}
-    assert origins >= {"measured", "unnumbered", "conservative"}
-    assert {c["family"] for c in cases} >= {"new", "previous"}
-    assert any(
-        c["density"]["text"] is None and py["chars_returned"] > 0 and py["returned"] == 0
-        for c, py in zip(cases, from_py, strict=True)
-    )
-    assert any("assumed_family" in c["marks"] for c in cases)
-
-
-def _acct_in_js(node: str, tmp_path: Path, cases: list[dict]) -> list[dict]:
-    """`acct` del panel, con su `claudeTokens` de verdad, corrido con node sobre `cases`."""
-    tokens_claude_js = _extract_js_function(metrics.HTML, "function claudeTokens(")
-    acct_js = _extract_js_function(metrics.HTML, "function acct(e){")
-    input_file = tmp_path / "cases.json"
-    input_file.write_text(json.dumps(cases), encoding="utf-8")
-    program = tmp_path / "parity.mjs"
-    program.write_text(
-        "import {readFileSync} from 'node:fs';\n"
-        "const CPT = 4;\n"
-        "const tok = c => Math.floor(c/CPT);\n"
-        f"const LEGACY_VALUES = {json.dumps(legacy_names.PANEL_VALUE_ALIASES)};\n"
-        f"{_extract_js_function(metrics.HTML, 'function legacyValue(')}\n"
-        f"{tokens_claude_js}\n"
-        f"{acct_js}\n"
-        f"const testCases = JSON.parse(readFileSync({json.dumps(str(input_file))}, 'utf-8'));\n"
-        "console.log(JSON.stringify(testCases.map(acct)));\n",
-        encoding="utf-8",
-    )
-    output = subprocess.run(
-        [node, str(program)], capture_output=True, text=True, timeout=30, check=True
-    )
-    return json.loads(output.stdout)
-
-
-def test_the_js_follows_python(tmp_path):
-    """Escenario de la spec «el JS sigue a Python» (REQ-037): con el `c100` de una fila resuelta
-    cambiado a mano, las dos copias siguen el valor nuevo. Si el JS resolviera la densidad por su
-    cuenta, seguiría dividiendo por 200."""
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node no está en el PATH")
-    (row,) = cost.merge(
-        [_ev(path="C:/docs/guia.md", caller_model="claude-opus-5-5", chars_out=0)],
-        log_dir=tmp_path,
-    )
-    assert row["density"]["text"] == [200, "measured"]  # guarda: el punto de partida
-    row["density"]["text"] = [250, "measured"]
-    chars = row["chars_in"]
-    (js,) = _acct_in_js(node, tmp_path, [row])
-    py = metrics._accounting(row)
-    assert py["saved"] == chars * 100 // 250  # 4000 × 100 // 250 = 1600
-    assert js["saved"] == chars * 100 // 250
-
-
 def test_local_status_and_the_dashboard_count_the_same(tmp_path, monkeypatch):
     """Tercera superficie: `local_status` tenía su propia copia de la cuenta (chars_in ÷ 4 a
     mano, imágenes incluidas), así que habría seguido dando un número distinto al del panel
@@ -1621,18 +1294,6 @@ def test_a_log_with_old_and_new_rows_reads_as_if_all_were_new(tmp_path, monkeypa
     assert j["causes"] == {"endpoint": 2, "read_timeout": 2}
     labels = {failures.label(e["connection_failure"]) for e in events if "connection_failure" in e}
     assert labels == {"nadie escucha"}
-
-
-def test_the_dashboard_marks_the_operations_with_fallback():
-    html = metrics.HTML
-    assert "e.model_requested" in html and "fbchip" in html
-    assert "e.error_class" in html
-    # REQ-019 (backend-extra-params): the row also marks reasoning and per-role params, and opens
-    # the detail dialog.
-    assert "e.reasoning_chars" in html and "reasonchip" in html
-    assert "e.backend_params" in html and "paramschip" in html
-    assert "e.backend_params_rejected" in html
-    assert 'id="eventDlg"' in html and "eventRows(" in html
 
 
 # --- Quién delegó: el desglose por cliente -----------------------------------------------------
@@ -2132,19 +1793,6 @@ def test_api_backend_stats_writes_the_cause_in_the_visitor_language(monkeypatch)
     en = client.get("/api/backend/stats", params={"lang": "en"}).json()
     assert es["status_http"] == en["status_http"] == 404
     assert en["label"] == failures.label(en["cause"], language="en") != es["label"]
-
-
-def test_the_page_carries_both_catalogs_without_closing_its_script():
-    """REQ-020: el panel lleva los dos idiomas (cambia sin recargar). Un `</b>` de un texto sin
-    escapar cerraría el `<script>` a mitad del catálogo."""
-    html = TestClient(metrics.app).get("/").text
-    assert html.count("</script>") == 3  # Chart.js, the theme one in <head> and the panel
-    raw = re.search(r"const I18N = (.*?);\r?\nconst LANGS", html, re.DOTALL).group(1)
-    assert "</" not in raw
-    catalogs = json.loads(raw.replace("<\\/", "</"))
-    assert catalogs == metrics.panel_catalogs()
-    assert set(catalogs) == {"es", "en"} and len(catalogs["en"]) >= 300  # guarda de no vacío
-    assert "__I18N__" not in html
 
 
 # --- «Procesos del backend» sin los llama-swap de los tests (decisión del usuario, 2026-10-18) ----

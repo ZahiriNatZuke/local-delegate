@@ -61,6 +61,10 @@ DRY_RUN_KEY = "_dry_run"
 
 # Los dos workflows que contienen los checks que exige el ruleset `protect-main` (REQ-025).
 CHECK_WORKFLOWS = ("ci.yml", "codeql.yml")
+# The check the ruleset requires from `ci.yml`. The workflow also runs jobs the ruleset does not
+# wait for (the macOS runner hangs and gets cancelled now and then): what decides is this job.
+GATE_WORKFLOW = "ci.yml"
+GATE_JOB = "ci-gate"
 WAIT_CEILING_S = 45 * 60
 POLL_S = 30
 # `update-branch` es asíncrono: GitHub hace el merge cuando puede.
@@ -778,9 +782,27 @@ def _launch_and_wait_checks(ctx: Context, branch: str, sha: str) -> None:
                 f"los checks no terminaron en {WAIT_CEILING_S // 60} min: {sorted(latest)}"
             )
         ctx.sleep(POLL_S)
-    red = {wf: r.get("conclusion") for wf, r in latest.items() if r["conclusion"] != "success"}
+    red = {
+        wf: r.get("conclusion")
+        for wf, r in latest.items()
+        if r["conclusion"] != "success" and not _gate_passed(ctx, wf, r)
+    }
     if red:
         raise WatcherError(f"checks del PR sin éxito: {red}")
+
+
+def _gate_passed(ctx: Context, wf: str, run: dict) -> bool:
+    """Whether a `ci.yml` run that did not end in success still passed the job the ruleset requires.
+
+    The watcher mirrors the ruleset: the PR can be merged when `ci-gate` is green. A run whose only
+    red is a job outside the gate (a cancelled macOS runner) must not turn the weekly watcher red.
+    Any doubt (no run id, no such job, another conclusion) counts as not passed.
+    """
+    if wf != GATE_WORKFLOW or not run.get("id"):
+        return False
+    jobs = ctx.api("GET", f"{ctx.r}/actions/runs/{run['id']}/jobs?per_page=100").get("jobs", [])
+    gate = [job for job in jobs if job.get("name") == GATE_JOB]
+    return len(gate) == 1 and gate[0].get("conclusion") == "success"
 
 
 def _warn_if_blocked(ctx: Context, number: int) -> str | None:

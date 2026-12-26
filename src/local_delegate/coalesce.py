@@ -176,6 +176,7 @@ class Registry:
                 "client": clients.current_client(),
                 "tool_use_id": clients.current_tool_use_id(),
                 "job": jobs.current_job_id(),
+                "user": clients.current_user(),
             },
         )
         with self._lock:

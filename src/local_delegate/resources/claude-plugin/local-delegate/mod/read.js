@@ -1355,6 +1355,12 @@ async function readOnToolCall($, common, e, next) {
   if (!classified) {
     return next(e)
   }
+  if (classified.policy && readText(classified.policy.deny)) {
+    // REQ-019: the policy gate, asked with the classification. The `PreToolUse` hooks run after the
+    // last `next`, so a summary given here would keep the gate from ever seeing the file. Every
+    // other way out of this hook is `next`, and there the hook of the plugin asks the gate itself.
+    return { deny: classified.policy.deny }
+  }
   const key = readNormalize(classified.path, cwd)
   if (classified.kind === 'write') {
     return readGuardRefusal(common, key, classified.path) || next(e)

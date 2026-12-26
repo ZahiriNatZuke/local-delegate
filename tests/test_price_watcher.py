@@ -337,7 +337,16 @@ PRICES_CONTENTS_PATH = f"/repos/{REPO}/contents/src/local_delegate/resources/dat
 class FakeGitHub:
     """La REST de GitHub en memoria: lo justo para el flujo del vigilante."""
 
-    def __init__(self, clock, *, open_pr=False, behind_by=0, state="clean", conclusion="success"):
+    def __init__(
+        self,
+        clock,
+        *,
+        open_pr=False,
+        behind_by=0,
+        state="clean",
+        conclusion="success",
+        jobs=None,
+    ):
         self.clock = clock
         self.calls: list[tuple[str, str]] = []
         self.bodies: list[object] = []
@@ -346,6 +355,8 @@ class FakeGitHub:
         self.behind_by = behind_by
         self.state = state
         self.conclusion = conclusion
+        # Jobs of every dispatched run, as `{name: conclusion}`: what `ci-gate` and the others said.
+        self.jobs = jobs or {}
         self.head = "sha-1"
         self.runs: list[dict] = []
         self.files: dict[str, str] = {}
@@ -396,14 +407,25 @@ class FakeGitHub:
                     "path": f".github/workflows/{wf}",
                     "created_at": v._iso(self.clock()),
                     "status": "completed",
-                    "conclusion": self.conclusion,
+                    "conclusion": (
+                        self.conclusion.get(wf, "success")
+                        if isinstance(self.conclusion, dict)
+                        else self.conclusion
+                    ),
                     "head_sha": self.head,
+                    "id": 900 + len(self.runs),
                 },
             )
             return None
         if method == "GET" and url_path == f"{b}/actions/runs":
             sha = dict(p.split("=", 1) for p in query.split("&"))["head_sha"]
             return {"workflow_runs": [r for r in self.runs if r["head_sha"] == sha]}
+        if (
+            method == "GET"
+            and url_path.startswith(f"{b}/actions/runs/")
+            and url_path.endswith("/jobs")
+        ):
+            return {"jobs": [{"name": n, "conclusion": c} for n, c in self.jobs.items()]}
         if method == "POST" and url_path == f"{b}/issues/7/comments":
             return {}
         raise AssertionError(f"llamada inesperada: {method} {path}")
@@ -509,6 +531,43 @@ def test_red_checks_end_in_error(root):
     code, fake = _run(root, "prices", _altered_page(), conclusion="failure")
     assert code == 1
     assert {"ci.yml", "codeql.yml"} <= fake.dispatched()
+
+
+def test_a_red_job_outside_the_gate_does_not_fail_the_watcher(root):
+    """A cancelled macOS runner turns `ci.yml` red while `ci-gate`, the required check, is green."""
+    code, _fake = _run(
+        root,
+        "prices",
+        _altered_page(),
+        conclusion={"ci.yml": "failure"},
+        jobs={"ci-gate": "success", "test (macos-latest)": "cancelled"},
+    )
+    assert code == 0
+
+
+@pytest.mark.parametrize(
+    "jobs",
+    [
+        {"ci-gate": "failure", "test (macos-latest)": "cancelled"},
+        {"ci-gate": "cancelled"},
+        {"test (ubuntu-latest)": "success"},  # no gate job at all: not a pass
+        {},
+    ],
+)
+def test_a_red_ci_without_a_green_gate_ends_in_error(root, jobs):
+    code, _fake = _run(root, "prices", _altered_page(), conclusion={"ci.yml": "failure"}, jobs=jobs)
+    assert code == 1
+
+
+def test_a_red_codeql_ends_in_error_even_with_a_green_gate(root):
+    code, _fake = _run(
+        root,
+        "prices",
+        _altered_page(),
+        conclusion={"codeql.yml": "failure"},
+        jobs={"ci-gate": "success"},
+    )
+    assert code == 1
 
 
 def test_a_broken_page_ends_in_error_and_not_in_no_changes(root):

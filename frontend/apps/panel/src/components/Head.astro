@@ -1,0 +1,29 @@
+---
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import Icon from "./Icon.astro";
+// The mark is the package's own drawing, baked in: the header and the tab can never show two.
+const mark = readFileSync(resolve("../../../src/local_delegate/resources/brand/favicon.svg"), "utf-8").replace(/\r\n/g, "\n").trim();
+---
+<header class="top wrap">
+  <div class="brand">
+    <span class="mark" aria-hidden="true" set:html={mark} />
+    <h1>local-delegate</h1>
+    <span id="version" class="num soft" data-t-title="header.version" hidden></span>
+  </div>
+  <span id="live" class="live" data-tone="idle" role="status"><i aria-hidden="true"></i><span id="live-text"></span></span>
+  <nav data-t-aria="section.nav">
+    <a href="#now" data-t="section.now"></a>
+    <a href="#saving" data-t="section.saving"></a>
+    <a href="#detail" data-t="section.detail"></a>
+    <a href="#machine" data-t="section.machine"></a>
+  </nav>
+  <div class="top-controls">
+    <select id="lang" class="ctl" data-t-title="lang.title" data-t-aria="lang.aria">
+      <option value="es">ES</option>
+      <option value="en">EN</option>
+    </select>
+    <button type="button" id="theme" class="ctl icon-only" data-t-title="theme.title" data-t-aria="theme.aria"><Icon name="theme" /></button>
+    <button type="button" id="help" class="ctl icon-only" data-t-title="help.title" data-t-aria="help.aria" aria-haspopup="dialog"><Icon name="help" /></button>
+  </div>
+</header>

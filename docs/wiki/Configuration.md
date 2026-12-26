@@ -16,7 +16,9 @@ en «todas las interfaces» o el modelo en blanco. Los interruptores (`LOCAL_DEL
 |---|---|---|
 | `LOCAL_DELEGATE_BASE_URL` | `http://127.0.0.1:9292/v1` | Endpoint OpenAI-compatible |
 | `LOCAL_DELEGATE_API_KEY` | *(vacío)* | Bearer token, si el endpoint lo exige. En macOS, si falta, se lee del Llavero (servicio `local-delegate-remote`) |
-| `LOCAL_DELEGATE_BACKEND_ORIGIN` | `auto` | `local`/`remote` fuerzan el origen del cómputo; `auto` lo deduce del host de `BASE_URL` (loopback = local). Decláralo si llegas al backend por un **túnel** (`ssh -L 9292:…`, port-forward de Tailscale): el endpoint se ve en `127.0.0.1` y el dashboard reportaría cómputo local para inferencia que salió de la máquina |
+| `LOCAL_DELEGATE_BACKEND_ORIGIN` | `auto` | `local`/`remote` fuerzan el origen del cómputo; `auto` lo deduce del host de `BASE_URL` (loopback = local). Decláralo si llegas al backend por un **túnel** (`ssh -L 9292:…`, port-forward de Tailscale): el endpoint se ve en `127.0.0.1` y el dashboard reportaría cómputo local para inferencia que salió de la máquina. Con `remote`, una política `local_only` se niega siempre; con `local` y el backend en loopback, cuenta como propio |
+| `LOCAL_DELEGATE_BACKEND_KIND` | `auto` | `llama-swap` u `other` (una API de pago) fuerzan el tipo de backend; `auto` lo deduce del host de `BASE_URL`. Una política `local_only` exige declararlo: con esta y `LOCAL_DELEGATE_BACKEND_ORIGIN` en `auto` se niega, aunque el host sea de loopback o de la red privada ([Seguridad](Security.md)) |
+| `LOCAL_DELEGATE_PROBE_TIMEOUT_S` | según el origen | Segundos que el hook de lectura espera a `GET /models` antes de dar el backend por caído. Sin ella: 0,3 en local, 1,5 en remoto y 3 en una API de pago. Admite de 0.1 a 10 (con punto decimal); otro valor se ignora, se usa el plazo por defecto y `doctor` lo dice |
 | `LOCAL_DELEGATE_TIMEOUT` | `180` | Timeout HTTP (segundos) |
 | `LOCAL_DELEGATE_MAX_CONCURRENT_REQUESTS` | `2` | Máximo de llamadas al backend simultáneas por proceso; en el daemon se comparte entre clientes |
 | `LOCAL_DELEGATE_MACHINE_NAME` | *(nombre corto del equipo)* | Nombre de esta máquina en el log de uso (`host`) y en la cabecera `X-Local-Delegate-Host` que va al backend. Solo letras, dígitos, `.`, `_` y `-` (máx. 64). Útil si dos equipos se llaman igual. Ver [Savings & metrics](Savings-and-metrics.md#concurrencia-máquina-de-origen-y-fases-desde-la-045) |
@@ -157,7 +159,11 @@ episodios y 10 fallos que cuenten no hay datos para decidir).
 > **Qué cuenta:** solo los fallos del modelo (un 5xx que no es de carga, una respuesta rota) y un
 > timeout con el modelo **ya cargado**. No cuentan los errores de conexión, los 4xx, un modelo que no
 > se pudo cargar ni un razonamiento que agotó `max_tokens`; tampoco ponen el contador a cero. Un éxito
-> sí. Los números no están medidos todavía: son configurables a propósito.
+> sí.
+>
+> **Los valores por defecto (3 fallos, 120 s, tope 900 s) no están medidos.** La medición de 90 días
+> (del 2026-09-15 al 2026-12-14) salió «no concluyente»: hubo 1 episodio y el mínimo para decidir son
+> 5. Se quedan como punto de partida, y son configurables a propósito.
 >
 > El daemon lee estas variables al arrancar: para cambiarlas hay que reiniciarlo.
 
@@ -266,14 +272,15 @@ En modo `stdio`, las mismas variables controlan únicamente la web embebida here
 | `LOCAL_DELEGATE_WEB_HOST` | `127.0.0.1` | Host de web/daemon. Vacía cuenta como no puesta (loopback), no como «todas las interfaces» |
 | `LOCAL_DELEGATE_WEB_PORT` | `9393` | Puerto único de web/daemon |
 | `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS` | *(vacío)* | Nombres extra que el puerto admite en la cabecera `Host`, separados por comas. Por defecto solo `127.0.0.1`, `localhost`, `::1` y el propio `WEB_HOST`: un `Host` distinto recibe **421** (defensa contra el DNS rebinding). Añade aquí el nombre con el que llega un proxy delante (`tailscale serve`); `*` desactiva la comprobación. Ver [Daemon](Daemon.md#el-host-de-cada-petición) |
-| `LOCAL_DELEGATE_WEB_FONTS` | `1` | Tipografía de marca desde Google Fonts. `0` la desactiva y deja la página con **cero peticiones a terceros** (cae al stack de fuentes del sistema) |
 | `LOCAL_DELEGATE_WEB_TOKEN` | *(vacío)* | Token que exige **todo** el puerto del daemon: endpoint MCP, dashboard y `/api/*`. Vacío = sin autenticación (el comportamiento de siempre). Ponlo si el puerto está detrás de un proxy o publicado. Lo exige también la web que levanta un proceso `stdio` cuando el daemon no corre. En macOS, si falta, se lee del Llavero (servicio `local-delegate-web-token`). Ver [Daemon](Daemon.md#autenticación-del-puerto) |
 | `LOCAL_DELEGATE_REMOTE_WEB_TOKEN` | *(vacío)* | Token del puerto del daemon de la **otra** máquina (la del backend), para pedirle turno (`LOCAL_DELEGATE_TURN_URL`). Opcional: sin él se manda la clave del backend (`LOCAL_DELEGATE_API_KEY`), que ese daemon también acepta. En macOS, si falta, se lee del Llavero (servicio `local-delegate-remote-web-token`). Nunca se registra |
 | `LOCAL_DELEGATE_WEB_SESSION_DAYS` | `365` | Cuánto dura la sesión del navegador tras entrar una vez con el token, renovándose en cada visita. Solo afecta al navegador: los clientes MCP y el CLI mandan el token en cada llamada. `0` desactiva la sesión y vuelve a pedir credenciales en cada petición. Ver [Daemon](Daemon.md#la-sesión-del-navegador) |
 
 > Chart.js se sirve desde el propio paquete (`/vendor/chart.umd.min.js`), no desde un CDN: el
 > panel funciona en una máquina sin salida a internet y no anuncia a nadie que estás mirando tus
-> métricas. La tipografía es el único recurso externo que queda, y es puramente cosmético.
+> métricas. La tipografía también viaja en el paquete: el panel no pide nada a terceros.
+> `LOCAL_DELEGATE_WEB_FONTS`, que apagaba las fuentes de Google del panel anterior, ya no tiene
+> efecto y `doctor` avisa si sigue puesta.
 
 ## Log de uso
 

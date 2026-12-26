@@ -1,0 +1,25 @@
+---
+import Icon from "./Icon.astro";
+import Info from "./Info.astro";
+const ranges = ["today", "7", "30", "prev-month", "all", "custom"];
+---
+<div class="filters" role="group" data-t-aria="section.filters">
+  <div class="wrap filters-row">
+    <select id="range" class="ctl" data-t-title="range.title" data-t-aria="range.title">
+      {ranges.map((value) => <option value={value} data-t={`range.${value.replace("-", "_")}`} />)}
+    </select>
+    <span id="range-custom" class="dates" hidden>
+      <input type="date" id="range-from" class="ctl" data-t-title="range.from" data-t-aria="range.from" />
+      <input type="date" id="range-to" class="ctl" data-t-title="range.to" data-t-aria="range.to" />
+    </span>
+    <select id="project" class="ctl" data-t-title="project.title" data-t-aria="project.aria"><option value="" data-t="project.all"></option></select>
+    <span class="paired">
+      <button type="button" id="tests" class="ctl toggle" data-t-title="tests.title"><i aria-hidden="true"></i><span data-t="tests.label"></span><b id="tests-dot" class="dot" data-t="tests.open" hidden></b></button>
+      <Info group="tests" text="tests.info" />
+    </span>
+    <span class="filters-refresh">
+      <button type="button" id="auto" class="ctl toggle" data-t-title="auto.title"><i aria-hidden="true"></i><span data-t="auto.label"></span></button>
+      <button type="button" id="reload" class="ctl icon-only" data-t-title="reload.title" data-t-aria="reload.aria"><Icon name="reload" /></button>
+    </span>
+  </div>
+</div>

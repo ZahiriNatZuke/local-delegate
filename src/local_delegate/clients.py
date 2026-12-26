@@ -36,7 +36,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import config
+from . import config, extensions
 
 # Nombre del fichero dentro de LOG_DIR. Separado de usage.jsonl a propósito: aquel es contabilidad
 # por llamada y este es identidad por cliente; mezclarlos obligaría a filtrar en todo el que lea.
@@ -89,7 +89,7 @@ _CURRENT_CLIENT: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 
 #: T75: a piece of work shared by identical calls (`coalesce`) writes its row from a copy of the
 #: context of the call that started it; if that call leaves, the row must carry the attribution of
-#: whoever still waits. The source answers `{client, tool_use_id, job}` of that caller, or None.
+#: whoever still waits. The source answers `{client, tool_use_id, job, user}` of it, or None.
 _ATTRIBUTION_SOURCE: contextvars.ContextVar[
     Callable[[], Mapping[str, str | None] | None] | None
 ] = contextvars.ContextVar("local_delegate_attribution_source", default=None)
@@ -180,6 +180,29 @@ _CURRENT_ORIGIN: contextvars.ContextVar[tuple[str, str] | None] = contextvars.Co
 def current_origin() -> tuple[str, str] | None:
     """`(host, via)` of the HTTP request in course when it came from another machine, or `None`."""
     return _CURRENT_ORIGIN.get()
+
+
+#: Who makes the request over HTTP, as the port's gate left it in the scope (`web/auth.py`): the
+#: port token's own identity or the one an extension's authenticator resolved (REQ-018).
+_CURRENT_IDENTITY: contextvars.ContextVar[extensions.Identity | None] = contextvars.ContextVar(
+    "local_delegate_current_identity", default=None
+)
+
+
+def current_identity() -> extensions.Identity | None:
+    """The identity of the request in course; `None` on stdio, in the CLI and on an open port."""
+    return _CURRENT_IDENTITY.get()
+
+
+def current_user() -> str | None:
+    """The user to write on a usage row, or `None`: only an extension's identity names one."""
+    identity = _CURRENT_IDENTITY.get()
+    return attributed("user", (identity.user or None) if identity is not None else None)
+
+
+def identity_from_request(request: Any) -> extensions.Identity | None:
+    scope = getattr(request, "scope", None)
+    return extensions.request_identity(scope) if isinstance(scope, Mapping) else None
 
 
 def _clean_ip(raw: str) -> str | None:
@@ -467,4 +490,6 @@ async def observe_client(ctx: Any, call_next: Any) -> Any:
             _CURRENT_ORIGIN.set(origin_from_request(getattr(ctx, "request", None)))
         except Exception:
             pass  # observar es best-effort; jamás propaga a la respuesta del cliente
+        # No `try`: it cannot fail, and a swallowed failure would leave a row with no user.
+        _CURRENT_IDENTITY.set(identity_from_request(getattr(ctx, "request", None)))
     return await call_next(ctx)

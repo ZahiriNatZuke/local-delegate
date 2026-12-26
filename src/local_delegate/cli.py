@@ -29,7 +29,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
-from . import benchmark, cli_tools, clients, completion, doctor, i18n, providers
+from . import benchmark, cli_tools, clients, completion, doctor, extensions, i18n, providers
 from . import llamaswap_config as lc
 from .i18n import t
 from .version import get_version
@@ -1937,7 +1937,46 @@ def build_parser() -> argparse.ArgumentParser:
 
     _add_install_parsers(sub)
     _add_completion_parser(sub)
+    _add_extension_parsers(sub)
     return parser
+
+
+def _add_extension_parsers(sub) -> None:
+    """The subcommands of the extensions (REQ-016), after the core's: a name of the core is the
+    core's. One that cannot be built still exists and says so, and the rest of the CLI works."""
+    loaded = extensions.load()
+    for command in loaded.registry.commands:
+        if command.name in sub.choices:
+            loaded.record_failure(command.extension, "command", ValueError(command.name))
+            detail = t(
+                "extensions.cli.name_taken", extension=command.extension, command=command.name
+            )
+            print(t("cli.error", detail=detail), file=sys.stderr)
+            continue
+        parser = sub.add_parser(
+            command.name, help=t("extensions.cli.help", extension=command.extension)
+        )
+        try:
+            command.configure(parser)
+            parser.set_defaults(func=command.run)
+        except (Exception, SystemExit) as exc:
+            loaded.record_failure(command.extension, "command", exc)
+            parser.set_defaults(func=_broken_command(command, exc))
+
+
+def _broken_command(command: extensions.Command, error: BaseException):
+    detail = t(
+        "extensions.cli.broken",
+        extension=command.extension,
+        command=command.name,
+        cause=type(error).__name__,
+    )
+
+    def run_broken(_args: argparse.Namespace) -> int:
+        print(t("cli.error", detail=detail), file=sys.stderr)
+        return 1
+
+    return run_broken
 
 
 def _add_recompute_cost_args(p: argparse.ArgumentParser) -> None:

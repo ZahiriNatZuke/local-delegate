@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -56,15 +57,52 @@ class Run:
     end: str
     error: str = ""
     model_usage: dict = field(default_factory=dict)
+    #: The `system`/`init` event of the stream: tools, MCP servers and plugins of the session.
+    init: dict = field(default_factory=dict)
 
 
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def project_dir(cwd: Path) -> Path:
+def parse_mcp_command(command: str) -> list[str]:
+    """The `--mcp-command` of the benches: a command line, or a JSON array of its words.
+
+    Backslashes are kept (Windows paths); quotes group words and are removed.
+    """
+    text = command.strip()
+    if text.startswith("["):
+        words = json.loads(text)
+        if not isinstance(words, list) or not all(isinstance(w, str) for w in words):
+            raise ValueError("--mcp-command: the JSON form is an array of strings")
+    else:
+        words = [
+            w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w
+            for w in shlex.split(text, posix=False)
+        ]
+    if not words:
+        raise ValueError("--mcp-command is empty")
+    return words
+
+
+def write_mcp_config(dest: Path, command: list[str] | None, env: dict[str, str]) -> Path:
+    """A `--mcp-config` file with our own stdio `local-delegate`; without a command, no server."""
+    servers = {}
+    if command:
+        servers["local-delegate"] = {
+            "type": "stdio",
+            "command": command[0],
+            "args": command[1:],
+            "env": env,
+        }
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps({"mcpServers": servers}, indent=2), encoding="utf-8")
+    return dest
+
+
+def project_dir(cwd: Path, projects: Path | None = None) -> Path:
     """Dónde guarda Claude Code los transcripts de una sesión lanzada en `cwd`."""
-    return PROJECTS / re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+    return (projects or PROJECTS) / re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
 
 
 def write_settings(dest: Path, env: dict[str, str]) -> Path:
@@ -85,11 +123,14 @@ def batch_env(telemetry: Path, switch: Path, *, hooks: bool = True) -> dict[str,
 def run(
     prompt: str,
     cwd: Path,
-    settings: Path,
+    settings: Path | None,
     *,
     model: str = "opus",
     max_turns: int = 12,
     timeout_s: int = 900,
+    env: dict[str, str] | None = None,
+    mcp_config: Path | None = None,
+    allowed_tools: str | None = None,
 ) -> Run:
     """Una sesión nueva de `claude -p`. No reintenta: eso lo decide quien llama."""
     start = now()
@@ -98,8 +139,9 @@ def run(
         "-p",
         "--model",
         model,
-        "--settings",
-        str(settings),
+        *(["--settings", str(settings)] if settings else []),
+        *(["--mcp-config", str(mcp_config), "--strict-mcp-config"] if mcp_config else []),
+        *(["--allowedTools", allowed_tools] if allowed_tools else []),
         "--output-format",
         "stream-json",
         "--verbose",
@@ -118,10 +160,12 @@ def run(
             timeout=timeout_s,
             stdin=subprocess.DEVNULL,
             check=False,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         return Run("", "", 0.0, start, now(), error="timeout")
     final = None
+    init: dict = {}
     for line in proc.stdout.splitlines():
         try:
             event = json.loads(line)
@@ -129,6 +173,8 @@ def run(
             continue
         if event.get("type") == "result":
             final = event
+        elif event.get("type") == "system" and event.get("subtype") == "init":
+            init = event
     if final is None:
         return Run("", "", 0.0, start, now(), error=f"sin resultado: {proc.stderr[-300:]}")
     return Run(
@@ -139,11 +185,14 @@ def run(
         end=now(),
         error="api" if final.get("is_error") else "",
         model_usage=final.get("modelUsage") or {},
+        init=init,
     )
 
 
-def read_transcript(cwd: Path, session_id: str, *, wait_s: float = 5.0) -> list[dict]:
-    path = project_dir(cwd) / f"{session_id}.jsonl"
+def read_transcript(
+    cwd: Path, session_id: str, *, wait_s: float = 5.0, projects: Path | None = None
+) -> list[dict]:
+    path = project_dir(cwd, projects) / f"{session_id}.jsonl"
     limit = time.monotonic() + wait_s
     while not path.is_file() and time.monotonic() < limit:
         time.sleep(0.2)

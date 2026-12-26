@@ -22,6 +22,9 @@ Documentación extendida del MCP `local-delegate`. Para empezar rápido, ve al
 - **[Publishing](Publishing.md)** — proceso de release (PyPI + registro MCP + CI/OIDC).
 - **[Configuración del repositorio](Repo-hardening.md)** — protección de `main`, CI, CodeQL, Dependabot y secret scanning.
 - **[Troubleshooting](Troubleshooting.md)** — problemas comunes.
+- **[Seguridad](Security.md)** — qué datos salen de la máquina, modelo de amenaza, límites de la puerta de política y cómo verificar una versión.
+- **[Extensiones](Extensions.md)** — cómo añadir autenticación, guardas, políticas, rutas web y subcomandos desde otro paquete.
+- **[Edición para equipos](Team-edition.md)** — en desarrollo: qué añade el paquete comercial al núcleo MIT.
 
 ## Recipes
 

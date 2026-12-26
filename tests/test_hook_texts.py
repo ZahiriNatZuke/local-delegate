@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from local_delegate import install as inst
-from local_delegate.resources.hooks import hook_common
+from local_delegate.resources.hooks import hook_common, policy_gate
 
 HOOKS = Path(hook_common.__file__).parent
 HOOK_FILES = sorted(HOOKS.glob("*.py"))
@@ -52,6 +52,13 @@ def test_the_guardian_sees_every_hook():
 @pytest.mark.parametrize("path", HOOK_FILES, ids=lambda p: p.name)
 def test_no_hook_imports_the_package(path):
     """Un hook instalado corre con el Python del usuario, sin el paquete: el import lo rompería."""
+    if path.name == "policy_gate.py":
+        # REQ-019: the one that only runs with the interpreter of the installed environment. It
+        # imports the package late, once there is a policy file, and never while loading.
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree.body = [node for node in tree.body if not isinstance(node, ast.FunctionDef)]
+        assert imports_of_the_package(ast.unparse(tree)) == []
+        return
     assert imports_of_the_package(path.read_text(encoding="utf-8")) == []
 
 
@@ -89,7 +96,8 @@ def test_every_key_the_hooks_use_exists():
             if not isinstance(node, ast.Call):
                 continue
             name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
-            if not (name == "hook_text" and node.args):
+            # `_text` is the wrapper of `policy_gate.py`, which must answer even without this catalogue.
+            if not (name in {"hook_text", "_text"} and node.args):
                 continue
             key = node.args[0]
             # Una clave literal, o las dos ramas de un `a if cond else b`.
@@ -98,6 +106,7 @@ def test_every_key_the_hooks_use_exists():
     assert used, "ningún hook llama a hook_text: el test no comprobaría nada"
     # Las dos fuerzas de la sugerencia se piden con f-string (`read.strength.{band}`).
     used |= {"read.strength.strong", "read.strength.suggest"}
+    used |= set(policy_gate._ACTION_TEXTS.values())
     assert used == set(hook_common.HOOK_TEXTS["es"])
 
 

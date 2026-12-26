@@ -1,0 +1,24 @@
+---
+import Block from "./Block.astro";
+import Info from "./Info.astro";
+---
+<section id="machine" data-section="machine" class="wrap" aria-labelledby="machine-title">
+  <h2 id="machine-title" data-t="section.machine"></h2>
+  <div class="machine-grid">
+    <Block id="system" title="system.title">
+      <Info slot="actions" group="system" text="system.info" />
+      <p slot="notice" class="notice" data-notice="system" role="status" hidden></p>
+      <p class="empty" data-t="system.reading"></p>
+    </Block>
+    <Block id="processes" title="system.processes"><p class="empty" data-t="system.reading"></p></Block>
+    <div>
+      <Block id="performance" title="backend.stats_head">
+        <p slot="notice" class="notice" data-notice="backendStats" role="status" hidden></p>
+      </Block>
+      <section class="block" id="tools" aria-labelledby="tools-title">
+        <header class="block-head"><h3 id="tools-title" data-t="backend.tools"></h3><span id="tools-count" class="soft num"></span></header>
+        <ul id="tools-body" class="tools"></ul>
+      </section>
+    </div>
+  </div>
+</section>

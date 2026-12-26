@@ -1,0 +1,34 @@
+---
+const groups = ["running", "waiting", "queued"];
+---
+<section id="now" data-section="now" class="field" data-field="ground" aria-labelledby="now-title">
+  <div class="wrap now-grid">
+    <h2 id="now-title" class="sr-only" data-t="section.now"></h2>
+    <div class="now-backend">
+      <h3 data-t="backend.title"></h3>
+      <p class="state-line">
+        <strong id="backend-state" class="state" role="status"></strong>
+        <span id="backend-origin" class="where" hidden><span id="backend-kind"></span> <span id="backend-host" class="machine"></span></span>
+        <span id="backend-heard" class="where" hidden></span>
+      </p>
+      <p id="backend-detail" class="reason" hidden></p>
+      <p class="notice" data-notice="backend status" role="status" hidden></p>
+      <ul id="models" class="models"></ul>
+    </div>
+    <div class="now-work">
+      <h3><span data-t="backend.inflight"></span> <span id="inflight-count" class="num"></span></h3>
+      <p class="notice" data-notice="inflight" role="status" hidden></p>
+      <p id="inflight-none" class="idle"></p>
+      {groups.map((group) => (
+        <div id={`calls-${group}`} class="calls" hidden>
+          <h4 class="num"></h4>
+          <ul></ul>
+        </div>
+      ))}
+      <div class="last">
+        <h4 data-t="backend.last"></h4>
+        <p id="last-event"></p>
+      </div>
+    </div>
+  </div>
+</section>

@@ -18,6 +18,15 @@ import pytest
 
 from local_delegate import config, i18n, install, shell_profiles
 
+#: Where Playwright keeps its browsers on Windows, read before the suite moves `LOCALAPPDATA`.
+#: Without it every browser test skips on Windows with "no browser installed" and nobody notices
+#: (it happened from 0.57.0 to 0.58.0). An explicit `PLAYWRIGHT_BROWSERS_PATH` wins.
+_WINDOWS_BROWSERS = (
+    Path(os.environ["LOCALAPPDATA"]) / "ms-playwright"
+    if os.name == "nt" and os.environ.get("LOCALAPPDATA")
+    else None
+)
+
 #: Idioma con el que corre la suite (REQ-043): los asserts en español valen en cualquier máquina.
 #: Los tests de inglés y los de detección lo sobrescriben con su `monkeypatch`.
 SUITE_LANGUAGE = "es"
@@ -65,6 +74,8 @@ def isolate_runtime_logs(tmp_path, monkeypatch):
     # suite run with delegation off would fail). macOS takes it from HOME, which the switch tests
     # simulate themselves.
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "default-data"))
+    if _WINDOWS_BROWSERS and "PLAYWRIGHT_BROWSERS_PATH" not in os.environ:
+        monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(_WINDOWS_BROWSERS))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "default-data"))
     # Concurrency PC+Mac, lot 4: the suite's backend (`http://test-backend/v1`) is remote, and no
     # daemon serves its turn. Off by default, so a test's event is what it was before the remote
@@ -881,3 +892,15 @@ def pytest_sessionfinish(session):
             f"{REQUIRE_ENV}: no test passed for the required shell(s): {', '.join(missing)}",
             red=True,
         )
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items):
+    """Los tests de navegador del panel van todos al mismo proceso de xdist.
+
+    Cada uno arranca un servidor y un navegador; repartidos entre procesos se pisan los puertos y la
+    memoria. La marca se pone aquí, antes de que xdist la lea, y no fichero a fichero.
+    """
+    for item in items:
+        if item.path.name.startswith("test_panel_ui_"):
+            item.add_marker(pytest.mark.xdist_group("dashboard_ui"))

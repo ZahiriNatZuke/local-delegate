@@ -34,12 +34,41 @@ OLD_KEYS = {"truncado", "aviso", "leido_server_side", "tokens_aprox", "respaldo"
 OLD_FALLBACK_KEYS = {"respondio", "en_lugar_de", "motivo", "clase"}
 
 
-def _strip_descriptions(value):
+#: The labels of a schema, which do not change the call: the SDK writes it (2.4.0 stopped giving each
+#: parameter a `title`) and no client breaks when it changes.
+_LABELS = frozenset({"description", "title"})
+#: Keys whose value maps NAMES to schemas: a parameter may be called `title`.
+_NAMED = frozenset({"properties", "$defs"})
+
+
+def _strip_descriptions(value, names: bool = False):
     if isinstance(value, dict):
-        return {k: _strip_descriptions(v) for k, v in value.items() if k != "description"}
+        return {
+            k: _strip_descriptions(v, k in _NAMED and not names)
+            for k, v in value.items()
+            if names or k not in _LABELS
+        }
     if isinstance(value, list):
         return [_strip_descriptions(v) for v in value]
     return value
+
+
+def test_only_the_labels_are_left_out_of_the_comparison():
+    schema = {
+        "title": "Args",
+        "properties": {
+            "title": {"title": "Title", "type": "string", "description": "x"},
+            "path": {"anyOf": [{"type": "string", "title": "P"}, {"type": "null"}]},
+        },
+        "required": ["title"],
+    }
+    assert _strip_descriptions(schema) == {
+        "properties": {
+            "title": {"type": "string"},
+            "path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        },
+        "required": ["title"],
+    }
 
 
 def _spanish_words() -> set[str]:
@@ -103,7 +132,9 @@ def test_names_parameters_and_defaults_are_those_of_0_35():
             "annotations": annotations,
             "input_schema": _strip_descriptions(dumped["inputSchema"]),
         }
-        assert current == frozen[tool.name], tool.name
+        expected = dict(frozen[tool.name])
+        expected["input_schema"] = _strip_descriptions(expected["input_schema"])
+        assert current == expected, tool.name
 
 
 def test_descriptions_have_no_spanish():

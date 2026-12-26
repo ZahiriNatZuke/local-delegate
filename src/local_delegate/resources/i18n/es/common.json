@@ -26,5 +26,7 @@
   "common.backend_params.warning.context_overflow": "En el rol {role}, el razonamiento no cabe en el contexto del modelo: la llamada va sin razonamiento.",
   "common.backend_params.warning.file_busy": "`backend-params.json` está bloqueado por otra escritura: no se cambió nada; vuelve a intentarlo.",
   "common.backend_params.warning.file_write_failed": "No se pudo escribir `backend-params.json`: el fichero anterior queda como estaba.",
-  "common.autostart.exe_invalid": "LLAMASWAP_EXE={path} no es una ruta absoluta a un fichero que exista: no se arranca llama-swap. Pon la ruta completa del ejecutable o quita la variable para buscarlo en el PATH."
+  "common.autostart.exe_invalid": "LLAMASWAP_EXE={path} no es una ruta absoluta a un fichero que exista: no se arranca llama-swap. Pon la ruta completa del ejecutable o quita la variable para buscarlo en el PATH.",
+  "common.panel_not_built.fix": "Desde un clon del repositorio, ejecuta: python scripts/build_panel.py\nSi instalaste el paquete desde PyPI, reinstálalo. La API (/api/*) sigue respondiendo.",
+  "common.panel_not_built.title": "El panel de local-delegate no está construido: falta su página o está incompleta."
 }

@@ -1,0 +1,14 @@
+---
+/** A block of the sheet: a title, what counts at its right and the content its script paints. */
+interface Props { id: string; title: string; hidden?: boolean; class?: string; bodyClass?: string }
+const { id, title, hidden = false, class: extra = "", bodyClass = "" } = Astro.props;
+---
+<section class:list={["block", extra]} id={id} aria-labelledby={`${id}-title`} hidden={hidden}>
+  <header class="block-head">
+    <h3 id={`${id}-title`} data-t={title}></h3>
+    <span class="soft num" id={`${id}-head`}></span>
+    <slot name="actions" />
+  </header>
+  <slot name="notice" />
+  <div id={`${id}-body`} class={bodyClass}><slot /></div>
+</section>

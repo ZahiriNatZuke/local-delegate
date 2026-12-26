@@ -1,15 +1,23 @@
 {
   "files": [
     {
-      "path": "scripts/medir_enfriamiento.py",
-      "reason": "envoltorio de compatibilidad de REQ-046 que se retira tras la medición P-4 (ventana abierta desde 2026-09-15): no se traduce, se borra"
-    },
-    {
       "path": "src/local_delegate/legacy_names.py",
       "reason": "tabla de nombres y valores VIEJOS que se leen de disco para siempre (lectura dual, REQ-005/REQ-006): sus literales en español son datos ya escritos, nunca salida"
     }
   ],
   "texts": [
+    {
+      "file": "src/local_delegate/checks.py",
+      "text": "Command",
+      "kind": "machine_name",
+      "reason": "etiqueta XML de la tarea programada de Windows, que se lee de `schtasks /XML`"
+    },
+    {
+      "file": "src/local_delegate/checks.py",
+      "text": "Arguments",
+      "kind": "machine_name",
+      "reason": "etiqueta XML de la tarea programada de Windows, que se lee de `schtasks /XML`"
+    },
     {
       "file": "src/local_delegate/config.py",
       "text": "Authorization",
@@ -27,6 +35,12 @@
       "text": "Basic realm=\"local-delegate\", charset=\"UTF-8\"",
       "kind": "machine_name",
       "reason": "valor de la cabecera WWW-Authenticate (RFC 7617); el navegador no lo muestra traducido"
+    },
+    {
+      "file": "src/local_delegate/web/auth.py",
+      "text": "Bearer realm=\"local-delegate\"",
+      "kind": "machine_name",
+      "reason": "valor de la cabecera WWW-Authenticate (RFC 6750) cuando el puerto exige credencial sin tener token propio"
     },
     {
       "file": "src/local_delegate/cli.py",
@@ -207,6 +221,18 @@
       "text": "upstream command exited prematurely",
       "kind": "verbatim",
       "reason": "frase del cuerpo de error de llama-swap (v255) que `failures` busca tal cual para clasificar un fallo de capacidad"
+    },
+    {
+      "file": "src/local_delegate/server.py",
+      "text": "\n\nDato ya contado por el programa sobre el contenido entero (si das un número de filas, usa este y no lo recuentes): {}.",
+      "kind": "verbatim",
+      "reason": "prompt del modelo local: el recuento de filas que hace el programa (#817); no es texto de interfaz"
+    },
+    {
+      "file": "src/local_delegate/extract_schema.py",
+      "text": "tabla tablas table tables filas rows matriz matrix listado lista list",
+      "kind": "verbatim",
+      "reason": "palabras de un nombre de campo que piden filas o una tabla (#819): son datos, nunca salida"
     },
     {
       "file": "src/local_delegate/server.py",
@@ -423,18 +449,6 @@
       "text": "abcdefghijklmnopqrstuvwxyzáéíóúüñ",
       "kind": "verbatim",
       "reason": "letras del español con las que se juzga si una palabra del resumen es de otro idioma (#630): son datos, nunca salida"
-    },
-    {
-      "file": "src/local_delegate/grounding.py",
-      "text": "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte",
-      "kind": "verbatim",
-      "reason": "números escritos con letras en español (#630), para que «tres» de la entrada valga como la cifra 3 del resumen: son datos, nunca salida"
-    },
-    {
-      "file": "src/local_delegate/grounding.py",
-      "text": "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty",
-      "kind": "verbatim",
-      "reason": "números escritos con letras en inglés (#630), para que «three» de la entrada valga como la cifra 3 del resumen: son datos, nunca salida"
     },
     {
       "file": "src/local_delegate/runner_totals.py",
@@ -1031,31 +1045,37 @@
       "reason": "segmento de ruta de `AppData/Roaming` del HOME simulado, donde `install --desktop` escribe la config de Claude Desktop sin tocar la real"
     },
     {
-      "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "file": "src/local_delegate/resources/hooks/command_words.py",
       "text": "Bash",
       "kind": "machine_name",
       "reason": "nombre de la tool `Bash` de Claude Code que el clasificador de lectura reconoce"
     },
     {
-      "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "file": "src/local_delegate/resources/hooks/command_words.py",
       "text": "Edit",
       "kind": "machine_name",
       "reason": "nombre de la tool `Edit` de Claude Code que el clasificador de lectura reconoce"
     },
     {
-      "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "file": "src/local_delegate/resources/hooks/command_words.py",
       "text": "Grep",
       "kind": "machine_name",
       "reason": "nombre de la tool `Grep` de Claude Code que el clasificador de lectura reconoce"
     },
     {
-      "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "file": "src/local_delegate/resources/hooks/command_words.py",
+      "text": "Monitor",
+      "kind": "machine_name",
+      "reason": "nombre de la tool `Monitor` de Claude Code, cuya orden se analiza como la de `Bash`"
+    },
+    {
+      "file": "src/local_delegate/resources/hooks/command_words.py",
       "text": "Read",
       "kind": "machine_name",
       "reason": "nombre de la tool `Read` de Claude Code que el clasificador de lectura reconoce"
     },
     {
-      "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "file": "src/local_delegate/resources/hooks/command_words.py",
       "text": "Write",
       "kind": "machine_name",
       "reason": "nombre de la tool `Write` de Claude Code que el clasificador de lectura reconoce"
@@ -1485,6 +1505,30 @@
       "text": "Bearer {}",
       "kind": "machine_name",
       "reason": "esquema de autenticación HTTP (RFC 6750) con el token, en la salida de `token --header`"
+    },
+    {
+      "file": "src/local_delegate/hook.py",
+      "text": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"The local-delegate policy gate failed and the call is denied. Run `local-delegate doctor`. / La puerta de politica de local-delegate ha fallado y la llamada se deniega. Ejecuta `local-delegate doctor`.\"}}\n",
+      "kind": "verbatim",
+      "reason": "denegación fija de la puerta de política (REQ-019): tiene que salir cuando el catálogo no se puede cargar (import roto, sin memoria), así que va ya hecha, en ASCII y en los dos idiomas"
+    },
+    {
+      "file": "src/local_delegate/resources/hooks/policy_gate.py",
+      "text": "Read",
+      "kind": "machine_name",
+      "reason": "nombre de la tool `Read` de Claude Code, comparado con `tool_name` del evento del hook"
+    },
+    {
+      "file": "src/local_delegate/resources/hooks/policy_paths.py",
+      "text": "Local",
+      "kind": "machine_name",
+      "reason": "carpeta `AppData\\Local` de Windows, para resolver `%LOCALAPPDATA%` en una orden"
+    },
+    {
+      "file": "src/local_delegate/resources/hooks/policy_paths.py",
+      "text": "Roaming",
+      "kind": "machine_name",
+      "reason": "carpeta `AppData\\Roaming` de Windows, para resolver `%APPDATA%` en una orden"
     }
   ]
 }
