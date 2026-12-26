@@ -2,14 +2,14 @@
 
 ## Environment
 
-- Revision: `073d2a31`, la punta del PR `ZahiriNatZuke/local-delegate#814` (abierto, sin mezclar), leída desde la rama `chore/sdd-close-0-58-0`.
-- Relevant runtime and tool versions: Python 3.11.15, Node 24.18.0 en local (Node 24 en CI), Astro 7.5.3, Tailwind 4.3.5, Chart.js 4.5.1 vendorizado, Windows 11 Enterprise LTSC 2024 (10.0.26200), paquete en 0.58.0 sin publicar.
+- Revision: `11d73216` en `main` (etiqueta `v0.58.0`, publicada en PyPI el 2026-12-26). Las correcciones que pidió la revisión final y los dos ajustes de diseño del dueño van en el PR `ZahiriNatZuke/local-delegate#821` (0.58.1).
+- Relevant runtime and tool versions: Python 3.11.15, Node 24.18.0 en local (Node 24 en CI), Astro 7.5.3, Tailwind 4.3.5, Chart.js vendorizado 4.5.1 en la 0.58.0 y 4.6.4 desde la 0.58.1, Windows 11 Enterprise LTSC 2024 (10.0.26200).
 
 ## Evidence
 
 <!-- One row per requirement. Result is pass, fail or skip; skip needs evidence explaining why. -->
 
-«Suite» es la suite completa sobre la rama integrada, en Windows: 11606 pasan, 33 saltadas (ninguna por falta de navegador), 0 fallos (sesión principal, 2026-12-26). Los tests de navegador del panel (304) y los de Node (61) pasan según la misma fuente. Los tests nombrados se comprobaron por búsqueda y este registro no los volvió a correr, salvo que lo diga. «CI» es `gh pr checks 814` sobre `073d2a31`, mirado el 2026-12-26 a las 00:25 (Uruguay). `evidence/` está en la carpeta de este cambio.
+«Suite» es la suite completa en Windows sobre la rama de la 0.58.1 (ver «Commands»). Salvo que se diga otra cosa, los tests nombrados se comprobaron por búsqueda y los corrió esa suite.
 
 | Requirement | Check performed | Result | Evidence |
 | --- | --- | --- | --- |
@@ -31,14 +31,14 @@
 | REQ-016 | `test_the_built_panel_does_not_cover_the_routes_of_an_extension` y los tests de rutas de una extensión de prueba (`/team/whoami`, `/team/admin`). Ningún test usa literalmente `/team/dashboard`. | pass | `tests/test_extensions.py`; suite. |
 | REQ-017 | Los tests de API siguen en verde; los borrados y adaptados que lista el corte son de la plantilla o de la página vieja. | pass | `evidence/cut-over.md`, `evidence/tests-map.md`; suite. |
 | REQ-018 | La salida está versionada en `src/local_delegate/resources/panel/`; `build_panel.py --check` coincide; el job `panel` y la comprobación de rueda y sdist (`--check-dist`, en `install-smoke`) pasan en CI; tests del chequeo en `tests/test_build_panel.py`. | pass | CI; sesión principal, 2026-12-26. |
-| REQ-019 | El panel se abre desde el paquete instalado de PyPI, sin Node: `uv tool install "local-delegate-mcp[llamaswap]==0.58.0"` y el daemon instalado sirve `/` y `/panel/…`. | pass | Sesión principal, 2026-12-26, sobre el entorno real: `/` responde 200 (88,7 KB) con el marcador de arranque sustituido y política de contenido estricta, sin ninguna URL de otros hosts en la página; `/panel/index.….css`, el script, la fuente y su licencia responden 200; `/api/stats?tz_offset_min=-180` trae `series`. El CI comprueba además que la rueda y el sdist llevan el panel.
+| REQ-019 | El panel se abre desde el paquete instalado de PyPI, sin Node: `uv tool install "local-delegate-mcp[llamaswap]==0.58.0"` y el daemon instalado sirve `/` y `/panel/…`. | pass | Sesión principal, 2026-12-26, sobre el entorno real con la 0.58.0 de PyPI: `/` responde 200 (88,7 KB) con el marcador de arranque sustituido y política de contenido estricta, sin ninguna URL de otros hosts en la página; `/panel/index.….css`, el script, la fuente y su licencia responden 200; `/api/stats?tz_offset_min=-180` trae `series`. Desde la 0.58.1 lo comprueba también el CI: el job `install-smoke` instala la rueda en un entorno limpio y corre `scripts/check_installed_panel.py`, que pide `/` y los ficheros del panel. |
 | REQ-020 | Ficheros con huella en el nombre, caché larga para ellos y `no-cache` para la página (`test_a_built_file_is_served_and_cached_for_long`, `test_the_headers_of_the_page`). No hay un test que compare dos construcciones distintas. | pass | `tests/test_panel_serving.py`, `src/local_delegate/resources/panel/panel/`; suite. |
-| REQ-021 | `test_every_text_asked_for_is_in_the_catalogue` y `test_the_markup_has_no_text_of_its_own`. Control positivo hecho para este registro con un componente temporal fuera del repo: con un texto literal la guardia falla, con `{t(...)}` pasa. | pass | `tests/test_panel_frontend.py`; suite. |
-| REQ-022 | La tabla de equivalencias cubre 265 tests viejos con equivalente o motivo; todos los `módulo::test` que cita existen (comprobado por programa). Quedan notas de cobertura parcial, y la fila que llama fallo esperado al test de la navegación fija está desfasada desde `bde0be30`. | pass | `evidence/tests-map.md`, `evidence/cut-over.md`; suite. |
+| REQ-021 | `test_every_text_asked_for_is_in_the_catalogue` y la guardia de textos escritos a mano, que desde la 0.58.1 mira el contenido de los `.astro`, sus atributos (`title`, `aria-label`, `alt`, `placeholder`), los literales entre llaves y los `.ts`, donde se pinta casi todo. Cada parte tiene su caso que debe saltar y su control. Límite conocido: un texto definido en la cabecera de un `.astro` y pintado a través de una variable no se revisa. | pass | `tests/test_panel_frontend.py` (`test_the_markup_has_no_text_of_its_own`, `test_the_modules_write_no_text_of_their_own`, `test_the_attributes_a_person_reads_come_from_the_catalogue`, `test_a_literal_between_braces_is_caught`, `test_keys_and_names_between_braces_are_not_caught`, `test_every_component_is_read_to_its_end`); suite. |
+| REQ-022 | La tabla de equivalencias cubre cada test del panel viejo con su equivalente o su motivo. La revisión final encontró cinco tests borrados contra lo que decía la tabla y 29 sin fila; para la 0.58.1 se restauraron los cinco, y de los 29 se restauraron 11, 13 tienen equivalente nombrado y 5 se retiran con su motivo. Todos los `módulo::test` que cita existen (comprobado por programa). | pass | `evidence/tests-map.md`, `evidence/cut-over.md`; `tests/test_panel_hooks_mod_defects.py`, `tests/test_dashboard_cost.py`; suite. |
 | REQ-023 | Capturas del README en claro y oscuro regeneradas con el panel nuevo y la 0.58.0 (`bde0be30`) y miradas; `test_the_screenshot_shows_the_current_project_version`. La wiki no incrusta capturas del panel. | pass | `docs/assets/`, `tests/test_capture.py`; sesión principal, 2026-12-26; suite. |
 | REQ-024 | `test_the_frontend_pins_exact_versions_and_keeps_pnpm_hardened`; notas de Socket entre 83 y 100. | pass | `tests/test_site.py`, `evidence/dependencies.md`; suite. |
 | REQ-025 | Revisión independiente con 15 arreglos, aplicados en `2a763ea8` y `dcb9c325`; hay 75 capturas fechadas después de `2a763ea8`, fuera del repo. No hubo segunda pasada del revisor y este registro no cotejó los arreglos uno a uno en pantalla. | pass | `evidence/ui/finish-review.md`; `D:/Projects/local-delegate/.playwright-mcp/panel-redesign/`. |
-| REQ-026 | Versión 0.58.0 publicada con el panel dentro: CHANGELOG, README y wiki al día, PR #814 mezclado con el CI en verde y sin alertas, etiqueta `v0.58.0` y PyPI. | pass | Sesión principal, 2026-12-26: `gh pr view 814` (MERGED), `publish.yml` en verde (`check-version`, `pypi`, `mcp-registry`, `attest`), PyPI anuncia 0.58.0 y `local-delegate --version` da 0.58.0.
+| REQ-026 | Versión 0.58.0 publicada con el panel dentro: CHANGELOG, README y wiki, PR #814 mezclado con el CI en verde y sin alertas, etiqueta `v0.58.0` y PyPI. El README y la wiki describían en parte el panel anterior; se pusieron al día para la 0.58.1, junto con el orden nuevo de las secciones. | pass | Sesión principal, 2026-12-26: `gh pr view 814` (MERGED), `publish.yml` en verde (`check-version`, `pypi`, `mcp-registry`, `attest`), PyPI anuncia 0.58.0 y `local-delegate --version` da 0.58.0. |
 
 ## Commands
 
@@ -49,25 +49,27 @@ No existe `.sdd/project.json`; se lista lo que se corrió.
 
 | Command | Run | Result | Evidence |
 | --- | --- | --- | --- |
-| Suite completa (pytest) en Windows | yes | pass | 11606 pasan, 33 saltadas, 0 fallos (sesión principal, 2026-12-26). |
-| Tests de Node del frontend | yes | pass | 61 pasan (sesión principal, 2026-12-26). |
-| Tests de navegador del panel (`tests/test_panel_ui_*.py` y `tests/test_panel*.py`) | yes | pass | 304 pasan (sesión principal, 2026-12-26). |
-| `python scripts/build_panel.py --check` | yes | pass | El panel construido coincide con sus fuentes (sesión principal, 2026-12-26). |
-| `python -I scripts/check_vendor.py` | yes | pass | Corrido para este registro. |
-| `gh pr checks 814` | yes | pass | Los 26 checks en verde (`lint`, `typecheck`, `panel`, `build`, `install-smoke`, `secrets`, CodeQL sin alertas, tests en Linux, macOS y Windows, `ci-gate`); PR mezclado el 2026-12-26. |
+| Suite completa (pytest) en Windows, rama de la 0.58.0 | yes | pass | 11606 pasan, 33 saltadas, 0 fallos (sesión principal, 2026-12-26). |
+| Suite completa (pytest) en Windows, rama de la 0.58.1 | yes | pass | 11816 pasan, 34 saltadas, 0 fallos (sesión principal, 2026-12-26). |
+| Tests de Node del frontend | yes | pass | 61 pasan (sesión principal, 2026-12-26, rama de la 0.58.1). |
+| Tests de navegador y del panel (`tests/test_panel_ui_*.py`, `tests/test_panel*.py`) | yes | pass | 473 pasan con los guardianes (sesión principal, 2026-12-26, rama de la 0.58.1). |
+| `python scripts/build_panel.py --check` | yes | pass | El panel construido coincide con sus fuentes (rama de la 0.58.1). |
+| `python -I scripts/check_vendor.py` | yes | pass | Integridad correcta, sin CVE conocidas y Chart.js 4.6.4 al día. |
+| `gh pr checks 814` | yes | pass | Los 26 checks en verde y 0 alertas de CodeQL; PR mezclado el 2026-12-26. |
+| `publish.yml` sobre `v0.58.0` | yes | pass | `check-version`, `pypi`, `mcp-registry` y `attest` en verde. |
 
 ## Quality checks
 
 - [x] Project-native tests pass.
-- [x] Lint, formatting, type checking, and build checks pass where applicable.
-- [x] Secret scanning passes.
-- [ ] No unrelated changes are present.
-
-La última queda sin marcar porque el PR #814 lleva el resto de la versión 0.58.0 además del panel.
+- [x] Lint, formatting, type checking, and build checks pass where applicable. (`ruff` y la construcción del panel; el chequeo de tipos del CI es informativo y su verde no cuenta como prueba.)
+- [x] Secret scanning passes. (Job `secrets` del CI y GitGuardian en el PR.)
+- [ ] No unrelated changes are present. (El PR #814 lleva el resto de la versión 0.58.0 además del panel, y el #821 las demás correcciones de la 0.58.1; fue a pedido del dueño: un solo PR y una sola versión.)
 
 ## Deviations and residual risk
 
-- Sin comprobar: el panel abierto desde la rueda instalada sin Node y la versión publicada.
-- Sin comprobar: reproducibilidad byte a byte del panel construido entre Windows y Linux más allá de lo que comprueba el job `panel` del CI.
-- Sin comprobar: el panel contra datos reales de la Mac. Firefox y Safari no se probaron.
-- Los resultados de CI de macOS, Windows y pruebas en español sobre `073d2a31` no habían terminado al redactar; el primer CI con el panel dentro pasó los tests en los tres sistemas y solo falló CodeQL (13 alertas, arregladas en `073d2a31`; sesión principal, 2026-12-26).
+- **Lo que la revisión final encontró en la 0.58.0 y se corrigió para la 0.58.1:** tests del panel viejo borrados sin constar; la guardia de textos no miraba los `.ts` ni los atributos; ningún test exigía huella en los ficheros con caché de un año; el neto por cliente no tenía aserción de valor; el CI no abría el panel desde la rueda instalada; `/docs`, `/redoc` y `/openapi.json` de FastAPI seguían activos y cargaban ficheros de un tercero; y el README y la wiki describían en parte el panel anterior.
+- **Cambios de diseño tras publicar, a pedido del dueño (0.58.1):** la sección «Máquina» sube justo debajo del bloque principal de ahorro, el resto del ahorro pasa a una sección «Desglose» y los desplegables llevan flecha propia. La especificación describía cuatro secciones; ahora son cinco.
+- **Límite de la guardia de textos:** no revisa un texto definido en la cabecera de un `.astro` y pintado a través de una variable.
+- **Sin comprobar:** reproducibilidad byte a byte del panel construido entre Windows y Linux más allá de lo que comprueba el job `panel` del CI; el panel contra datos reales de la Mac; Firefox y Safari.
+- **Chart.js 4.6.4:** las capturas y los tests de navegador pasan; no se leyeron las notas de versión de la 4.6.
+- **El SBOM de cada versión no incluye las dependencias de npm del panel empaquetado** (tarjeta en el tablero).
