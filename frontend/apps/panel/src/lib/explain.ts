@@ -67,7 +67,7 @@ export function costLines(stats: Stats | null): string[] {
   return lines;
 }
 
-export const isCalibrated = (w: QuotaWindow | null | undefined): w is QuotaWindow => w?.status === "calibrated";
+export const isCalibrated = (w: QuotaWindow | null | undefined): boolean => w?.status === "calibrated";
 /** Without a calibrated window there is no quota block; its explanation stays in the dialog. */
 export const calibratedWindows = (quota: Quota | null | undefined) =>
   quota ? QUOTA_WINDOWS.filter((kind) => isCalibrated(quota[kind])).length : 0;

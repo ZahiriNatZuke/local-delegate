@@ -1,0 +1,8 @@
+---
+import Icon from "./Icon.astro";
+/** Opens a group of explanations; `section` scrolls to one of them. */
+interface Props { group: string; text: string; section?: string }
+const { group, text, section } = Astro.props;
+---
+<button type="button" class="info" data-info={group} data-section={section} aria-haspopup="dialog"
+  data-t-title={`${text}_title`} data-t-aria={`${text}_aria`}><Icon name="info" /></button>

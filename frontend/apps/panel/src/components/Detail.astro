@@ -1,0 +1,24 @@
+---
+import Block from "./Block.astro";
+import Icon from "./Icon.astro";
+import Info from "./Info.astro";
+---
+<section id="detail" class="wrap" aria-labelledby="detail-title">
+  <h2 id="detail-title" data-t="section.detail"></h2>
+  <Block id="activity" title="activity.title">
+    <p slot="notice" class="notice" data-notice="events" role="status" hidden></p>
+  </Block>
+  <div id="pager" class="pager" hidden>
+    <button type="button" id="pager-previous" class="ctl icon-only" data-t-aria="activity.prev"><Icon name="previous" /></button>
+    <span id="pager-info" class="num" role="status"></span>
+    <button type="button" id="pager-next" class="ctl icon-only" data-t-aria="activity.next"><Icon name="next" /></button>
+  </div>
+  <div class="who">
+    <Block id="clients" title="clients.title" hidden />
+    <Block id="projects" title="projects.title" hidden />
+  </div>
+  <Block id="hooks" title="hooks.title" hidden bodyClass="pair-tables">
+    <Info slot="actions" group="hooks" text="hooks.info" />
+    <p slot="notice" class="notice" data-notice="hooks" role="status" hidden></p>
+  </Block>
+</section>

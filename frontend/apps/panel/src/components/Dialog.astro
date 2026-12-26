@@ -1,0 +1,14 @@
+---
+import Icon from "./Icon.astro";
+interface Props { id: string; heading: string; title?: string; wide?: boolean }
+const { id, heading, title, wide = false } = Astro.props;
+---
+<dialog id={id} class:list={[{ wide }]} aria-labelledby={heading}>
+  <div class="dialog-body">
+    <header>
+      <h2 id={heading} data-t={title}></h2>
+      <button type="button" class="ctl icon-only" data-close data-t-aria="dialog.close"><Icon name="close" /></button>
+    </header>
+    <slot />
+  </div>
+</dialog>

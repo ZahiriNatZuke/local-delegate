@@ -1,0 +1,69 @@
+---
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import fontUrl from "@local-delegate/ui/fonts/jost-latin-wght.woff2?url";
+import licenseUrl from "@local-delegate/ui/fonts/jost-LICENSE.txt?url";
+import Detail from "../components/Detail.astro";
+import Dialog from "../components/Dialog.astro";
+import Filters from "../components/Filters.astro";
+import Head from "../components/Head.astro";
+import Machine from "../components/Machine.astro";
+import Now from "../components/Now.astro";
+import Saving from "../components/Saving.astro";
+import "../styles/panel.css";
+
+// Without JavaScript there is no catalogue to read, so this one text is baked in both languages.
+const noscript = ["es", "en"].map((lang) => ({
+  lang,
+  text: JSON.parse(readFileSync(resolve(`../../../src/local_delegate/resources/i18n/${lang}/panel.json`), "utf-8"))["panel.noscript.message"],
+}));
+const explained = [
+  { group: "cost", id: "cost", title: "cost.title" },
+  { group: "cost", id: "spend", title: "spend.title" },
+  { group: "cost", id: "quota", title: "quota.title" },
+  { group: "cost", id: "images", title: "images.title" },
+  { group: "tests", id: "tests", title: "dialog.tests.title" },
+];
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>local·delegate</title>
+<meta name="description" content="" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="license" href={licenseUrl} />
+<link rel="preload" as="font" type="font/woff2" href={fontUrl} crossorigin />
+{/* Before the first paint: the saved choice or the system's. The daemon allows it by its hash. */}
+<script is:inline>(function(){var t=null;try{t=localStorage.getItem("ld-theme")}catch(e){}document.documentElement.dataset.theme=t==="dark"||t==="light"?t:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"})()</script>
+<script is:inline type="application/json" id="ld-boot">__LD_BOOT__</script>
+<script is:inline defer src="/vendor/chart.umd.min.js"></script>
+</head>
+<body>
+<noscript><div class="wrap noscript">{noscript.map(({ lang, text }) => <p lang={lang}>{text}</p>)}</div></noscript>
+<Head />
+<main>
+  <Now />
+  <div id="ranged" aria-busy="true">
+    <Filters />
+    <Saving />
+    <Detail />
+  </div>
+  <Machine />
+</main>
+<footer class="wrap"><ul id="foot"></ul></footer>
+
+<Dialog id="help-dialog" heading="help-title" title="help.title"><div class="prose" data-t-rich="help.body_html"></div></Dialog>
+<Dialog id="info-dialog" heading="info-title" wide>
+  {explained.map(({ group, id, title }) => (
+    <section data-group={group}><h3 data-t={title}></h3><div id={`explain-${id}`} class="prose"></div></section>
+  ))}
+  <section data-group="kpi"><div id="explain-kpi" class="prose"></div></section>
+  <section data-group="hooks"><h3 data-t="dialog.card.title"></h3><div class="prose" data-t-rich="dialog.hooks.body_html"></div></section>
+  <section data-group="system"><h3 data-t="dialog.card.title"></h3><div class="prose" data-t-rich="dialog.system.body_html"></div></section>
+</Dialog>
+<Dialog id="event-dialog" heading="event-title"><dl id="event-body" class="facts"></dl></Dialog>
+<script>import "../main.ts";</script>
+</body>
+</html>
