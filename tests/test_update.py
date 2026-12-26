@@ -567,7 +567,7 @@ def test_without_a_registered_service_it_falls_back(tmp_path, monkeypatch, platf
 
 def test_the_failing_mechanism_falls_back_and_relaunches(tmp_path, monkeypatch):
     monkeypatch.setattr(update.sys, "platform", "linux")
-    monkeypatch.setattr(update, "_port_owner", lambda opts, port: 999)
+    monkeypatch.setattr(update, "_port_owners", lambda opts, port: [999])
     launched: list[list[str]] = []
     # `systemctl cat` responde (existe la unidad) pero `restart` falla.
     responses = iter([0, 1])
@@ -596,7 +596,7 @@ def test_the_pid_that_survives_the_service_stop_gets_the_signal(tmp_path, monkey
     monkeypatch.setattr(update.sys, "platform", "win32")
     killed: list[int] = []
     monkeypatch.setattr(update.os, "kill", lambda pid, sig: killed.append(pid))
-    monkeypatch.setattr(update, "_port_owner", lambda opts, port: 41176)
+    monkeypatch.setattr(update, "_port_owners", lambda opts, port: [41176])
     opts = opts_for(
         tmp_path,
         runner=fake_run(returncode=0),
@@ -758,12 +758,25 @@ def test_with_remote_backend_nothing_is_attempted(tmp_path, monkeypatch):
 def test_a_port_taken_by_another_process_gets_no_signal(tmp_path, monkeypatch):
     """Dos confirmaciones antes de señalar: el host dice «local», pero el proceso manda."""
     monkeypatch.setattr(update.config, "backend_origin", lambda *a: "local")
-    monkeypatch.setattr(update, "_port_owner", lambda opts, port: 1234)
+    monkeypatch.setattr(update, "_port_owners", lambda opts, port: [1234])
     monkeypatch.setattr(update, "_process_name", lambda opts, pid: "nginx.exe")
     killed: list[int] = []
     monkeypatch.setattr(update.os, "kill", lambda pid, sig: killed.append(pid))
     assert update.restart_backend(opts_for(tmp_path), out=lambda *a: None) == 1
     assert killed == []
+
+
+def test_llama_swap_is_found_beside_another_listener_on_its_port(tmp_path, monkeypatch):
+    """#822: of everyone listening on the backend's port number, llama-swap is the one stopped."""
+    monkeypatch.setattr(update.config, "backend_origin", lambda *a: "local")
+    monkeypatch.setattr(update, "_port_owners", lambda opts, port: [1234, 5678])
+    names = {1234: "tunnel.exe", 5678: "llama-swap.exe"}
+    monkeypatch.setattr(update, "_process_name", lambda opts, pid: names[pid])
+    monkeypatch.setattr(update.autostart, "ensure_backend", lambda wait=0: True)
+    killed: list[int] = []
+    monkeypatch.setattr(update.os, "kill", lambda pid, sig: killed.append(pid))
+    assert update.restart_backend(opts_for(tmp_path), out=lambda *a: None) == 0
+    assert killed == [5678]
 
 
 # --- Instalación editable (PEP 610) ------------------------------------------

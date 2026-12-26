@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import extensions, i18n, policy_install
+from . import config, extensions, i18n, policy_install
 
 # The values of `checks.OK`, `checks.MISSING` and `checks.WARN`; a test keeps them the same.
 _OK = "ok"
@@ -46,6 +46,10 @@ def extensions_state(port_token: str) -> tuple[str, str, str]:
         hint = i18n.t("extensions.check.hint.broken", extensions=", ".join(loaded.broken))
         return _MISSING, detail, hint
     if loaded.gate_required and not port_token:
+        if not config._is_loopback_host(config.WEB_HOST):
+            # Beyond loopback the daemon does not even start like this.
+            hint = i18n.t("extensions.check.hint.no_port_token_open", host=config.WEB_HOST)
+            return _MISSING, detail, hint
         return _WARN, detail, i18n.t("extensions.check.hint.no_port_token")
     return (_WARN if failures else _OK), detail, ""
 

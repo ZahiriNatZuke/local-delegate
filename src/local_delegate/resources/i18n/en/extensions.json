@@ -6,6 +6,7 @@
   "extensions.check.failure": "{extension}: {count} failures of \"{hook}\" (last: {last})",
   "extensions.check.hint.broken": "Fix or uninstall {extensions}: until it loads, the port asks for a credential. Then restart the daemon.",
   "extensions.check.hint.no_port_token": "Set LOCAL_DELEGATE_WEB_TOKEN and restart the daemon: an extension asks for a credential on the port and, without a token, the panel and the clients of this machine cannot get in.",
+  "extensions.check.hint.no_port_token_open": "Set LOCAL_DELEGATE_WEB_TOKEN or go back to LOCAL_DELEGATE_WEB_HOST=127.0.0.1: an extension asks for a credential on the port and with LOCAL_DELEGATE_WEB_HOST={host}, beyond loopback, the daemon does not start without a token.",
   "extensions.check.none": "no extensions installed",
   "extensions.check.ok": "{name} {version}: loaded",
   "extensions.cli.broken": "the extension \"{extension}\" could not set up the command \"{command}\" ({cause}).",

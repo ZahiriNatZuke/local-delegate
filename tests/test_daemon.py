@@ -540,7 +540,7 @@ def test_serve_refuses_an_open_port_when_an_extension_asks_for_the_gate(
     assert ("LOCAL_DELEGATE_WEB_TOKEN" in capsys.readouterr().out) is not starts
 
 
-def test_the_refusal_to_listen_reaches_the_error_log(tmp_path, monkeypatch):
+def test_the_refusal_to_listen_reaches_the_error_log(tmp_path, monkeypatch, capsys, caplog):
     """Under `pythonw` there is no console: the file is the only place left."""
 
     class Loaded:
@@ -555,6 +555,10 @@ def test_the_refusal_to_listen_reaches_the_error_log(tmp_path, monkeypatch):
     logged = (tmp_path / daemon.ERROR_LOG_NAME).read_text(encoding="utf-8")
     assert "LOCAL_DELEGATE_WEB_TOKEN" in logged
     assert not (tmp_path / "daemon.json").exists()
+    # Once on the console: the record goes to the file and to no other handler, or a daemon run in
+    # the foreground would say it twice.
+    assert capsys.readouterr().out.count("LOCAL_DELEGATE_WEB_TOKEN") == 1
+    assert "LOCAL_DELEGATE_WEB_TOKEN" not in caplog.text
 
 
 def test_cli_serve_dispatches_daemon(monkeypatch):

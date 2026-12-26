@@ -6,6 +6,7 @@
   "extensions.check.failure": "{extension}: {count} fallos de «{hook}» (último: {last})",
   "extensions.check.hint.broken": "Corrige o desinstala {extensions}: mientras no cargue, el puerto exige credencial. Reinicia después el daemon.",
   "extensions.check.hint.no_port_token": "Define LOCAL_DELEGATE_WEB_TOKEN y reinicia el daemon: una extensión exige credencial en el puerto y, sin token, el panel y los clientes de esta máquina no pueden entrar.",
+  "extensions.check.hint.no_port_token_open": "Define LOCAL_DELEGATE_WEB_TOKEN o vuelve a LOCAL_DELEGATE_WEB_HOST=127.0.0.1: una extensión exige credencial en el puerto y con LOCAL_DELEGATE_WEB_HOST={host}, fuera de loopback, el daemon no arranca sin token.",
   "extensions.check.none": "no hay extensiones instaladas",
   "extensions.check.ok": "{name} {version}: cargada",
   "extensions.cli.broken": "la extensión «{extension}» no pudo preparar la orden «{command}» ({cause}).",

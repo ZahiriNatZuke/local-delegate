@@ -6,6 +6,23 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.58.2] - 2026-12-26
+
+### Corregido
+
+- **`service stop`, `service uninstall` y el reinicio de `update` paran el daemon aunque otro programa
+  escuche en el mismo número de puerto por otra interfaz** (un túnel o una VPN, por ejemplo). En la
+  0.58.1 la comprobación nueva miraba solo al primero de la lista y se negaba a terminar el daemon.
+  Lo mismo para llama-swap en `update --restart-backend` (#822).
+- El aviso de que el daemon se niega a escuchar sin token salía dos veces en la consola al correr en
+  primer plano.
+
+### Cambiado
+
+- `doctor` dice que el daemon no arrancará cuando una extensión exige credencial en el puerto, no hay
+  token y `LOCAL_DELEGATE_WEB_HOST` está fuera de loopback, y lo marca como error.
+- La firma del SBOM usa `actions/attest`: `actions/attest-sbom` quedó obsoleta.
+
 ## [0.58.1] - 2026-12-26
 
 ### Añadido
@@ -5901,7 +5918,8 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.58.1...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.58.2...HEAD
+[0.58.2]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.58.1...v0.58.2
 [0.58.1]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.58.0...v0.58.1
 [0.58.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.6...v0.58.0
 [0.57.6]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.5...v0.57.6

@@ -693,7 +693,10 @@ def _refuses_to_listen(host: str) -> bool:
         return False
     message = i18n.t("cli.daemon.refuse_open_host", host=host)
     _console_print(message)
-    _log.error(message)
+    # To the file only: through the logger it would also reach the console, a second time.
+    record = _log.makeRecord(_log.name, logging.ERROR, __file__, 0, message, None, None)
+    for handler in _log.handlers:
+        handler.handle(record)
     return True
 
 
