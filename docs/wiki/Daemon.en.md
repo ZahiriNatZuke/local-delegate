@@ -125,6 +125,8 @@ An **empty** `LOCAL_DELEGATE_WEB_HOST` (or containing only spaces) counts as not
 
 With `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` and an empty variable, nothing is checked —there is no way to know which IP the LAN will arrive through—; with names in the variable, the list is applied. `*` disables it entirely.
 
+If an installed extension requires authentication (or failed to load) and there is no port token, the daemon **does not start** beyond loopback: it says so (also in the daemon's error log) and exits with 1; the web of the stdio mode does not open the port either. Without such an extension, publishing on the local network without a token stays allowed, with its warning in `doctor` and `local_status`.
+
 This **is not access control**: a client that is not a browser can send any `Host` it wants. For that, there is the token, below.
 
 ## Port Authentication
@@ -221,6 +223,35 @@ If the name does not match, `update` fails to find the service and falls back (t
 ### The `service` command
 
 There is no need to write the templates by hand: `local-delegate service install` registers the daemon upon login using the names from the table, `service status` indicates if it is registered (exit code 0 or 1), and `service uninstall` removes it. On Windows, it creates the task using the environment's `pythonw.exe`, direct and without a window, with `InteractiveToken` (never S4U or "run whether user is logged on or not"): the port token and backend key are read from the Credential Manager, and that only works with the user's session open. On macOS, it writes the LaunchAgent, and on Linux, the `systemd --user` unit. It is idempotent: repeating `install` replaces what was registered, and `local-delegate update` finds it using the same names. The following sections explain what the command does internally, for those who prefer to register it manually.
+
+`service stop` really stops the daemon, service and process, and checks that its port went quiet;
+`service start` starts it through the same mechanism (or detached when there is no service) and waits
+until it answers. Stopping the service by hand is not enough: on Windows `schtasks /End` can leave the
+process alive. `service stop` only terminates the process the daemon itself confirmed on `/api/daemon` and that is
+also the one listening on the port (on Linux that check needs `lsof` or `ss`; without it, it warns and
+terminates nothing),
+and exits with 0 when it ended up stopped (also if it already was) or with 1 when it is still up or
+another process holds the port. `service start` exits with 0 when the daemon answers. Neither touches
+the inference backend. On macOS, `stop` unloads the LaunchAgent and `start` (or `update`) loads it
+again. `service uninstall` first stops the daemon the way `stop` does and then removes
+the registration; it also stops a daemon that was answering with no service registered. If the daemon
+still answers after that, it removes nothing and exits with 1, so you can close it and run it again.
+
+### Updating the package
+
+If you installed with `uv tool`, stop the daemon before reinstalling. On Windows, with the daemon
+running the reinstall fails with “Access is denied” and can leave the tool half removed.
+
+```bash
+local-delegate service stop
+uv tool upgrade local-delegate-mcp
+local-delegate update
+```
+
+If you installed with a pinned version or with extras, replace the second line with the matching
+`uv tool install` (see [Troubleshooting](Troubleshooting.en.md)). `update` restores hooks, skill and
+blocks that were left out of date, and brings the daemon back up if any client uses it; if none does,
+start it with `local-delegate service start`.
 
 ### Windows without a visible window
 

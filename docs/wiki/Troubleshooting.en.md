@@ -217,8 +217,12 @@ This happens when the package was installed with an exact version (`uv tool inst
 Reinstall without pinning, using the same extras you used for installation:
 
 ```bash
+local-delegate service stop   # before reinstalling: see Daemon
 uv tool install "local-delegate-mcp[llamaswap]@latest"   # or local-delegate-mcp@latest without extras
+local-delegate update
 ```
+
+Why the first step matters: [Updating the package](Daemon.en.md#updating-the-package).
 
 Since 0.45.1 (issue #488), `local-delegate update` and `local-delegate doctor` detect this automatically: they read the receipt at the root of the tool's environment (on Windows `%APPDATA%\uv\tools\local-delegate-mcp\`, on macOS and Linux `~/.local/share/uv/tools/local-delegate-mcp/`), warn that the installation is pinned, and provide that command with your extras instead of `uv tool upgrade`. If the receipt cannot be read or is not recognized, they continue to recommend `uv tool upgrade`. Do it in another terminal: `update` does not reinstall the environment from which it is currently running.
 

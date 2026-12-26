@@ -16,7 +16,7 @@ tanto se revisa en un PR) y lo que solo existe en los **ajustes de GitHub**.
 | `.github/workflows/codeql.yml` | análisis estático de seguridad (semanal + en cada PR) |
 | `.github/workflows/publish.yml` | publicación por OIDC/Trusted Publishing: **sin tokens en secrets**. `permissions: {}` global, ampliado solo en el job |
 | `.github/workflows/price-watcher.yml` | cada lunes compara la tabla oficial de precios y el artículo de límites de uso con los del repo, y abre un PR si cambian. **Único workflow con permisos de escritura** (ver [Vigilante de precios y límites](#vigilante-de-precios-y-límites)) |
-| `.github/dependabot.yml` | PRs semanales de dependencias Python y de GitHub Actions |
+| `.github/dependabot.yml` | PRs semanales de dependencias Python, de GitHub Actions y de los paquetes npm del frontend web (`/frontend`) |
 | `.github/CODEOWNERS` | asignación automática de revisión |
 | `SECURITY.md` | canal privado de reporte y superficie a tener en cuenta |
 | `.pre-commit-config.yaml` | gitleaks + ruff antes de cada commit local |

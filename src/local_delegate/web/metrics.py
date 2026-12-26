@@ -85,7 +85,8 @@ CHARS_PER_TOKEN = config.CHARS_PER_TOKEN  # aproximación: tokens ~ chars / 4
 MAX_EVENTS = 5000  # tope de eventos servidos al cliente
 _MONTH_FILE_RE = re.compile(r"^usage-(\d{6})\.jsonl$")
 
-app = FastAPI(title="local-delegate metrics")
+# No automatic documentation pages: they load files from a CDN and carry no content policy.
+app = FastAPI(title="local-delegate metrics", docs_url=None, redoc_url=None, openapi_url=None)
 logger = logging.getLogger(__name__)
 # Concurrency PC+Mac, lot 3: `/api/turn/*`, the turn of operations from another machine.
 turn_api.install(app)
@@ -1784,6 +1785,8 @@ def content_security_policy(page: str) -> str:
         ["object-src", "'none'"],
         ["base-uri", "'none'"],
         ["form-action", "'none'"],
+        # `default-src` does not cover framing: without this another site could embed the panel.
+        ["frame-ancestors", "'none'"],
     ]
     return "; ".join(" ".join(parts) for parts in rules)
 
@@ -1816,7 +1819,10 @@ def index(lang: str | None = Query(None)):
     )
 
 
-#: A built file never changes under its name, which carries the fingerprint of its content.
+#: `name.<fingerprint of the content>.ext`, as the build names its files: eight characters, not
+#: all lowercase letters, so that a plain word in the middle of a name does not pass for one.
+_FINGERPRINT_RE = re.compile(r".+\.(?![a-z]{8}\.)[A-Za-z0-9_-]{8}\.[a-z0-9]+")
+#: A file with a fingerprint never changes under its name; any other one is asked for again.
 #: Joined because the guard of uncatalogued texts reads the whole header value as prose.
 _IMMUTABLE_CACHE = ", ".join(("private", "max-age=31536000", "immutable"))  # noqa: FLY002
 #: The files the built panel may hold, by suffix. Anything else is not served.
@@ -1874,7 +1880,9 @@ def panel_file(path: str):
         content,
         media_type=media_type,
         headers={
-            "Cache-Control": _IMMUTABLE_CACHE,
+            "Cache-Control": _IMMUTABLE_CACHE
+            if _FINGERPRINT_RE.fullmatch(found.name)
+            else "no-cache",
             "X-Content-Type-Options": "nosniff",
         },
     )
@@ -1903,9 +1911,12 @@ def run_in_thread(host: str | None = None, port: int | None = None):
         # y `/api/*` sin credencial aunque `LOCAL_DELEGATE_WEB_TOKEN` estuviera puesta. Sus clientes
         # (el mod, el CLI, `doctor`, el navegador) ya mandan ese token: no saben qué proceso tiene
         # el puerto.
-        guarded = host_guard.protect(
-            auth.protect(app, token_source.daemon_token(), config.WEB_SESSION_SECONDS), host
-        )
+        token = token_source.daemon_token()
+        guarded = host_guard.protect(auth.protect(app, token, config.WEB_SESSION_SECONDS), host)
+        # The same refusal as the daemon, after `protect` has mounted the routes of extensions.
+        if auth.refuses_to_listen(host, token):
+            logger.warning(i18n.t("cli.daemon.refuse_open_host", host=host))
+            return None
         cfg = uvicorn.Config(guarded, host=host, port=port, log_level="warning", access_log=False)
         server = uvicorn.Server(cfg)
         server.install_signal_handlers = lambda: None  # type: ignore[method-assign]

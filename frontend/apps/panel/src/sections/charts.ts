@@ -152,7 +152,11 @@ export function paintCharts(force = false): void {
   setText(note, failed ? errorText(state.errors.stats!) : T(!series ? "state.loading" : first ? "backend.none_yet" : "chart.unavailable"));
   note.className = failed ? "notice" : "empty";
   note.hidden = first ? false : empty || !!series && !!library;
-  byId("saving").dataset.empty = String(empty);
+  for (const id of ["saving", "breakdown"]) byId(id).dataset.empty = String(empty);
+  // An empty range with no block to show would leave a bare title: the section and its link go.
+  const bare = empty && !first && !byId("breakdown").querySelector(".block:not([hidden])");
+  byId("breakdown").hidden = bare;
+  byId("nav-breakdown").hidden = bare;
   if (!series || empty) {
     byId("trend").hidden = true;
     drawn.key = "";

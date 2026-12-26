@@ -108,15 +108,95 @@ def test_the_state_of_now_is_in_the_first_view(panel: Panel, viewport):
         assert page.locator(selector).evaluate(_IS_SHOWN), selector
 
 
+_SECTIONS = ("now", "saving", "machine", "breakdown", "detail")
+
+
 @pytest.mark.parametrize("viewport", [DESKTOP, SMALL], ids=["desktop", "small"])
-def test_now_comes_before_the_saving_the_detail_and_the_machine(panel: Panel, viewport):
+def test_the_sections_follow_the_order_of_the_page(panel: Panel, viewport):
     write_log([row(5)])
     page = panel.open(viewport=viewport)
-    ys = [
-        page.locator(selector).bounding_box()["y"]
-        for selector in ("#now", "#saving", "#detail", "#machine")
-    ]
-    assert ys == sorted(ys) and len(set(ys)) == 4
+    ys = [page.locator(f"#{name}").bounding_box()["y"] for name in _SECTIONS]
+    assert ys == sorted(ys) and len(set(ys)) == len(_SECTIONS)
+    expect(page.get_by_role("heading", level=1)).to_have_count(1)
+    for name in _SECTIONS[1:]:
+        expect(page.locator(f"#{name} > h2")).to_have_text(text(f"section.{name}"))
+
+
+@pytest.mark.parametrize("viewport", [DESKTOP, SMALL], ids=["desktop", "small"])
+def test_the_price_equivalent_is_below_the_machine(panel: Panel, viewport):
+    _fill_every_block(panel)
+    page = panel.open(viewport=viewport)
+    expect(page.locator("#cost")).to_be_visible()
+    machine = page.locator("#machine").bounding_box()
+    assert page.locator("#cost").bounding_box()["y"] >= machine["y"] + machine["height"]
+
+
+def test_old_figures_are_dimmed_and_the_machine_is_not(panel: Panel):
+    write_log([row(5)])
+    page = panel.open()
+    colour = "e => getComputedStyle(e).color"
+    ink = page.locator("#machine").evaluate(colour)
+    assert page.locator("#breakdown").evaluate(colour) == ink
+    panel.failing |= {"backend": "abort", "inflight": "abort"}
+    expect(page.locator("#ranged")).to_have_attribute("data-stale", "true", timeout=15000)
+    expect(page.locator("#breakdown")).not_to_have_css("color", ink)
+    soft = page.locator("#saving").evaluate(colour)
+    assert page.locator("#breakdown").evaluate(colour) == soft
+    assert page.locator("#machine").evaluate(colour) == ink
+
+
+def test_a_new_range_keeps_the_machine_out_of_the_busy_figures(panel: Panel):
+    write_log([row(5)])
+    page = panel.open()
+    # Read in the same task as the change, before any answer can arrive.
+    busy = page.locator("#range").evaluate(
+        """(select, names) => {
+          select.value = '7';
+          select.dispatchEvent(new Event('change', {bubbles: true}));
+          return names.map(name => !!document.getElementById(name).closest('[aria-busy]'));
+        }""",
+        ["saving", "machine", "breakdown", "detail"],
+    )
+    assert busy == [True, False, True, True]
+
+
+def test_an_empty_range_has_no_bare_breakdown(panel: Panel):
+    write_log([row(40 * 24 * 3600, ts="2020-01-15T10:00:00-05:00")])
+    page = panel.open()
+    link = page.locator('nav a[href="#breakdown"]')
+    expect(page.locator("#charts")).to_have_attribute("data-state", "empty")
+    expect(page.locator("#breakdown")).to_be_hidden()
+    expect(link).to_be_hidden()
+    # The twin: with figures in the range both come back.
+    page.locator("#range").select_option("all")
+    expect(page.locator("#breakdown")).to_be_visible()
+    expect(link).to_be_visible()
+
+
+#: What the drop-down leaves between the end of its longest option and its right edge.
+_ROOM = """select => {
+  const style = getComputedStyle(select);
+  const ink = document.createElement('canvas').getContext('2d');
+  ink.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const widest = Math.max(...[...select.options].map(o => ink.measureText(o.text).width));
+  const box = select.getBoundingClientRect().width;
+  const room = box - parseFloat(style.paddingLeft) - widest;
+  return {appearance: style.appearance, arrow: style.backgroundImage,
+          room: Math.max(room, parseFloat(style.paddingRight)), overflow: style.textOverflow};
+}"""
+
+
+@pytest.mark.parametrize("viewport", [DESKTOP, SMALL], ids=["desktop", "small"])
+def test_the_drop_downs_leave_room_for_their_own_arrow(panel: Panel, viewport):
+    write_log([row(5, caller_project="a-project-with-a-very-long-name-" * 4)])
+    page = panel.open(viewport=viewport)
+    expect(page.locator("#project option")).to_have_count(2)
+    for name in ("range", "project", "lang"):
+        found = page.locator(f"#{name}").evaluate(_ROOM)
+        assert found["appearance"] == "none", (name, found)
+        assert found["arrow"].startswith("linear-gradient"), (name, found)
+        assert found["room"] >= 12, (name, found)
+        assert found["overflow"] == "ellipsis", (name, found)
 
 
 #: Contrast of every text on screen against what is painted behind it (WCAG 2.x).
@@ -242,22 +322,26 @@ def test_huge_figures_and_long_names_stay_in_their_box(panel: Panel, width):
     assert result["seen"] > 10 and not result["out"], result
 
 
+@pytest.mark.parametrize(
+    ("language", "locale"), [("es", "es-UY"), ("en", "en-US")], ids=["es", "en"]
+)
 @pytest.mark.parametrize("viewport", [SMALL, DESKTOP], ids=["small", "desktop"])
-def test_the_navigation_reaches_the_four_sections(panel: Panel, viewport):
+def test_the_navigation_reaches_every_section_in_order(panel: Panel, viewport, language, locale):
     write_log([row(n) for n in range(1, 11)])
-    page = panel.open(viewport=viewport)
-    nav = page.get_by_role("navigation", name=text("section.nav"))
+    page = panel.open(viewport=viewport, locale=locale)
+    nav = page.get_by_role("navigation", name=text("section.nav", language))
     links = nav.get_by_role("link")
-    expect(links).to_have_count(4)
+    expect(links).to_have_text([text(f"section.{name}", language) for name in _SECTIONS])
     if viewport == SMALL:
         # Its own row, big enough for a finger, and the work in progress still in the first view.
-        for index in range(4):
+        for index in range(5):
             box = links.nth(index).bounding_box()
             assert box["width"] >= 44 and box["height"] >= 44, box
-        assert len({links.nth(i).bounding_box()["y"] for i in range(4)}) == 1
+            assert links.nth(index).evaluate("e => e.scrollWidth <= e.clientWidth")
+        assert len({links.nth(i).bounding_box()["y"] for i in range(5)}) == 1
         assert page.locator("#calls-running li >> nth=0").evaluate(_IS_SHOWN)
-    for section in ("machine", "detail", "saving", "now"):
-        link = nav.get_by_role("link", name=text(f"section.{section}"), exact=True)
+    for section in reversed(_SECTIONS):
+        link = nav.get_by_role("link", name=text(f"section.{section}", language), exact=True)
         expect(link).to_have_attribute("href", f"#{section}")
         link.click()
         expect(page.locator(f"#{section}")).to_be_in_viewport()
@@ -272,5 +356,5 @@ def test_the_stuck_navigation_keeps_its_whole_links_on_screen(panel: Panel):
     nav = page.get_by_role("navigation", name=text("section.nav"))
     nav.get_by_role("link", name=text("section.machine"), exact=True).click()
     expect(page.locator("#machine")).to_be_in_viewport()
-    for index in range(4):
+    for index in range(5):
         expect(nav.get_by_role("link").nth(index)).to_be_in_viewport(ratio=1, timeout=2000)

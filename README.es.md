@@ -25,7 +25,7 @@ hace y por qué, en una página (es/en). Su fuente está en [`frontend/apps/site
   <img alt="Dashboard de ahorro de local-delegate" src="https://raw.githubusercontent.com/ZahiriNatZuke/local-delegate/main/docs/assets/dashboard.png">
 </picture>
 
-*Dashboard embebido (datos de ejemplo): estado del backend local (modelos montados, delegación en curso con su progreso por trozos, tools MCP), RAM/VRAM del sistema con consumo por proceso, tokens de contexto conservados, ahorro por herramienta y modelo, dónde corrió el cómputo —esta máquina o un backend remoto— y actividad reciente paginada en tu hora local. Se sirve en `http://127.0.0.1:9393`.*
+*Panel web (datos de ejemplo), en una sola página: el estado del backend y de cada modelo, la delegación en curso con su progreso por trozos y la última terminada; el contexto conservado, el equivalente a precio de API, las imágenes y las gráficas del ahorro; la actividad reciente en tu hora local, quién delegó, por proyecto y las sugerencias de los hooks; y la máquina, con RAM, GPU y VRAM, los procesos del backend, su rendimiento y las tools MCP. Se sirve en `http://127.0.0.1:9393`.*
 
 ## Cifras y método
 
@@ -133,9 +133,10 @@ adicionales.
 
 **Al actualizar en Windows, para el daemon antes de `uv tool install --force`.** Con el daemon
 corriendo, la reinstalación puede fallar a mitad (tiene abiertos ficheros del entorno) y dejarlo
-roto; `schtasks /End` no basta porque el lanzador está desacoplado, así que para el proceso
-`pythonw` del daemon, instala y vuelve a lanzarlo. Después, `local-delegate update` repone hooks,
-skill y el bloque de `CLAUDE.md`/`AGENTS.md` si quedaron desfasados.
+roto; `schtasks /End` no basta porque el lanzador está desacoplado. Ejecuta
+`local-delegate service stop` (para el proceso y lo confirma), instala y luego
+`local-delegate update`, que vuelve a arrancar el daemon y repone hooks, skill y el bloque de
+`CLAUDE.md`/`AGENTS.md` si quedaron desfasados.
 
 Si instalaste con una versión fija (`uv tool install "local-delegate-mcp==X.Y.Z"`), `uv tool
 upgrade` dice «Nothing to upgrade» y no sube nada: reinstala con
@@ -338,9 +339,10 @@ contexto leído por Claude a precio de lista, entre una cota baja y una estimaci
 peticiones en las que ese contenido se habría vuelto a leer de la caché. **No es dinero que hayas
 ahorrado**: tu suscripción es de tarifa plana. Es una estimación con supuestos a la vista (con qué
 modelo se atribuye cada delegación, cuántas peticiones siguieron, qué densidad se usó) y no
-descuenta las relecturas del mismo fichero. Junto a ella, un bloque de **cuota** que sale «sin
-calibrar» hasta que hay al menos tres medidas del statusline de ventanas distintas, y nunca enseña
-un porcentaje sin esa calibración. Para atribuir el histórico y alimentar esos dos bloques, lanza
+descuenta las relecturas del mismo fichero. Debajo, un bloque de **cuota** que solo se pinta cuando
+alguna ventana está calibrada: hacen falta al menos tres medidas del statusline, de ventanas
+distintas y que concuerden entre sí. Hasta entonces no aparece, y el ⓘ de la tarjeta de coste dice
+qué falta; nunca enseña un porcentaje sin esa calibración. Para atribuir el histórico y alimentar esos dos bloques, lanza
 de vez en cuando `local-delegate recompute-cost` (lee tus transcripts en local y escribe solo
 agregados; desde la 0.50.0, si no puede leer uno de sus ficheros se para sin reescribirlo);
 `doctor` avisa si hay delegaciones a punto de quedarse sin transcript.

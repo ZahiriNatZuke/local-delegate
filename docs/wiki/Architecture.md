@@ -122,7 +122,7 @@ consecuencia, nunca el motivo.
 - **`middleware/bearer_auth`** — **condicionado, no descartado.** Es la pieza ligera: validar un
   token por petición. El daemon **sí puede salir de loopback** (`WEB_HOST` es `127.0.0.1` por
   defecto pero lo fija `LOCAL_DELEGATE_WEB_HOST`, `config.py:203`; ya hubo un caso real con
-  `0.0.0.0`), y «el dashboard no tiene autenticación» sigue abierto en el backlog. Si alguna vez se
+  `0.0.0.0`), y el puerto solo pide credencial cuando se define su token (`LOCAL_DELEGATE_WEB_TOKEN`). Si alguna vez se
   decide exponer el daemon, se evalúa en su propio change.
 
 **Apunte para ese día, que hoy no está escrito en ningún otro sitio:** exponer el daemon obliga a

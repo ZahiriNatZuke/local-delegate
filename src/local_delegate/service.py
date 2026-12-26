@@ -1,4 +1,4 @@
-"""`local-delegate service install|uninstall|status`: el daemon al iniciar sesión (REQ-034).
+"""`local-delegate service install|uninstall|status|start|stop`: el daemon como servicio (REQ-034).
 
 Registra el daemon en el gestor de servicios **del usuario** de cada sistema, con los nombres
 canónicos que busca `update` (`update.TASK_NAME`, `LAUNCH_LABEL`, `SYSTEMD_UNIT`), así que el
@@ -28,7 +28,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -42,11 +42,7 @@ TEST_NAME_PREFIX = "local-delegate-test-"
 SERVE_ARGS = ["-m", "local_delegate", "serve", "--log-level", "warning"]
 
 
-@dataclass
-class Names:
-    task: str
-    label: str
-    unit: str
+Names = update.ServiceNames
 
 
 def names(env: Mapping[str, str] | None = None) -> Names:
@@ -70,7 +66,7 @@ def serve_executable(platform: str | None = None, python: str | None = None) -> 
 
 
 def _plist_path(home: Path, n: Names) -> Path:
-    return home / "Library" / "LaunchAgents" / f"{n.label}.plist"
+    return update.launch_agent_plist(home, n.label)
 
 
 def launch_agent_log_dir(home: Path) -> Path:
@@ -189,12 +185,18 @@ def _sleep(seconds: float) -> None:
     time.sleep(seconds)
 
 
-def _bootstrap_macos(runner: Runner, n: Names, plist: Path) -> subprocess.CompletedProcess:
-    runner(["launchctl", "bootout", _launch_target(n.label)])  # idempotente: puede no estar
+def _wait_unloaded(runner: Runner, n: Names) -> bool:
+    """True once launchd no longer knows the job: `bootout` returns before that."""
     for _ in range(_UNLOAD_CHECKS):
         if runner(["launchctl", "print", _launch_target(n.label)]).returncode != 0:
-            break
+            return True
         _sleep(_BOOT_PAUSE)
+    return False
+
+
+def _bootstrap_macos(runner: Runner, n: Names, plist: Path) -> subprocess.CompletedProcess:
+    runner(["launchctl", "bootout", _launch_target(n.label)])  # idempotente: puede no estar
+    _wait_unloaded(runner, n)
     done = runner(["launchctl", "bootstrap", f"gui/{_uid()}", str(plist)])
     for _ in range(_BOOT_ATTEMPTS - 1):
         if done.returncode == 0:
@@ -204,11 +206,13 @@ def _bootstrap_macos(runner: Runner, n: Names, plist: Path) -> subprocess.Comple
     return done
 
 
-def _installed(runner: Runner, platform: str, n: Names) -> bool:
+def _installed(runner: Runner, platform: str, n: Names, home: Path | None = None) -> bool:
     if platform == "win32":
         return runner(["schtasks", "/Query", "/TN", n.task]).returncode == 0
     if platform == "darwin":
-        return runner(["launchctl", "print", _launch_target(n.label)]).returncode == 0
+        # `service stop` unloads the agent: with its plist on disk it is still registered.
+        loaded = runner(["launchctl", "print", _launch_target(n.label)]).returncode == 0
+        return loaded or (home is not None and _plist_path(home, n).is_file())
     return runner(["systemctl", "--user", "cat", n.unit]).returncode == 0
 
 
@@ -255,35 +259,67 @@ def install(
     return 0
 
 
+def _stop_before_removal(
+    opts: update.Options, platform: str, n: Names, installed: bool
+) -> tuple[bool, bool]:
+    """Stops the daemon for `uninstall`. Returns (keep the registration, may still be running)."""
+    if update.is_test_service(n):
+        if installed:
+            update.stop_service(opts, n, platform=platform)
+        return False, False
+    if not installed and not update.daemon_answers(opts):
+        return False, False
+    if update.stop_daemon(opts, n, platform=platform) == 0:
+        return False, False
+    # Still answering: keep the registration, the handle to stop it and to retry. A port that
+    # nobody confirms is not a reason to keep it, but neither is it a clean result.
+    return update.daemon_answers(opts), True
+
+
 def uninstall(
     *,
     runner: Runner | None = None,
     platform: str | None = None,
     home: Path | None = None,
     env: dict[str, str] | None = None,
+    opts: update.Options | None = None,
 ) -> int:
-    runner = runner or update._default_runner
+    """Stops the daemon, service and process, and then removes the registration (#820)."""
     platform = platform or sys.platform
-    home = home or Path.home()
+    home = home or (opts.home if opts else Path.home())
+    if opts is None:
+        opts = update.Options(home=home, runner=runner)
+    else:
+        opts = replace(opts, home=home, runner=runner or opts.runner)
+    runner = opts.runner
     n = names(env)
     what = _what(platform, n)
-    if not _installed(runner, platform, n):
+    installed = _installed(runner, platform, n, home)
+    keep, unsure = _stop_before_removal(opts, platform, n, installed)
+    if keep:
+        if installed:
+            print(t("cli.service.uninstall.kept", name=what))
+        return 1
+    if not installed:
         print(t("cli.service.uninstall.absent", name=what))
-        return 0
+        return 1 if unsure else 0
+    done = None
     if platform == "win32":
         done = runner(["schtasks", "/Delete", "/TN", n.task, "/F"])
     elif platform == "darwin":
-        done = runner(["launchctl", "bootout", _launch_target(n.label)])
+        # `stop` already unloaded it, maybe not finished yet: a second `bootout` would fail.
+        if not _wait_unloaded(runner, n):
+            done = runner(["launchctl", "bootout", _launch_target(n.label)])
         _plist_path(home, n).unlink(missing_ok=True)
     else:
         done = runner(["systemctl", "--user", "disable", "--now", n.unit])
         _unit_path(home, n).unlink(missing_ok=True)
         runner(["systemctl", "--user", "daemon-reload"])
-    if done.returncode != 0:
+    if done is not None and done.returncode != 0:
         print(t("cli.service.uninstall.failed", name=what, reason=_fail(done)))
         return 1
     print(t("cli.service.uninstall.ok", name=what))
-    return 0
+    return 1 if unsure else 0
 
 
 def status(
@@ -291,13 +327,24 @@ def status(
     runner: Runner | None = None,
     platform: str | None = None,
     env: dict[str, str] | None = None,
+    home: Path | None = None,
 ) -> int:
     runner = runner or update._default_runner
     platform = platform or sys.platform
     n = names(env)
     what = _what(platform, n)
-    if _installed(runner, platform, n):
+    if _installed(runner, platform, n, home or Path.home()):
         print(t("cli.service.status.installed", name=what))
         return 0
     print(t("cli.service.status.absent", name=what))
     return 1
+
+
+def stop(*, opts: update.Options | None = None, env: Mapping[str, str] | None = None) -> int:
+    """Stops the daemon, service and process, and confirms it (#820)."""
+    return update.stop_daemon(opts or update.Options(home=Path.home()), names(env))
+
+
+def start(*, opts: update.Options | None = None, env: Mapping[str, str] | None = None) -> int:
+    """Starts the daemon through its mechanism and waits until it answers."""
+    return update.start_daemon(opts or update.Options(home=Path.home()), names(env))

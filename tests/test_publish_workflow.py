@@ -109,6 +109,17 @@ def test_signing_actions_are_pinned_by_commit(workflow):
     assert seen == set(SIGNING_ACTIONS)
 
 
+def test_every_action_of_the_release_is_pinned_by_commit(workflow):
+    """The jobs that publish hold `id-token: write`: a moved tag must not change what they run."""
+    seen = []
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            if uses := str(step.get("uses", "")):
+                seen.append(uses)
+                assert SHA_PIN.match(uses), f"{uses} must be pinned by a full commit SHA"
+    assert {"actions/checkout", "astral-sh/setup-uv"} <= {uses.split("@")[0] for uses in seen}
+
+
 def test_nothing_in_the_attest_job_fails_silently(workflow):
     job = workflow["jobs"]["attest"]
     assert "continue-on-error" not in job

@@ -43,6 +43,12 @@ abre es una herramienta. Producto y público, en `PRODUCT.md`.
 4. **Máquina** (no depende del rango): sistema, procesos, rendimiento del backend y tools. Va aparte para
    que el filtro de arriba no parezca mandar sobre ella.
 
+> Cambio del 2026-12-26 (0.58.1), a pedido del dueño tras ver el panel publicado: «Máquina» sube justo
+> debajo del bloque principal de «Ahorro», y lo que venía después de ese bloque (precio de API, gasto,
+> cuota, imágenes y gráficas) pasa a una sección propia, «Desglose», antes de «Detalle». Son cinco
+> secciones y cinco enlaces. Se acepta el coste que este apartado quería evitar: la barra de filtros
+> queda pegada arriba también sobre «Máquina», que no depende de ella.
+
 Cambios de sitio respecto al panel de antes: sistema, tools y rendimiento bajan a «Máquina»; los filtros
 pasan de la cabecera a la sección que gobiernan; las cinco cifras dejan de ser tarjetas; la gráfica de dos
 ejes se parte en dos (neto y delegaciones) que comparten los días.

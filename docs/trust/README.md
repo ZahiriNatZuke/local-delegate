@@ -5,7 +5,7 @@ drafts pending review by the maintainer. Neither is legal advice.**
 
 | Document | What it is |
 | --- | --- |
-| [`vsaq.md`](vsaq.md) | A vendor security questionnaire, answered. It follows the topics of the usual vendor security assessment questionnaires (such as Google's open-source VSAQ) but is not a copy of any of them. Every answer names the file or page that backs it; what does not exist is answered "No" or "Not applicable". |
+| [`vsaq.md`](vsaq.md) | A vendor security questionnaire, answered. It follows the topics of the usual vendor security assessment questionnaires (such as Google's open-source VSAQ) but is not a copy of any of them. Every answer about the product names the file or page that backs it; facts about the maintainer that no file can show (certifications, insurance) carry a dash, and what does not exist is answered "No" or "Not applicable". |
 | [`dpa-template.md`](dpa-template.md) | A template data processing agreement, with placeholders, to be adapted by a lawyer. |
 
 The technical description of data flows, the threat model and the limits of the policy gate are in

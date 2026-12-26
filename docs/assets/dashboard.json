@@ -11,9 +11,9 @@
     "Lo comprueba `tests/test_capture.py`. Procedimiento: docs/wiki/Publishing.md."
   ],
   "file": "dashboard.png",
-  "version": "0.58.0",
+  "version": "0.58.1",
   "lang": "es",
   "theme": "dark",
-  "sha256": "a2954a8a15957c1781e0bf1e40cb784b990fd77e8a635f59d6a34d8ceed83d7e",
-  "bytes": 490998
+  "sha256": "98bcf4512e0e2988dfe8b989b1b32e5c5184875568660db0b36f9c464236d4fe",
+  "bytes": 494554
 }

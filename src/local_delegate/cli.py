@@ -2197,6 +2197,8 @@ def _add_install_parsers(sub) -> None:
     service_sub.add_parser("install", help=t("cli.help.service.install"))
     service_sub.add_parser("uninstall", help=t("cli.help.service.uninstall"))
     service_sub.add_parser("status", help=t("cli.help.service.status"))
+    service_sub.add_parser("start", help=t("cli.help.service.start"))
+    service_sub.add_parser("stop", help=t("cli.help.service.stop"))
     service_parser.set_defaults(func=cmd_service)
 
     setup_parser = sub.add_parser("setup", help=t("cli.help.setup"))

@@ -26,7 +26,7 @@ esos valores se escribían en español (`modelo`, `capacidad_o_carga`, `enfriami
 cuentan junto a los nuevos. `model` sigue
 siendo el que **respondió** y `chunks` cuenta también las llamadas del respaldo, así que los tokens se
 atribuyen a quien los gastó y un evento sin salto es idéntico a los de antes. El panel marca esas
-filas con **↪** y la tarjeta de delegaciones dice cuántas tuvieron salto: una medición que coincida
+filas con **↪** y el ⓘ de las cifras del periodo dice cuántas tuvieron salto: una medición que coincida
 con saltos pudo contaminarla un swap.
 
 - `source`: **`path`** = el input se leyó *server-side* (no entró al contexto de Claude) ·
@@ -318,7 +318,7 @@ del panel (`acct`, con la que se explica cada delegación), atadas por un test d
   chispa y «Ahorro por herramienta» lo enseñan con su signo (una barra negativa sale a la izquierda
   del 0); no se recorta.
 - **El KPI dice los dos números**: «Contexto conservado» enseña el neto y su pista dice
-  «bruto X − devuelto Y». Su tooltip avisa de que **no descuenta relecturas**: si Claude vuelve a
+  «bruto X − devuelto Y». El ⓘ de las cifras avisa de que **no descuenta relecturas**: si Claude vuelve a
   leer el fichero para comprobar el resumen, eso no está en el log.
 - **Una imagen sale entera del neto**: ni lo que leyó ni la descripción que devolvió entran en
   «Contexto conservado», así que una imagen no puede dar un neto negativo. El log guarda bytes, no
@@ -487,12 +487,13 @@ No hay variable de entorno para `N`. El panel dice cuántos eventos usan cada or
 
 ### Lo que enseña el bloque
 
-Junto a la cifra, siempre: la barra de cobertura con el respaldo, el origen de `N`, la densidad por
-familia y su origen (con cuántos eventos llevan `densidad de la familia` o `familia supuesta`),
-«neto de la respuesta de la tool», la fecha de la tabla de precios, el contrafactual y la frase de
-las relecturas. Debajo, un **desglose por modelo, hilo y esfuerzo** con casos, `T`, cota baja y
-estimación: ahí se ve que el grupo pesa mucho más que cualquier supuesto, porque el hilo principal
-tiene un `N` tres veces mayor y Opus 5 cuesta más que Opus 5.5.
+En la sección van las dos cifras y el desglose por modelo, hilo y esfuerzo, con casos, `T`, cota
+baja y estimación (las filas más caras y el resto sumado en «Otras (n)»). En el diálogo **ⓘ**, junto
+a la cifra, siempre: la cobertura con el respaldo, el origen de `N`, la densidad por familia y su
+origen (con cuántos eventos llevan `densidad de la familia` o `familia supuesta`), la fecha de la
+tabla de precios, el contrafactual, la frase de las relecturas y el desglose entero. Ahí se ve que el
+grupo pesa mucho más que cualquier supuesto, porque el hilo principal tiene un `N` tres veces mayor y
+Opus 5 cuesta más que Opus 5.5.
 
 Una delegación cuyo modelo no está en la tabla de precios no suma dólares: se cuenta aparte
 («k delegaciones de modelos sin precio, fuera de la suma»). **Cuando no hay cifra se dice el
@@ -622,8 +623,8 @@ corridas a la vez no se pisan: la segunda espera a la primera.
 `~/.claude/settings.json` (30 días si no está puesto), y con ellos la posibilidad de atribuir las
 delegaciones que no se atribuyeron al momento. `doctor` da `warn` cuando la delegación pendiente
 más antigua tiene más de ese plazo **menos 10 días**: es el aviso para lanzarlo. Sin los JSON del
-comando, el panel valora todo con el respaldo y el `N` declarado, y el bloque de cuota dice que no
-hay datos y cómo generarlos.
+comando, el panel valora todo con el respaldo y el `N` declarado, y el bloque de cuota no se
+pinta: el ⓘ de la tarjeta de coste dice que no hay datos y cómo generarlos.
 
 ## Pruebas y ventanas de prueba
 
@@ -892,17 +893,19 @@ Solo lee el `LOG_DIR` y los transcripts, e imprime cifras: no escribe nada ni sa
 ## La web
 
 Dashboard en `http://127.0.0.1:9393`. Con `local-delegate serve` vive en el daemon singleton;
-el modo `stdio` conserva la web embebida por compatibilidad. La página va en cuatro partes, en este
+el modo `stdio` conserva la web embebida por compatibilidad. La página va en cinco partes, en este
 orden:
 
 1. **Ahora**: el estado del backend y de cada modelo, lo que está en curso y la última delegación.
-2. **Ahorro**: el contexto conservado y sus cifras; los bloques de
-   [coste equivalente](#coste-equivalente-a-precio-de-api), [cuota](#cuota) e
-   [imágenes](#imágenes), cada uno escondido si `/api/stats` no trae su clave; y las gráficas del
-   ahorro en el tiempo, el origen del input (`path` frente a `inline`), el ahorro por herramienta y
-   las llamadas por modelo.
-3. **Detalle**: la actividad reciente, quién delegó, por proyecto y las sugerencias de los hooks.
-4. **Máquina**: RAM y VRAM, los procesos del backend, su rendimiento y las tools disponibles.
+2. **Ahorro**: el contexto conservado y sus cifras.
+3. **Máquina**: RAM y VRAM, los procesos del backend, su rendimiento y las tools disponibles. No
+   depende del rango ni del proyecto elegidos.
+4. **Desglose**: los bloques de [coste equivalente](#coste-equivalente-a-precio-de-api),
+   [cuota](#cuota) e [imágenes](#imágenes), cada uno escondido si `/api/stats` no trae su clave; y
+   las gráficas del ahorro en el tiempo, el origen del input (`path` frente a `inline`), el ahorro
+   por herramienta y las llamadas por modelo. Con un rango sin delegaciones, la sección entera se
+   esconde.
+5. **Detalle**: la actividad reciente, quién delegó, por proyecto y las sugerencias de los hooks.
 
 Entre «Ahora» y «Ahorro» están los filtros: un selector de **rango** (Hoy / 7 días / 30 días / mes
 anterior / todo el histórico / personalizado) que decide qué llama al backend, no solo un filtro
@@ -931,7 +934,7 @@ el panel con `?lang=` en cada `/api/*`. Los números y las fechas siguen el idio
 en español, `8,003` y `1.5` en inglés. La prosa ya escrita en el log (el motivo de un respaldo,
 la etiqueta de una ventana de prueba) se enseña tal cual, en el idioma en que se escribió.
 
-La fila **Procesos del backend** de la tarjeta Sistema solo cuenta el `llama-swap` que escucha
+El bloque **Procesos del backend**, en «Máquina», solo cuenta el `llama-swap` que escucha
 en el puerto de `LOCAL_DELEGATE_BASE_URL`: los que lanza la suite de tests (el mismo ejecutable en
 un puerto libre) no aparecen.
 
@@ -946,7 +949,8 @@ zona en minutos (`tz_offset_min`).
 
 ### Local vs remoto
 
-La insignia del panel de backend («cómputo local» o «remoto») y la columna **Cómputo** de la
+Junto al estado del backend se lee **«cómputo local»**, **«cómputo remoto»** o **«API de pago»**, con
+su host. Eso, el chip de cada delegación en curso y de la última, y la columna **Cómputo** de la
 tabla (con «Local», «Remoto» o «Sin dato») separan lo generado por el backend de esta máquina de lo
 generado por uno remoto. El origen se deduce de la dirección del backend en el momento de la
 llamada (loopback = local) y se fuerza con `LOCAL_DELEGATE_BACKEND_ORIGIN` detrás de un túnel. Las
@@ -956,12 +960,18 @@ siempre daba 100 % de un lado.
 
 ### Delegaciones en curso ("En curso")
 
-Tarjeta con polling cada 2 s (solo si la pestaña está visible; al volver a la pestaña refresca
-de inmediato) que muestra las delegaciones en vuelo ahora mismo —tool, modelo, segundos
-transcurridos, si el cómputo es local o remoto y el progreso `trozo i/N` en operaciones por
-chunks— y el modelo montado en llama-swap si el backend expone `/running`. Cuando nada corre, el
-título pasa a **«Última delegación»** y enseña la última terminada; vuelve a «En curso» en cuanto
-hay una llamada viva.
+Es una columna de la parte «Ahora», al lado del estado del backend, con el título **«En curso (n)»**.
+El panel pide `/api/inflight` cada 2 s (solo si la pestaña está visible; al volver a la pestaña
+refresca de inmediato). Cada delegación en vuelo es una fila con la herramienta, el modelo, los
+segundos transcurridos y los caracteres, y sus chips: el progreso `trozo i/N` en operaciones por
+trozos, si el cómputo es local o remoto y, cuando toca, desde qué máquina se pidió o que es un
+trabajo en segundo plano. Una operación de más de un trozo dibuja además una hoja por trozo, con las
+hechas marcadas. Sin nada vivo dice «Nada en curso». El modelo montado se ve en la lista de modelos
+(ver [Estado del backend y de los modelos](#estado-del-backend-y-de-los-modelos)).
+
+**«Última delegación»** va debajo, aparte, y se ve siempre, haya algo en curso o no: si salió bien o
+falló, hace cuánto, herramienta, modelo, origen del cómputo, latencia y caracteres. Antes de la
+primera dice «Sin delegaciones todavía».
 
 Desde la 0.43.0 el chip de progreso dice la **fase** de una operación troceada: `trozo i/N`
 mientras se procesan los trozos, **«Combinando N trozos…»** durante la combinación (reduce o
@@ -984,9 +994,11 @@ Desde la 0.45.0 (issue #477) cada entrada de `/api/inflight` lleva `state`: **`r
 plaza y está en el backend, o entre dos trozos de una operación que ya llegó), **`retrying`**
 (dividiendo un trozo cortado; el valor no cambia aunque el texto visible diga «dividiendo») o **`queued`** (espera turno o plaza, o aún no llegó al backend;
 con espera de turno, `queue_position` es su puesto). Sale de la espera y la plaza reales, no del
-texto de la fase. Con `state`, «En curso» separa **«Procesando (n)»** y **«En cola (m)»**: las de
-la cola llevan un círculo discontinuo en vez del giro, van atenuadas y, con turno, su puesto
-(desde el issue #547, en el título de la fila; antes, un chip `#3`). Un daemon anterior no manda `state` y el panel pinta la lista única de siempre.
+texto de la fase. Con `state`, «En curso» separa
+**«Procesando (n)»**, **«Esperando al backend (n)»** y **«En cola (m)»**, cada grupo con su título;
+fuera del primero, el nombre de la herramienta va sin negrita. Con turno, el puesto en la cola sale en
+el título de la fila (desde el issue #547; antes, un chip `#3`). Un daemon anterior no manda `state`
+y el panel pinta la lista única de siempre.
 
 Una delegación troceada suelta su plaza al acabar cada trozo y vuelve a esperar otra para el
 siguiente, así que entre trozos está **en cola**. Desde el issue #547 esa fila lleva un solo chip
@@ -995,9 +1007,8 @@ no «Trozo 2/3», que es la etiqueta de un trozo que se está procesando. El tí
 por qué espera (plaza libre en el backend; turno del daemon, con el modelo en uso y su puesto; o
 que aún no ha empezado) y el del chip, cuántos trozos van hechos y el tiempo total. Con espera
 local, la entrada trae también **`wait_s`**: los segundos que lleva esa espera, aparte del total
-`elapsed_s`. Cada fila ocupa una línea en escritorio, con el tiempo y los caracteres a la
-derecha; la herramienta va sin el prefijo `local_` y el modelo se recorta con «…» si falta sitio,
-los dos con el nombre completo en el título.
+`elapsed_s`. En la fila, el tiempo y los caracteres van a la derecha y los chips debajo; la
+herramienta va sin el prefijo `local_`, con el nombre completo en el título.
 
 Un cuarto valor, **`waiting_backend`**, marca la llamada que ya tiene plaza pero espera **dentro de
 llama-swap** a que cambie de modelo: su POST lleva más de 3 s pendiente y `/running` no tiene el
@@ -1006,7 +1017,7 @@ modelo pedido `ready`. La entrada trae `backend_wait` con los **otros** modelos 
 `running` (desde la 0.47.0, issue #508; antes `retrying` iba delante y tapaba la espera de un trozo
 re-partido). La fase `retry` se limpia en cuanto termina la re-partición del trozo, no cuando
 empieza el siguiente. El panel la pone en su grupo, **«Esperando al backend (n)»**, entre «Procesando» y «En
-cola», con un círculo discontinuo ámbar y un chip `cargado: <modelo>` (el título da la frase
+cola», con un chip `cargado: <modelo>` (el título da la frase
 entera). La banda del mod la ordena tras `running` y `retrying`, dice «esperando backend» y nombra
 el modelo **pedido**, no el cargado. Un panel o mod anterior la trata como `running`.
 
@@ -1022,23 +1033,27 @@ vuelo, y el siguiente sondeo sale 2 s **después de que termine** el anterior. A
 
 ### Estado del backend y de los modelos
 
-**El badge** del panel de backend dice la causa, no solo «caído». Tiene cuatro aspectos:
+**El estado** encabeza la parte del backend, en grande, y dice la causa, no solo «caído». Tiene
+cuatro aspectos:
 
 | Aspecto | Cuándo |
 |---|---|
-| Verde, «conectado» | El sondeo respondió con la lista de modelos. El `title` es la URL base |
-| Ámbar, la etiqueta sola («sin acceso», «responde con error», «respuesta no válida», «no responde a tiempo») | Hay alguien contestando, pero no sirve: credencial rechazada, error HTTP, cuerpo que no se entiende o lectura agotada |
-| Rojo, «caído · etiqueta» («caído · no resuelve», «caído · nadie escucha»…) | No se llega al backend: DNS, conexión rechazada, sin ruta, sin respuesta a la conexión, URL no válida, fallo de red |
-| Neutro, «comprobando…» | El panel acaba de abrirse y el primer sondeo falló: todavía no hay un estado que enseñar |
+| «Conectado», con la banda de «Ahora» en su color normal (otro si el backend es una API de pago) | El sondeo respondió con la lista de modelos. El `title` es la URL base |
+| La etiqueta sola («sin acceso», «responde con error», «respuesta no válida», «no responde a tiempo»), en color de aviso y con la banda oscura | Hay alguien contestando, pero no sirve: credencial rechazada, error HTTP, cuerpo que no se entiende o lectura agotada |
+| «Caído · etiqueta» («caído · no resuelve», «caído · nadie escucha»…), en color de fallo y con la banda oscura | No se llega al backend: DNS, conexión rechazada, sin ruta, sin respuesta a la conexión, URL no válida, fallo de red |
+| «Comprobando…» | El panel acaba de abrirse y el primer sondeo falló: todavía no hay un estado que enseñar |
 
-El `title` del badge es el detalle de la causa (la tabla completa de causas y qué hacer con cada
+Cuando no está conectado, el detalle de la causa sale además escrito debajo. Si lo que deja de
+responder es el propio daemon, pone «Sin conexión» y la hora del último dato.
+
+El `title` del estado es el detalle de la causa (la tabla completa de causas y qué hacer con cada
 una está en [Troubleshooting](Troubleshooting.md)). Las etiquetas y los detalles los redacta
 **solo** `failures.py`, en el daemon; el panel los recibe ya escritos (campos `cause`, `label` y
 `detail` de `/api/backend`).
 
 **Hacen falta dos sondeos fallidos seguidos para pasar a «caído».** Un fallo suelto tras uno bueno
-**conserva** lo que se pintaba —badge en verde, filas con su último estado y sin atenuar— y el
-`title` del badge añade «último sondeo: …». El segundo fallo seguido pinta la causa y solo
+**conserva** lo que se pintaba —«Conectado», filas con su último estado y sin atenuar— y el
+`title` del estado añade «último sondeo: …». El segundo fallo seguido pinta la causa y solo
 entonces las filas pasan a «desconocido», atenuadas. Un sondeo bueno lo devuelve a «conectado» al
 instante, y al reconectar el panel pide de nuevo el estado y las métricas del backend sin esperar
 al ciclo de 60 s. `local_status` y `doctor` **no** tienen esta espera: hacen una sola consulta y
@@ -1046,8 +1061,10 @@ dicen lo que ven.
 
 **La lista de modelos no cambia con la conexión.** El daemon guarda la última lista buena de cada
 `BASE_URL`; si el backend deja de responder, sigue sirviendo esa lista (con `models_stale: true`),
-así que salen las mismas filas en el mismo orden: primero por el rol del catálogo que las usa
-(mecánico, largo, código, visión) y después las que no tienen rol, por id.
+así que salen las mismas filas. Arriba van los modelos que trabajan, luego los que esperan, los
+montados y al final los fríos; dentro de cada grupo, primero por el rol del catálogo que los usa
+(mecánico, largo, código, visión) y después los que no tienen rol, por id. Cada fila lleva el id, sus
+roles (con «respaldo de …» o «sin rol») y el estado.
 
 **El texto de cada fila** sale de esta tabla, en orden (gana la primera):
 
@@ -1078,13 +1095,16 @@ En la tabla de actividad, cada llamada cuyo backend manda `timings` enseña bajo
 **«lento ×0,37»** (`pace_rel`), con su velocidad en el `title`. Una fila con `routing: "affinity"`
 no lleva ↪: la afinidad no es un respaldo.
 
-La tarjeta de **métricas de llama-swap** dice «sin datos (… requiere llama-swap ≥ v236)» **solo**
+El bloque **Rendimiento del backend**, en «Máquina» (no sale con una API de pago), dice «sin datos (…
+requiere llama-swap ≥ v236)» **solo**
 cuando el backend responde 404 a `/api/metrics/stats`; con cualquier otro fallo dice «sin datos:
 etiqueta» (por ejemplo «sin datos: no resuelve»).
 
-El indicador de la cabecera tiene tres estados y **no** depende del rango elegido ni del
-auto-refresco: `EN CURSO` (hay delegaciones vivas), `EN VIVO` (última actividad hace menos de
-30 min) y `EN REPOSO`. Se repinta cada segundo, porque pasar a reposo es una transición por
+El indicador de la cabecera **no** depende del rango elegido ni del auto-refresco: `EN CURSO` (hay
+delegaciones vivas; con más de una, cuántas), `EN VIVO` (última actividad hace menos de 30 min),
+`EN REPOSO` y `SIN DATOS` (aún no hay ninguna delegación). Antes mira quién hace el trabajo: con el
+backend caído dice `BACKEND CAÍDO` (o la etiqueta de la causa, si alguien contesta) y, si no responde
+el daemon, `SIN CONEXIÓN`. Se repinta cada segundo, porque pasar a reposo es una transición por
 paso del tiempo, no por llegada de datos, y descuenta el desfase entre el reloj del navegador y
 el del servidor.
 

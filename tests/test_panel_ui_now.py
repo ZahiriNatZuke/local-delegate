@@ -318,3 +318,16 @@ def test_memory_speaks_only_when_it_is_a_problem(panel: Panel, kind, pct, tone, 
         expect(said).to_have_text(f"· {text(word)}")
     else:
         expect(said).to_have_count(0)
+
+
+def test_calls_without_a_state_keep_one_list(panel: Panel):
+    """A daemon that does not say the state of each call gets one plain list, without headings."""
+    calls = [inflight_call(id="a"), inflight_call(id="b", local_wait="slot")]
+    for call in calls:
+        del call["state"]
+    panel.answers["inflight"] |= {"inflight": calls, "count": 2}
+    page = panel.open()
+    expect(page.locator("#calls-running li")).to_have_count(2)
+    expect(page.locator("#calls-running h4")).to_be_hidden()
+    expect(page.locator("#calls-waiting")).to_be_hidden()
+    expect(page.locator("#calls-queued")).to_be_hidden()

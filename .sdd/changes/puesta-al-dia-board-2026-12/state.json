@@ -4,9 +4,9 @@
   "title": "Puesta al día del tablero de diciembre: cierres, mediciones, paquete de confianza y edición para equipos",
   "mode": "standard",
   "traceability": "strict",
-  "status": "implementing",
+  "status": "closed",
   "createdAt": "2026-12-24T02:20:48.250Z",
-  "updatedAt": "2026-12-24T02:40:54.641Z",
+  "updatedAt": "2026-12-26T05:01:14.394Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,22 +21,22 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-26T03:50:49.841Z",
+      "evidence": "Suite completa sobre la rama integrada: 11606 pasan y 33 saltadas (ninguna por navegador); ruff check y ruff format limpios; uv lock --check; CI del PR #814 con 26 checks en verde y 0 alertas de CodeQL; personal-harness sdd check sin errores.",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-26T05:00:40.814Z",
+      "evidence": "Dos jueces independientes con contexto limpio: conforms-with-notes los dos (review.md). Sus hallazgos están resueltos en el código (negativa del daemon a escuchar sin token, acciones de publicación por SHA), en la documentación (cuestionario de seguridad) y en el registro. Revisión de seguridad y de regresiones sobre el diff de la 0.58.1, con sus arreglos. No cumplidos y declarados: REQ-010, REQ-011 y REQ-012 (mediciones aplazadas por orden del dueño).",
+      "actor": "user"
     },
     "memory": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-26T05:00:51.905Z",
+      "evidence": "Nota del vault projects/local-delegate/jornada-2026-12-25-arreglos-de-seguridad-de-equipos.md (secciones de la jornada y «La revisión final llegó después de publicar»); punteros en la memoria del proyecto y en los índices globales de Claude Code y Codex; memory-lint sin errores en las tres carpetas (2026-12-26).",
+      "actor": "user"
     }
   },
   "history": [
@@ -97,6 +97,58 @@
       "to": "implementing",
       "at": "2026-12-24T02:40:54.641Z",
       "reason": "puertas spec y plan aprobadas"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-26T03:50:49.569Z",
+      "reason": "Tareas cerradas o descartadas con motivo; versión 0.58.0 publicada (PR #814)."
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-26T03:50:49.841Z",
+      "evidence": "Suite completa sobre la rama integrada: 11606 pasan y 33 saltadas (ninguna por navegador); ruff check y ruff format limpios; uv lock --check; CI del PR #814 con 26 checks en verde y 0 alertas de CodeQL; personal-harness sdd check sin errores.",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-26T05:00:40.236Z",
+      "reason": "Registro de verificación completo y corregido tras la revisión final; sdd check sin errores"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-26T05:00:40.814Z",
+      "evidence": "Dos jueces independientes con contexto limpio: conforms-with-notes los dos (review.md). Sus hallazgos están resueltos en el código (negativa del daemon a escuchar sin token, acciones de publicación por SHA), en la documentación (cuestionario de seguridad) y en el registro. Revisión de seguridad y de regresiones sobre el diff de la 0.58.1, con sus arreglos. No cumplidos y declarados: REQ-010, REQ-011 y REQ-012 (mediciones aplazadas por orden del dueño).",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-26T05:00:51.646Z",
+      "reason": "Conformidad aprobada con dos jueces"
+    },
+    {
+      "type": "gate",
+      "gate": "memory",
+      "status": "approved",
+      "at": "2026-12-26T05:00:51.905Z",
+      "evidence": "Nota del vault projects/local-delegate/jornada-2026-12-25-arreglos-de-seguridad-de-equipos.md (secciones de la jornada y «La revisión final llegó después de publicar»); punteros en la memoria del proyecto y en los índices globales de Claude Code y Codex; memory-lint sin errores en las tres carpetas (2026-12-26).",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "closing",
+      "to": "closed",
+      "at": "2026-12-26T05:01:14.394Z",
+      "reason": "Puertas spec, plan, quality, conformance y memory aprobadas"
     }
   ]
 }

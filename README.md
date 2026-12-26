@@ -25,7 +25,7 @@ it does and why, on one page (es/en). Its source is in [`frontend/apps/site/`](.
   <img alt="local-delegate savings dashboard" src="https://raw.githubusercontent.com/ZahiriNatZuke/local-delegate/main/docs/assets/dashboard.png">
 </picture>
 
-*Embedded dashboard (sample data): local backend status (loaded models, delegation in progress with its per-chunk progress, MCP tools), system RAM/VRAM with per-process usage, context tokens preserved, savings by tool and model, where the compute ran —this machine or a remote backend— and paginated recent activity in your local time. Served at `http://127.0.0.1:9393`.*
+*Web dashboard (sample data), on a single page: the status of the backend and of each model, the delegation in progress with its per-chunk progress and the last one that ended; the context kept, the API-price equivalent, the images and the savings charts; recent activity in your local time, who delegated, by project and the hook suggestions; and the machine, with RAM, GPU and VRAM, the backend processes, its performance and the MCP tools. Served at `http://127.0.0.1:9393`.*
 
 ## Figures and method
 
@@ -35,7 +35,7 @@ Every figure says where it comes from; none is a savings promise for your case.
 |---|---|
 | **27 of 30** commit messages preferred blind with Inkling 2 Mini, against 2 with Gemma 4 26B (1 tie) | 33 cases per model (30 real and 3 traps); blind sheet judged by an agent with no access to the key or the results; the control trap did not win. [`benchmarks/commits-2026-11/verdict.md`](./benchmarks/commits-2026-11/verdict.md), 2026-11-30. |
 | **10 of 11** correct code explanations with Inkling 2 Mini, against 3 of 11 with Qwen3.6 35B | Measured on 2026-11-29 with llama.cpp b12845; it is about 4 times slower when explaining (~38 s against ~9 s). The entry for the `code` role change in the [CHANGELOG](./CHANGELOG.md). |
-| **Context preserved**, the one your dashboard shows | Characters read by the server (`source=path`, successful calls) minus what was returned, converted to Claude tokens with a density table per tokenizer and content type. Full method in “The savings metric”, below. |
+| **Context kept**, the one your dashboard shows | Characters read by the server (`source=path`, successful calls) minus what was returned, converted to Claude tokens with a density table per tokenizer and content type. Full method in “The savings metric”, below. |
 
 We do not publish an “X % less quota” figure yet: the control measurement with a clean install
 is pending and, until it runs, there is no honest number to give. The demo dashboard figures
@@ -133,9 +133,10 @@ local client shares the same daemon. The dashboard identifies that single proces
 
 **When updating on Windows, stop the daemon before `uv tool install --force`.** With the daemon
 running, the reinstall can fail halfway (it has files of the environment open) and leave it broken;
-`schtasks /End` is not enough because the launcher is detached, so stop the daemon's `pythonw`
-process, install and launch it again. Afterwards, `local-delegate update` restores hooks, skill and
-the `CLAUDE.md`/`AGENTS.md` block if they were left out of date.
+`schtasks /End` is not enough because the launcher is detached. Run `local-delegate service stop`
+(it stops the process and confirms it), install, and then `local-delegate update`, which starts the
+daemon again and restores hooks, skill and the `CLAUDE.md`/`AGENTS.md` block if they were left out
+of date.
 
 If you installed with a pinned version (`uv tool install "local-delegate-mcp==X.Y.Z"`), `uv tool
 upgrade` says “Nothing to upgrade” and upgrades nothing: reinstall with
@@ -204,11 +205,11 @@ natural boundaries —Markdown headers, paragraphs, lines— and processes **one
 respecting the `max_tokens` ceiling, concatenating the outputs in order and keeping the format at the
 seams. A document of 20 000+ characters comes back complete instead of cut off halfway. The log
 records `chunks: N` and the dashboard shows the progress (`chunk 3/7`) while it runs. Since 0.43.0,
-“In progress” also says the phase: “Combining 3 chunks…” while the partials are being joined and
+“In progress” also says the phase: “Combining 3 pieces…” while the partials are being joined and
 “Retrying chunk n/total” when a truncated chunk is split again; and activity separates chunks from
 backend calls (`3 +1`: three chunks and one combination). Since 0.47.2 that case says “Splitting
 chunk n/total” and, as soon as the parts are known, how far the split has got without moving the
-total number of chunks: “Chunk 3/4 · split into 3 · part 2” in the dashboard and `3/4 · split into
+total number of chunks: “Chunk 3/4 · split in 3 · part 2” in the dashboard and `3/4 · split into
 3 · part 2` in the band.
 
 **Long calls and queues.** Since 0.45.0 each live call sends MCP progress every 20 s with its phase
@@ -339,9 +340,10 @@ Claude would cost at list price, between a low bound and an estimate that counts
 which that content would have been re-read from the cache. **It is not money you saved**: your
 subscription is flat-rate. It is an estimate with its assumptions in view (with which model each
 delegation is attributed, how many requests followed, which density was used) and it does not
-deduct re-reads of the same file. Next to it, a **quota** block that reads “uncalibrated” until
-there are at least three measurements from statusline windows of different kinds, and never shows a
-percentage without that calibration. To attribute the history and feed those two blocks, run
+deduct re-reads of the same file. Below it, a **quota** block that is only drawn once some window is
+calibrated: it takes at least three statusline measurements, from different windows, that agree with
+each other. Until then it does not appear, and the ⓘ of the cost card says what is missing; it never
+shows a percentage without that calibration. To attribute the history and feed those two blocks, run
 `local-delegate recompute-cost` from time to time (it reads your transcripts locally and writes only
 aggregates; since 0.50.0, if it cannot read one of its files it stops without rewriting it);
 `doctor` warns if there are delegations about to run out of transcript.

@@ -84,9 +84,9 @@ const tasks: Task[] = [
       state.stats = data;
       const fresh = shownQuery === asked;
       shownQuery = asked;
-      byId("ranged").removeAttribute("aria-busy");
+      setRangeBusy(false);
       paintStats(fresh);
-    }, () => { byId("ranged").removeAttribute("aria-busy"); paintCharts(); });
+    }, () => { setRangeBusy(false); paintCharts(); });
   } },
   { name: "events", every: eventsApi.EVERY_MS, enabled: auto, run: (signal) => load("events", signal,
     () => eventsApi.getEvents(rangeQuery(), signal), (data) => { state.events = data; paintActivity(); paintFoot(); }) },
@@ -106,8 +106,16 @@ const tasks: Task[] = [
 ];
 const scheduler = createScheduler(tasks, isVisible);
 
+// The sections with figures of the range. Machine sits among them and is never busy because of it.
+function setRangeBusy(busy: boolean): void {
+  for (const id of ["saving", "breakdown", "detail"]) {
+    if (busy) byId(id).setAttribute("aria-busy", "true");
+    else byId(id).removeAttribute("aria-busy");
+  }
+}
+
 function askRange(): void {
-  byId("ranged").setAttribute("aria-busy", "true");
+  setRangeBusy(true);
   for (const name of ["stats", "events", "hooks"]) void scheduler.refresh(name, { restart: true });
 }
 function askAll(): void {

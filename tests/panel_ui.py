@@ -315,14 +315,13 @@ class Panel:
 def ready(page: Page) -> None:
     """The script ran and the figures of the range on screen are the ones asked for."""
     page.wait_for_selector("html[data-ready]", state="attached")
-    page.wait_for_selector("#ranged:not([aria-busy])", state="attached")
+    page.wait_for_selector("#ranged:not(:has([aria-busy]))", state="attached")
 
 
 @contextmanager
 def serve(monkeypatch) -> Iterator[Panel]:
     from conftest import CUT_DAEMON
 
-    monkeypatch.delenv("LOCAL_DELEGATE_PANEL", raising=False)
     monkeypatch.setattr(config, "HOOK_TELEMETRY_LOG", None)
     monkeypatch.setattr(metrics, "_NAMES_BACKFILL_TRIED", {})
     port = _SHARED[CUT_DAEMON].port

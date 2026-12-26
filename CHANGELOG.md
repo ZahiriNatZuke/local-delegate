@@ -6,6 +6,47 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.58.1] - 2026-12-26
+
+### Añadido
+
+- **`local-delegate service stop` y `service start`**: paran y arrancan el daemon de verdad, y lo
+  confirman. Úsalo antes de reinstalar la herramienta: en Windows, apagar solo la tarea programada
+  dejaba el proceso vivo y la reinstalación fallaba con «Acceso denegado». `service uninstall`
+  también para el daemon antes de quitar el servicio, y no lo quita si sigue en marcha. Sin servicio
+  registrado también para un daemon lanzado a mano, y si el puerto lo ocupa otro programa sale con 1
+  (#820).
+
+### Cambiado
+
+- **Panel**: la sección «Máquina» sube justo debajo del bloque principal de ahorro, lo que venía
+  después pasa a una sección «Desglose», y los desplegables tienen flecha propia con aire a la derecha.
+- **Chart.js 4.6.4** en el panel (antes 4.5.1), bajado del paquete oficial de npm y con su
+  integridad comprobada.
+
+### Seguridad
+
+- El panel no se puede incrustar en un marco de otra página (`frame-ancestors 'none'`).
+- **El daemon no arranca fuera de la máquina sin token del puerto cuando una extensión exige
+  autenticación** (o no cargó). Antes escuchaba, y solo entraba quien traía un token de la
+  extensión. Si usas una extensión así con `LOCAL_DELEGATE_WEB_HOST` fuera de loopback, define
+  `LOCAL_DELEGATE_WEB_TOKEN` antes de actualizar; `doctor` lo avisa. Vale también para la web del
+  modo stdio. Sin una extensión así, publicar en la red local sin token sigue permitido, con su
+  aviso.
+- **`service stop`, `service uninstall` y `update` solo terminan el proceso que de verdad tiene el
+  puerto del daemon**: el pid que contesta se comprueba antes de mandarle ninguna señal.
+- Todas las acciones del flujo de publicación van fijadas por commit, también `checkout` y
+  `setup-uv`, y un test lo exige.
+- El daemon ya no sirve las páginas de documentación automática (`/docs`, `/redoc` y
+  `/openapi.json`): cargaban ficheros de un tercero y no llevaban la política de contenido del panel.
+- La caché de un año del panel queda solo para los ficheros con huella de contenido en el nombre; el
+  resto se vuelve a pedir.
+
+### Documentación
+
+- El cuestionario de seguridad (`docs/trust/vsaq.md`) se contrastó respuesta por respuesta con el
+  código: se corrigieron dos respuestas falsas y siete incompletas.
+
 ## [0.58.0] - 2026-12-25
 
 ### Añadido
@@ -5860,7 +5901,8 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.58.0...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.58.1...HEAD
+[0.58.1]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.58.0...v0.58.1
 [0.58.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.6...v0.58.0
 [0.57.6]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.5...v0.57.6
 [0.57.5]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.4...v0.57.5

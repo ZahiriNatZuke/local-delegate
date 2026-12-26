@@ -382,6 +382,11 @@ jobs:
       - name: Handshake MCP contra el paquete instalado
         run: .venv-smoke/bin/python scripts/check_install_handshake.py
 
+      # The wheel carries the built panel: it has to be served with no source tree and no Node.
+      - name: Panel served from the installed package
+        timeout-minutes: 2
+        run: .venv-smoke/bin/python scripts/check_installed_panel.py
+
       # REQ-036 (SDD cli-completion): las plantillas del autocompletado viajan en el wheel. El
       # binario instalado genera el script de los tres shells con la versión del wheel en la
       # cabecera (sacada del nombre del fichero, no de la misma metadata que la escribe), y bash

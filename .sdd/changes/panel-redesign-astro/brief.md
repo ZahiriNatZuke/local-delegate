@@ -80,3 +80,4 @@ stopped and what remains. -->
 
 - L3 2026-12-25 21:00 (hora de Uruguay) — Yohan aprobó las cuatro decisiones de arriba. Sigue la
   especificación.
+- L4 2026-12-26 (madrugada, hora de Uruguay) — Publicado en la 0.58.0 (PR #814). Al revisar el panel publicado, Yohan pidió dos ajustes, literales: «los select les falta espacio a la derecha» y «la seccion de maquina yo la moveria del final y la pondria luego de ahorro y antes de equivalente a precio de api» («con esos 2 ajustes estariamos bien»). Están hechos en la rama de la 0.58.1 (PR #821), junto con lo que sacaron los dos jueces del resultado: tests del corte restaurados, guardia de textos ampliada, caché solo con huella, sin `/docs` ni `/redoc`, comprobación del panel desde la rueda en CI, `frame-ancestors 'none'` y README y wiki al día. REQ-002 lleva la enmienda del orden.

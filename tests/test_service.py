@@ -25,6 +25,12 @@ class FakeRunner:
 
 
 @pytest.fixture(autouse=True)
+def _no_real_signals(monkeypatch):
+    """A forgotten double must never signal the daemon of this machine."""
+    monkeypatch.setattr(update.os, "kill", lambda pid, sig: pytest.fail(f"signal to {pid}"))
+
+
+@pytest.fixture(autouse=True)
 def _no_sleep(monkeypatch):
     monkeypatch.setattr(service, "_sleep", lambda _seconds: None)
 
@@ -146,23 +152,45 @@ def test_install_reports_a_failure_and_exits_1(tmp_path, capsys):
     assert code == 1 and "boom" in capsys.readouterr().out
 
 
+def _no_daemon(home):
+    """The doubles of a machine with no daemon: `uninstall` must not ask the real one."""
+    return update.Options(
+        home=home, daemon_status=lambda host, port: None, port_taken=lambda host, port: False
+    )
+
+
 def test_uninstall_removes_the_file_and_the_registration(tmp_path):
     service.install(runner=FakeRunner(), platform="linux", home=tmp_path, python="/p", env={})
     runner = FakeRunner()
-    assert service.uninstall(runner=runner, platform="linux", home=tmp_path, env={}) == 0
+    assert (
+        service.uninstall(
+            runner=runner, platform="linux", home=tmp_path, env={}, opts=_no_daemon(tmp_path)
+        )
+        == 0
+    )
     assert not (tmp_path / ".config" / "systemd" / "user" / update.SYSTEMD_UNIT).exists()
     assert ["systemctl", "--user", "disable", "--now", update.SYSTEMD_UNIT] in runner.calls
 
 
 def test_uninstall_of_an_absent_service_is_a_clean_noop(tmp_path):
     runner = FakeRunner(fail=[["schtasks", "/Query"]])
-    assert service.uninstall(runner=runner, platform="win32", home=tmp_path, env={}) == 0
+    assert (
+        service.uninstall(
+            runner=runner, platform="win32", home=tmp_path, env={}, opts=_no_daemon(tmp_path)
+        )
+        == 0
+    )
     assert all(c[1] != "/Delete" for c in runner.calls)
 
 
 def test_windows_uninstall_deletes_the_task(tmp_path):
     runner = FakeRunner()
-    assert service.uninstall(runner=runner, platform="win32", home=tmp_path, env={}) == 0
+    assert (
+        service.uninstall(
+            runner=runner, platform="win32", home=tmp_path, env={}, opts=_no_daemon(tmp_path)
+        )
+        == 0
+    )
     assert ["schtasks", "/Delete", "/TN", update.TASK_NAME, "/F"] in runner.calls
 
 

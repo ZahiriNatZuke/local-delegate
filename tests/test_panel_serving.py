@@ -59,11 +59,16 @@ def test_the_headers_of_the_page(panel):
     assert headers["content-security-policy"] == (
         f"default-src 'self'; script-src 'self' 'sha256-{digest}'; style-src 'self'; "
         "img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; "
-        "base-uri 'none'; form-action 'none'"
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["referrer-policy"] == "no-referrer"
     assert headers["cache-control"] == "no-cache"
+
+
+def test_no_other_page_can_frame_the_panel(panel):
+    rules = _client().get("/").headers["content-security-policy"].split("; ")
+    assert "frame-ancestors 'none'" in rules
 
 
 def test_the_hash_is_of_the_newlines_the_browser_sees(monkeypatch, tmp_path):
@@ -87,6 +92,35 @@ def test_a_built_file_is_served_and_cached_for_long(panel, name, content_type):
     assert response.headers["content-type"] == content_type
     assert response.headers["cache-control"] == IMMUTABLE
     assert response.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize(
+    "name", ["app.js", "coin.original.svg", "app.Bx1a2.js", "LICENSE.txt", "sub/deep.js"]
+)
+def test_a_file_without_a_fingerprint_is_asked_for_again(panel, name):
+    target = panel / "panel" / name
+    target.parent.mkdir(exist_ok=True)
+    target.write_bytes(b"x")
+    response = _client().get(f"/panel/{name}")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_every_file_of_the_built_panel_carries_its_fingerprint():
+    """What lives under `/panel/` is kept a year by the browser: a new content needs a new name."""
+    files = [f for f in (metrics.PANEL_DIR / "panel").rglob("*") if f.is_file()]
+    assert files
+    assert [f.name for f in files if not metrics._FINGERPRINT_RE.fullmatch(f.name)] == []
+    # Control: the names a hand would give do not pass.
+    for plain in ("app.js", "coin.original.svg", "app.min.css", "jost-latin.woff2"):
+        assert not metrics._FINGERPRINT_RE.fullmatch(plain), plain
+
+
+@pytest.mark.parametrize("path", ["/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"])
+def test_there_are_no_automatic_documentation_pages(path):
+    assert _client().get(path).status_code == 404
+    # Control: the same app does answer.
+    assert _client().get("/api/status").status_code == 200
 
 
 @pytest.mark.parametrize(

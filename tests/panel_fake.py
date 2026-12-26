@@ -8,8 +8,8 @@ from pathlib import Path
 from local_delegate.web import metrics
 
 THEME_SCRIPT = "document.documentElement.dataset.theme = 'dark';"
-APP_JS = "app.Bx1a2_3.js"
-APP_CSS = "app.Cq9f-4.css"
+APP_JS = "app.Bx1a2_3q.js"
+APP_CSS = "app.Cq9f-4Zk.css"
 
 INDEX = f"""<!doctype html>
 <html><head><meta charset="utf-8">

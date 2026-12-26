@@ -13,7 +13,7 @@ The MCP writes one JSONL line per call. Since v0.2, the log rotates monthly (`us
  "v":"0.13.0","finish_reason":"stop","tokens_in":7163,"tokens_out":230}
 ```
 
-When a **fallback model** responds, the event adds `model_requested` (the one requested), `fallback_reason` (`http_500`, `en enfriamiento`…), and `fallback_class` (`model`, `capacity_or_load`, `cooldown`); a failed event carries `error_class` (`configuration`, `model`…). Until 0.34.0, those values were written in Spanish (`modelo`, `capacidad_o_carga`, `enfriamiento`, `configuracion`…); the dashboard, `local_status`, and measurement scripts continue to read them and count them alongside the new ones. `model` remains the one that **responded**, and `chunks` also counts fallback calls, so tokens are attributed to whoever spent them, and an event without a fallback is identical to those before. The dashboard marks those rows with **↪** and the delegations card shows how many had a fallback: a measurement matching fallbacks could be contaminated by a swap.
+When a **fallback model** responds, the event adds `model_requested` (the one requested), `fallback_reason` (`http_500`, `en enfriamiento`…), and `fallback_class` (`model`, `capacity_or_load`, `cooldown`); a failed event carries `error_class` (`configuration`, `model`…). Until 0.34.0, those values were written in Spanish (`modelo`, `capacidad_o_carga`, `enfriamiento`, `configuracion`…); the dashboard, `local_status`, and measurement scripts continue to read them and count them alongside the new ones. `model` remains the one that **responded**, and `chunks` also counts fallback calls, so tokens are attributed to whoever spent them, and an event without a fallback is identical to those before. The dashboard marks those rows with **↪** and the ⓘ of the period figures shows how many had a fallback: a measurement matching fallbacks could be contaminated by a swap.
 
 - `source`: **`path`** = the input was read *server-side* (did not enter Claude's context) ·
   **`inline`** = the text has already traveled through your context.
@@ -220,8 +220,8 @@ Until 0.32.0, the KPI also summed **failed** delegations —one that could not c
 - **What is a failure**: the `ok` field exists and is exactly `false`. An event with `ok: null` or without the key is **not** a failure. This same predicate is used by the "Errors" KPI (the error rate), the red dot in the activity table, and the errors per tool in `/api/stats`.
 - **A `local_extract` without data is a failure** even if the backend responded correctly: if the response was not a JSON object and the tool returned `_local_delegate.error`, the row is marked with `ok: false`, `error: "invalid_json"`, and `error_class: "model"` (retaining `finish_reason`, e.g., `length`), and it does not add savings. Rows prior to this change say `ok: true` (issue #649).
 - **The net can be negative**: a delegation that returns more than it read subtracts. The KPI, the sparkline, and "Savings per tool" show it with its sign (a negative bar appears to the left of 0); it is not clipped.
-- **The KPI shows both numbers**: "Context preserved" shows the net and its hint says "gross X − returned Y". Its tooltip warns that **it does not discount re-reads**: if Claude reads the file again to check the summary, that is not in the log.
-- **An image is excluded from the net**: neither what it read nor the description it returned enter into "Context preserved," so an image cannot result in a negative net. The log stores bytes, not dimensions, and without dimensions there is no way to know how many tokens it would cost Claude. Images are shown in their own block (see [Images](#images)).
+- **The KPI shows both numbers**: "Context kept" shows the net and its hint says "gross X − returned Y". The ⓘ of the figures warns that **it does not discount re-reads**: if Claude reads the file again to check the summary, that is not in the log.
+- **An image is excluded from the net**: neither what it read nor the description it returned enter into "Context kept," so an image cannot result in a negative net. The log stores bytes, not dimensions, and without dimensions there is no way to know how many tokens it would cost Claude. Images are shown in their own block (see [Images](#images)).
 
 **Character breakdown.** In addition to tokens, every event and `/api/stats` carry the saved and returned amounts **in their original unit**: `chars_saved_text` (text read by `path`), `bytes_saved_image` (the image, in bytes), `chars_saved_output` (what was written to file), and `chars_returned` (what was returned to context). These figures are exact; the conversion to Claude tokens is the estimated part, and it goes through **a single** function, `claude_tokens` (in JS, `claudeTokens`), which is explained in the next section.
 
@@ -325,12 +325,13 @@ There is no environment variable for `N`. The panel shows how many events each s
 
 ### What the block teaches
 
-Alongside the figure, always: the coverage bar with the backing, the origin of `N`, the density per
-family and its origin (with how many events they carry `family density` or `assumed family`),
-"net of the tool response", the date of the price table, the counterfactual, and the phrase for
-re-readings. Below, a **breakdown by model, thread, and effort** with cases, `T`, lower bound, and
-estimation: there you see that the group weighs much more than any assumption, because the main thread
-has an `N` three times larger and Opus 5 costs more than Opus 5.5.
+The section has the two figures and the breakdown by model, thread and effort, with cases, `T`,
+lower bound and estimate (the dearest rows and the rest added up in "Others (n)"). The **ⓘ** dialog
+always has, next to the figure: the coverage with the backup, the origin of `N`, the density per
+family and its origin (with how many events carry `family density` or `assumed family`), the date of
+the price table, the counterfactual, the phrase about rereads and the whole breakdown. There you see
+that the group weighs much more than any assumption, because the main thread has an `N` three times
+larger and Opus 5 costs more than Opus 5.5.
 
 A delegation whose model is not in the price table does not add dollars: it is counted separately
 ("k delegations of models without price, outside the sum"). **When there is no figure, the reason is stated, never $0**: without a loadable price table, without delegations in the period, or with all of them without a price.
@@ -373,7 +374,7 @@ Every statusline point carries the mark `low_bound_if_other_surfaces` (lower bou
 The `local_describe_image` delegations are shown in their own card, as figures: number of
 images, bytes read locally (Σ `bytes_saved_image`), and characters returned to Claude. If there are no
 images in the range, the card is not drawn; the explanation goes in the information dialog. **Without any
-Claude token figures**: the log saves bytes, not dimensions, and without dimensions there is no honest way to calculate it. For the same reason, they are not included in "Context preserved" nor in the
+Claude token figures**: the log saves bytes, not dimensions, and without dimensions there is no honest way to calculate it. For the same reason, they are not included in "Context kept" nor in the
 equivalent cost.
 
 ## `local-delegate recompute-cost`
@@ -394,7 +395,7 @@ It reads transcripts, the statusline log, and the usage log locally, and writes 
 
 **It does not rewrite what it could not read (since 0.50.0, #604).** If `attribution-AAAAMM.json` or `cost-aggregates.json` exist and cannot be read (an antivirus or an indexer with the file open), it retries; if it still cannot, it stops without rewriting it and reports it ("could not be read..."), instead of treating it as empty and losing what can no longer be reconstructed. A damaged file is saved separately (`<name>.damaged-<date>`) before being replaced, and the summary reports it. Two simultaneous runs do not overwrite each other: the second waits for the first.
 
-**When to run it.** Claude Code deletes transcripts after the `cleanupPeriodDays` in `~/.claude/settings.json` (30 days if not set), and with them, the possibility of attributing delegations that were not attributed at the time. `doctor` gives a `warn` when the oldest pending delegation is older than that period **minus 10 days**: this is the notice to run it. Without the command's JSON files, the panel values everything using the backup and the declared `N`, and the quota block states that there is no data and how to generate it.
+**When to run it.** Claude Code deletes transcripts after the `cleanupPeriodDays` in `~/.claude/settings.json` (30 days if not set), and with them, the possibility of attributing delegations that were not attributed at the time. `doctor` gives a `warn` when the oldest pending delegation is older than that period **minus 10 days**: this is the notice to run it. Without the command's JSON files, the panel values everything using the backup and the declared `N`, and the quota block is not drawn: the ⓘ of the cost card says there is no data and how to generate it.
 
 ## Tests and test windows
 
@@ -442,7 +443,7 @@ dashboard requests carry `include_tests=1` and show them. The state is remembere
 Its ⓘ says how many rows were left out in the range and names the open windows; if there are any,
 the button has a dot. The **equivalent cost and quota do not depend on this switch**: both
 always see all tests and set them aside themselves. The cost does follow the [project](#by-project) filter;
-the quota follows neither. Live data (the IN PROGRESS / LIVE indicator and
+the quota follows neither. Live data (the RUNNING / LIVE indicator and
 `/api/inflight`) is also not filtered.
 
 ### The meters
@@ -547,15 +548,17 @@ It only reads `LOG_DIR` and transcripts, and prints figures: it does not write a
 ## The web
 
 Dashboard at `http://127.0.0.1:9393`. With `local-delegate serve` it lives in the singleton daemon;
-`stdio` mode keeps the embedded web for compatibility. The page has four parts, in this order:
+`stdio` mode keeps the embedded web for compatibility. The page has five parts, in this order:
 
 1. **Now**: the state of the backend and of each model, what is in progress and the last delegation.
-2. **Savings**: the context preserved and its figures; the blocks of
-   [API price equivalent](#api-price-equivalent-cost), [quota](#quota) and [images](#images), each
-   hidden if `/api/stats` does not bring its key; and the charts of savings over time, origin of the
-   input (`path` versus `inline`), savings by tool and calls by model.
-3. **Detail**: recent activity, who delegated, by project and the hook suggestions.
-4. **Machine**: RAM and VRAM, the backend processes, its performance and the available tools.
+2. **Savings**: the context preserved and its figures.
+3. **Machine**: RAM and VRAM, the backend processes, its performance and the available tools. It does
+   not depend on the chosen range or project.
+4. **Breakdown**: the blocks of [API price equivalent](#api-price-equivalent-cost), [quota](#quota)
+   and [images](#images), each hidden if `/api/stats` does not bring its key; and the charts of
+   savings over time, origin of the input (`path` versus `inline`), savings by tool and calls by
+   model. With a range that has no delegations, the whole section is hidden.
+5. **Detail**: recent activity, who delegated, by project and the hook suggestions.
 
 Between "Now" and "Savings" sit the filters: a **range** selector (Today / 7 days / 30 days /
 previous month / all history / custom) that decides what the backend is asked for, not just a visual
@@ -577,7 +580,7 @@ changes the entire panel without reloading or losing the range or filters, and t
 browser (`localStorage`, key `ld-lang`), not on the server. Without a saved choice, the panel
 follows the **browser** language: Spanish if it starts with `es`, English in any other case. The daemon's language does not influence it: the same daemon serves a Spanish-speaking visitor and an English-speaking visitor simultaneously. The panel texts come from the `panel.*` catalog (`resources/i18n/<language>/panel.json`), which the server injects with both languages; what the server writes (backend causes, quota and cost reasons, model catalog roles, and each tool's summary) is requested by the panel with `?lang=` in each `/api/*`. Numbers and dates follow the language: `8.003` and `1,5` in Spanish, `8,003` and `1.5` in English. Prose already written in the log (the reason for a backup, a test window label) is shown as is, in the language in which it was written.
 
-The **Backend processes** row of the System card only counts the `llama-swap` listening on the `LOCAL_DELEGATE_BASE_URL` port: those launched by the test suite (the same executable on a free port) do not appear.
+The **Backend processes** block, under "Machine", only counts the `llama-swap` listening on the `LOCAL_DELEGATE_BASE_URL` port: those launched by the test suite (the same executable on a free port) do not appear.
 
 ### Time zone
 
@@ -587,21 +590,32 @@ group by your natural day, the custom range interprets dates as local, and the t
 
 ### Local vs remote
 
-The backend panel badge ("local compute" or "remote") and the **Compute** column of the table (with "Local", "Remote", or "No data") separate what is generated by this machine's backend from what is generated by a remote one. The origin is deduced from the backend address at the time of the call (loopback = local) and is forced with `LOCAL_DELEGATE_BACKEND_ORIGIN` behind a tunnel. Delegations that another machine makes against this backend are pointed out in that machine's log. The panel no longer includes the *Where compute ran* donut: the backend is fixed per installation and the donut always showed 100% on one side.
+Next to the backend status you read **"local compute"**, **"remote compute"** or **"Paid API"**, with its host. That, the chip of each delegation in progress and of the last one, and the **Compute** column of the table (with "Local", "Remote", or "No data") separate what is generated by this machine's backend from what is generated by a remote one. The origin is deduced from the backend address at the time of the call (loopback = local) and is forced with `LOCAL_DELEGATE_BACKEND_ORIGIN` behind a tunnel. Delegations that another machine makes against this backend are pointed out in that machine's log. The panel no longer includes the *Where compute ran* donut: the backend is fixed per installation and the donut always showed 100% on one side.
 
 ### Ongoing Delegations ("In progress")
 
-Card with polling every 2 s (only if the tab is visible; upon returning to the tab, it refreshes immediately) showing the delegations currently in flight —tool, model, elapsed seconds, whether the computation is local or remote, and the `chunk i/N` progress in chunk operations— and the model mounted in llama-swap if the backend exposes `/running`. When nothing is running, the title changes to **"Last delegation"** and shows the last completed one; it reverts to "In progress" as soon as there is a live call.
+It is a column of the "Now" part, next to the backend status, titled **"In progress (n)"**. The
+panel asks for `/api/inflight` every 2 s (only if the tab is visible; on returning to the tab it
+refreshes immediately). Each delegation in flight is a row with the tool, the model, the elapsed
+seconds and the characters, and its chips: the `chunk i/N` progress in chunked operations, whether
+the compute is local or remote and, when it applies, which machine asked for it or that it is a
+background job. An operation of more than one chunk also draws one sheet per chunk, with the finished
+ones marked. With nothing live it says "Nothing running". The mounted model shows in the model list
+(see [Backend and model status](#backend-and-model-status)).
 
-Since 0.43.0, the progress chip indicates the **phase** of a chunked operation: `chunk i/N` while chunks are being processed, **"Combining N chunks..."** during combination (reduce or regrouping), and **"Retrying chunk i/N"** when a cut chunk or one that did not fit is being re-split. `/api/inflight` exposes this as `phase` (`reduce` or `retry`; without the field, the chunks).
+**"Last delegation"** sits below, on its own, and is always visible, whether or not something is in
+progress: whether it went well or failed, how long ago, tool, model, origin of the compute, latency
+and characters. Before the first one it says "No delegations yet".
+
+Since 0.43.0, the progress chip indicates the **phase** of a chunked operation: `chunk i/N` while chunks are being processed, **"Combining N pieces…"** during combination (reduce or regrouping), and **"Retrying chunk i/N"** when a cut chunk or one that did not fit is being re-split. `/api/inflight` exposes this as `phase` (`reduce` or `retry`; without the field, the chunks).
 
 Since 0.47.2, the `retry` phase states what it is, **"Splitting chunk i/N"**, and as soon as it is known into how many parts the chunk was divided, the chip shows how far it has gone: **"Chunk 3/4 · split in 3 · part 2"**, with the reason in its `title` ("Chunk 3 response did not fit and was split into 3 smaller parts; they are being processed one by one."). The total number of chunks (`chunks`) remains that of the document and `chunk` does not change meaning; the `/api/inflight` entry carries `part` **separately** (the part being sent, starting from 1 and in order of sending; it never goes backward) and `parts` (the known parts of that chunk; increases if a part is re-split). Both are cleared when the split is finished. With remote turn-taking, the Mac heartbeat sends them to the PC daemon; a previous daemon that rejects them with a 400 receives the heartbeat without them. The usage log does not change: `pieces` and `chunks` remain as before.
 
-Since 0.45.0 (issue #477), each `/api/inflight` entry carries `state`: **`running`** (has a slot and is in the backend, or is between two chunks of an operation that has already arrived), **`retrying`** (splitting a cut chunk; the value does not change even if the visible text says "splitting"), or **`queued`** (waiting for a turn or a slot, or has not yet reached the backend; with turn-taking, `queue_position` is its position). It exits based on actual waiting and slots, not the phase text. With `state`, "In progress" separates **"Processing (n)"** and **"Queued (m)"**: those in the queue have a dashed circle instead of the spinner, they are dimmed, and, with turn-taking, their position (since issue #547, in the row title; previously, a `#3` chip). A previous daemon does not send `state` and the panel renders the usual single list.
+Since 0.45.0 (issue #477), each `/api/inflight` entry carries `state`: **`running`** (has a slot and is in the backend, or is between two chunks of an operation that has already arrived), **`retrying`** (splitting a cut chunk; the value does not change even if the visible text says "splitting"), or **`queued`** (waiting for a turn or a slot, or has not yet reached the backend; with turn-taking, `queue_position` is its position). It exits based on actual waiting and slots, not the phase text. With `state`, "In progress" separates **"Processing (n)"**, **"Waiting for the backend (n)"** and **"Queued (m)"**, each group with its heading; outside the first one, the tool name is not bold. With turn-taking, the position in the queue shows in the row title (since issue #547; previously, a `#3` chip). A previous daemon does not send `state` and the panel renders the usual single list.
 
-A chunked delegation releases its slot upon finishing each chunk and waits again for another for the next one, so between chunks it is **in queue**. Since issue #547, that row has a single status chip, **"Waiting 2/3 · 41 s"** (or "Waiting to combine 3 · ..." before the final step), not "Chunk 2/3", which is the label for a chunk being processed. The row title says why it is waiting (free slot in the backend; daemon's turn, with the model in use and its position; or that it hasn't started yet) and the chip's title shows how many chunks are done and the total time. With local waiting, the entry also includes **`wait_s`**: the seconds spent in that specific wait, apart from the total `elapsed_s`. Each row occupies one line on desktop, with the time and characters on the right; the tool appears without the `local_` prefix and the model is truncated with "..." if space is lacking, both showing the full name in the title.
+A chunked delegation releases its slot upon finishing each chunk and waits again for another for the next one, so between chunks it is **in queue**. Since issue #547, that row has a single status chip, **"Waiting 2/3 · 41 s"** (or "Waiting to combine 3 · ..." before the final step), not "Chunk 2/3", which is the label for a chunk being processed. The row title says why it is waiting (free slot in the backend; daemon's turn, with the model in use and its position; or that it hasn't started yet) and the chip's title shows how many chunks are done and the total time. With local waiting, the entry also includes **`wait_s`**: the seconds spent in that specific wait, apart from the total `elapsed_s`. In the row, the time and characters are on the right and the chips below; the tool appears without the `local_` prefix, with the full name in the title.
 
-A fourth value, **`waiting_backend`**, marks the call that already has a slot but is waiting **inside llama-swap** for the model to change: its POST has been pending for more than 3 s and `/running` does not have the requested model as `ready`. The entry includes `backend_wait` with the **other** models llama-swap had (`{"qwen36-35b-a3b": "ready"}`). Precedence: `queued` > `waiting_backend` > `retrying` > `running` (since 0.47.0, issue #508; previously `retrying` came first and covered the wait of a re-partitioned chunk). The `retry` phase is cleared as soon as the chunk re-partitioning finishes, not when the next one starts. The panel places it in its group, **"Waiting for backend (n)"**, between "Processing" and "In queue", with a dashed amber circle and a chip `loaded: <model>` (the title gives the full phrase). The mod bar orders it after `running` and `retrying`, says "waiting backend" and names the **requested** model, not the loaded one. A previous panel or mod treats it as `running`.
+A fourth value, **`waiting_backend`**, marks the call that already has a slot but is waiting **inside llama-swap** for the model to change: its POST has been pending for more than 3 s and `/running` does not have the requested model as `ready`. The entry includes `backend_wait` with the **other** models llama-swap had (`{"qwen36-35b-a3b": "ready"}`). Precedence: `queued` > `waiting_backend` > `retrying` > `running` (since 0.47.0, issue #508; previously `retrying` came first and covered the wait of a re-partitioned chunk). The `retry` phase is cleared as soon as the chunk re-partitioning finishes, not when the next one starts. The panel places it in its group, **"Waiting for the backend (n)"**, between "Processing" and "Queued", with a chip `loaded: <model>` (the title gives the full phrase). The mod bar orders it after `running` and `retrying`, says "waiting backend" and names the **requested** model, not the loaded one. A previous panel or mod treats it as `running`.
 
 In the activity table, a chunked operation carries a chip with its chunks and extra calls: **`3 +1`** means three chunks and one combination, with the title "3 chunks · 4 backend calls"; `3×` means three chunks without extra calls. The row dialog provides both figures ("Chunks" and "Backend calls"). Events prior to 0.43.0, without `pieces`, appear as before (`4×`, which are calls).
 
@@ -609,44 +623,54 @@ In the activity table, a chunked operation carries a chip with its chunks and ex
 
 ### Backend and model status
 
-**The badge** in the backend panel states the cause, not just "down". It has four aspects:
+**The status** heads the backend part, in large type, and states the cause, not just "down". It has
+four aspects:
 
 | Aspect | When |
 |---|---|
-| Green, "connected" | The probe responded with the list of models. The `title` is the base URL |
-| Amber, label only ("no access", "responds with error", "invalid response", "timeout") | Someone is answering, but it is not working: rejected credential, HTTP error, unreadable body, or read timeout |
-| Red, "down · label" ("down · no resolution", "down · no one listening"...) | The backend cannot be reached: DNS, connection refused, no route, no connection response, invalid URL, network failure |
-| Neutral, "checking..." | The panel has just opened and the first probe failed: there is no status to show yet |
+| "Connected", with the "Now" band in its normal colour (another one if the backend is a paid API) | The probe responded with the list of models. The `title` is the base URL |
+| The label alone ("no access", "responds with error", "invalid response", "timeout"), in warning colour and with the dark band | Someone is answering, but it is not working: rejected credential, HTTP error, unreadable body, or read timeout |
+| "Down · label" ("down · no resolution", "down · no one listening"...), in failure colour and with the dark band | The backend cannot be reached: DNS, connection refused, no route, no connection response, invalid URL, network failure |
+| "Checking…" | The panel has just opened and the first probe failed: there is no status to show yet |
 
-The badge `title` is the detail of the cause (the complete table of causes and what to do with each one is in [Troubleshooting](Troubleshooting.en.md)). The labels and details are written **only** by `failures.py` in the daemon; the panel receives them already written (`cause`, `label`, and `detail` fields from `/api/backend`).
+When it is not connected, the detail of the cause is also written below. If what stops answering is
+the daemon itself, it reads "No connection" with the time of the last data.
 
-**Two consecutive failed probes are required to switch to "down".** A single failure after a successful one **maintains** what was being displayed —green badge, rows with their last status and not dimmed— and the badge `title` adds "last probe: ...". The second consecutive failure paints the cause, and only then do the rows switch to "unknown" and become dimmed. A successful probe immediately returns it to "connected", and upon reconnecting, the panel requests the backend status and metrics again without waiting for the 60s cycle. `local_status` and `doctor` **do not** have this wait: they perform a single query and report what they see.
+The status `title` is the detail of the cause (the complete table of causes and what to do with each one is in [Troubleshooting](Troubleshooting.en.md)). The labels and details are written **only** by `failures.py` in the daemon; the panel receives them already written (`cause`, `label`, and `detail` fields from `/api/backend`).
 
-**The model list does not change with the connection.** The daemon saves the last good list for each `BASE_URL`; if the backend stops responding, it continues serving that list (with `models_stale: true`), so the same rows appear in the same order: first by the role of the catalog using them (mechanical, long, code, vision) and then those without a role, by ID.
+**Two consecutive failed probes are required to switch to "down".** A single failure after a successful one **maintains** what was being displayed —"Connected", rows with their last status and not dimmed— and the status `title` adds "last probe: ...". The second consecutive failure paints the cause, and only then do the rows switch to "unknown" and become dimmed. A successful probe immediately returns it to "connected", and upon reconnecting, the panel requests the backend status and metrics again without waiting for the 60s cycle. `local_status` and `doctor` **do not** have this wait: they perform a single query and report what they see.
+
+**The model list does not change with the connection.** The daemon saves the last good list for each `BASE_URL`; if the backend stops responding, it continues serving that list (with `models_stale: true`), so the same rows appear. Models at work go first, then those waiting, the mounted ones and last the cold ones; within each group, by the role of the catalog using them (mechanical, long, code, vision) and then those without a role, by ID. Each row has the id, its roles (with "fallback for …" or "no role") and the state.
 
 **The text for each row** comes from this table, in order (the first one wins):
 
 | Text | When |
 |---|---|
-| waiting for backend | The backend is unavailable and there is an in-flight call to that model |
+| waiting for the backend | The backend is unavailable and there is an in-flight call to that model |
 | unknown | The backend is unavailable |
 | in local queue | All calls to that model are waiting **inside local-delegate** before being sent: a slot in the maximum concurrent calls (`slot`) or the daemon's turn, because its model conflicts with the one in use (`turn`) |
-| in progress | The backend is not llama-swap (does not expose `/running`) and there is an in-flight call |
+| running | The backend is not llama-swap (does not expose `/running`) and there is an in-flight call |
 | mounted / cold | The backend is not llama-swap: according to the `status` of `/v1/models` |
 | loading | llama-swap is starting it up |
 | processing | Mounted and with an in-flight call |
 | mounted | Mounted, no calls |
-| waiting for turn | A call has already been sent to llama-swap, but the model is not ready in `/running` (another is occupying the GPU or it is being downloaded) |
-| downloading | llama-swap is stopping it |
+| waiting for its turn | A call has already been sent to llama-swap, but the model is not ready in `/running` (another is occupying the GPU or it is being downloaded) |
+| unloading | llama-swap is stopping it |
 | cold | The rest |
 
-Local waiting is published in the in-flight entry with the `local_wait` field (the reason as text: `slot` or `turn`) and is deleted upon completion. Thus, "waiting for turn" only applies to what has already been sent to llama-swap: the panel does not attribute a local wait to it. A new reason unknown to the panel is displayed as is in the row's `title`. With `turn`, the entry also includes `turn_in_use` (the models having the turn) and `turn_position` (their position in the queue), and the `title` of the row and its row in "In progress" say "waiting for daemon turn (in use: <models>)", with the position following (since issue #547, only in the `title`, not as a chip).
+Local waiting is published in the in-flight entry with the `local_wait` field (the reason as text: `slot` or `turn`) and is deleted upon completion. Thus, "waiting for its turn" only applies to what has already been sent to llama-swap: the panel does not attribute a local wait to it. A new reason unknown to the panel is displayed as is in the row's `title`. With `turn`, the entry also includes `turn_in_use` (the models having the turn) and `turn_position` (their position in the queue), and the `title` of the row and its row in "In progress" say "waiting for the daemon's turn (in use: <models>)", with the position following (since issue #547, only in the `title`, not as a chip).
 
 In the activity table, each call whose backend sends `timings` displays "wait X s · inference Y s" (`wait_ms` and `inference_ms`) under the latency, and a slow call carries the mark **"slow ×0.37"** (`pace_rel`), with its speed in the `title`. A row with `routing: "affinity"` does not carry ↪: affinity is not a fallback.
 
-The **llama-swap metrics** card says "no data (... requires llama-swap ≥ v236)" **only** when the backend responds with a 404 to `/api/metrics/stats`; with any other failure, it says "no data: label" (for example, "no data: does not resolve").
+The **Backend performance** block, under "Machine" (not shown with a paid API), says "no data (... requires llama-swap ≥ v236)" **only** when the backend responds with a 404 to `/api/metrics/stats`; with any other failure, it says "no data: label" (for example, "no data: does not resolve").
 
-The header indicator has three states and does **not** depend on the chosen range or auto-refresh: `IN PROGRESS` (there are live delegations), `LIVE` (last activity less than 30 min ago), and `IDLE`. It repaints every second because transitioning to idle is a transition through the passage of time, not through the arrival of data, and it accounts for the offset between the browser clock and the server clock.
+The header indicator does **not** depend on the chosen range or auto-refresh: `RUNNING` (there are
+live delegations; with more than one, how many), `LIVE` (last activity less than 30 min ago), `IDLE`
+and `NO DATA` (no delegation yet). It first looks at who does the work: with the backend down it says
+`BACKEND DOWN` (or the label of the cause, if someone answers) and, if the daemon does not answer,
+`NO CONNECTION`. It repaints every second because turning idle happens through the passage of time,
+not through the arrival of data, and it accounts for the offset between the browser clock and the
+server clock.
 
 ### Long document chunking
 
