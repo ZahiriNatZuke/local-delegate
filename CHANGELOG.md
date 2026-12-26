@@ -14,6 +14,11 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - Todas las acciones del flujo de publicación van fijadas por commit, también `checkout` y
   `setup-uv`, y un test lo exige.
 
+### Cambiado
+
+- **Chart.js 4.6.4** en el panel (antes 4.5.1), bajado del paquete oficial de npm y con su
+  integridad comprobada.
+
 ### Documentación
 
 - El cuestionario de seguridad (`docs/trust/vsaq.md`) se contrastó respuesta por respuesta con el
