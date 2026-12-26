@@ -156,7 +156,7 @@ export function paintCharts(force = false): void {
   // An empty range with no block to show would leave a bare title: the section and its link go.
   const bare = empty && !first && !byId("breakdown").querySelector(".block:not([hidden])");
   byId("breakdown").hidden = bare;
-  document.querySelector<HTMLElement>('.top nav a[href="#breakdown"]')!.hidden = bare;
+  byId("nav-breakdown").hidden = bare;
   if (!series || empty) {
     byId("trend").hidden = true;
     drawn.key = "";
