@@ -6,6 +6,12 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Seguridad
+
+- **El frontend deja fuera `svgo`** (lo trae Astro para una optimización de SVG que la web no usa) y con
+  él `css-select`, `css-what` y `domutils`, que tenían nueve avisos de seguridad abiertos y cuyas
+  versiones corregidas `svgo` aún no acepta. La web construida no cambia.
+
 ### Cambiado
 
 - **La web pública está rediseñada**: dibuja el ahorro con hojas que se pueden contar (133 de un
