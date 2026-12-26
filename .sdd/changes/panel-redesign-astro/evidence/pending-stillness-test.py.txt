@@ -1,0 +1,20 @@
+# Pending test of REQ-007, not collected: it goes into `tests/test_panel_ui_states.py`.
+# It needs Playwright's `reduced_motion` option, and the names guard does not know the word
+# "motion": add it to `scripts/data/spanish_lexicon.json` first. Then, in `tests/panel_ui.py`,
+# give `Panel.open` a parameter `motion: str = "no-preference"` and pass
+# `reduced_motion=motion` to `browser.new_context`.
+
+def test_with_reduced_motion_nothing_moves_and_everything_is_there(panel: Panel):
+    write_log([row(5)])
+    page = panel.open(motion="reduce")
+    assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
+    _a_new_call_arrives(panel, page)
+    assert not [a for a in page.evaluate(_ANIMATIONS) if a["duration"] > 1]
+    for selector in ("#now", "#saving", "#detail", "#machine", "#calls-running li >> nth=1"):
+        expect(page.locator(selector)).to_be_visible()
+    see_through = page.evaluate(
+        "[...document.querySelectorAll('main *')].filter("
+        "e => getComputedStyle(e).opacity === '0' && !e.closest('[hidden]')).length"
+    )
+    assert see_through == 0
+    assert page.evaluate("Chart.defaults.animation") is False
