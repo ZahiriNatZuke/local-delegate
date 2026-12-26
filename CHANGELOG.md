@@ -18,6 +18,9 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   solo cambiaba con cada respuesta del daemon (dos segundos más lo que tardara), y saltaba de dos en
   dos o de tres en tres. El panel cuenta ahora con su propio reloj entre respuestas, y «hace 8 s» ya
   no puede retroceder.
+- **Los gráficos del panel ya no se quedan en blanco al cambiar de rango, de proyecto o «Pruebas».**
+  Pasar el ratón por una barra hacía fallar su animación, y desde ahí ningún gráfico volvía a pintarse
+  hasta recargar. También se pintan de nuevo si el navegador los vacía al reiniciarse la tarjeta gráfica.
 - **El wheel y el sdist de la GitHub Release son los firmados.** Hasta la 0.58.2 eran otra
   construcción, hecha en local, y `gh attestation verify` fallaba con ellos; los de PyPI siempre
   estuvieron bien.
