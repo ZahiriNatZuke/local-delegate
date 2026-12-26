@@ -32,7 +32,7 @@ from dataclasses import replace
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from . import checks, update
+from . import update
 from .i18n import t
 
 Runner = Callable[[list[str]], subprocess.CompletedProcess]
@@ -267,14 +267,13 @@ def _stop_before_removal(
         if installed:
             update.stop_service(opts, n, platform=platform)
         return False, False
-    host, port = checks.daemon_host_port()
-    if not installed and opts.daemon_status(host, port) is None:
+    if not installed and not update.daemon_answers(opts):
         return False, False
     if update.stop_daemon(opts, n, platform=platform) == 0:
         return False, False
     # Still answering: keep the registration, the handle to stop it and to retry. A port that
     # nobody confirms is not a reason to keep it, but neither is it a clean result.
-    return opts.daemon_status(host, port) is not None, True
+    return update.daemon_answers(opts), True
 
 
 def uninstall(

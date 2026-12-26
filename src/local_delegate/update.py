@@ -1184,6 +1184,11 @@ def wait_until_up(
         opts.sleep(0.5)
 
 
+def daemon_answers(opts: Options) -> bool:
+    """Whether a daemon of ours answers where this machine would ask for it."""
+    return opts.daemon_status(*checks.daemon_host_port()) is not None
+
+
 def _owns_daemon_port(opts: Options, pid: object, port: int) -> bool:
     """Whether `pid`, as `/api/daemon` answered it, may be signalled.
 
