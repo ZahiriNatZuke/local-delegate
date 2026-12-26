@@ -14,8 +14,8 @@ Paths are relative to the repository root. "No" means the control does not exist
 | What is delivered? | Software that runs on the customer's machines. It is not a hosted service. | `README.md`, `docs/wiki/Architecture.en.md` |
 | Who maintains it? | One person, in their spare time. No SLA. | `SECURITY.md` |
 | License | MIT. | `LICENSE` |
-| Security certifications (SOC 2, ISO 27001 or similar) | No. | — |
-| Cyber insurance | No. | — |
+| Security certifications (SOC 2, ISO 27001 or similar) | No. | — (a fact about the maintainer; no file can show it) |
+| Cyber insurance | No. | — (a fact about the maintainer; no file can show it) |
 | Formal security training or background checks for staff | No. There is no staff beyond the maintainer. | `SECURITY.md` |
 
 ## 2. Data handling and privacy
@@ -38,10 +38,10 @@ Paths are relative to the repository root. "No" means the control does not exist
 | --- | --- | --- |
 | Authentication of the local port | None by default (loopback only). Optional shared token for the port; the identity proof route (`GET /api/identity`) is exempt and the three turn routes check the secret themselves. | `src/local_delegate/web/auth.py`, `SECURITY.md` |
 | SSO, per-user accounts, roles | No in the core package. It offers extension points for authenticators. | `src/local_delegate/extensions.py`, `src/local_delegate/web/auth.py` |
-| Multi-factor authentication for the product | Not applicable. | — |
+| Multi-factor authentication for the product | Not applicable: the port takes one token and has no accounts. | `src/local_delegate/web/auth.py` |
 | Restricting which files the tools can read | A protected list that is always on, plus optional allowed folders and denied paths. By default any other file the user can read is allowed. | `src/local_delegate/resources/hooks/path_rules.py`, `src/local_delegate/path_guard.py` |
 | Central policy enforcement | No policy evaluator ships with the package. There is an extension point and a hook for Claude Code and Codex. Until an evaluator is installed or policy is marked as required, a policy file blocks nothing, and a policy in `report` mode does not block reads. Otherwise the hook denies direct reads of blocked files, changes to the policy file and changes by the assistant to the client settings that register the hook, and it denies the call if the evaluation fails while a policy is in sight. It is not a sandbox: the call goes through if the interpreter is missing, the package does not load or the client cuts the hook for time; the `Grep` tool and what a program opens by itself are not covered. | `docs/wiki/Security.en.md` (policy gate and its limits), `tests/test_policy_gate.py`, `tests/test_policy_gate_escapes.py`, `tests/test_policy_paths.py` |
-| Secrets | The backend key is read from the environment or the system keychain. A key stored in the keychain is bound to its host; a key given in the environment is sent to whatever backend is configured. It is not written to the usage log. | `src/local_delegate/keychain.py`, `SECURITY.md` |
+| Secrets | The backend key is read from the environment or the system keychain. A key stored in the keychain is bound to its host (one stored before that binding existed is bound to the first backend it is used with); a key given in the environment is sent to whatever backend is configured. It is not written to the usage log. | `src/local_delegate/keychain.py`, `SECURITY.md` |
 
 ## 4. Application security
 
@@ -49,11 +49,11 @@ Paths are relative to the repository root. "No" means the control does not exist
 | --- | --- | --- |
 | Threat model | Yes, brief. | `docs/wiki/Security.en.md` |
 | Cross-site and DNS rebinding defenses of the web panel | `Host` and `Origin` checks (not applied if the port listens on all interfaces without `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS`, or if that list contains `*`), `HttpOnly` and `SameSite=Lax` session cookie when a port token is set, Content-Security-Policy on the panel page. | `src/local_delegate/web/host_guard.py`, `src/local_delegate/web/auth.py`, `src/local_delegate/web/metrics.py` |
-| Inbound rate limiting | No. | — |
+| Inbound rate limiting | No: the port gate checks the token and limits nothing else. | `src/local_delegate/web/auth.py` |
 | Automated tests in CI | Yes, on Linux, Windows and macOS. | `.github/workflows/ci.yml` |
 | Static analysis | Yes, CodeQL and ruff. | `.github/workflows/codeql.yml`, `.github/workflows/ci.yml` |
 | Secret scanning | gitleaks in CI; GitHub push protection is part of the documented repository setup. | `.github/workflows/ci.yml`, `docs/wiki/Repo-hardening.en.md` |
-| Independent penetration test or external audit | No. | — |
+| Independent penetration test or external audit | No. | — (a fact about the maintainer; no file can show it) |
 | Code review by a second person | No. The documented branch rule requires a pull request with green CI and zero approvals. | `docs/wiki/Repo-hardening.en.md` |
 
 ## 5. Supply chain
@@ -74,7 +74,7 @@ Paths are relative to the repository root. "No" means the control does not exist
 | Private disclosure channel | Yes, GitHub private vulnerability reporting. | `SECURITY.md` |
 | Supported versions | Latest published version only. | `SECURITY.md` |
 | Guaranteed response or fix times | No. | `SECURITY.md` |
-| Written incident response plan | No. | — |
+| Written incident response plan | No. | — (a fact about the maintainer; no file can show it) |
 | Customer notification of incidents | No commitment. `SECURITY.md` does not promise any notification. | `SECURITY.md` |
 | Bug bounty | No. | `SECURITY.md` |
 
@@ -82,5 +82,5 @@ Paths are relative to the repository root. "No" means the control does not exist
 
 | Question | Answer | Backing |
 | --- | --- | --- |
-| Backups, disaster recovery | Not applicable: there is no hosted service. | — |
+| Backups, disaster recovery | Not applicable: there is no hosted service; everything runs on the user's machine. | `docs/wiki/Daemon.en.md` |
 | What if the project stops? | The source and published versions remain under the MIT license. No support commitment. | `LICENSE`, `SECURITY.md` |

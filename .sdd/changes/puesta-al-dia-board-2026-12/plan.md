@@ -207,6 +207,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: `scripts/adoption_experiment.py`, `tests/test_adoption_experiment.py`
   - Verification: `pytest tests/test_adoption_experiment.py -q`; `--citations --dry-run` deja de negarse con el MCP por HTTP
   - Depends on: T17 (mismo agente, en serie)
+  - Nota del cierre: **REQ-012 no está cumplido.** Aquí solo queda hecho el MCP propio del banco; el piloto de citas está aplazado por orden del dueño (T28). La etiqueta está solo para la trazabilidad.
 
 - [x] T36 — Huecos de Codex que halló T16 (`cat` con tubería y `cat` parcial por encima del 5 % de sus lecturas grandes): comprobar que el lector reconoce un bloqueo en una sesión de Codex y qué hace hoy el hook de Codex con esas dos formas; si el hueco es real, cerrarlo en el camino de Codex sin bloquear lo que la persona pidió (REQ-008)
   - Files or modules: `src/local_delegate/codex_reads.py`, `scripts/measure_read_escapes.py` (solo si el lector no ve los bloqueos de Codex), `tests/test_codex_reads.py`, `tests/test_read_escape_measure.py`, `evidence/read-escapes.md`
@@ -231,6 +232,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: repo de equipos: `src/local_delegate_team/deploy.py`, `join.py`, `resources/deploy/`, `tests/test_deploy.py`
   - Verification: `pytest tests/test_deploy.py -q`; `docker compose config` sobre lo generado; el daemon se niega a escuchar en `0.0.0.0` sin token; tras `team join`, `local_only` acepta el backend del equipo con dominio público; con el núcleo ya instalado y la extensión añadida después, `team join` registra la puerta y un `Read` de un fichero `block` se bloquea (y si no puede registrarla, `join` falla con error)
   - Depends on: T13
+  - Nota del cierre: la negativa a escuchar en `0.0.0.0` sin token no se implementó en esta tarea (el autenticador del rol de servidor respondía 401); la revisión final lo señaló y se implementó en el núcleo para la 0.58.1 (`tests/test_daemon.py`). Ver REQ-025.
 - [x] T22 — Revisión de seguridad del repo de equipos (tokens, auditoría, políticas, licencia, recogida, despliegue) (REQ-021, REQ-022, REQ-023, REQ-026)
   - Files or modules: repo de equipos: `.sdd/…/evidence/security-review.md`
   - Verification: sin hallazgos con vía de ataque abierta; los que salgan, arreglados con test (revisión hecha el 2026-12-24: 11 hallazgos, 1 alto; los 11 arreglados con test y control en el PR #6 de `local-delegate-team`, con revisión limpia de los arreglos; el informe y el lote de arreglos están en el repo de equipos, `evidence/security-review.md` y su tarea T12)
@@ -284,6 +286,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: `evidence/live-test.md` y capturas
   - Verification: cada escenario de aceptación de la spec con su resultado; daemon aislado con `LOCAL_DELEGATE_LOG_DIR` propio y, al final, el daemon real intacto (`local_status`)
   - Depends on: T22, T29
+  - Nota del cierre: no todos los escenarios de aceptación se vieron en vivo: «extensión rota sin token del puerto» y «política rota» solo tienen tests; «token revocado» y «sexto usuario» constan en vivo en `t12-fixes.md` del repo de equipos. Lo lista `verification.md`, «Sin comprobar en vivo».
 - [x] T30 — Revisión final con contexto limpio, suite completa, versión 0.58.0, PR, CI, publicación, entorno local actualizado y nota de Socket de la versión (REQ-029)
   - Files or modules: `pyproject.toml` y lo que toca `scripts/bump_version.py`; `review.md`, `verification.md`
   - Verification: `gh pr checks`; suite completa antes y después del bump; `local-delegate --version`; `local_status` vivo
