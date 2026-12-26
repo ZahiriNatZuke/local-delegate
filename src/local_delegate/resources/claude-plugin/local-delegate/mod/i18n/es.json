@@ -75,22 +75,5 @@
   "status.reads_auto_title": "Lecturas: resume solo",
   "status.queued": "en cola",
   "status.retrying": "dividiendo",
-  "status.waiting_backend": "esperando backend",
-  "desktop.off": "Delegación apagada",
-  "desktop.turn_on": "Encender",
-  "desktop.turn_off": "Apagar",
-  "desktop.state_ready": "Listo",
-  "desktop.state_shared": "Listo",
-  "desktop.state_busy": "Delegando",
-  "desktop.state_loading": "Cargando modelo",
-  "desktop.state_down": "Modelo local caído",
-  "desktop.state_no_data": "Sin datos",
-  "desktop.task": "delegación",
-  "desktop.calls": "Delegaciones",
-  "desktop.failed": "Fallidas",
-  "desktop.saved": "Tokens ahorrados",
-  "desktop.images": "De imagen",
-  "desktop.images_value": "{n} (sin ahorro medido)",
-  "desktop.cost": "Costo equivalente",
-  "desktop.panel": "Panel"
+  "status.waiting_backend": "esperando backend"
 }

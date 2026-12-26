@@ -18,6 +18,7 @@ import { buildQuery, computeRange, tzOffsetMinutes, tzOffsetText } from "./lib/r
 import { state, type Resource } from "./lib/state.ts";
 import { readChoice, saveChoice } from "./lib/storage.ts";
 import { pickTheme } from "./lib/theme.ts";
+import { TICK_MS } from "./lib/ticker.ts";
 import { paintCharts } from "./sections/charts.ts";
 import { paintActivity, paintClients, paintHooks, paintProjects } from "./sections/detail.ts";
 import { bindDialogs, paintExplanations, repaintDialogs } from "./sections/dialogs.ts";
@@ -62,7 +63,8 @@ const tasks: Task[] = [
       const first = !state.inflight;
       state.inflight = data;
       state.heardAt = new Date().toISOString();
-      state.activity = readActivity(data);
+      state.activity = readActivity(data, Date.now(), state.activity);
+      state.callClock.sync(data.inflight ?? [], performance.now());
       paintBackend(); paintTools(); paintLive(); paintInflight(); paintLast();
       if (first) { paintActivity(); paintCharts(); } // now it is known whether the log has anything
     }, () => { paintInflight(); paintBackend(); paintLive(); }) },
@@ -263,6 +265,11 @@ bindDialogs();
 repaintAll();
 document.documentElement.dataset.ready = "";
 scheduler.start();
-// "Live" turns into "at rest" and "8 s ago" into "9 s ago" by the clock, not by new data.
-setInterval(() => { if (isVisible()) { paintLive(); paintLast(); } }, 1000);
+// "Live" turns into "at rest", "8 s ago" into "9 s ago" and a call goes from 12 s to 13 s by the clock, not
+// by new data. If the daemon stops answering, the calls stay as it last told them.
+setInterval(() => {
+  if (!isVisible()) return;
+  paintLive(); paintLast();
+  if (state.inflight?.inflight?.length && !state.errors.inflight) paintInflight();
+}, TICK_MS);
 document.addEventListener("visibilitychange", () => { if (isVisible()) scheduler.wake(); });

@@ -77,10 +77,15 @@ Since 0.58.0, `publish.yml` leaves the proof of what was published and where it 
 - **CycloneDX 1.5 SBOM** of the runtime dependencies, generated from `uv.lock` with
   `uv export --format cyclonedx1.5 --frozen --no-dev` (no new project dependencies). It is attached
   to the GitHub Release as `local-delegate-mcp-X.Y.Z.cdx.json`.
-- **Two signed attestations**, made with the workflow's OIDC identity, over the wheel and the sdist:
-  the build provenance and the SBOM itself.
+- **CycloneDX 1.5 SBOM of the web panel** that travels inside the wheel (from 0.59.0), made by
+  `scripts/panel_sbom.py`: the npm packages it is built with, read from `frontend/pnpm-lock.yaml`
+  without installing anything, plus Chart.js and the Jost font, which are copied into the repository.
+  It is attached as `local-delegate-mcp-panel-X.Y.Z.cdx.json`.
+- **Signed attestations**, made with the workflow's OIDC identity, over the wheel and the sdist: the
+  build provenance and each SBOM.
 
-To check a file downloaded from PyPI (or from `dist/`):
+To check a file downloaded from PyPI or, from 0.59.0, from the GitHub Release (in the 0.58 series the
+wheel and the sdist of the Release are a separate local build, not signed):
 
 ```bash
 gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNatZuke/local-delegate
@@ -89,7 +94,9 @@ gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNat
 ```
 
 The job that runs the build (`pypi`) can only read the repository: signing and writing to the
-Release belong to the `attest` job, which receives the same files that were uploaded to PyPI. If
+Release belong to the `attest` job, which receives the same files that were uploaded to PyPI and puts
+them in the Release in place of the ones `release.py` attaches. pnpm runs apart, in `panel-sbom`, with
+no access to the PyPI token, and PyPI waits for it. If
 `attest` fails, the version is already on PyPI and the job can be rerun on its own;
 `tests/test_publish_workflow.py` checks that those steps stay in the workflow, with the actions
 pinned by commit.

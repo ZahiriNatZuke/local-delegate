@@ -74,7 +74,7 @@ test("the detail says where each parameter came from", () => {
 test("in progress: origin, machine and background job", () => {
   const row = inflightRow(call({ backend: "remote", host: "mac", job: "j-1" }));
   assert.deepEqual(row.chips.map((c) => c.text), ["Remoto", "mac", "trabajo"]);
-  assert.deepEqual([row.tool, row.toolTitle, row.meta], ["summarize", "local_summarize", "1,0 s · 1.234 car."]);
+  assert.deepEqual([row.tool, row.toolTitle, row.meta], ["summarize", "local_summarize", "1 s · 1.234 car."]);
 });
 
 test("activity marks", () => {

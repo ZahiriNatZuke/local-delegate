@@ -6,6 +6,31 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Añadido
+
+- **SBOM del panel web en cada versión**: la rueda lleva el panel construido, y sus paquetes de npm,
+  Chart.js y la tipografía no salían en ninguna lista. Ahora van en
+  `local-delegate-mcp-panel-X.Y.Z.cdx.json`, firmado y adjunto a la GitHub Release.
+
+### Corregido
+
+- **Los segundos del panel avanzan de uno en uno.** El tiempo de una delegación en curso o en espera
+  solo cambiaba con cada respuesta del daemon (dos segundos más lo que tardara), y saltaba de dos en
+  dos o de tres en tres. El panel cuenta ahora con su propio reloj entre respuestas, y «hace 8 s» ya
+  no puede retroceder.
+- **El wheel y el sdist de la GitHub Release son los firmados.** Hasta la 0.58.2 eran otra
+  construcción, hecha en local, y `gh attestation verify` fallaba con ellos; los de PyPI siempre
+  estuvieron bien.
+- El cuestionario de seguridad (`docs/trust/vsaq.md`) se contrastó respuesta a respuesta con el código:
+  dice las conexiones salientes, lo que se guarda del error de un backend, qué ficheros no se borran
+  solos y qué no cubren la firma ni el análisis estático.
+
+### Eliminado
+
+- **El panel lateral del mod en Claude Desktop.** Repetía lo que dice la banda de encima del prompt y se
+  abría en cada sesión. La banda sigue igual, y delegar se apaga y se enciende con
+  `local-delegate off` y `local-delegate on`.
+
 ## [0.58.2] - 2026-12-26
 
 ### Corregido

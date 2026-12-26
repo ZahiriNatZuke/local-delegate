@@ -100,7 +100,7 @@ const HEADS: Record<Group, string> = {
 let seenCalls = false;
 
 export function paintInflight(): void {
-  const calls = state.inflight?.inflight ?? [];
+  const calls = state.callClock.at(state.inflight?.inflight ?? [], performance.now());
   setText(byId("inflight-count"), calls.length ? `(${calls.length})` : "");
   const rows = calls.map(inflightRow);
   // Daemons that do not say the state of each call get one plain list.

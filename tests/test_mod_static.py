@@ -226,9 +226,7 @@ def _fixture_plugin(tmp_path: Path) -> Path:
     shutil.copytree(
         PLUGIN_DIR,
         plugin,
-        ignore=shutil.ignore_patterns(
-            "register.js", "*.test.ts", "types", "read.js", "desktop-panel.js"
-        ),
+        ignore=shutil.ignore_patterns("register.js", "*.test.ts", "types", "read.js"),
     )
     (plugin / "mod" / "status.js").write_text(
         "export function register(on, options) {\n  throw new Error('status broke')\n}\n",
@@ -271,7 +269,6 @@ def test_register_loads_pieces_dynamically_inside_try(tmp_path):
         "pinned-tools": "on",
         "commands": "on",
         "status": "failed",
-        "desktop-panel": "absent",
         "read": "absent",
     }
     assert "tool.describe" in result["events"] and "command.run" in result["events"]
