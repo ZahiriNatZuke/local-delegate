@@ -13,10 +13,12 @@ import Saving from "../components/Saving.astro";
 import "../styles/panel.css";
 
 // Without JavaScript there is no catalogue to read, so this one text is baked in both languages.
-const noscript = ["es", "en"].map((lang) => ({
-  lang,
-  text: JSON.parse(readFileSync(resolve(`../../../src/local_delegate/resources/i18n/${lang}/panel.json`), "utf-8"))["panel.noscript.message"],
-}));
+const noscript = ["es", "en"].map((lang) => {
+  const key = "panel.noscript.message";
+  const text = JSON.parse(readFileSync(resolve(`../../../src/local_delegate/resources/i18n/${lang}/panel.json`), "utf-8"))[key];
+  if (!text) throw new Error(`${key} is not in the ${lang} catalogue`);
+  return { lang, text };
+});
 const explained = [
   { group: "cost", id: "cost", title: "cost.title" },
   { group: "cost", id: "spend", title: "spend.title" },

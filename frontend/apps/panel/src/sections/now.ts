@@ -5,10 +5,10 @@ import { T } from "../lib/i18n.ts";
 import { inflightRow, type Group, type InflightRow } from "../lib/inflightRow.ts";
 import { humanLabel, labelFor, shortTool } from "../lib/labels.ts";
 import { liveBadge, secondsSince } from "../lib/live.ts";
-import { backendHost, backendKind, backendOrigin, state } from "../lib/state.ts";
+import { backendHost, backendKind, backendOrigin, daemonLost, state } from "../lib/state.ts";
 
 export function paintLive(): void {
-  const badge = liveBadge(state.activity);
+  const badge = liveBadge(daemonLost() ? null : state.activity);
   const element = byId("live");
   element.dataset.tone = badge.tone;
   element.title = badge.title;
@@ -17,8 +17,10 @@ export function paintLive(): void {
 
 export function paintBackend(): void {
   const { view, status } = state;
-  const badge = backendBadge(view, status?.base_url);
-  byId("now").dataset.field = fieldOf(view, backendKind());
+  const lost = daemonLost();
+  const badge = lost ? { tone: "bad", text: T("backend.lost"), title: "" } : backendBadge(view, status?.base_url);
+  byId("now").dataset.field = lost ? "slab" : fieldOf(view, backendKind());
+  byId("now").dataset.stale = String(lost);
 
   const word = byId("backend-state");
   word.dataset.tone = badge.tone;

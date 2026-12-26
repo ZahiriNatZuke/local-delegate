@@ -493,5 +493,12 @@
   "panel.chart.other": "Otros ({n})",
   "panel.activity.capped": "se listan las últimas {n}",
   "panel.event.key.net": "Tokens netos (ahorrado − devuelto)",
-  "panel.noscript.message": "Este panel necesita JavaScript para leer los datos del daemon."
+  "panel.noscript.message": "Este panel necesita JavaScript para leer los datos del daemon.",
+  "panel.backend.lost": "Sin conexión",
+  "panel.label.source.unknown": "Sin origen",
+  "panel.label.hookReason.step_aside": "Se apartó",
+  "panel.label.hookReason.mcp_absent": "MCP ausente",
+  "panel.label.hookReason.backend_down": "Backend caído",
+  "panel.label.hookReason.protected_path": "Ruta protegida",
+  "panel.label.hookReason.dump_hint": "Aconsejó volcar"
 }

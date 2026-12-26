@@ -493,5 +493,12 @@
   "panel.chart.other": "Other ({n})",
   "panel.activity.capped": "the latest {n} are listed",
   "panel.event.key.net": "Net tokens (saved − returned)",
-  "panel.noscript.message": "This panel needs JavaScript to read the daemon's data."
+  "panel.noscript.message": "This panel needs JavaScript to read the daemon's data.",
+  "panel.backend.lost": "No connection",
+  "panel.label.source.unknown": "No source",
+  "panel.label.hookReason.step_aside": "Stepped aside",
+  "panel.label.hookReason.mcp_absent": "MCP missing",
+  "panel.label.hookReason.backend_down": "Backend down",
+  "panel.label.hookReason.protected_path": "Protected path",
+  "panel.label.hookReason.dump_hint": "Suggested a dump"
 }

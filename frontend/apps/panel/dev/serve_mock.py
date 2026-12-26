@@ -94,7 +94,9 @@ def make_events(scenario: str) -> list[dict]:
             "ts": (now - timedelta(minutes=age)).isoformat(),
             "tool": tool,
             "model": PAID if scenario == "paid" else model,
-            "source": "path" if via_path else "inline",
+            "source": None
+            if scenario == "many" and i % 60 == 7
+            else ("path" if via_path else "inline"),
             "backend": "remote" if scenario in ("paid", "remote") else "local",
             "backend_host": "127.0.0.1:9292",
             "chars_in": chars_in,
@@ -181,9 +183,11 @@ def make_series(events: list[dict], offset_minutes: int) -> dict:
         ],
         "by_source": [
             {"source": k, "calls": len(v)}
-            for k, v in grouped(events, lambda e: e["source"]).items()
+            for k, v in grouped(events, lambda e: e["source"] or "unknown").items()
         ],
-        "latency_avg_ms": sum(e["latency_ms"] for e in events) / len(events) if events else None,
+        "latency_avg_ms": round(sum(e["latency_ms"] for e in events) / len(events))
+        if events
+        else None,
     }
 
 

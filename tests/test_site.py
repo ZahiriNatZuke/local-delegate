@@ -588,7 +588,8 @@ def test_the_frontend_pins_exact_versions_and_keeps_pnpm_hardened():
     assert (FRONTEND / "pnpm-lock.yaml").is_file()
 
     manifests = [f for f in FRONTEND.rglob("package.json") if "node_modules" not in f.parts]
-    assert len(manifests) == 3, manifests
+    # La raíz, el paquete común, la web y el panel.
+    assert len(manifests) == 4, manifests
     for file in manifests:
         data = json.loads(file.read_text(encoding="utf-8"))
         for group in ("dependencies", "devDependencies"):

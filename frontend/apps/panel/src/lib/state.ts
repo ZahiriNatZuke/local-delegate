@@ -13,6 +13,9 @@ import type { Activity } from "./live.ts";
 
 export type Resource = "inflight" | "backend" | "backendStats" | "status" | "system" | "stats" | "events" | "hooks";
 
+/** The daemon itself does not answer: what is on screen is the last it said, not how things are now. */
+export const daemonLost = () => [state.errors.backend, state.errors.inflight].every((error) => error && !error.status);
+
 export const state = {
   inflight: null as Inflight | null,
   activity: null as Activity | null,

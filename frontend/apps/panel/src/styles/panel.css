@@ -204,6 +204,8 @@
   .block-head .soft { order: 2; }
   .scroll-x { overflow-x: auto; }
   .scroll-x td { white-space: nowrap; }
+  /* A long name takes two lines before it pushes the figures out of sight. */
+  .who .scroll-x td:first-child { white-space: normal; min-width: 13ch; }
   table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
   th { padding: 6px 16px 6px 0; text-align: left; font-size: var(--text-note); font-weight: 500; color: var(--ink-soft); border-bottom: 1px solid var(--cloud); white-space: nowrap; }
   td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
@@ -247,6 +249,7 @@
   .source-figure { font-size: 2.25rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
   .split-bar { display: flex; gap: 2px; height: 20px; margin-top: 12px; }
   .split-bar i { flex: var(--part) 0 0; min-width: 3px; background: var(--fill); }
+  [data-stale="true"] :is(.models, .calls, .last) { color: var(--soft); }
   [data-source] { --fill: var(--series-3); }
   [data-source="path"] { --fill: var(--local); }
   [data-source="inline"] { --fill: var(--cloud); }
@@ -266,8 +269,7 @@
   .row-open { font-weight: 600; text-decoration: underline 1px; text-underline-offset: 0.25em; text-decoration-color: var(--cloud); }
   .row-open:hover { text-decoration-thickness: 2px; text-decoration-color: currentColor; }
   .pager { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 12px; font-size: var(--text-small); }
-  .who { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); gap: 0 clamp(32px, 4.5vw, 72px); }
-  .who:has(> [hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .who { display: grid; grid-template-columns: minmax(0, 1fr); } /* one below the other: the first has ten columns */
   .pair-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items: start; gap: 16px clamp(32px, 4.5vw, 72px); }
 
   /* --- Machine -------------------------------------------------------------------------------- */
@@ -326,9 +328,14 @@
 @keyframes enter { from { opacity: 0; transform: translateY(-8px); clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 @keyframes changed { from { box-shadow: inset 0 -0.35em 0 var(--answer); } to { box-shadow: inset 0 0 0 var(--answer); } }
 
+/* Before the program runs there are no texts, only empty frames: they keep their place, unseen. */
+html:not([data-ready]) :is(main, .top-controls, .live, footer) { visibility: hidden; }
+/* Without the drawing library, the tables behind the charts come to the front. */
+.charts[data-state="missing"] .chart .sr-only { position: static; width: auto; height: auto; max-height: 280px; margin: 0; overflow: auto; clip-path: none; white-space: normal; }
+
 @media (max-width: 1100px) {
   .chart-days, .chart-source { grid-column: 1 / -1; }
-  .money, .who { grid-template-columns: minmax(0, 1fr); }
+  .money { grid-template-columns: minmax(0, 1fr); }
   .money .stats { grid-template-columns: repeat(3, 1fr); }
   .machine-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

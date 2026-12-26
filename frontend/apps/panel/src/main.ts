@@ -62,7 +62,7 @@ const tasks: Task[] = [
       state.inflight = data;
       state.activity = readActivity(data);
       paintBackend(); paintTools(); paintLive(); paintInflight(); paintLast();
-    }, paintInflight) },
+    }, () => { paintInflight(); paintBackend(); paintLive(); }) },
   { name: "backend", every: backendApi.EVERY_MS, pauseHidden: true, run: (signal) => load("backend", signal,
     () => backendApi.getBackend(lang(), signal), (data) => {
       const wasDown = state.view && !state.view.available;
@@ -71,7 +71,7 @@ const tasks: Task[] = [
       // Back again: identity and performance are asked now, not in a minute.
       if (wasDown && state.view.available) { void scheduler.refresh("status"); void scheduler.refresh("backendStats"); }
       paintBackend();
-    }) },
+    }, () => { paintBackend(); paintLive(); }) },
   { name: "system", every: systemApi.EVERY_MS, pauseHidden: true, run: (signal) => load("system", signal,
     () => systemApi.getSystem(lang(), signal), (data) => { state.system = data; paintSystem(); }, paintSystem) },
   { name: "stats", every: statsApi.EVERY_MS, enabled: auto, run: (signal) => {
@@ -243,6 +243,7 @@ applyLanguage();
 bindControls();
 bindDialogs();
 repaintAll();
+document.documentElement.dataset.ready = "";
 scheduler.start();
 // "Live" turns into "at rest" and "8 s ago" into "9 s ago" by the clock, not by new data.
 setInterval(() => { if (isVisible()) { paintLive(); paintLast(); } }, 1000);

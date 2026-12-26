@@ -3,15 +3,16 @@ import { legacyValue, T } from "./i18n.ts";
 // Machine value (log, API) -> what the panel says, `panel.label.<kind>.<value>`. Names of tools and
 // models are shown as they are.
 const KNOWN: Record<string, readonly string[]> = {
-  hookCategory: ["read", "shell", "bash", "lint", "summarize", "extract", "classify", "translate",
+  hookCategory: ["read", "shell", "lint", "summarize", "extract", "classify", "translate",
     "boilerplate", "no_category"],
   hookReason: ["suggested", "bounded", "code", "small", "foreign_mcp", "backend_missing",
-    "model_cooled", "large_prose", "not_prose", "not_a_dump", "no_file", "block_off", "unrecorded"],
+    "model_cooled", "large_prose", "not_prose", "not_a_dump", "no_file", "block_off", "unrecorded",
+    "step_aside", "mcp_absent", "backend_down", "protected_path", "dump_hint"],
   client: ["claude-code", "claude-desktop", "claude-ai", "codex", "codex-mcp-client", "unknown"],
   effort: ["low", "medium", "high", "xhigh", "max", "no_data"],
   thread: ["main", "subagent"],
   origin: ["local", "remote", "unknown"],
-  source: ["path", "inline"],
+  source: ["path", "inline", "unknown"],
   modelStatus: ["loaded", "unloaded", "starting", "stopping", "ready"],
 };
 
