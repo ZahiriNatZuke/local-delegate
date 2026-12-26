@@ -1071,7 +1071,9 @@ def _launch_agent_loaded(opts: Options, names: ServiceNames) -> bool:
     return opts.runner(["launchctl", "print", _launch_target(names.label)]).returncode == 0
 
 
-def detect_mechanism(opts: Options, names: ServiceNames | None = None) -> str:
+def detect_mechanism(
+    opts: Options, names: ServiceNames | None = None, platform: str | None = None
+) -> str:
     """Mecanismo registrado en ESTA máquina.
 
     No basta con ``sys.platform``: estar en Windows no implica que la tarea exista. Se pregunta
@@ -1080,10 +1082,11 @@ def detect_mechanism(opts: Options, names: ServiceNames | None = None) -> str:
     A LaunchAgent that `service stop` unloaded is still registered: its plist is on disk.
     """
     names = _service_names(names)
-    if sys.platform == "win32":
+    platform = platform or sys.platform
+    if platform == "win32":
         done = opts.runner(["schtasks", "/Query", "/TN", names.task])
         return SCHTASKS if done.returncode == 0 else FALLBACK
-    if sys.platform == "darwin":
+    if platform == "darwin":
         if (
             _launch_agent_loaded(opts, names)
             or launch_agent_plist(opts.home, names.label).is_file()
@@ -1288,7 +1291,26 @@ def _wait_until_down(opts: Options, timeout: float = 10.0) -> bool:
         opts.sleep(0.5)
 
 
-def stop_daemon(opts: Options, names: ServiceNames | None = None, out=print) -> int:
+def is_test_service(names: ServiceNames) -> bool:
+    """True for the names of `LOCAL_DELEGATE_SERVICE_TEST_NAME`, never the real service."""
+    return names != _service_names(None)
+
+
+def stop_service(
+    opts: Options, names: ServiceNames, *, platform: str | None = None, out=print
+) -> None:
+    """Runs only the service's stop commands: no `/api/daemon`, no signal to any process."""
+    mechanism = detect_mechanism(opts, names, platform)
+    if mechanism != FALLBACK:
+        _stop_service(opts, _stop_only_commands(opts, mechanism, names), None, out)
+
+
+def stop_daemon(
+    opts: Options,
+    names: ServiceNames | None = None,
+    out=print,
+    platform: str | None = None,
+) -> int:
     """Stops the daemon (service and process) and checks that its port went quiet (#820)."""
     host, port = checks.daemon_host_port()
     before = opts.daemon_status(host, port)
@@ -1296,16 +1318,18 @@ def stop_daemon(opts: Options, names: ServiceNames | None = None, out=print) -> 
     previous_pid = before.get("pid") if before else None
     was_down = before is None and not opts.port_taken(host, port)
     names = _service_names(names)
-    mechanism = detect_mechanism(opts, names)
+    mechanism = detect_mechanism(opts, names, platform)
+    # Under a test name, whoever answers on the port may be the real daemon: no signal.
+    signal_pid = None if is_test_service(names) else previous_pid
 
     if before:
         label = mechanism_label(mechanism, names)
         out(t("cli.service.stop.stopping", pid=previous_pid, mechanism=label))
     # The service is stopped even when nothing answers: it may still be starting up.
     if mechanism == FALLBACK:
-        _terminate(opts, previous_pid, out)
+        _terminate(opts, signal_pid, out)
     else:
-        _stop_service(opts, _stop_only_commands(opts, mechanism, names), previous_pid, out)
+        _stop_service(opts, _stop_only_commands(opts, mechanism, names), signal_pid, out)
 
     if not _wait_until_down(opts):
         status = opts.daemon_status(host, port)

@@ -10,7 +10,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 - **`local-delegate service stop` y `service start`**: paran y arrancan el daemon de verdad, y lo
   confirman. Úsalo antes de reinstalar la herramienta: en Windows, apagar solo la tarea programada
-  dejaba el proceso vivo y la reinstalación fallaba con «Acceso denegado» (#820).
+  dejaba el proceso vivo y la reinstalación fallaba con «Acceso denegado». `service uninstall`
+  también para el daemon antes de quitar el servicio, y no lo quita si sigue en marcha (#820).
 
 ### Seguridad
 

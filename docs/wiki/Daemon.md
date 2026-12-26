@@ -340,8 +340,10 @@ espera a que responda. Parar el servicio a mano no basta: en Windows `schtasks /
 el proceso. `service stop` solo termina el proceso que el propio daemon confirmó en `/api/daemon`, y
 sale con 0 si quedó parado (también si ya lo estaba) o con 1 si sigue arriba o si otro proceso ocupa
 el puerto. `service start` sale con 0 si el daemon responde. Ninguno toca el backend de inferencia.
-En macOS, `stop` descarga el LaunchAgent y `start` (o `update`) lo vuelve a cargar. `service uninstall`
-quita el registro pero puede dejar el proceso en marcha: ejecuta antes `service stop`.
+En macOS, `stop` descarga el LaunchAgent y `start` (o `update`) lo vuelve a cargar. `service uninstall` primero para el daemon igual que
+`stop` y después quita el registro; también para un daemon que respondía sin servicio registrado. Si
+tras intentarlo el daemon sigue respondiendo, no quita nada y sale con 1, para que puedas cerrarlo y
+repetir.
 
 ### Actualizar el paquete
 
