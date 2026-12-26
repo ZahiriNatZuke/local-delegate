@@ -228,7 +228,7 @@ There is no need to write the templates by hand: `local-delegate service install
 `service start` starts it through the same mechanism (or detached when there is no service) and waits
 until it answers. Stopping the service by hand is not enough: on Windows `schtasks /End` can leave the
 process alive. `service stop` only terminates the process the daemon itself confirmed on `/api/daemon` and that is
-also the one listening on the port (on Linux that check needs `lsof`; without it, it warns and
+also the one listening on the port (on Linux that check needs `lsof` or `ss`; without it, it warns and
 terminates nothing),
 and exits with 0 when it ended up stopped (also if it already was) or with 1 when it is still up or
 another process holds the port. `service start` exits with 0 when the daemon answers. Neither touches

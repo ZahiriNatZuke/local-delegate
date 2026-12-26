@@ -339,7 +339,7 @@ que el comando hace por dentro, para quien prefiera registrarlo a mano.
 responder; `service start` lo arranca por el mismo mecanismo (o desacoplado si no hay servicio) y
 espera a que responda. Parar el servicio a mano no basta: en Windows `schtasks /End` puede dejar vivo
 el proceso. `service stop` solo termina el proceso que el propio daemon confirmó en `/api/daemon` y que además
-es quien escucha en el puerto (en Linux esa comprobación necesita `lsof`; sin ella avisa y no termina
+es quien escucha en el puerto (en Linux esa comprobación necesita `lsof` o `ss`; sin ella avisa y no termina
 nada), y
 sale con 0 si quedó parado (también si ya lo estaba) o con 1 si sigue arriba o si otro proceso ocupa
 el puerto. `service start` sale con 0 si el daemon responde. Ninguno toca el backend de inferencia.

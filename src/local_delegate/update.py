@@ -1415,6 +1415,8 @@ def start_daemon(opts: Options, names: ServiceNames | None = None, out=print) ->
 # --- El backend, solo bajo petición explícita ---------------------------------
 #: The peer `netstat` prints for a listening socket, whatever language it names the state in.
 _NO_PEER = ("0.0.0.0:0", "[::]:0")
+#: The owner of a listening socket, as `ss -p` writes it: `users:(("python",pid=123,fd=6))`.
+_SS_PID = re.compile(r"\bpid=(\d+)")
 
 
 def _port_owner(opts: Options, port: int) -> int | None:
@@ -1434,7 +1436,13 @@ def _port_owner(opts: Options, port: int) -> int | None:
         return None
     done = opts.runner(["lsof", "-ti", f"tcp:{port}", "-sTCP:LISTEN"])
     first = done.stdout.strip().splitlines()
-    return int(first[0]) if first and first[0].strip().isdigit() else None
+    if first and first[0].strip().isdigit():
+        return int(first[0])
+    if sys.platform.startswith("linux"):
+        # A minimal distribution ships without `lsof`; `ss` comes with iproute2.
+        found = _SS_PID.search(opts.runner(["ss", "-H", "-ltnp", f"sport = :{port}"]).stdout)
+        return int(found.group(1)) if found else None
+    return None
 
 
 def _process_name(opts: Options, pid: int) -> str:

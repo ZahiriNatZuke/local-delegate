@@ -453,6 +453,25 @@ def test_without_lsof_nothing_is_signalled_and_it_says_why(make, capsys, command
     assert "lsof" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("answer", ["ss", "nothing"])
+def test_on_linux_ss_names_the_owner_when_lsof_is_missing(make, answer):
+    """A minimal distribution has no `lsof`: without the fallback `update` could not restart."""
+    machine, opts = make("linux", registered=False)
+    real = machine.runner
+    line = f'LISTEN 0 2048 127.0.0.1:9393 0.0.0.0:* users:(("python",pid={PID},fd=6))\n'
+
+    def runner(argv):
+        if argv[0] == "lsof":
+            return subprocess.CompletedProcess(argv, 127, "", "not found")
+        if argv[0] == "ss":
+            return subprocess.CompletedProcess(argv, 0, line if answer == "ss" else "", "")
+        return real(argv)
+
+    opts.runner = runner
+    assert service.stop(opts=opts, env={}) == (0 if answer == "ss" else 1)
+    assert machine.killed == ([PID] if answer == "ss" else [])  # control: no owner, no signal
+
+
 def test_an_overflowing_signal_is_reported_and_not_raised(make, monkeypatch, capsys):
     _, opts = make("linux", registered=False)
 
