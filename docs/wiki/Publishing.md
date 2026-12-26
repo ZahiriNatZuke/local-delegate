@@ -94,8 +94,8 @@ gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNat
 ```
 
 El job que ejecuta el build (`pypi`) solo puede leer el repo: firmar y escribir en la Release es cosa
-del job `attest`, que recibe los mismos ficheros que se subieron a PyPI y los deja en la Release en
-lugar de los que sube `release.py`. pnpm corre aparte, en `panel-sbom`, sin acceso al token de PyPI, y
+del job `attest`, que recibe los mismos ficheros que se subieron a PyPI y los adjunta a la
+Release, que nace vacía: hasta que `attest` termina no tiene ficheros. pnpm corre aparte, en `panel-sbom`, sin acceso al token de PyPI, y
 PyPI espera a que termine. Si `attest` falla, la versión
 ya está en PyPI y el job se relanza solo; `tests/test_publish_workflow.py` vigila que esos pasos sigan
 en el workflow, con las acciones fijadas por commit.
@@ -121,11 +121,11 @@ en el workflow, con las acciones fijadas por commit.
 ## `scripts/release.py`
 
 Un solo comando para todo el release: construye, crea la **GitHub Release** con las notas sacadas
-de la sección `## [X.Y.Z]` del `CHANGELOG.md`, le adjunta wheel y sdist, y crea el tag — que es lo
-que dispara `publish.yml` → PyPI → registro MCP.
+de la sección `## [X.Y.Z]` del `CHANGELOG.md` y crea el tag — que es lo que dispara `publish.yml` →
+PyPI → registro MCP. El wheel y el sdist los adjunta `publish.yml`, ya firmados.
 
-Existe porque el tag a mano dejaba fuera dos pasos que había que recordar cada vez: adjuntar los
-artefactos y crear la Release, **que `publish.yml` no crea**.
+Existe porque el tag a mano dejaba fuera un paso que había que recordar cada vez: crear la Release,
+**que `publish.yml` no crea**.
 
 Aborta antes de tocar nada remoto si: la versión no tiene forma `X.Y.Z`; `pyproject.toml` o
 cualquiera de las dos de `server.json` no la declaran; no estás en `main`; `main` local y

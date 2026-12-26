@@ -137,7 +137,7 @@ export const es: SecurityCopy = {
   },
   verify: {
     heading: "Cómo verificar una versión",
-    intro: "Desde la serie 0.58, cada versión publica un SBOM CycloneDX 1.5 y attestations firmadas sobre el wheel y el sdist. Desde la 0.59 hay otro SBOM con lo que lleva el panel web.",
+    intro: "Desde la serie 0.58, cada versión publica un SBOM CycloneDX 1.5 y attestations firmadas sobre el wheel y el sdist. Desde la 0.59 hay otro SBOM con los paquetes con los que se construye el panel web, Chart.js y su tipografía.",
     download: "Descarga el fichero de PyPI y compruébalo con la CLI de GitHub. Cambia X.Y.Z por la versión.",
     provenance: "Procedencia del build",
     sbom: "SBOM de las dependencias de ejecución y del panel web",
@@ -237,7 +237,7 @@ export const en: SecurityCopy = {
   },
   verify: {
     heading: "How to verify a release",
-    intro: "Since the 0.58 series, each release publishes a CycloneDX 1.5 SBOM and signed attestations over the wheel and the sdist. Since 0.59 there is another SBOM with what the web panel carries.",
+    intro: "Since the 0.58 series, each release publishes a CycloneDX 1.5 SBOM and signed attestations over the wheel and the sdist. Since 0.59 there is another SBOM with the packages the web panel is built with, Chart.js and its font.",
     download: "Download the file from PyPI and check it with the GitHub CLI. Replace X.Y.Z with the version.",
     provenance: "Build provenance",
     sbom: "SBOM of the runtime dependencies and of the web panel",

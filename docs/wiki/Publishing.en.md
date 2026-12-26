@@ -94,8 +94,8 @@ gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNat
 ```
 
 The job that runs the build (`pypi`) can only read the repository: signing and writing to the
-Release belong to the `attest` job, which receives the same files that were uploaded to PyPI and puts
-them in the Release in place of the ones `release.py` attaches. pnpm runs apart, in `panel-sbom`, with
+Release belong to the `attest` job, which receives the same files that were uploaded to PyPI and attaches
+them to the Release, which starts empty: until `attest` ends it has no files. pnpm runs apart, in `panel-sbom`, with
 no access to the PyPI token, and PyPI waits for it. If
 `attest` fails, the version is already on PyPI and the job can be rerun on its own;
 `tests/test_publish_workflow.py` checks that those steps stay in the workflow, with the actions
@@ -120,9 +120,9 @@ it, the hatchling hook in [`hatch_build.py`](../../hatch_build.py) calls the sam
 
 ## `scripts/release.py`
 
-A single command for the entire release: builds, creates the **GitHub Release** with notes pulled from the `## [X.Y.Z]` section of `CHANGELOG.md`, attaches the wheel and sdist, and creates the tag — which is what triggers `publish.yml` → PyPI → MCP registry.
+A single command for the entire release: builds, creates the **GitHub Release** with notes pulled from the `## [X.Y.Z]` section of `CHANGELOG.md` and creates the tag — which is what triggers `publish.yml` → PyPI → MCP registry. `publish.yml` attaches the wheel and the sdist, already signed.
 
-It exists because manual tagging left out two steps that had to be remembered every time: attaching the artifacts and creating the Release, **which `publish.yml` does not create**.
+It exists because manual tagging left out a step that had to be remembered every time: creating the Release, **which `publish.yml` does not create**.
 
 It aborts before touching anything remote if: the version does not follow the `X.Y.Z` format; `pyproject.toml` or either of the two `server.json` files do not declare it; you are not on `main`; local `main` and `origin/main` differ; the tag or the release already exist; or the `CHANGELOG.md` does not have its section. **PyPI is immutable**: publishing incorrectly cannot be undone; it can only be covered up by another version.
 

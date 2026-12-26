@@ -121,7 +121,7 @@ def test_the_panel_has_its_own_sbom_signed_and_out_of_the_job_with_the_pypi_toke
 
 
 def test_the_release_ends_with_the_signed_files(workflow):
-    """`release.py` attaches a local build with other hashes: `attest` puts the signed one instead."""
+    """`release.py` creates it empty: a local build has other hashes and no signature."""
     steps = _steps(workflow, "attest")
     release = _index(steps, name="Adjuntar los ficheros firmados y los SBOM a la GitHub Release")
     assert release == len(steps) - 1  # after every signature

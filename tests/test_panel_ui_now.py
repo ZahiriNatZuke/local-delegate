@@ -289,8 +289,12 @@ def test_with_the_daemon_gone_the_last_known_is_marked_old(panel: Panel):
     expect(heard).to_have_text(re.compile(f"^{re.escape(before)}.*\\d.*{re.escape(after)}$"))
     expect(page.locator("#live-text")).to_have_text(text("live.lost"))
     expect(page.locator("#live")).to_have_attribute("data-tone", "bad")
-    # What was last known stays on screen.
+    # What was last known stays on screen, and nobody counts seconds the daemon did not tell.
     expect(page.locator("#calls-running li")).to_have_count(1)
+    clock = page.locator("#calls-running .call-meta")
+    last_known = clock.inner_text()
+    page.wait_for_timeout(4500)
+    expect(clock).to_have_text(last_known)
     expect(page.locator("#models > li")).to_have_count(2)
 
 

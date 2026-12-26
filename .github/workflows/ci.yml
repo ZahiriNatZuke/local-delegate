@@ -694,6 +694,11 @@ jobs:
         working-directory: frontend
         run: pnpm --filter @local-delegate/panel test
 
+      # The release makes this list and stops without it: a change of pnpm or of the packages of the
+      # panel that breaks it shows here, not with the tag already pushed.
+      - name: The SBOM of the panel can be made
+        run: python3 scripts/panel_sbom.py --version 0.0.0 --out "$RUNNER_TEMP/panel.cdx.json"
+
       # It builds in a temporary folder, so the versioned output is not overwritten before
       # comparing it.
       - name: The versioned panel is the build of its sources

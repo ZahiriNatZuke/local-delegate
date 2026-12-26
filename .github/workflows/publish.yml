@@ -210,8 +210,8 @@ jobs:
 
       # `scripts/release.py` crea la Release (y con ella el tag que dispara este workflow), así que
       # aquí ya existe. Si no existiera, el paso falla: no se salta en silencio.
-      # `release.py` sube a la Release el wheel y el sdist que construyó en local, con otra huella y sin
-      # firma: aquí se cambian por los que se subieron a PyPI y se firmaron arriba.
+      # `release.py` crea la Release sin adjuntos: los pone este paso, los mismos que se subieron a PyPI
+      # y se firmaron arriba.
       - name: Adjuntar los ficheros firmados y los SBOM a la GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

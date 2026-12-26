@@ -273,7 +273,7 @@ def main() -> int:
 
     if args.dry_run:
         print("\n--dry-run: no se crea nada. Se haría:")
-        print("  1. uv build")
+        print("  1. uv build (solo para comprobarlo)")
         print(f"  2. gh release create v{version} --target main (crea el tag)")
         print("  3. el tag dispara publish.yml -> PyPI -> registro MCP")
         return 0
@@ -303,6 +303,8 @@ def main() -> int:
                 f"(¿build con ficheros ignorados por git?): {', '.join(extra[:5])}"
             )
 
+    # La Release nace sin adjuntos: `publish.yml` le pone el wheel y el sdist que subió a PyPI, ya
+    # firmados. Los de aquí tienen otra huella y solo sirven para comprobar que el build sale bien.
     # Fichero temporal porque `gh` no lee las notas de stdin.
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
         f.write(notes)
@@ -321,7 +323,6 @@ def main() -> int:
                 f"v{version}",
                 "--notes-file",
                 notes_path,
-                *artifacts,
             ],
             cwd=ROOT,
         )

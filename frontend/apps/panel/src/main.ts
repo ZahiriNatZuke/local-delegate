@@ -67,7 +67,7 @@ const tasks: Task[] = [
       state.callClock.sync(data.inflight ?? [], performance.now());
       paintBackend(); paintTools(); paintLive(); paintInflight(); paintLast();
       if (first) { paintActivity(); paintCharts(); } // now it is known whether the log has anything
-    }, () => { paintInflight(); paintBackend(); paintLive(); }) },
+    }, () => { state.callClock.hold(performance.now()); paintInflight(); paintBackend(); paintLive(); }) },
   { name: "backend", every: backendApi.EVERY_MS, pauseHidden: true, run: (signal) => load("backend", signal,
     () => backendApi.getBackend(lang(), signal), (data) => {
       const wasDown = state.view && !state.view.available;
@@ -266,10 +266,10 @@ repaintAll();
 document.documentElement.dataset.ready = "";
 scheduler.start();
 // "Live" turns into "at rest", "8 s ago" into "9 s ago" and a call goes from 12 s to 13 s by the clock, not
-// by new data. If the daemon stops answering, the calls stay as it last told them.
+// by new data. If the daemon stops answering, the clock of the calls is on hold.
 setInterval(() => {
   if (!isVisible()) return;
   paintLive(); paintLast();
-  if (state.inflight?.inflight?.length && !state.errors.inflight) paintInflight();
+  if (state.inflight?.inflight?.length) paintInflight();
 }, TICK_MS);
 document.addEventListener("visibilitychange", () => { if (isVisible()) scheduler.wake(); });

@@ -3,7 +3,7 @@ import { beforeEach, test } from "node:test";
 import type { InflightCall } from "../src/api/inflight.ts";
 import { fmtRunning } from "../src/lib/format.ts";
 import { readActivity, secondsSince } from "../src/lib/live.ts";
-import { createCallClock, TICK_MS } from "../src/lib/ticker.ts";
+import { AHEAD_MS, createCallClock, TICK_MS } from "../src/lib/ticker.ts";
 import { useTexts } from "./texts.ts";
 
 beforeEach(() => useTexts());
@@ -12,9 +12,8 @@ const call = (extra: Partial<InflightCall> = {}): InflightCall => ({ id: "a", to
 
 /** What the page would show looking at its clock every `TICK_MS`, with an answer of the daemon every
     2 s plus a delay that changes, each rounded to a tenth as the daemon does. */
-function shown(seconds: number, field: "elapsed_s" | "wait_s"): number[] {
+function shown(seconds: number, field: "elapsed_s" | "wait_s", delays = [30, 410, 5, 900, 120, 700, 15]): number[] {
   const clock = createCallClock();
-  const delays = [30, 410, 5, 900, 120, 700, 15];
   let calls: InflightCall[] = [];
   let answer = 0;
   let next = 0;
@@ -38,6 +37,24 @@ for (const field of ["elapsed_s", "wait_s"] as const)
     assert.ok(steps.every((step) => step === 0 || step === 1), JSON.stringify(seen));
     assert.ok(seen.at(-1)! >= 58, `stuck at ${seen.at(-1)}`);
   });
+
+test("answers that take very different times never set it back", () => {
+  const seen = shown(60, "elapsed_s", [1_700, 20, 2_900, 40]);
+  assert.ok(seen.slice(1).every((value, index) => value >= seen[index]!), JSON.stringify(seen));
+});
+
+test("without answers it stops: at once if the daemon fails, soon if it hangs", () => {
+  const clock = createCallClock();
+  const calls = [call({ elapsed_s: 12, wait_s: 3 })];
+  clock.sync(calls, 0);
+  assert.equal(clock.at(calls, 600_000)[0]!.elapsed_s, 12 + AHEAD_MS / 1000); // the tab was hidden
+  clock.hold(2_000);
+  clock.hold(4_000);
+  assert.deepEqual([2_000, 60_000].map((now) => clock.at(calls, now)[0]!.elapsed_s), [14, 14]);
+  assert.equal(clock.at(calls, 60_000)[0]!.wait_s, 5);
+  clock.sync([call({ elapsed_s: 70 })], 58_000); // it answers again
+  assert.equal(clock.at(calls, 59_000)[0]!.elapsed_s, 71);
+});
 
 test("a clock that is really off follows the daemon", () => {
   const clock = createCallClock();
