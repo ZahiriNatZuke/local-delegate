@@ -505,12 +505,14 @@ hook.run(lambda: ({call}, {after}))
 """
 
 
-def _launch(repo: Path, payload: dict, *sites: Path, name="policy-gate", before="", after="0"):
+def _launch(
+    repo: Path, payload: dict, *sites: Path, name="policy-gate", before="", after="0", options=()
+):
     paths = "|".join(map(str, [ROOT / "src", FIXTURES, *sites]))
     call = f"__import__('local_delegate.hook_entry').hook_entry.main([{name!r}])"
     code = RUN_HOOK.format(before=before, call=call, after=after)
     return subprocess.run(
-        [sys.executable, "-I", "-c", code, paths],
+        [sys.executable, "-I", *options, "-c", code, paths],
         input=json.dumps(payload).encode(),
         capture_output=True,
         cwd=repo,
@@ -535,6 +537,29 @@ def test_without_a_policy_file_the_core_is_not_imported(repo, tmp_path):
     # Control: with the file it does need them.
     _policy(repo)
     assert b"local_delegate.extensions" in _launch(repo, payload, after=loaded).stdout
+
+
+#: What costs more to load than the gate to answer, in the interpreters that load it.
+HEAVY = {"dataclasses", "inspect", "pathlib", "urllib.parse", "typing"}
+
+
+@pytest.mark.parametrize("tool", ["Read", "Bash"])
+def test_without_a_policy_file_nothing_heavy_is_imported(repo, tool):
+    """The gate runs in every call of who uses no policy too, and most of its time is imports."""
+    known = "known = set(sys.modules)"  # `site` may have loaded some of them already
+    fresh = f"print(sorted({sorted(HEAVY)!r} & sys.modules.keys() - known))".replace("[", "{", 1)
+    fresh = fresh.replace("]", "}", 1)
+    tool_input = {"file_path": str(repo / "open.txt"), "command": SHELL_READ}
+    payload = {"tool_name": tool, "tool_input": tool_input, "cwd": str(repo)}
+    (repo / NAME).unlink()
+    # `-S`: without `site`, that in a developer's environment loads half of the library.
+    assert (
+        _launch(repo, payload, before=known, after=fresh, options=("-S",)).stdout.strip() == b"[]"
+    )
+    # Control: with the file, the core is loaded, and all that with it.
+    _policy(repo)
+    done = _launch(repo, payload, before=known, after=fresh, options=("-S",))
+    assert b"'pathlib'" in done.stdout and b"'dataclasses'" in done.stdout
 
 
 @pytest.mark.perf

@@ -273,7 +273,7 @@ def _gate_needed() -> bool:
         from local_delegate import extensions
 
         return bool(extensions.gate_needed())
-    except BaseException:
+    except (Exception, SystemExit):
         return True
 
 
@@ -526,12 +526,13 @@ def check(
     def work() -> None:
         try:
             _evaluate(state, payload, origin, environ, extra)
-        except BaseException as exc:  # an extension may raise anything, `SystemExit` too
+        except (Exception, SystemExit) as exc:
             try:
                 state.verdict = _unread(state, payload, exc)
             except Exception:  # nobody can say that there is no policy file
                 cause = type(exc).__name__
                 state.verdict = {"deny": _text("policy.failed", path="?", cause=cause)}
+        # Not so if an extension raises something else: without an answer, it is denied below.
         state.done = True
 
     worker = threading.Thread(target=work, name="policy-gate", daemon=True)

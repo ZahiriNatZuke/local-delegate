@@ -334,7 +334,7 @@ def test_a_data_folder_is_known_by_what_it_is_and_not_by_how_it_is_written(
     if not spellings:
         pytest.skip("this file system gives a folder one name only")
     # As on macOS, where the names are not folded before they are compared.
-    monkeypatch.setattr(os.path, "normcase", lambda name: os.fspath(name))
+    monkeypatch.setattr(os.path, "normcase", os.fspath)
     for written in spellings:
         target = os.path.join(written, "policy.toml")
         assert read_switch.below_data_folder(target) == ["policy.toml"], written
@@ -1453,6 +1453,21 @@ def test_the_hooks_that_ask_the_gate_deny_only_under_a_policy(
     else:
         with pytest.raises(Odd):
             hook(name, *call, tmp_path)
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+@pytest.mark.parametrize("error", FAILURES)
+def test_an_evaluation_that_breaks_denies(team, hook, places, monkeypatch, error):
+    """Whatever an extension raises, and in the thread that evaluates."""
+
+    def fail(*_args, **_kwargs):
+        raise error("a detail")
+
+    call = _bash(f"rm {places.data.as_posix()}/policy.toml")
+    monkeypatch.setattr(extensions, "decide_config_write", fail)
+    answer = hook("policy-gate", *call, places.work)
+    assert _denied(answer) and "a detail" not in answer["permissionDecisionReason"]
+    assert hook("policy-gate", *_bash("cat x.txt"), places.work) is None
 
 
 LAUNCH = """

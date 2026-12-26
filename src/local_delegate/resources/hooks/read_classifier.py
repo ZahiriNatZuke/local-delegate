@@ -30,65 +30,32 @@ import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import dropwhile
 
 try:  # as `local_delegate.resources.hooks.read_classifier` (daemon, `hook classify`)
-    from . import path_rules
+    from . import command_words, path_rules
 except ImportError:  # as a loose script next to the hooks, with a bare `python`
+    import command_words
     import path_rules
 
-#: Tools sin shell que leen ficheros (y las de shell, que pueden hacerlo).
-READ_TOOLS = ("Read", "Grep")
-SHELL_TOOLS = ("Bash", "Monitor", "PowerShell")
-#: Tools que escriben un fichero (la guarda de REQ-022 las mira).
-WRITE_TOOLS = ("Edit", "MultiEdit", "NotebookEdit", "Write")
-#: Prefijo de las tools de otros MCP. En `--list-tools` va como `mcp__*`.
-MCP_PREFIX = "mcp__"
-#: Nuestro propio MCP: `local_summarize(path=…)` no es una lectura al contexto.
-OWN_MCP_SERVERS = frozenset({"local-delegate", "local_delegate"})
+# What the policy gate needs too lives in `command_words`; these are the names it has here.
+READ_TOOLS = command_words.READ_TOOLS
+SHELL_TOOLS = command_words.SHELL_TOOLS
+WRITE_TOOLS = command_words.WRITE_TOOLS
+MCP_PREFIX = command_words.MCP_PREFIX
+_FAMILY = command_words._FAMILY
+_POWERSHELL_ONLY = command_words._POWERSHELL_ONLY
+_VALUE_FLAGS = command_words._VALUE_FLAGS
+_WRITE_COPY = command_words._WRITE_COPY
+_WRITE_CONTENT = command_words._WRITE_CONTENT
+_NULL_TARGETS = command_words._NULL_TARGETS
+_ASSIGNMENT = command_words._ASSIGNMENT
+_ABSOLUTE = command_words._ABSOLUTE
+resolve = command_words.resolve
+wrapped_words = command_words.wrapped_words
+mcp_reader = command_words.mcp_reader
 
-#: Familia de cada verbo de shell que lee un fichero.
-_FAMILY = {
-    **dict.fromkeys(("cat", "type", "get-content", "gc", "more", "less", "bat", "tac"), "cat"),
-    **dict.fromkeys(("head", "tail"), "head_tail"),
-    "sed": "sed",
-    **dict.fromkeys(("awk", "gawk"), "awk"),
-    **dict.fromkeys(
-        ("grep", "egrep", "fgrep", "rg", "ag", "findstr", "select-string", "sls"), "grep"
-    ),
-    **dict.fromkeys(("python", "python3", "py", "pythonw"), "python"),
-    **dict.fromkeys(("nl", "xxd", "od", "strings", "jq", "yq", "hexdump"), "other"),
-}
-#: Verbos que solo leen en PowerShell (en Bash, `type` dice qué es un comando).
-_POWERSHELL_ONLY = frozenset({"type", "gc", "sc", "ac"})
-#: Opciones que llevan valor, por familia (para no tomar el valor por el fichero).
-_VALUE_FLAGS = {
-    "head_tail": {"-n", "-c"},
-    "sed": {"-e", "-f"},
-    "awk": {"-f", "-v", "-F"},
-    "grep": {"-e", "-f", "-A", "-B", "-C", "-m", "--max-count", "-g", "-t", "--type"},
-    "other": set(),
-    "cat": {
-        "-totalcount",
-        "-head",
-        "-first",
-        "-tail",
-        "-last",
-        "-skip",
-        "-encoding",
-        "-readcount",
-        "-delimiter",
-        "-path",
-        "-literalpath",
-    },
-}
 #: Prefijos que no son el verbo: se saltan para llegar a él.
 _WRAPPERS = frozenset({"sudo", "time", "command", "exec", "nohup", "env"})
-#: Verbos que escriben un fichero, por cómo se saca el destino.
-_WRITE_COPY = frozenset({"cp", "mv", "copy-item", "move-item", "cpi", "mi", "copy", "move"})
-_WRITE_CONTENT = frozenset({"set-content", "add-content", "out-file", "sc", "ac"})
-#: Destinos de una redirección que no son un fichero.
-_NULL_TARGETS = frozenset({"/dev/null", "$null", "nul", "null", "&1", "&2"})
 #: Extensiones que `Read` no entrega como texto: el resumen local no las sustituye.
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico"})
 DOCUMENT_EXTENSIONS = frozenset({".pdf", ".ipynb"})
@@ -152,16 +119,7 @@ _HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 _SED_RANGE = re.compile(r"^(\d+)(?:,(\d+))?p$")
 _SED_QUIET = re.compile(r"-[a-zA-Z]*n[a-zA-Z]*")
 _NEGATIVE_NUMBER = re.compile(r"-\d+")
-_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_GIT_BASH_DRIVE = re.compile(r"^/([a-zA-Z])/(.*)$")
-_ABSOLUTE = re.compile(r"^([A-Za-z]:[\\/]|[\\/]|~)")
-#: Nombres de tools de otros MCP que leen (por la parte tras el servidor).
-_MCP_READ = re.compile(
-    r"(^|_)(read|get_file|file_contents|get_note|convert_to_markdown|get_page|fetch_file|cat)"
-)
 _PY_READS = ("open(", "read_text", "read_bytes", "readlines")
-#: Caracteres que impiden saber a qué fichero apunta una ruta (comodines, variables, código).
-_UNRESOLVABLE = "*?$`<>|\n"
 
 #: Prioridad de los alcances para elegir LA lectura de un comando con varias.
 _SCOPE_PRIORITY = {"whole": 0, "range": 1, "partial": 2, "unclassifiable": 3}
@@ -603,27 +561,21 @@ def classify_tool(name: str, tool_input: dict) -> Access | None:
         return Access(
             "write", "write_tool", "unclassifiable", path if isinstance(path, str) else None
         )
-    if name.startswith(MCP_PREFIX):
-        parts = name.split("__")
-        if (
-            len(parts) >= 3
-            and parts[1] not in OWN_MCP_SERVERS
-            and _MCP_READ.search(parts[-1].lower())
-        ):
-            path = next(
-                (
-                    tool_input.get(k)
-                    for k in ("path", "file_path", "filePath", "uri")
-                    if tool_input.get(k)
-                ),
-                None,
-            )
-            if path is None and isinstance(tool_input.get("paths"), list) and tool_input["paths"]:
-                path = tool_input["paths"][0]
-            server = re.sub(r"[^a-z0-9]+", "_", parts[1].lower()).strip("_")
-            return Access(
-                "read", f"mcp_{server}", "unclassifiable", path if isinstance(path, str) else None
-            )
+    if mcp_reader(name):
+        path = next(
+            (
+                tool_input.get(k)
+                for k in ("path", "file_path", "filePath", "uri")
+                if tool_input.get(k)
+            ),
+            None,
+        )
+        if path is None and isinstance(tool_input.get("paths"), list) and tool_input["paths"]:
+            path = tool_input["paths"][0]
+        server = re.sub(r"[^a-z0-9]+", "_", name.split("__")[1].lower()).strip("_")
+        return Access(
+            "read", f"mcp_{server}", "unclassifiable", path if isinstance(path, str) else None
+        )
     return None
 
 
@@ -667,71 +619,7 @@ def simple_whole_dump(found: Sequence[Access]) -> str | None:
 # --- Rutas y salida del contrato -------------------------------------------------------------------
 
 
-def _expand_home(path: str, environ) -> str:
-    """`os.path.expanduser` con la carpeta personal de `environ` (la del cliente, en el daemon).
-
-    Solo `~` y `~/…`; `~usuario` queda para `os.path.expanduser`, que no mira variables para eso.
-    Sin `environ`, `os.path.expanduser` tal cual (el CLI, con el entorno del cliente)."""
-    if environ is None or not path.startswith("~"):
-        return os.path.expanduser(path)
-    if path != "~" and path[1] not in ("/\\" if os.name == "nt" else "/"):
-        return os.path.expanduser(path)
-    home = str(environ.get("USERPROFILE" if os.name == "nt" else "HOME") or "").strip()
-    if not home:
-        return os.path.expanduser(path)
-    return home + path[1:]
-
-
-def resolve(
-    path: str | None, cwd: str | None, environ=None, *, normalize: bool = True
-) -> str | None:
-    """La ruta absoluta en disco de un operando (con `~`, `/d/…` de Git Bash y el `cwd` de la
-    llamada), o `None` si no se puede saber a qué fichero apunta."""
-    if not path or any(c in path for c in _UNRESOLVABLE):
-        return None
-    path = _expand_home(path, environ)
-    m = _GIT_BASH_DRIVE.match(path.replace("\\", "/"))
-    if m and os.name == "nt":
-        path = f"{m.group(1).upper()}:/{m.group(2)}"
-    if not os.path.isabs(path):
-        if not cwd:
-            return None
-        path = os.path.join(cwd, path)
-    return os.path.normpath(path) if normalize else path
-
-
 # --- Commands inside a command ----------------------------------------------------------------------
-
-_SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
-
-
-def wrapped_words(verb: str, args: list[str]) -> list[str]:
-    """The words of the command that ``cmd /c``, ``bash -c`` or ``powershell -Command`` runs.
-    ``-EncodedCommand`` (base64) is not looked into."""
-    lowered = [a.lower() for a in args]
-    rest: list[str] = []
-    if verb == "cmd":
-        index = next((i for i, a in enumerate(lowered) if a in {"/c", "/k"}), None)
-        rest = args[index + 1 :] if index is not None else []
-    elif verb in _SHELLS:
-        index = next(
-            (
-                i
-                for i, a in enumerate(lowered)
-                if a.startswith("-") and not a.startswith("--") and "c" in a[1:]
-            ),
-            None,
-        )
-        # The options of the shell may go on behind its `-c`: `bash -c -e -- 'cat a'`.
-        after = args[index + 1 :] if index is not None else []
-        rest = list(dropwhile(lambda a: a[:1] == "-", after))[:1]
-    elif verb in {"powershell", "pwsh"}:
-        index = next(
-            (i for i, a in enumerate(lowered) if len(a) >= 2 and "-command".startswith(a)),
-            None,
-        )
-        rest = args[index + 1 :] if index is not None else []
-    return rest
 
 
 def wrapped_command(verb: str, args: list[str]) -> str | None:

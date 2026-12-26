@@ -332,24 +332,24 @@ def _discover() -> Loaded:
 
 _LOCK = threading.RLock()
 _LOADED: Loaded | None = None
-_LOADING = False
+_LOADING = threading.Event()  # set by the thread that has the lock, while it looks
 
 
 def load() -> Loaded:
     """The extensions of this environment, found and registered once per process. Never raises for
     an extension's fault: it is in `Loaded.extensions`."""
-    global _LOADED, _LOADING
+    global _LOADED
     if _LOADED is not None:
         return _LOADED
     with _LOCK:
         if _LOADED is None:
-            if _LOADING:
+            if _LOADING.is_set():
                 raise RuntimeError("load_called_while_loading")
-            _LOADING = True
+            _LOADING.set()
             try:
                 _LOADED = _discover()
             finally:
-                _LOADING = False
+                _LOADING.clear()
         return _LOADED
 
 

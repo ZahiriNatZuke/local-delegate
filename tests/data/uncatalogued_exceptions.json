@@ -1045,37 +1045,37 @@
       "reason": "segmento de ruta de `AppData/Roaming` del HOME simulado, donde `install --desktop` escribe la config de Claude Desktop sin tocar la real"
     },
     {
-      "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "file": "src/local_delegate/resources/hooks/command_words.py",
       "text": "Bash",
       "kind": "machine_name",
       "reason": "nombre de la tool `Bash` de Claude Code que el clasificador de lectura reconoce"
     },
     {
-      "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "file": "src/local_delegate/resources/hooks/command_words.py",
       "text": "Edit",
       "kind": "machine_name",
       "reason": "nombre de la tool `Edit` de Claude Code que el clasificador de lectura reconoce"
     },
     {
-      "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "file": "src/local_delegate/resources/hooks/command_words.py",
       "text": "Grep",
       "kind": "machine_name",
       "reason": "nombre de la tool `Grep` de Claude Code que el clasificador de lectura reconoce"
     },
     {
-      "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "file": "src/local_delegate/resources/hooks/command_words.py",
       "text": "Monitor",
       "kind": "machine_name",
       "reason": "nombre de la tool `Monitor` de Claude Code, cuya orden se analiza como la de `Bash`"
     },
     {
-      "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "file": "src/local_delegate/resources/hooks/command_words.py",
       "text": "Read",
       "kind": "machine_name",
       "reason": "nombre de la tool `Read` de Claude Code que el clasificador de lectura reconoce"
     },
     {
-      "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "file": "src/local_delegate/resources/hooks/command_words.py",
       "text": "Write",
       "kind": "machine_name",
       "reason": "nombre de la tool `Write` de Claude Code que el clasificador de lectura reconoce"

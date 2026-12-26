@@ -29,13 +29,12 @@ import posixpath
 import re
 import stat
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
 from itertools import islice, pairwise
 
 try:  # as `local_delegate.resources.hooks.policy_paths`
-    from . import read_classifier as rc
+    from . import command_words as cw
 except ImportError:  # as a loose module of the hooks folder
-    import read_classifier as rc
+    import command_words as cw
 
 #: `extensions.POLICY_FILENAME`; a test keeps them the same.
 POLICY_FILENAME = ".local-delegate-policy.toml"
@@ -94,22 +93,29 @@ def _together(doubts: Sequence[Unsure], touches: Iterable[Touch], paths: Iterabl
 # --- The scanner ----------------------------------------------------------------------------------
 
 
-@dataclass
+# These are not data classes: that module takes `inspect` with it, and longer than the whole gate.
+
+
 class Token:
-    text: str
-    operator: bool = False
+    __slots__ = ("operator", "text")
+
+    def __init__(self, text: str, operator: bool = False) -> None:
+        self.text = text
+        self.operator = operator
 
 
-@dataclass
 class Scan:
-    tokens: list[Token] = field(default_factory=list)
-    bodies: list[str] = field(default_factory=list)  # of here-documents and here-strings
-    inner: list[str] = field(default_factory=list)  # the commands a word or a body substitutes
+    __slots__ = ("bodies", "inner", "tokens")
+
+    def __init__(self) -> None:
+        self.tokens: list[Token] = []
+        self.bodies: list[str] = []  # of here-documents and here-strings
+        self.inner: list[str] = []  # the commands a word or a body substitutes
 
 
-_PLAIN = re.compile(r"[^\s'\"\\`$|;<>()&{}#^@!?*+]+")
-_KEEPS_BACKSLASH = re.compile(r"[\w.\-]")
-_DUPLICATED = re.compile(r"&(?:\d{1,4}|-)(?=[\s;|&()<>]|$)")
+_PLAIN = cw.lazy_pattern(r"[^\s'\"\\`$|;<>()&{}#^@!?*+]+")
+_KEEPS_BACKSLASH = cw.lazy_pattern(r"[\w.\-]")
+_DUPLICATED = cw.lazy_pattern(r"&(?:\d{1,4}|-)(?=[\s;|&()<>]|$)")
 
 
 def _quote_end(text: str, start: int, escape: str) -> int:
@@ -440,19 +446,31 @@ class _Scanner:
         return i
 
 
-@dataclass
 class Segment:
     """One command of the line: the stages of its pipe and its redirections."""
 
-    opened: bool = False  # it comes after `(`: its output or its words go to another command
-    stages: list[list[str]] = field(default_factory=lambda: [[]])
-    redirections: list[tuple[str, str]] = field(default_factory=list)
-    texts: list[str] = field(default_factory=list)  # `<<< text`
-    here_document: bool = False
-    followed: bool = False  # by a `(`, whose content is one of its words in PowerShell
-    called: bool = False  # it comes after PowerShell's `&`
-    goes_on: bool = False  # it comes after `)`: in Bash, more words of the command before
-    array: bool = False  # `x=(…)`
+    __slots__ = (
+        "array", "called", "followed", "goes_on", "here_document", "opened", "redirections", "stages",
+        "texts",
+    )  # fmt: skip
+
+    def __init__(
+        self,
+        opened: bool = False,
+        *,
+        called: bool = False,
+        goes_on: bool = False,
+        array: bool = False,
+    ) -> None:
+        self.opened = opened  # it comes after `(`: its output or its words go to another command
+        self.called = called  # it comes after PowerShell's `&`
+        self.goes_on = goes_on  # it comes after `)`: in Bash, more words of the command before
+        self.array = array  # `x=(…)`
+        self.stages: list[list[str]] = [[]]
+        self.redirections: list[tuple[str, str]] = []
+        self.texts: list[str] = []  # `<<< text`
+        self.here_document = False
+        self.followed = False  # by a `(`, whose content is one of its words in PowerShell
 
 
 _REDIRECTIONS = {">": "write", "<": "read", "<>": "edit", "<<<": "text"}
@@ -675,7 +693,7 @@ _RSYNC_VALUES = frozenset(
 _ROBOCOPY_TAKES = frozenset({"mir", "mov", "move", "purge"})
 #: What gives a folder another name: a drive, a mount.
 _RENAMES_FOLDER = frozenset({"mount", "new-psdrive", "ndr", "subst"})
-_COPIES = rc._WRITE_COPY | {"install", "link", "ln"}
+_COPIES = cw._WRITE_COPY | {"install", "link", "ln"}
 _COPY_MOVES = frozenset({"mi", "move", "move-item", "mv"})
 _COPY_VALUES = frozenset({"-S", "-g", "-m", "-o", "--group", "--mode", "--owner", "--suffix"})
 #: Commands that take from the pipe the files to work on.
@@ -713,45 +731,64 @@ _GIT_LOOKS = _GIT_READS | {
 _FIND_RUNS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 _FIND_FILES = frozenset({"-fls", "-fprint", "-fprint0", "-fprintf"})
 _LINK_TYPES = frozenset({"hardlink", "junction", "symboliclink"})
-_NULL_TARGETS = rc._NULL_TARGETS | {"/dev/stderr", "/dev/stdout", "/dev/tty"}
-_CMD_SWITCH = re.compile(r"/[A-Za-z]{1,2}(?::.*)?")
-_TREE_SWITCH = re.compile(r"//?([A-Za-z]{1,10})(?::(.*))?")
+_NULL_TARGETS = cw._NULL_TARGETS | {"/dev/stderr", "/dev/stdout", "/dev/tty"}
+_CMD_SWITCH = cw.lazy_pattern(r"/[A-Za-z]{1,2}(?::.*)?")
+_TREE_SWITCH = cw.lazy_pattern(r"//?([A-Za-z]{1,10})(?::(.*))?")
 #: `/c`, `/r` or `/k` of `cmd`, behind its other switches and with the command stuck to it.
-_CMD_RUNS = re.compile(r"(?:/(?:[adqsu]|[eftv]:[^/]*))*/[ckr](.*)", re.IGNORECASE | re.DOTALL)
+_CMD_RUNS = cw.lazy_pattern(r"(?:/(?:[adqsu]|[eftv]:[^/]*))*/[ckr](.*)", re.IGNORECASE | re.DOTALL)
 #: `rd/s/q`: `cmd` needs no blank between one of its commands and its switches.
-_CMD_GLUED = re.compile(
+_CMD_GLUED = cw.lazy_pattern(
     r"(call|cd|chdir|copy|del|erase|md|mkdir|mklink|move|pushd|rd|ren|rename|rmdir|type|xcopy)(/.*)",
     re.IGNORECASE | re.DOTALL,
 )
-_SHORT_WITH_T = re.compile(r"-[A-Za-z]{0,20}t")
+_SHORT_WITH_T = cw.lazy_pattern(r"-[A-Za-z]{0,20}t")
 
 
-@dataclass(frozen=True)
 class Item:
     """A path as the command writes it. `loose`: it may not be one, so it is only read if there is
     such a file. `names`: `raw` is a folder that receives them; `folder`: it surely is one."""
 
-    kind: str
-    raw: str
-    loose: bool = False
-    names: tuple[str, ...] = ()
-    folder: bool = False
-    hidden: bool = False  # its wildcards match hidden files
-    #: Only named, for another command to do something with it: a folder is left as it is.
-    aside: bool = False
-    here: bool = False  # `raw` is the folder where the command runs, and only that
-    contents: bool = False  # what is in the folders of `names` goes in, and not themselves
-    dialect: str = BASH
+    __slots__ = (
+        "aside", "contents", "dialect", "folder", "here", "hidden", "kind", "loose", "names", "raw",
+    )  # fmt: skip
+
+    def __init__(
+        self,
+        kind: str,
+        raw: str,
+        loose: bool = False,
+        names: tuple[str, ...] = (),
+        folder: bool = False,
+        *,
+        hidden: bool = False,
+        aside: bool = False,
+        here: bool = False,
+        contents: bool = False,
+        dialect: str = BASH,
+    ) -> None:
+        self.kind = kind
+        self.raw = raw
+        self.loose = loose
+        self.names = names
+        self.folder = folder
+        self.hidden = hidden  # its wildcards match hidden files
+        #: Only named, for another command to do something with it: a folder is left as it is.
+        self.aside = aside
+        self.here = here  # `raw` is the folder where the command runs, and only that
+        self.contents = contents  # what is in the folders of `names` goes in, and not themselves
+        self.dialect = dialect
 
 
-@dataclass
 class Command:
-    verb: str = ""
-    word: str = ""  # the verb as written
-    args: list[str] = field(default_factory=list)
-    skipped: list[str] = field(default_factory=list)  # the words of its wrappers
-    from_pipe: bool = False  # by `xargs`
-    assigned: bool = False  # PowerShell's `$x = …`
+    __slots__ = ("args", "assigned", "from_pipe", "skipped", "verb", "word")
+
+    def __init__(self) -> None:
+        self.verb = ""
+        self.word = ""  # the verb as written
+        self.args: list[str] = []
+        self.skipped: list[str] = []  # the words of its wrappers
+        self.from_pipe = False  # by `xargs`
+        self.assigned = False  # PowerShell's `$x = …`
 
 
 def _name(word: str) -> str:
@@ -817,32 +854,32 @@ def _notable(raw: str) -> bool:
 _KNOWN_VARIABLES = frozenset(
     {"APPDATA", "HOME", "LOCALAPPDATA", "LOCAL_DELEGATE_LOG_DIR", "USERPROFILE", "XDG_DATA_HOME"}
 )
-_VARIABLE = re.compile(
+_VARIABLE = cw.lazy_pattern(
     r"\$\{(?:env:)?([A-Za-z_]\w*)([^\w{}][^{}]*)?\}"
     r"|\$(?:env:)?([A-Za-z_]\w*)"
     r"|%([A-Za-z_]\w*)(?::[^%]*)?%",
     re.IGNORECASE,
 )
 _WHERE = frozenset({"get-location", "pwd"})
-_SAYS_WHERE = re.compile(r"\$\((?:get-location|pwd)\)", re.IGNORECASE)
-_DEFAULT = re.compile(r":?[-=]")
+_SAYS_WHERE = cw.lazy_pattern(r"\$\((?:get-location|pwd)\)", re.IGNORECASE)
+_DEFAULT = cw.lazy_pattern(r":?[-=]")
 #: What only running the command can tell.
-_HOLE = re.compile(r"\$\{[^{}]*\}|\$\w+(?::\w+)?|\$[@*#?!$]|\$$|^\$|\{\}")
-_HOLE_POWERSHELL = re.compile(r"\$\{[^{}]*\}|\$\w+(?::\w+)?(?:\.\w+)*|\$$|^\$")
-_HOLE_CMD = re.compile(r"%{1,2}~?\w+%?")
+_HOLE = cw.lazy_pattern(r"\$\{[^{}]*\}|\$\w+(?::\w+)?|\$[@*#?!$]|\$$|^\$|\{\}")
+_HOLE_POWERSHELL = cw.lazy_pattern(r"\$\{[^{}]*\}|\$\w+(?::\w+)?(?:\.\w+)*|\$$|^\$")
+_HOLE_CMD = cw.lazy_pattern(r"%{1,2}~?\w+%?")
 _HOLES = {BASH: _HOLE, POWERSHELL: _HOLE_POWERSHELL, CMD: _HOLE_CMD}
 _MAX_FILLED = 1000
 #: Up to here it is cheaper to look than to ask if a policy is in use.
 _FEW = 16
 _MAX_VALUES = 256
 #: Any variable, with what is done to its value.
-_ANY_VARIABLE = re.compile(
+_ANY_VARIABLE = cw.lazy_pattern(
     r"\$\{(?:env:)?(\w+)([^\w{}][^{}]*)?\}|\$(?:(?:env|global|script):)?(\w+)", re.IGNORECASE
 )
 #: `${x%.txt}`, `${x/a/b}`, `${x:0:3}`: a path made out of another one.
-_BUILT = re.compile(r"\$\{\w+(?:[%#/^,@]|:[^-=?+])")
-_SPLAT = re.compile(r"@[A-Za-z_]\w*")
-_ONLY_VARIABLE = re.compile(r"\$\{?[\w:.]+\}?")
+_BUILT = cw.lazy_pattern(r"\$\{\w+(?:[%#/^,@]|:[^-=?+])")
+_SPLAT = cw.lazy_pattern(r"@[A-Za-z_]\w*")
+_ONLY_VARIABLE = cw.lazy_pattern(r"\$\{?[\w:.]+\}?")
 _MAX_HOLES = 9
 _MAX_PATH = 4096
 
@@ -858,7 +895,7 @@ def _known(name: str, environ) -> str | None:
     value = str((os.environ if environ is None else environ).get(name) or "").strip()
     if value:
         return value
-    home = rc._expand_home("~", environ)
+    home = cw._expand_home("~", environ)
     if name in {"HOME", "USERPROFILE"}:
         return home
     if os.name == "nt" and name in {"APPDATA", "LOCALAPPDATA"}:
@@ -957,16 +994,23 @@ def _yes(*_args: object) -> bool:
     return True
 
 
-@dataclass(frozen=True)
 class Context:
     """What the gate knows and the analysis asks only when it matters."""
 
-    #: Is a policy in use? With none, nothing is looked up that costs more than it may tell.
-    in_use: Callable[[], bool] = _yes
-    #: May a path be looked at on the disk? One of the network keeps the call waiting.
-    reachable: Callable[[str], bool] = _yes
-    #: May a file or a folder that is protected have a name like this pattern?
-    may_match: Callable[[str], bool] = _yes
+    __slots__ = ("in_use", "may_match", "reachable")
+
+    def __init__(
+        self,
+        in_use: Callable[[], bool] = _yes,
+        reachable: Callable[[str], bool] = _yes,
+        may_match: Callable[[str], bool] = _yes,
+    ) -> None:
+        #: Is a policy in use? With none, nothing is looked up that costs more than it may tell.
+        self.in_use = in_use
+        #: May a path be looked at on the disk? One of the network keeps the call waiting.
+        self.reachable = reachable
+        #: May a file or a folder that is protected have a name like this pattern?
+        self.may_match = may_match
 
 
 class Analysis:
@@ -1266,10 +1310,10 @@ class Analysis:
                 folders += _named(args, "-path", "-literalpath")
                 found = _named(args, "-filter", "-include")
                 patterns = [p for one in found for p in one.split(",") if p]
-        elif rc._FAMILY.get(verb) == "grep" and (
+        elif cw._FAMILY.get(verb) == "grep" and (
             verb in {"ag", "rg"} or any(c in _letters(a) for a in args for c in "rRl")
         ):
-            folders = _operands(args, rc._VALUE_FLAGS["grep"])[1:]
+            folders = _operands(args, cw._VALUE_FLAGS["grep"])[1:]
         elif verb == "git" and "ls-files" in args:
             folders = []
         if folders is not None:
@@ -1324,7 +1368,7 @@ class Analysis:
             whole |= bool(method) and takes
             block = verb in {"%", "foreach-object"}  # what is inside is a command of its own
             whole |= piped and verb in _FROM_PIPE and not copies and not block
-            whole |= piped and verb in rc._WRITE_CONTENT and not self.content_targets(args)
+            whole |= piped and verb in cw._WRITE_CONTENT and not self.content_targets(args)
             whole |= followed and verb not in _LOOPS and (not copies or bool(_operands(args)))
         if whole:
             for kind in ("write", "move") if takes else ("write",):
@@ -1354,15 +1398,15 @@ class Analysis:
             return True
         if self.dialect == POWERSHELL and verb.startswith(_SAYING_CMDLETS):
             return True
-        if rc._FAMILY.get(verb) in {None, "python"}:
+        if cw._FAMILY.get(verb) in {None, "python"}:
             method = self.method(command) if self.dialect == POWERSHELL else ""
             return bool(method) and (
                 method.startswith(_LOOKING_METHODS)
                 or (command.word[:1] in {".", "$"} and not method.startswith(_TAKING_METHODS))
             )
-        if rc._FAMILY[verb] == "sed":
+        if cw._FAMILY[verb] == "sed":
             return not any(a.startswith("--in-place") or "i" in _cluster(a) for a in command.args)
-        if rc._FAMILY[verb] in {"awk", "other"}:
+        if cw._FAMILY[verb] in {"awk", "other"}:
             return not any(a in {"-i", "--inplace", "--in-place"} for a in command.args)
         return True
 
@@ -1409,7 +1453,7 @@ class Analysis:
         """Do the words of `command`, or its output, name the files of another command?"""
         if reads:
             return True
-        if command.verb in rc._FAMILY or command.verb in _READERS:
+        if command.verb in cw._FAMILY or command.verb in _READERS:
             return False  # its output is the content of its files, not their names
         return opened or (self.dialect != BASH and pipes)
 
@@ -1433,7 +1477,7 @@ class Analysis:
                 words[i] = word.split("=", 1)[1]
                 self.set_variable(word[1:].split("=", 1)[0], [w for w in words[i:] if w])
                 i += not words[i]
-            elif self.dialect == BASH and rc._ASSIGNMENT.match(word):
+            elif self.dialect == BASH and cw._ASSIGNMENT.match(word):
                 name, _equals, value = word.partition("=")
                 self.name([value])
                 said = _said(_words_of(value))
@@ -1498,7 +1542,7 @@ class Analysis:
         verb, args = command.verb, command.args
         shell = self.dialect != BASH
         self.makes_folder |= verb in _MAKE_FOLDERS
-        family = rc._FAMILY.get(verb)
+        family = cw._FAMILY.get(verb)
         if not verb:
             return
         if verb in _MOVES:
@@ -1554,12 +1598,12 @@ class Analysis:
             names = [a for a in args if not _CMD_SWITCH.fullmatch(a)]
             self.add("write", names[:1])
             self.links(names[1:], names[0] if names else ".")
-        elif verb in rc._WRITE_CONTENT and (shell or verb not in rc._POWERSHELL_ONLY):
+        elif verb in cw._WRITE_CONTENT and (shell or verb not in cw._POWERSHELL_ONLY):
             self.add("write", self.content_targets(args))
         elif verb in _FILE_VERBS or verb in _RENAMES:
             self.file_verb(verb, args)
         elif verb in _READERS or (
-            family not in {None, "python"} and (shell or verb not in rc._POWERSHELL_ONLY)
+            family not in {None, "python"} and (shell or verb not in cw._POWERSHELL_ONLY)
         ):
             self.reader(verb, family, args)
         elif verb in _LOOPS:
@@ -1572,7 +1616,7 @@ class Analysis:
         else:
             self.unknown(command, opened or (taken and shell), inner)
             return
-        if verb in _FILE_VERBS | _RENAMES | _COPIES | rc._WRITE_CONTENT and (
+        if verb in _FILE_VERBS | _RENAMES | _COPIES | cw._WRITE_CONTENT and (
             self.dialect == POWERSHELL and any(map(_SPLAT.fullmatch, args))
         ):
             self.doubt("built_path")  # `Remove-Item @options`
@@ -1738,7 +1782,7 @@ class Analysis:
                     rest = [w for w in (found[1], *args[index + 1 :]) if w]
                     break
         else:
-            rest = rc.wrapped_words("sh" if verb in _SHELLS else verb, args)
+            rest = cw.wrapped_words("sh" if verb in _SHELLS else verb, args)
         if verb in _SHELLS:
             for text in rest:
                 self.script(text, BASH, inner)
@@ -1761,7 +1805,7 @@ class Analysis:
             "other": any(a in {"-i", "--inplace", "--in-place"} for a in args),
             None: verb in {"iconv", "sort"} and any(a.startswith(("-o", "--o")) for a in args),
         }.get(family, False)
-        operands = _operands(args, rc._VALUE_FLAGS.get(family or "", ()))
+        operands = _operands(args, cw._VALUE_FLAGS.get(family or "", ()))
         named = _named(args, "-path", "-literalpath") if self.dialect != BASH else []
         kind = "edit" if writes else "read"
         if family in {"awk", "grep", "sed"} and verb not in {"findstr", "select-string", "sls"}:
@@ -2020,7 +2064,7 @@ class Analysis:
             self.stage(command, False, False, inner)
             self.name(a for a in command.args if "{}" not in a)
             writes |= command.verb not in _HARMLESS | _READERS and (
-                command.verb not in rc._FAMILY or not self.looks(command)
+                command.verb not in cw._FAMILY or not self.looks(command)
             )
         if not safe:
             if "-delete" in args:
@@ -2096,15 +2140,15 @@ def spellings(path: str, windows: bool | None = None) -> list[str]:
 
 
 #: `X:` of a disk as WSL, Cygwin and the inside of Git Bash name it.
-_MOUNTED = re.compile(r"/(?:mnt|(?:proc/)?cygdrive)/([A-Za-z])(?=/|$)")
+_MOUNTED = cw.lazy_pattern(r"/(?:mnt|(?:proc/)?cygdrive)/([A-Za-z])(?=/|$)")
 #: A name that Windows takes as it is, with its `?` and its `$`: a volume, a share of the system.
-_SYSTEM_NAME = re.compile(r"[\\/]{2}(?:[?.][\\/]|[^\\/?*]+[\\/][A-Za-z]\$(?:[\\/]|$))")
-_LONG_NAME = re.compile(r"[\\/]{2}[?.][\\/](?:(?=[A-Za-z]:)|(UNC)[\\/])", re.IGNORECASE)
+_SYSTEM_NAME = cw.lazy_pattern(r"[\\/]{2}(?:[?.][\\/]|[^\\/?*]+[\\/][A-Za-z]\$(?:[\\/]|$))")
+_LONG_NAME = cw.lazy_pattern(r"[\\/]{2}[?.][\\/](?:(?=[A-Za-z]:)|(UNC)[\\/])", re.IGNORECASE)
 #: `folder::$INDEX_ALLOCATION` and `file::$DATA` are the folder and the file.
-_STREAM = re.compile(r":\$?\w*:\$\w+")
+_STREAM = cw.lazy_pattern(r":\$?\w*:\$\w+")
 
 
-_PROVIDER = re.compile(r"(?:microsoft\.powershell\.core\\)?filesystem::", re.IGNORECASE)
+_PROVIDER = cw.lazy_pattern(r"(?:microsoft\.powershell\.core\\)?filesystem::", re.IGNORECASE)
 
 
 def _translated(raw: str) -> str:
@@ -2140,7 +2184,7 @@ class Lookup:
         there: list[str] = []
         if analysis.start:
             there = [p for p in self.at(analysis.start) if os.path.isabs(p) and self.enters(p)]
-            if there and rc._ABSOLUTE.match(analysis.start):
+            if there and cw._ABSOLUTE.match(analysis.start):
                 self.folders = there
         self.folders = self.walk(self.folders, analysis.moves)
         #: Where the commands run, without the folder of the session if it is sure that they left.
@@ -2164,7 +2208,7 @@ class Lookup:
         if _SYSTEM_NAME.match(raw):
             return [raw]
         for folder in self.folders if folders is None else folders:
-            path = rc.resolve(raw, folder, self.environ, normalize=False)
+            path = cw.resolve(raw, folder, self.environ, normalize=False)
             found += spellings(path) if path else []
         return found
 
@@ -2293,9 +2337,9 @@ def _literal(path: str, cwd: str, environ) -> list[str]:
     included: the tool opens that very name."""
     if path[:7].lower() == "file://":
         path = _file_uri(path)
-    path = rc._expand_home(path, environ)
+    path = cw._expand_home(path, environ)
     path = _translated(path)
-    drive = rc._GIT_BASH_DRIVE.match(path) if os.name == "nt" else None
+    drive = cw._GIT_BASH_DRIVE.match(path) if os.name == "nt" else None
     if drive:
         path = f"{drive.group(1)}:/{drive.group(2)}"
     return spellings(os.path.join(cwd, path))
@@ -2334,7 +2378,7 @@ _PATH_KEYS = frozenset(
 )  # fmt: skip
 _COMMAND_KEYS = frozenset({"cmd", "code", "command", "commands", "script"})
 #: What the name of a tool says that it does.
-_TAKES = re.compile(r"clean|delete|erase|move|purge|remove|rename|trash")
+_TAKES = cw.lazy_pattern(r"clean|delete|erase|move|purge|remove|rename|trash")
 _LOOKING_WORDS = frozenset(
     {
         "exists", "find", "get", "info", "list", "ls", "read", "search", "show", "stat", "tree",
@@ -2347,7 +2391,7 @@ _CHANGING_WORDS = frozenset(
         "replace", "run", "save", "set", "sync", "update", "write",
     }
 )  # fmt: skip
-_WITH_SUFFIX = re.compile(r"[^\s/\\]*\.[A-Za-z0-9_]{1,12}")
+_WITH_SUFFIX = cw.lazy_pattern(r"[^\s/\\]*\.[A-Za-z0-9_]{1,12}")
 
 
 def _strings(value: object, key: str = "", depth: int = 0) -> Iterator[tuple[str, str]]:
@@ -2380,7 +2424,7 @@ def _mcp(tool: str, tool_input: dict, cwd: str, environ, context: Context) -> li
     """Every path in the arguments of a tool of another MCP server. Only its name says what it does,
     so each one is read and, unless the name is that of a reader, written; one that names a policy
     file is always written."""
-    reader = rc.classify_tool(tool, tool_input) is not None
+    reader = cw.mcp_reader(tool)
     words = set(
         re.split(r"[^a-z]+", re.sub(r"([a-z])([A-Z])", r"\1_\2", tool.split("__")[-1]).lower())
     )
@@ -2433,19 +2477,19 @@ def touched(
     server asks the policy itself), and `Grep` is a written limit. Raises `Unsure` at a cap."""
     cwd = cwd or os.getcwd()
     context = context or Context()
-    if tool_name in rc.SHELL_TOOLS or (not tool_name and "command" in tool_input):
+    if tool_name in cw.SHELL_TOOLS or (not tool_name and "command" in tool_input):
         command = tool_input.get("command")
         if not isinstance(command, str):
             return []
         return _shell(command, tool_name, cwd, environ, context)
     if tool_name == "Read":
         kind, names = "read", [tool_input.get("file_path")]
-    elif tool_name in rc.WRITE_TOOLS:
+    elif tool_name in cw.WRITE_TOOLS:
         # An edit answers with a piece of the file; a write only says it was written.
         kind = "write" if tool_name == "Write" else "edit"
         names = [tool_input.get("file_path"), tool_input.get("notebook_path")]
-    elif tool_name.startswith(rc.MCP_PREFIX):
-        own = tool_name.split("__")[1:2] and tool_name.split("__")[1] in rc.OWN_MCP_SERVERS
+    elif tool_name.startswith(cw.MCP_PREFIX):
+        own = tool_name.split("__")[1:2] and tool_name.split("__")[1] in cw.OWN_MCP_SERVERS
         return [] if own else _mcp(tool_name, tool_input, cwd, environ, context)
     else:
         return []

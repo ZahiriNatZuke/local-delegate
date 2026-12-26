@@ -1107,9 +1107,7 @@ def policy_answered(payload: dict | None, load_hook_module: Callable[[str], Modu
             origin="codex",
             extra=lambda _seen: policy_touches(payload or {}, os.environ),
         )
-    except KeyboardInterrupt:
-        raise
-    except BaseException:
+    except (Exception, SystemExit):  # anything else is for `hook_entry`, which denies too
         if not hook.denies_on_failure(NAME):
             raise
         hook.deny()
