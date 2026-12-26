@@ -198,7 +198,8 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: `scripts/measure_read_escapes.py`, `scripts/measure_read_paths.py`, `tests/test_read_escape_measure.py`, `evidence/read-escapes.md`
   - Verification: `pytest tests/test_read_escape_measure.py -q` con transcripts sintéticos de Claude Code y de Codex; corrida real de 30 y 90 días
   - Depends on: none
-- [x] T17 — Banco real de la medición de control con cuatro brazos (REQ-009)
+- [x] T17 — Banco real de la medición de control con cuatro brazos (REQ-009, REQ-010)
+  - Nota del cierre: de la medición de control (REQ-010) solo queda hecho el banco; correrla está aplazado por orden del dueño (T26).
   - Files or modules: `scripts/control_measurement.py`, `tests/test_control_measurement.py`
   - Verification: `pytest tests/test_control_measurement.py -q`; `--dry-run` con coste estimado y huella de `~/.claude.json` sin cambios
   - Depends on: none
@@ -253,15 +254,18 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
 > corren en esta sesión. Condición previa nueva: el banco no puede lanzar nada que abra un navegador o una
 > aplicación del usuario con `HOME`, `USERPROFILE`, `APPDATA` o `LOCALAPPDATA` redirigidos (ver L7 del brief).
 
-- [ ] T26 — Correr la medición de control (necesita un inicio de sesión del usuario en el perfil limpio) y publicar el resultado (REQ-010)
+- [-] T26 — Correr la medición de control (necesita un inicio de sesión del usuario en el perfil limpio) y publicar el resultado (REQ-010)
+  - dropped: aplazada por orden del dueño el 2026-12-24 (no se le pide iniciar sesión en el perfil limpio); sigue en la tarjeta «Medición de control con una instalación limpia en proyectos ajenos», bloqueada
   - Files or modules: `evidence/control-measurement.md`, `docs/wiki/Savings-and-metrics.md` y `.en.md`
   - Verification: evidencia con corridas válidas por brazo, adopción y ahorro; ventana `test-window` abierta y cerrada
   - Depends on: T17
-- [ ] T27 — Aplicar la regla a `pinned_tools` y al bloque de `CLAUDE.md` (REQ-011)
+- [-] T27 — Aplicar la regla a `pinned_tools` y al bloque de `CLAUDE.md` (REQ-011)
+  - dropped: depende de la medición de control, aplazada por orden del dueño; `pinned_tools` y el bloque de `CLAUDE.md` no cambian y sus tarjetas lo dicen
   - Files or modules: `plugin.json`, `mod/pinned-tools.js`, `register.js` regenerado, `tests/test_mod_static.py`, `src/local_delegate/resources/memory/`, `tests/test_memory_block.py` (nuevo: fija la plantilla que la regla deje), docs que citan las 4 tools
   - Verification: `pytest tests/test_mod_static.py tests/test_memory_block.py -q` y `claude plugin test` en local; la evidencia dice qué regla se disparó
   - Depends on: T26
-- [ ] T28 — Correr el piloto de citas y aplicar su veredicto (REQ-012)
+- [-] T28 — Correr el piloto de citas y aplicar su veredicto (REQ-012)
+  - dropped: piloto aplazado por orden del dueño junto con las mediciones de perfil limpio; sigue en la tarjeta «Citas literales con su número de línea», bloqueada
   - Files or modules: `evidence/citations-pilot.md`; si gana: `src/local_delegate/citations.py`, `tests/test_citations.py`, wiki `Tools`
   - Verification: evidencia con el veredicto y las corridas por variante; si hay cambio, `pytest tests/test_citations.py -q` y batería de fidelidad sin empeorar
   - Depends on: T18
@@ -280,19 +284,20 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Files or modules: `evidence/live-test.md` y capturas
   - Verification: cada escenario de aceptación de la spec con su resultado; daemon aislado con `LOCAL_DELEGATE_LOG_DIR` propio y, al final, el daemon real intacto (`local_status`)
   - Depends on: T22, T29
-- [ ] T30 — Revisión final con contexto limpio, suite completa, versión 0.58.0, PR, CI, publicación, entorno local actualizado y nota de Socket de la versión (REQ-029)
+- [x] T30 — Revisión final con contexto limpio, suite completa, versión 0.58.0, PR, CI, publicación, entorno local actualizado y nota de Socket de la versión (REQ-029)
   - Files or modules: `pyproject.toml` y lo que toca `scripts/bump_version.py`; `review.md`, `verification.md`
   - Verification: `gh pr checks`; suite completa antes y después del bump; `local-delegate --version`; `local_status` vivo
   - Depends on: T33
-- [ ] T34 — Fijar el repo de equipos a la 0.58.0 publicada, con su CI en verde y su SDD cerrado (REQ-020, REQ-029)
+- [x] T34 — Fijar el repo de equipos a la 0.58.0 publicada, con su CI en verde y su SDD cerrado (REQ-020, REQ-029)
   - Files or modules: repo de equipos: `pyproject.toml`, `uv.lock`, su `.sdd/`
   - Verification: CI del repo de equipos en verde contra `local-delegate-mcp==0.58.0`
   - Depends on: T30
-- [ ] T31 — Project 3: tarjetas a «Hecho», descartadas anotadas y tarjetas nuevas para lo que queda (REQ-030)
+- [x] T31 — Project 3: tarjetas a «Hecho», descartadas anotadas y tarjetas nuevas para lo que queda (REQ-030, REQ-011)
+  - Nota del cierre: la regla de `pinned_tools` y del bloque de `CLAUDE.md` (REQ-011) no se aplicó; sin medición no cambia nada y sus tarjetas, bloqueadas, lo dicen (T27).
   - Files or modules: Project 3
   - Verification: `gh project item-list 3 --owner ZahiriNatZuke`
   - Depends on: T30
-- [ ] T32 — Memoria al cerrar cada tarea, nota de jornada en el vault, puerta `memory` y cierre de los dos SDD (REQ-031)
+- [x] T32 — Memoria al cerrar cada tarea, nota de jornada en el vault, puerta `memory` y cierre de los dos SDD (REQ-031)
   - Files or modules: vault `projects/local-delegate/`, `MEMORY.md`, `handoff.md`
   - Verification: `personal-harness sdd check` sin cambios abiertos; linter de memoria sin errores
   - Depends on: T31, T34

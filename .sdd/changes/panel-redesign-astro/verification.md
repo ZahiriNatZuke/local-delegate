@@ -31,14 +31,14 @@
 | REQ-016 | `test_the_built_panel_does_not_cover_the_routes_of_an_extension` y los tests de rutas de una extensión de prueba (`/team/whoami`, `/team/admin`). Ningún test usa literalmente `/team/dashboard`. | pass | `tests/test_extensions.py`; suite. |
 | REQ-017 | Los tests de API siguen en verde; los borrados y adaptados que lista el corte son de la plantilla o de la página vieja. | pass | `evidence/cut-over.md`, `evidence/tests-map.md`; suite. |
 | REQ-018 | La salida está versionada en `src/local_delegate/resources/panel/`; `build_panel.py --check` coincide; el job `panel` y la comprobación de rueda y sdist (`--check-dist`, en `install-smoke`) pasan en CI; tests del chequeo en `tests/test_build_panel.py`. | pass | CI; sesión principal, 2026-12-26. |
-| REQ-019 | Falta la comprobación que pide la especificación: abrir el panel desde la rueda instalada en un entorno limpio sin Node. El CI solo verifica que la rueda y el sdist llevan el panel y que la rueda instalada responde al saludo MCP. | skip | Sin evidencia de esa prueba; `.github/workflows/ci.yml` (job `install-smoke`). |
+| REQ-019 | El panel se abre desde el paquete instalado de PyPI, sin Node: `uv tool install "local-delegate-mcp[llamaswap]==0.58.0"` y el daemon instalado sirve `/` y `/panel/…`. | pass | Sesión principal, 2026-12-26, sobre el entorno real: `/` responde 200 (88,7 KB) con el marcador de arranque sustituido y política de contenido estricta, sin ninguna URL de otros hosts en la página; `/panel/index.….css`, el script, la fuente y su licencia responden 200; `/api/stats?tz_offset_min=-180` trae `series`. El CI comprueba además que la rueda y el sdist llevan el panel.
 | REQ-020 | Ficheros con huella en el nombre, caché larga para ellos y `no-cache` para la página (`test_a_built_file_is_served_and_cached_for_long`, `test_the_headers_of_the_page`). No hay un test que compare dos construcciones distintas. | pass | `tests/test_panel_serving.py`, `src/local_delegate/resources/panel/panel/`; suite. |
 | REQ-021 | `test_every_text_asked_for_is_in_the_catalogue` y `test_the_markup_has_no_text_of_its_own`. Control positivo hecho para este registro con un componente temporal fuera del repo: con un texto literal la guardia falla, con `{t(...)}` pasa. | pass | `tests/test_panel_frontend.py`; suite. |
 | REQ-022 | La tabla de equivalencias cubre 265 tests viejos con equivalente o motivo; todos los `módulo::test` que cita existen (comprobado por programa). Quedan notas de cobertura parcial, y la fila que llama fallo esperado al test de la navegación fija está desfasada desde `bde0be30`. | pass | `evidence/tests-map.md`, `evidence/cut-over.md`; suite. |
 | REQ-023 | Capturas del README en claro y oscuro regeneradas con el panel nuevo y la 0.58.0 (`bde0be30`) y miradas; `test_the_screenshot_shows_the_current_project_version`. La wiki no incrusta capturas del panel. | pass | `docs/assets/`, `tests/test_capture.py`; sesión principal, 2026-12-26; suite. |
 | REQ-024 | `test_the_frontend_pins_exact_versions_and_keeps_pnpm_hardened`; notas de Socket entre 83 y 100. | pass | `tests/test_site.py`, `evidence/dependencies.md`; suite. |
 | REQ-025 | Revisión independiente con 15 arreglos, aplicados en `2a763ea8` y `dcb9c325`; hay 75 capturas fechadas después de `2a763ea8`, fuera del repo. No hubo segunda pasada del revisor y este registro no cotejó los arreglos uno a uno en pantalla. | pass | `evidence/ui/finish-review.md`; `D:/Projects/local-delegate/.playwright-mcp/panel-redesign/`. |
-| REQ-026 | CHANGELOG, README y wiki están al día en la rama, pero la versión no ha salido: PR #814 abierto, última publicada `v0.57.6` y CI sin terminar. | skip | `gh pr view 814`, `gh release list`; faltan la publicación y `local-delegate --version`. |
+| REQ-026 | Versión 0.58.0 publicada con el panel dentro: CHANGELOG, README y wiki al día, PR #814 mezclado con el CI en verde y sin alertas, etiqueta `v0.58.0` y PyPI. | pass | Sesión principal, 2026-12-26: `gh pr view 814` (MERGED), `publish.yml` en verde (`check-version`, `pypi`, `mcp-registry`, `attest`), PyPI anuncia 0.58.0 y `local-delegate --version` da 0.58.0.
 
 ## Commands
 
@@ -54,7 +54,7 @@ No existe `.sdd/project.json`; se lista lo que se corrió.
 | Tests de navegador del panel (`tests/test_panel_ui_*.py` y `tests/test_panel*.py`) | yes | pass | 304 pasan (sesión principal, 2026-12-26). |
 | `python scripts/build_panel.py --check` | yes | pass | El panel construido coincide con sus fuentes (sesión principal, 2026-12-26). |
 | `python -I scripts/check_vendor.py` | yes | pass | Corrido para este registro. |
-| `gh pr checks 814` | yes | skip | En verde `lint`, `typecheck`, `panel`, `build`, `install-smoke`, `secrets`, CodeQL, GitGuardian y `test (ubuntu-latest)`; pendientes `test (macos-latest)`, `test (windows-latest)`, `test-lang-es` y `ci-gate`. |
+| `gh pr checks 814` | yes | pass | Los 26 checks en verde (`lint`, `typecheck`, `panel`, `build`, `install-smoke`, `secrets`, CodeQL sin alertas, tests en Linux, macOS y Windows, `ci-gate`); PR mezclado el 2026-12-26. |
 
 ## Quality checks
 

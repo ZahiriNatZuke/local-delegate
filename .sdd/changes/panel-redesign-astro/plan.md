@@ -102,7 +102,7 @@ Fijado el 2026-12-25 para que los dos frentes trabajen a la vez:
   - Verification: 401 sin credencial en la página y en cada fichero; la ruta de una extensión de prueba responde; ninguna petición sale del origen; cabecera completa de `evidence/plan-review.md`; `scripts/check_vendor.py`; sin salida construida, la raíz responde con un mensaje claro
   - Depends on: none (programa contra el contrato, con ficheros de prueba)
   - Done: `278a234a`
-- [ ] T9 — Salida construida versionada, en la rueda y el sdist, con chequeo de CI de que coincide con la reconstrucción (REQ-018, REQ-019)
+- [x] T9 — Salida construida versionada, en la rueda y el sdist, con chequeo de CI de que coincide con la reconstrucción (REQ-018, REQ-019)
   - Files or modules: `src/local_delegate/resources/panel/`, `.gitattributes`, `pyproject.toml`, `scripts/build_panel.py`, `.github/workflows/ci.yml`, `.github/workflows/publish.yml`, `tests/test_ci_gate.py`
   - Verification: `uv build` y abrir el panel desde la rueda en un entorno limpio sin Node; el chequeo falla si se toca un fichero construido a mano (control positivo)
   - Depends on: T8
@@ -126,7 +126,7 @@ Fijado el 2026-12-25 para que los dos frentes trabajen a la vez:
   - Verification: informe del revisor; capturas posteriores al último cambio
   - Depends on: T10, T11
   - Done: `cec9b4f7`, `2a763ea8`, `evidence/ui/finish-review.md`
-- [ ] T14 — Versión: CHANGELOG, README, wiki, PR, CI y publicación (REQ-026)
+- [x] T14 — Versión: CHANGELOG, README, wiki, PR, CI y publicación (REQ-026)
   - Files or modules: `CHANGELOG.md`, `README.md`, `README.es.md`, `docs/wiki/Daemon.md`, `docs/wiki/Savings-and-metrics.md` y sus `.en.md`, `pyproject.toml`
   - Verification: `gh pr checks`; `local-delegate --version`; panel abierto desde la versión instalada
   - Depends on: T13
