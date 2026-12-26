@@ -133,9 +133,10 @@ adicionales.
 
 **Al actualizar en Windows, para el daemon antes de `uv tool install --force`.** Con el daemon
 corriendo, la reinstalación puede fallar a mitad (tiene abiertos ficheros del entorno) y dejarlo
-roto; `schtasks /End` no basta porque el lanzador está desacoplado, así que para el proceso
-`pythonw` del daemon, instala y vuelve a lanzarlo. Después, `local-delegate update` repone hooks,
-skill y el bloque de `CLAUDE.md`/`AGENTS.md` si quedaron desfasados.
+roto; `schtasks /End` no basta porque el lanzador está desacoplado. Ejecuta
+`local-delegate service stop` (para el proceso y lo confirma), instala y luego
+`local-delegate update`, que vuelve a arrancar el daemon y repone hooks, skill y el bloque de
+`CLAUDE.md`/`AGENTS.md` si quedaron desfasados.
 
 Si instalaste con una versión fija (`uv tool install "local-delegate-mcp==X.Y.Z"`), `uv tool
 upgrade` dice «Nothing to upgrade» y no sube nada: reinstala con

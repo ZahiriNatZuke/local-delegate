@@ -133,9 +133,10 @@ local client shares the same daemon. The dashboard identifies that single proces
 
 **When updating on Windows, stop the daemon before `uv tool install --force`.** With the daemon
 running, the reinstall can fail halfway (it has files of the environment open) and leave it broken;
-`schtasks /End` is not enough because the launcher is detached, so stop the daemon's `pythonw`
-process, install and launch it again. Afterwards, `local-delegate update` restores hooks, skill and
-the `CLAUDE.md`/`AGENTS.md` block if they were left out of date.
+`schtasks /End` is not enough because the launcher is detached. Run `local-delegate service stop`
+(it stops the process and confirms it), install, and then `local-delegate update`, which starts the
+daemon again and restores hooks, skill and the `CLAUDE.md`/`AGENTS.md` block if they were left out
+of date.
 
 If you installed with a pinned version (`uv tool install "local-delegate-mcp==X.Y.Z"`), `uv tool
 upgrade` says “Nothing to upgrade” and upgrades nothing: reinstall with
