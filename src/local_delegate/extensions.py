@@ -457,6 +457,15 @@ def _seen(file: Path) -> bool:
     return True
 
 
+def is_device(path: str) -> bool:
+    """Is `path` a device (`nul`, `/dev/null`) and not a file of any folder? The policy gate has
+    the same function."""
+    if os.name != "nt":
+        return os.path.dirname(path) == "/dev" and not os.path.isdir(path)
+    full = os.path.abspath(path)
+    return full[:4] == "\\\\.\\" and "\\" not in full[4:]
+
+
 def policy_files(path: str | os.PathLike[str]) -> list[Path]:
     """The policy files that govern `path`: those of every folder above it, both as it is written
     and as it really is (links resolved), nearest first and without repeats.
@@ -468,6 +477,8 @@ def policy_files(path: str | os.PathLike[str]) -> list[Path]:
     raw = os.fspath(path)
     if "\0" in raw:
         raise ValueError("null_character_in_path")
+    if is_device(raw):
+        return []
     found: list[Path] = []
     seen: set[str] = set()
     for start in (os.path.abspath(raw), os.path.realpath(raw)):
@@ -574,6 +585,24 @@ def is_extension_state(path: str | os.PathLike[str]) -> bool:
         if parts and (parts[0] in names or (len(parts) == 1 and parts[0] in files)):
             return True
     return False
+
+
+def protected_names() -> frozenset[str]:
+    """The names, without their case, of everything that the gate keeps from the clients: the data
+    folders and those above them, what the extensions keep there and the settings of the clients.
+    For telling what a pattern cannot reach."""
+    from . import read_switch
+
+    kept = {_plain_name(str(entry["name"])) for entry in load().extensions}
+    names = {POLICY_FILENAME, POLICY_REQUIRED_FILENAME, *kept, *(f"{name}.toml" for name in kept)}
+    for folder, files in CLIENT_CONFIGS.items():
+        names |= {folder, *files}
+    for data in (read_switch.log_dir(), read_switch.data_dir()):
+        names |= {os.path.basename(way) for way in read_switch.on_the_way(str(data))}
+        for name in kept:
+            for _folder, folders, files in os.walk(os.path.join(data, name)):
+                names |= {*folders, *files}
+    return frozenset(name.casefold() for name in names)
 
 
 def policy_required() -> bool:

@@ -39,7 +39,7 @@ except ImportError:  # as a loose script next to the hooks, with a bare `python`
 
 #: Tools sin shell que leen ficheros (y las de shell, que pueden hacerlo).
 READ_TOOLS = ("Read", "Grep")
-SHELL_TOOLS = ("Bash", "PowerShell")
+SHELL_TOOLS = ("Bash", "Monitor", "PowerShell")
 #: Tools que escriben un fichero (la guarda de REQ-022 las mira).
 WRITE_TOOLS = ("Edit", "MultiEdit", "NotebookEdit", "Write")
 #: Prefijo de las tools de otros MCP. En `--list-tools` va como `mcp__*`.

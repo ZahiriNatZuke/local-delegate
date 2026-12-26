@@ -1872,6 +1872,16 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "`{path}` esta bajo una politica de local-delegate y no se pudo evaluar ({cause}): se "
             "deniega. `local-delegate doctor` dice que falta."
         ),
+        "policy.folder": (
+            "Esta maquina tiene una politica de local-delegate y `{path}` es la carpeta donde guarda "
+            "su estado, o la contiene: no se puede mover, borrar, cubrir ni enlazar desde aqui "
+            "(regla: {rule}). Lo hace una persona."
+        ),
+        "policy.hidden": (
+            "Esta maquina tiene una politica de local-delegate y esta orden no dice a la vista lo que "
+            "ejecuta o cambia ({cause}): se deniega. Escribela con el programa y la ruta literales, "
+            "sin codificar ni construirlos con variables."
+        ),
         "policy.unread": (
             "Esta maquina tiene una politica de local-delegate y no se pudo analizar entera esta "
             "llamada ({cause}), asi que no se sabe que cambia: se deniega. Divide la orden en otras "
@@ -2024,6 +2034,16 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
         "policy.failed": (
             "`{path}` is under a local-delegate policy that could not be evaluated ({cause}): "
             "denied. `local-delegate doctor` says what is missing."
+        ),
+        "policy.folder": (
+            "This machine has a local-delegate policy and `{path}` is the folder where it keeps its "
+            "state, or holds it: it cannot be moved, deleted, covered or linked from here (rule: "
+            "{rule}). A person does it."
+        ),
+        "policy.hidden": (
+            "This machine has a local-delegate policy and this command does not show what it runs or "
+            "changes ({cause}): it is denied. Write it with the program and the path in full, not "
+            "encoded nor built with variables."
         ),
         "policy.unread": (
             "This machine has a local-delegate policy and this call could not be analysed whole "

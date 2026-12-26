@@ -87,8 +87,19 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   del sistema (`$HOME`, `$env:LOCALAPPDATA`, `%APPDATA%`) y las órdenes que llegan a un intérprete
   por tubería también se analizan. Límite que queda: la puerta analiza órdenes, no aísla el sistema;
   un programa propio o un enlace duro la esquivan.
+- **La puerta sigue la orden aunque no nombre la carpeta ni el programa.** Entrar en la carpeta de
+  datos y extraer, descargar o borrar «aquí» cuenta como escribir en ella; también lo que `git` hace
+  en la carpeta de `-C`, `GIT_DIR` o `GIT_WORK_TREE`, la edición en masa desde una carpeta superior y
+  una orden guardada en una variable o entregada a `eval`, `Invoke-Expression`, `Start-Process` o un
+  `scriptblock`. `cmd /c "cd /d …"`, el prefijo `FileSystem::` y las comillas tipográficas de
+  PowerShell ya no abren la lectura de un fichero bloqueado. Las tools `Monitor`, `MultiEdit` y
+  `NotebookEdit` pasan por la puerta: tras actualizar, `local-delegate update` la reinstala. Con una
+  política en uso, un programa o una ruta que no se pueden resolver se niegan. Límite que queda,
+  escrito en la wiki: un programa con lenguaje propio (`python -c`, `awk`, `sed` con su orden `w`),
+  un script que se escribe y luego se ejecuta, `ssh` y `docker`.
 - **Quien no usa políticas no ve bloqueos nuevos:** sin política en uso, la puerta ya no niega por
-  agotar su plazo ni por no poder mirar una carpeta superior.
+  agotar su plazo ni por no poder mirar una carpeta superior, ni al leer `nul` o `/dev/null`, y no
+  consulta el disco para rutas de red (una ruta de red inexistente tardaba más de un segundo).
 
 ### Interno
 

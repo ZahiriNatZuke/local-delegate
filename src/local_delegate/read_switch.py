@@ -19,6 +19,7 @@ eso resuelve `LOG_DIR` igual que `hook_common.log_dir` en vez de importarlo; un 
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sys
@@ -93,6 +94,7 @@ def data_dir(environ=None) -> Path:
 
 _LONG_PATH = 240
 _MAX_LINKS = 64
+_DEEP = 64
 
 #: What was already looked at on the disk, while `one_look` is open.
 _looked: ContextVar[dict[tuple[str, str], Any] | None] = ContextVar("looked", default=None)
@@ -141,7 +143,31 @@ def _data_folders(environ=None) -> list[str]:
 def _names(path: str | os.PathLike[str]) -> list[str]:
     """`path` as written and as it really is."""
     raw = os.path.abspath(os.fspath(path))
+    if raw.count(os.sep) > _DEEP:  # only what is there, and one name more, may be one of ours
+        there = reaches(raw)
+        rest = raw[len(there) :].strip(os.sep).split(os.sep)
+        raw = os.path.join(there, *rest[:_DEEP])
     return list(dict.fromkeys((raw, _real(raw))))
+
+
+def reaches(path: str) -> str:
+    """The deepest folder of `path` that is there, for a path with so many that going through them
+    all would take seconds. What cannot be looked at counts as there."""
+    if path.count(os.sep) <= _DEEP:
+        return path
+    drive, rest = os.path.splitdrive(path)
+    found = drive + os.sep
+    for part in filter(None, rest.split(os.sep)):
+        below = os.path.join(found, part)
+        try:
+            os.lstat(below)
+        except ValueError:
+            return found
+        except OSError as exc:
+            if exc.errno in {errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG}:
+                return found
+        found = below
+    return found
 
 
 def _upwards(name: str) -> Iterator[str]:
@@ -194,7 +220,7 @@ def is_data_folder(path: str | os.PathLike[str], environ=None) -> bool:
     return [] in ways_from_data_folder(path, environ)
 
 
-def _on_the_way(folder: str) -> list[str]:
+def on_the_way(folder: str) -> list[str]:
     """Every folder that has to be where it is for `folder` to be reached: those above it as
     written, and those above whatever the links among them lead to."""
     found: dict[str, None] = {}
@@ -223,7 +249,7 @@ def holds_data_folder(path: str | os.PathLike[str], environ=None) -> bool:
     texts = {os.path.normcase(name).rstrip(os.sep) for name in names}
     found = [stat for stat in map(_stat, names) if stat is not None]
     for folder in _data_folders(environ):
-        for current in _once("way", _on_the_way, folder):
+        for current in _once("way", on_the_way, folder):
             if os.path.normcase(current).rstrip(os.sep) in texts:
                 return True
             other = _stat(current) if found else None

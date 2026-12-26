@@ -141,7 +141,7 @@ you also have to approve it in `/hooks`. `local-delegate doctor` warns if it is 
 **What it covers, checked in `tests/test_policy_gate.py`, `tests/test_policy_gate_escapes.py` and
 `tests/test_policy_paths.py`**
 
-- `Read`.
+- `Read`, `NotebookEdit` and the commands of `Monitor`, besides those of `Bash` and `PowerShell`.
 - `Edit` and `Write` on the policy file itself, also through a link or another name of the same file
   (a hard link). Also, `Edit` on a blocked file is treated as a read.
 - Shell commands that name the file (`policy_paths.py`): several files and pipes, redirections, `cd`,
@@ -166,9 +166,13 @@ you also have to approve it in `/hooks`. `local-delegate doctor` warns if it is 
   over the data folder, or make a link to any of them; creating it and reading it is allowed. That
   also counts when the command takes the folder from somewhere else (a pipe, a loop, a variable set
   in the same command) and when it writes it with a system variable (`$HOME`, `$env:LOCALAPPDATA`).
-  Limits: a program of your own that changes those files, an archive extracted into a folder above the
-  data folder, and a hard link that already existed, which is another name of the same file. The gate
-  analyses commands; it does not isolate the system.
+  Nor can it extract an archive, edit in bulk or delete what another command lists when that reaches
+  the data folder, or run inside it something that writes where it is (`git reset`, a program the gate
+  does not know). A `find -name` whose pattern cannot match anything protected does go through.
+- With a policy in use, a command whose program or path cannot be known without running it is denied
+  (`$x file`, `eval "$x"`, `Remove-Item @options`). What can be resolved is resolved first: the
+  variables set in the same command, those of the system, `$(which x)` and the launchers
+  (`Start-Process`, `iex`, `bash -c`).
 
 **What happens if the gate breaks**
 
@@ -190,10 +194,15 @@ you also have to approve it in `/hooks`. `local-delegate doctor` warns if it is 
 - The `Grep` tool.
 - The policy governs reading: writing with `Write` into a blocked path is not prevented, unless it
   is the policy file.
-- Variables that cannot be resolved without running the command; the ones of the system that lead to
-  the personal folder and the data folder are resolved.
-- Whatever a program opens by itself (`python -c`, `git show` and the like).
-- Recursive commands over a folder.
+- An argument with a variable that cannot be resolved without running the command (`cat "$F"`); the
+  ones the command itself sets and those of the system that lead to the personal folder and the data
+  folder are resolved.
+- Whatever a program opens or writes by itself: the ones with a language of their own (`python -c`, a
+  script, `sed` with its `w` command, `awk`), `git show` and the like, a list of files kept in another
+  file, and another machine or a container (`ssh`, `docker run`).
+- Recursive commands over a folder. In a repo with a policy, `git clean -fdx`, `git checkout .` or
+  `git stash -u` may take away a policy file without naming it.
+- A hard link that already existed: it is another name of the same file.
 - In Codex, the tools of other MCP servers that do not read according to their name.
 - opencode.
 
@@ -205,8 +214,10 @@ address is not enough, because a local proxy may forward to a paid API, and with
 `tests/test_extension_policy.py`). It is your declaration: the program does not check where that
 backend forwards to.
 
-The gate reduces accidents and direct commands. It is not an operating system sandbox: for files that
-must never be read, use operating system permissions or a separate account.
+The gate analyses commands: it reduces accidents and direct commands, but it does not isolate the
+system, and whoever wants to get around it with a program of their own can. In a team installation
+what gives them away is the server, which follows the audit chain of each machine. For files that must
+never be read, use operating system permissions or a separate account.
 
 ## Vulnerability disclosure
 

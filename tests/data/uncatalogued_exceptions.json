@@ -1064,6 +1064,12 @@
     },
     {
       "file": "src/local_delegate/resources/hooks/read_classifier.py",
+      "text": "Monitor",
+      "kind": "machine_name",
+      "reason": "nombre de la tool `Monitor` de Claude Code, cuya orden se analiza como la de `Bash`"
+    },
+    {
+      "file": "src/local_delegate/resources/hooks/read_classifier.py",
       "text": "Read",
       "kind": "machine_name",
       "reason": "nombre de la tool `Read` de Claude Code que el clasificador de lectura reconoce"

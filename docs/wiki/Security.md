@@ -142,7 +142,7 @@ lea un fichero (`resources/hooks/policy_gate.py`, `policy_install.py`). La insta
 **Lo que cubre, comprobado en `tests/test_policy_gate.py`, `tests/test_policy_gate_escapes.py` y
 `tests/test_policy_paths.py`**
 
-- `Read`.
+- `Read`, `NotebookEdit` y las órdenes de `Monitor`, además de las de `Bash` y `PowerShell`.
 - `Edit` y `Write` sobre el propio fichero de política, también por un enlace o por otro nombre del
   mismo fichero (enlace duro). Además, `Edit` sobre un fichero bloqueado se trata como una lectura.
 - Las órdenes de shell que nombran el fichero (`policy_paths.py`): varios ficheros y tuberías,
@@ -169,9 +169,14 @@ lea un fichero (`resources/hooks/policy_gate.py`, `policy_install.py`). La insta
   escribir o copiar encima de la carpeta de datos, ni crear un enlace hacia ninguna de ellas; crearla
   y leerla sí. Eso vale también cuando la orden toma la carpeta de otro sitio (una tubería, un bucle,
   una variable puesta en la misma orden) y cuando la escribe con una variable del sistema (`$HOME`,
-  `$env:LOCALAPPDATA`). Límites: un programa propio que cambie esos ficheros, un archivo comprimido
-  que se extrae en una carpeta superior a la de datos y un enlace duro que ya existía, que es otro
-  nombre del mismo fichero. La puerta analiza órdenes; no aísla el sistema.
+  `$env:LOCALAPPDATA`). Tampoco puede extraer un archivo comprimido, editar en masa ni borrar lo que
+  lista otra orden cuando el alcance incluye la carpeta de datos, ni ejecutar dentro de ella algo que
+  escribe donde está (`git reset`, un programa que la puerta no conoce). Un `find -name` cuyo patrón
+  no puede coincidir con nada protegido sí pasa.
+- Con la política en uso, una orden cuyo programa o cuya ruta no se puede saber sin ejecutarla se
+  deniega (`$x fichero`, `eval "$x"`, `Remove-Item @opciones`). Antes se resuelve lo que se puede: las
+  variables puestas en la misma orden, las del sistema, `$(which x)` y los lanzadores
+  (`Start-Process`, `iex`, `bash -c`).
 
 **Qué pasa si la puerta se cae**
 
@@ -193,10 +198,15 @@ lea un fichero (`resources/hooks/policy_gate.py`, `policy_install.py`). La insta
 - La herramienta `Grep`.
 - La política controla la lectura: escribir con `Write` en una ruta bloqueada no se impide, salvo
   que sea el fichero de política.
-- Variables que no se pueden resolver sin ejecutar la orden; las del sistema que llevan a la carpeta
-  personal y a la de datos sí se resuelven.
-- Lo que abra un programa por sí mismo (`python -c`, `git show` y similares).
-- Órdenes recursivas sobre una carpeta.
+- Un argumento con una variable que no se puede resolver sin ejecutar la orden (`cat "$F"`); las que
+  la propia orden pone y las del sistema que llevan a la carpeta personal y a la de datos sí se
+  resuelven.
+- Lo que abra o escriba un programa por sí mismo: los que tienen su propio lenguaje (`python -c`, un
+  script, `sed` con su orden `w`, `awk`), `git show` y similares, una lista de ficheros guardada en
+  otro fichero, y otra máquina o un contenedor (`ssh`, `docker run`).
+- Órdenes recursivas sobre una carpeta. En un repo con política, `git clean -fdx`, `git checkout .` o
+  `git stash -u` pueden llevarse un fichero de política sin nombrarlo.
+- Un enlace duro que ya existía: es otro nombre del mismo fichero.
 - En Codex, las herramientas de otros servidores MCP que no leen según su nombre.
 - opencode.
 
@@ -207,8 +217,10 @@ dirección no basta, porque un proxy local puede reenviar a una API de pago, y c
 `LOCAL_DELEGATE_BACKEND_ORIGIN=remote` se niega siempre (`server.py`, `tests/test_extension_policy.py`).
 Es una declaración tuya: el programa no comprueba adónde reenvía ese backend.
 
-La puerta reduce los accidentes y las órdenes directas. No es un aislamiento del sistema: para
-ficheros que no deben leerse nunca, usa permisos del sistema operativo u otra cuenta.
+La puerta analiza órdenes: reduce los accidentes y las órdenes directas, pero no aísla el sistema, y
+quien quiera esquivarla con un programa propio puede. En una instalación de equipos lo que lo delata
+es el servidor, que sigue la cadena de auditoría de cada máquina. Para ficheros que no deben leerse
+nunca, usa permisos del sistema operativo u otra cuenta.
 
 ## Divulgación de vulnerabilidades
 
