@@ -79,7 +79,7 @@ def test_with_the_stats_down_the_charts_do_not_stay_loading(panel: Panel):
     expect(page.locator("#charts-note")).to_have_text(
         text("error.http", path="/api/stats", status=500)
     )
-    expect(page.locator("#ranged")).not_to_have_attribute("aria-busy", "true")
+    expect(page.locator("#ranged [aria-busy]")).to_have_count(0)
 
 
 @pytest.mark.parametrize(
@@ -262,7 +262,14 @@ def test_with_reduced_motion_nothing_moves_and_everything_is_there(panel: Panel)
     assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
     _a_new_call_arrives(panel, page)
     assert not [a for a in page.evaluate(_ANIMATIONS) if a["duration"] > 1]
-    for selector in ("#now", "#saving", "#detail", "#machine", "#calls-running li >> nth=1"):
+    for selector in (
+        "#now",
+        "#saving",
+        "#machine",
+        "#breakdown",
+        "#detail",
+        "#calls-running li >> nth=1",
+    ):
         expect(page.locator(selector)).to_be_visible()
     see_through = page.evaluate(
         "[...document.querySelectorAll('main *')].filter("

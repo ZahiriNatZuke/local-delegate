@@ -6,6 +6,11 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Cambiado
+
+- **Panel**: la sección «Máquina» sube justo debajo del bloque principal de ahorro, lo que venía
+  después pasa a una sección «Desglose», y los desplegables tienen flecha propia con aire a la derecha.
+
 ## [0.58.0] - 2026-12-25
 
 ### Añadido
