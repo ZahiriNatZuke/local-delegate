@@ -170,7 +170,8 @@ saber por qué IP llegará la LAN—; con nombres en la variable, se aplica la l
 del todo.
 
 Si una extensión instalada exige autenticación (o no cargó) y no hay token del puerto, el daemon
-**no arranca** fuera de loopback: lo dice y sale con 1. Sin una extensión así, publicar en la red
+**no arranca** fuera de loopback: lo dice (también en el log de errores del daemon) y sale con 1; la web
+del modo stdio tampoco abre el puerto. Sin una extensión así, publicar en la red
 local sin token sigue permitido, con su aviso en `doctor` y en `local_status`.
 
 Esto **no es control de acceso**: un cliente que no sea un navegador manda el `Host` que quiera.
@@ -337,7 +338,9 @@ que el comando hace por dentro, para quien prefiera registrarlo a mano.
 `service stop` para el daemon de verdad, el servicio y el proceso, y comprueba que su puerto dejó de
 responder; `service start` lo arranca por el mismo mecanismo (o desacoplado si no hay servicio) y
 espera a que responda. Parar el servicio a mano no basta: en Windows `schtasks /End` puede dejar vivo
-el proceso. `service stop` solo termina el proceso que el propio daemon confirmó en `/api/daemon`, y
+el proceso. `service stop` solo termina el proceso que el propio daemon confirmó en `/api/daemon` y que además
+es quien escucha en el puerto (en Linux esa comprobación necesita `lsof`; sin ella avisa y no termina
+nada), y
 sale con 0 si quedó parado (también si ya lo estaba) o con 1 si sigue arriba o si otro proceso ocupa
 el puerto. `service start` sale con 0 si el daemon responde. Ninguno toca el backend de inferencia.
 En macOS, `stop` descarga el LaunchAgent y `start` (o `update`) lo vuelve a cargar. `service uninstall` primero para el daemon igual que

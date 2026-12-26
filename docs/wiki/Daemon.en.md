@@ -125,7 +125,7 @@ An **empty** `LOCAL_DELEGATE_WEB_HOST` (or containing only spaces) counts as not
 
 With `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` and an empty variable, nothing is checked —there is no way to know which IP the LAN will arrive through—; with names in the variable, the list is applied. `*` disables it entirely.
 
-If an installed extension requires authentication (or failed to load) and there is no port token, the daemon **does not start** beyond loopback: it says so and exits with 1. Without such an extension, publishing on the local network without a token stays allowed, with its warning in `doctor` and `local_status`.
+If an installed extension requires authentication (or failed to load) and there is no port token, the daemon **does not start** beyond loopback: it says so (also in the daemon's error log) and exits with 1; the web of the stdio mode does not open the port either. Without such an extension, publishing on the local network without a token stays allowed, with its warning in `doctor` and `local_status`.
 
 This **is not access control**: a client that is not a browser can send any `Host` it wants. For that, there is the token, below.
 
@@ -227,7 +227,9 @@ There is no need to write the templates by hand: `local-delegate service install
 `service stop` really stops the daemon, service and process, and checks that its port went quiet;
 `service start` starts it through the same mechanism (or detached when there is no service) and waits
 until it answers. Stopping the service by hand is not enough: on Windows `schtasks /End` can leave the
-process alive. `service stop` only terminates the process the daemon itself confirmed on `/api/daemon`,
+process alive. `service stop` only terminates the process the daemon itself confirmed on `/api/daemon` and that is
+also the one listening on the port (on Linux that check needs `lsof`; without it, it warns and
+terminates nothing),
 and exits with 0 when it ended up stopped (also if it already was) or with 1 when it is still up or
 another process holds the port. `service start` exits with 0 when the daemon answers. Neither touches
 the inference backend. On macOS, `stop` unloads the LaunchAgent and `start` (or `update`) loads it

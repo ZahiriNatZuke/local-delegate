@@ -567,6 +567,7 @@ def test_without_a_registered_service_it_falls_back(tmp_path, monkeypatch, platf
 
 def test_the_failing_mechanism_falls_back_and_relaunches(tmp_path, monkeypatch):
     monkeypatch.setattr(update.sys, "platform", "linux")
+    monkeypatch.setattr(update, "_port_owner", lambda opts, port: 999)
     launched: list[list[str]] = []
     # `systemctl cat` responde (existe la unidad) pero `restart` falla.
     responses = iter([0, 1])
@@ -595,6 +596,7 @@ def test_the_pid_that_survives_the_service_stop_gets_the_signal(tmp_path, monkey
     monkeypatch.setattr(update.sys, "platform", "win32")
     killed: list[int] = []
     monkeypatch.setattr(update.os, "kill", lambda pid, sig: killed.append(pid))
+    monkeypatch.setattr(update, "_port_owner", lambda opts, port: 41176)
     opts = opts_for(
         tmp_path,
         runner=fake_run(returncode=0),

@@ -120,7 +120,11 @@ def _default_runner(argv: list[str]) -> subprocess.CompletedProcess:
     """Ejecuta y captura. Nunca lanza: un binario ausente es un returncode, no una excepción."""
     try:
         return subprocess.run(
-            autostart.resolve_argv(argv), capture_output=True, text=True, timeout=30
+            autostart.resolve_argv(argv),
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=30,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return subprocess.CompletedProcess(argv, returncode=127, stdout="", stderr=str(exc))
@@ -1180,6 +1184,18 @@ def wait_until_up(
         opts.sleep(0.5)
 
 
+def _owns_daemon_port(opts: Options, pid: object, port: int) -> bool:
+    """Whether `pid`, as `/api/daemon` answered it, may be signalled.
+
+    The answer comes from whoever listens on the port: another machine behind a port forward,
+    another user's process or a bogus `-1` (every process of the user on POSIX). Only a real pid
+    that is also the local owner of the port is signalled.
+    """
+    if type(pid) is not int or pid <= 1 or pid == os.getpid():
+        return False
+    return _port_owner(opts, port) == pid
+
+
 def _terminate(opts: Options, pid: int | None, out) -> None:
     """Señal al pid **confirmado por /api/daemon**. Nunca a un pid leído de un fichero.
 
@@ -1188,11 +1204,15 @@ def _terminate(opts: Options, pid: int | None, out) -> None:
     vivo, creado antes de su `started_at` (no reutilizado), más de un minuto de vida, puerto que
     rechaza la conexión y `daemon.json` estable (`daemon.stale_registration`).
     """
-    if not pid:
+    if pid is None:
+        return
+    _host, port = checks.daemon_host_port()
+    if not _owns_daemon_port(opts, pid, port):
+        out(t("install.update.pid_not_verified", pid=ascii(pid)[:20], port=port))
         return
     try:
         os.kill(pid, signal.SIGTERM)
-    except OSError as exc:
+    except (OSError, OverflowError) as exc:
         out(t("install.update.terminate_failed", pid=pid, reason=exc))
     opts.sleep(1.0)
 
@@ -1232,20 +1252,45 @@ def _stop_service(opts: Options, commands: list[list[str]], previous_pid: int | 
 
 def _launch_daemon(
     opts: Options, mechanism: str, names: ServiceNames, previous_pid: int | None, out
-) -> None:
-    """Starts the daemon through its mechanism, detached when there is none or it fails."""
+) -> bool:
+    """Starts the daemon through its mechanism, detached when there is none or it fails.
+
+    Returns True when it loaded a LaunchAgent: launchd accepting it does not mean it runs.
+    """
     if mechanism == FALLBACK:
         _spawn_detached(opts, _serve_argv())
-        return
+        return False
+    loaded_agent = False
     for argv in _start_commands(opts, mechanism, names):
         done = opts.runner(argv)
         if done.returncode != 0:
             detail = done.stderr.strip() or done.returncode
             out(t("install.update.command_failed", command=" ".join(argv), detail=detail))
             out(t("install.update.falling_back"))
-            _terminate(opts, previous_pid, out)
+            # Time has passed: the system may have reused the pid. Ask again before a signal.
+            if previous_pid is not None:
+                status = opts.daemon_status(*checks.daemon_host_port())
+                if status and status.get("pid") == previous_pid:
+                    _terminate(opts, previous_pid, out)
             _spawn_detached(opts, _serve_argv())
             break
+        loaded_agent = argv[:2] == ["launchctl", "bootstrap"]
+    return loaded_agent
+
+
+def _wait_after_launch(
+    opts: Options, loaded_agent: bool, names: ServiceNames, previous_pid: int | None, out
+) -> dict | None:
+    """`wait_until_up`, giving up on a LaunchAgent that loads but never serves."""
+    status = wait_until_up(opts, other_than=previous_pid)
+    if status is not None or not loaded_agent:
+        return status
+    if opts.daemon_status(*checks.daemon_host_port()) is not None:
+        return None
+    out(t("install.update.launch_agent_dead", name=names.label))
+    opts.runner(["launchctl", "bootout", _launch_target(names.label)])
+    _spawn_detached(opts, _serve_argv())
+    return wait_until_up(opts, other_than=previous_pid)
 
 
 def restart_daemon(opts: Options, out=print) -> int:
@@ -1263,13 +1308,15 @@ def restart_daemon(opts: Options, out=print) -> int:
     else:
         out(t("install.update.starting", mechanism=mechanism_label(mechanism)))
 
-    if mechanism == FALLBACK:
+    # A LaunchAgent that is not loaded does not own the running daemon: nothing else ends it.
+    unloaded = mechanism == LAUNCHCTL and not _launch_agent_loaded(opts, names)
+    if mechanism == FALLBACK or unloaded:
         _terminate(opts, previous_pid, out)
     else:
         _stop_service(opts, _stop_start_commands(mechanism, names)[0], previous_pid, out)
-    _launch_daemon(opts, mechanism, names, previous_pid, out)
+    loaded_agent = _launch_daemon(opts, mechanism, names, previous_pid, out)
 
-    status = wait_until_up(opts, other_than=previous_pid)
+    status = _wait_after_launch(opts, loaded_agent, names, previous_pid, out)
     if status is None:
         out(t("install.update.daemon_down"))
         return 1
@@ -1326,10 +1373,12 @@ def stop_daemon(
         label = mechanism_label(mechanism, names)
         out(t("cli.service.stop.stopping", pid=previous_pid, mechanism=label))
     # The service is stopped even when nothing answers: it may still be starting up.
-    if mechanism == FALLBACK:
-        _terminate(opts, signal_pid, out)
+    commands = [] if mechanism == FALLBACK else _stop_only_commands(opts, mechanism, names)
+    if commands:
+        _stop_service(opts, commands, signal_pid, out)
     else:
-        _stop_service(opts, _stop_only_commands(opts, mechanism, names), signal_pid, out)
+        # No service, or an unloaded LaunchAgent with a daemon started on the side.
+        _terminate(opts, signal_pid, out)
 
     if not _wait_until_down(opts):
         status = opts.daemon_status(host, port)
@@ -1354,8 +1403,8 @@ def start_daemon(opts: Options, names: ServiceNames | None = None, out=print) ->
     names = _service_names(names)
     mechanism = detect_mechanism(opts, names)
     out(t("install.update.starting", mechanism=mechanism_label(mechanism, names)))
-    _launch_daemon(opts, mechanism, names, None, out)
-    status = wait_until_up(opts)
+    loaded_agent = _launch_daemon(opts, mechanism, names, None, out)
+    status = _wait_after_launch(opts, loaded_agent, names, None, out)
     if status is None:
         out(t("cli.service.start.failed", port=port))
         return 1
@@ -1364,20 +1413,24 @@ def start_daemon(opts: Options, names: ServiceNames | None = None, out=print) ->
 
 
 # --- El backend, solo bajo petición explícita ---------------------------------
-_PORT_OWNER_RE = re.compile(r"\s(\d+)\s*$")
+#: The peer `netstat` prints for a listening socket, whatever language it names the state in.
+_NO_PEER = ("0.0.0.0:0", "[::]:0")
 
 
 def _port_owner(opts: Options, port: int) -> int | None:
     """Pid de quien escucha en el puerto, por el mecanismo de cada sistema."""
     if sys.platform == "win32":
-        done = opts.runner(["netstat", "-ano", "-p", "TCP"])
-        for line in done.stdout.splitlines():
-            if (
-                f":{port} " in line
-                and "LISTENING" in line
-                and (match := _PORT_OWNER_RE.search(line.rstrip()))
-            ):
-                return int(match.group(1))
+        for protocol in ("TCP", "TCPv6"):
+            done = opts.runner(["netstat", "-ano", "-p", protocol])
+            for line in done.stdout.splitlines():
+                fields = line.split()
+                if (
+                    len(fields) >= 4
+                    and fields[1].endswith(f":{port}")
+                    and fields[2] in _NO_PEER
+                    and fields[-1].isdigit()
+                ):
+                    return int(fields[-1])
         return None
     done = opts.runner(["lsof", "-ti", f"tcp:{port}", "-sTCP:LISTEN"])
     first = done.stdout.strip().splitlines()

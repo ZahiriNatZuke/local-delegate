@@ -532,12 +532,29 @@ def test_serve_refuses_an_open_port_when_an_extension_asks_for_the_gate(
     monkeypatch.setattr(daemon, "_port_available", lambda _host, _port: True)
     monkeypatch.setattr(daemon.uvicorn, "Server", FakeUvicornServer)
     monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: token)
-    monkeypatch.setattr(daemon.extensions, "load", lambda: Loaded())
+    monkeypatch.setattr(daemon.auth.extensions, "load", lambda: Loaded())
     monkeypatch.setattr(daemon, "build_app", lambda *args: built.append(args) or Starlette())
 
     assert daemon.serve(host, 19393) == (0 if starts else 1)
     assert bool(built) is starts
     assert ("LOCAL_DELEGATE_WEB_TOKEN" in capsys.readouterr().out) is not starts
+
+
+def test_the_refusal_to_listen_reaches_the_error_log(tmp_path, monkeypatch):
+    """Under `pythonw` there is no console: the file is the only place left."""
+
+    class Loaded:
+        gate_required = True
+
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(daemon, "_port_available", lambda _host, _port: True)
+    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "")
+    monkeypatch.setattr(daemon.auth.extensions, "load", lambda: Loaded())
+
+    assert daemon.serve("0.0.0.0", 19393) == 1
+    logged = (tmp_path / daemon.ERROR_LOG_NAME).read_text(encoding="utf-8")
+    assert "LOCAL_DELEGATE_WEB_TOKEN" in logged
+    assert not (tmp_path / "daemon.json").exists()
 
 
 def test_cli_serve_dispatches_daemon(monkeypatch):
