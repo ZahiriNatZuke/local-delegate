@@ -169,6 +169,10 @@ Con `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` y la variable vacía no se comprueba nada 
 saber por qué IP llegará la LAN—; con nombres en la variable, se aplica la lista. `*` la desactiva
 del todo.
 
+Si una extensión instalada exige autenticación (o no cargó) y no hay token del puerto, el daemon
+**no arranca** fuera de loopback: lo dice y sale con 1. Sin una extensión así, publicar en la red
+local sin token sigue permitido, con su aviso en `doctor` y en `local_status`.
+
 Esto **no es control de acceso**: un cliente que no sea un navegador manda el `Host` que quiera.
 Para eso está el token, abajo.
 

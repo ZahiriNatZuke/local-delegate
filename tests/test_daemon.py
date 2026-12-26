@@ -6,8 +6,10 @@ import json
 import os
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 from filelock import FileLock
+from starlette.applications import Starlette
 
 from local_delegate import cli, config, daemon, server
 
@@ -493,6 +495,49 @@ def test_serve_without_stdout_supports_pythonw(tmp_path, monkeypatch):
 
     assert daemon.serve("127.0.0.1", 19393) == 0
     assert not (tmp_path / "daemon.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("host", "token", "gate", "starts"),
+    [
+        ("0.0.0.0", "", True, False),  # an extension asks for the gate and nothing opens it
+        ("0.0.0.0", "secret", True, True),
+        ("127.0.0.1", "", True, True),
+        (
+            "0.0.0.0",
+            "",
+            False,
+            True,
+        ),  # control: without such an extension the network stays allowed
+    ],
+)
+def test_serve_refuses_an_open_port_when_an_extension_asks_for_the_gate(
+    tmp_path, monkeypatch, capsys, host, token, gate, starts
+):
+    class FakeUvicornServer:
+        started = True
+
+        def __init__(self, _uvicorn_config):
+            pass
+
+        def run(self):
+            pass
+
+    class Loaded:
+        gate_required = gate
+
+    built = []
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(config, "AUTOSTART", False)
+    monkeypatch.setattr(daemon, "_port_available", lambda _host, _port: True)
+    monkeypatch.setattr(daemon.uvicorn, "Server", FakeUvicornServer)
+    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: token)
+    monkeypatch.setattr(daemon.extensions, "load", lambda: Loaded())
+    monkeypatch.setattr(daemon, "build_app", lambda *args: built.append(args) or Starlette())
+
+    assert daemon.serve(host, 19393) == (0 if starts else 1)
+    assert bool(built) is starts
+    assert ("LOCAL_DELEGATE_WEB_TOKEN" in capsys.readouterr().out) is not starts
 
 
 def test_cli_serve_dispatches_daemon(monkeypatch):

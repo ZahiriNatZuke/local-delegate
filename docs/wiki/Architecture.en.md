@@ -97,7 +97,7 @@ For it to be useful, MCP resources would first have to be exposed (the backend s
 - **`middleware/bearer_auth`** — **conditional, not discarded.** It is the lightweight piece: validating a
   token per request. The daemon **can indeed exit loopback** (`WEB_HOST` is `127.0.0.1` by
   default but is set by `LOCAL_DELEGATE_WEB_HOST`, `config.py:203`; there was already a real case with
-  `0.0.0.0`), and "the dashboard has no authentication" remains open in the backlog. If the daemon is ever
+  `0.0.0.0`), and the port only asks for a credential when its token is set (`LOCAL_DELEGATE_WEB_TOKEN`). If the daemon is ever
   decided to be exposed, it will be evaluated in its own change.
 
 **Note for that day, which today is not written anywhere else:** exposing the daemon forces one to

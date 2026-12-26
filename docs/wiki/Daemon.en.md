@@ -125,6 +125,8 @@ An **empty** `LOCAL_DELEGATE_WEB_HOST` (or containing only spaces) counts as not
 
 With `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` and an empty variable, nothing is checked —there is no way to know which IP the LAN will arrive through—; with names in the variable, the list is applied. `*` disables it entirely.
 
+If an installed extension requires authentication (or failed to load) and there is no port token, the daemon **does not start** beyond loopback: it says so and exits with 1. Without such an extension, publishing on the local network without a token stays allowed, with its warning in `doctor` and `local_status`.
+
 This **is not access control**: a client that is not a browser can send any `Host` it wants. For that, there is the token, below.
 
 ## Port Authentication

@@ -6,6 +6,19 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Seguridad
+
+- **El daemon no arranca fuera de la máquina sin token cuando una extensión exige autenticación.**
+  Antes escuchaba y respondía 401 a todo; ahora lo dice y sale con 1. Sin una extensión así,
+  publicar en la red local sin token sigue permitido, con su aviso.
+- Todas las acciones del flujo de publicación van fijadas por commit, también `checkout` y
+  `setup-uv`, y un test lo exige.
+
+### Documentación
+
+- El cuestionario de seguridad (`docs/trust/vsaq.md`) se contrastó respuesta por respuesta con el
+  código: se corrigieron dos respuestas falsas y siete incompletas.
+
 ## [0.58.0] - 2026-12-25
 
 ### Añadido

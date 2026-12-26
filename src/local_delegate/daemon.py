@@ -29,7 +29,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
-from . import autostart, cancellation, config, i18n, server, token_source, turn_leases
+from . import autostart, cancellation, config, extensions, i18n, server, token_source, turn_leases
 from .web import auth, host_guard, metrics, turn_api
 
 MCP_PATH = "/mcp"
@@ -685,6 +685,15 @@ def serve(host: str | None = None, port: int | None = None, log_level: str = "wa
         return _serve(host, port, log_level, error_log)
 
 
+def _refuses_to_listen(host: str) -> bool:
+    """An extension asks for the gate of the port and there is no token to open it with: beyond this
+    machine the daemon does not listen. Without an extension that asks for it, publishing on the
+    local network without a token stays allowed, with its warning."""
+    if config._is_loopback_host(host) or token_source.daemon_token():
+        return False
+    return extensions.load().gate_required
+
+
 def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | None) -> int:
     lock = FileLock(str(_lock_path()))
 
@@ -728,6 +737,10 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
                 _console_print(i18n.t("cli.daemon.already_running", pid=current["pid"]))
                 return 0
             _console_print(i18n.t("cli.daemon.port_busy", host=host, port=port))
+            return 1
+
+        if _refuses_to_listen(host):
+            _console_print(i18n.t("cli.daemon.refuse_open_host", host=host))
             return 1
 
         if config.AUTOSTART:
