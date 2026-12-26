@@ -285,6 +285,8 @@
   "mcp.warning.summary_ungrounded": "the summary holds data the input does not contain as it is and that may be made up: {details}; check them against the source before using them",
   "mcp.warning.ungrounded_acronyms": "acronyms expanded in a way the input does not hold ({items})",
   "mcp.warning.ungrounded_numbers": "figures the input does not hold ({items})",
+  "mcp.warning.ungrounded_row_counts": "row count that differs from the program's ({items})",
+  "mcp.warning.ungrounded_row_count_item": "{written}: there are {counts}",
   "mcp.warning.ungrounded_foreign_words": "words that are not of the summary's language and do not appear in the input ({items})",
   "mcp.warning.ungrounded_more": " and {count} more",
   "mcp.warning.summary_denies_test_totals": "the summary denies {details}, but the test output does count them (runner line: «{line}»); do not trust that sentence and check it against the source. For test output, local_lint_summary is made for it",
