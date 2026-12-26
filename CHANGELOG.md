@@ -13,6 +13,13 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   dejaba el proceso vivo y la reinstalación fallaba con «Acceso denegado». `service uninstall`
   también para el daemon antes de quitar el servicio, y no lo quita si sigue en marcha (#820).
 
+### Cambiado
+
+- **Panel**: la sección «Máquina» sube justo debajo del bloque principal de ahorro, lo que venía
+  después pasa a una sección «Desglose», y los desplegables tienen flecha propia con aire a la derecha.
+- **Chart.js 4.6.4** en el panel (antes 4.5.1), bajado del paquete oficial de npm y con su
+  integridad comprobada.
+
 ### Seguridad
 
 - **El daemon no arranca fuera de la máquina sin token cuando una extensión exige autenticación.**
@@ -24,11 +31,6 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   `/openapi.json`): cargaban ficheros de un tercero y no llevaban la política de contenido del panel.
 - La caché de un año del panel queda solo para los ficheros con huella de contenido en el nombre; el
   resto se vuelve a pedir.
-
-### Cambiado
-
-- **Chart.js 4.6.4** en el panel (antes 4.5.1), bajado del paquete oficial de npm y con su
-  integridad comprobada.
 
 ### Documentación
 

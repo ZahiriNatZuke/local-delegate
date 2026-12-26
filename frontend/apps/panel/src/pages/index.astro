@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import fontUrl from "@local-delegate/ui/fonts/jost-latin-wght.woff2?url";
 import licenseUrl from "@local-delegate/ui/fonts/jost-LICENSE.txt?url";
+import Breakdown from "../components/Breakdown.astro";
 import Detail from "../components/Detail.astro";
 import Dialog from "../components/Dialog.astro";
 import Filters from "../components/Filters.astro";
@@ -47,12 +48,14 @@ const explained = [
 <noscript><div class="wrap noscript">{noscript.map(({ lang, text }) => <p lang={lang}>{text}</p>)}</div></noscript>
 <main>
   <Now />
-  <div id="ranged" aria-busy="true">
+  {/* Machine sits among the ranged sections: it keeps the filters stuck, and nothing of the range touches it. */}
+  <div id="ranged">
     <Filters />
     <Saving />
+    <Machine />
+    <Breakdown />
     <Detail />
   </div>
-  <Machine />
 </main>
 <footer class="wrap"><ul id="foot"></ul></footer>
 

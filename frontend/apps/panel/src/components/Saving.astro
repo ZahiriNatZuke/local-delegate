@@ -1,7 +1,5 @@
 ---
-import Block from "./Block.astro";
 import Icon from "./Icon.astro";
-import Info from "./Info.astro";
 const ledger = [
   { id: "calls", key: "calls" },
   { id: "generated", key: "gen", unit: true, hint: "kpi.gen.hint" },
@@ -10,7 +8,7 @@ const ledger = [
   { id: "errors", key: "errors" },
 ];
 ---
-<section id="saving" data-section="saving" class="wrap" aria-labelledby="saving-title">
+<section id="saving" data-section="saving" class="wrap" aria-labelledby="saving-title" aria-busy="true">
   <h2 id="saving-title" data-t="section.saving"></h2>
   <p class="notice" data-notice="stats" role="status" hidden></p>
   <div class="figures">
@@ -39,54 +37,5 @@ const ledger = [
         </div>
       ))}
     </dl>
-  </div>
-
-  <Block id="cost" title="cost.title" hidden bodyClass="money">
-    <Info slot="actions" group="cost" section="explain-cost" text="cost.info" />
-  </Block>
-  <Block id="spend" title="spend.title" hidden bodyClass="money">
-    <Info slot="actions" group="cost" section="explain-spend" text="spend.info" />
-  </Block>
-  <div class="halves">
-    <Block id="quota" title="quota.title" hidden bodyClass="quota">
-      <Info slot="actions" group="cost" section="explain-quota" text="quota.info" />
-    </Block>
-    <section class="block" id="images" aria-labelledby="images-title" hidden>
-      <header class="block-head">
-        <h3 id="images-title" data-t="images.title"></h3>
-        <span class="soft" data-t="images.outside_net"></span>
-        <Info group="cost" section="explain-images" text="images.info" />
-      </header>
-      <div id="images-body"></div>
-    </section>
-  </div>
-
-  <div id="charts" class="charts" data-state="loading">
-    <p id="charts-note" class="empty"></p>
-    <figure class="chart chart-days">
-      <figcaption><h3 data-t="chart.ts.title"></h3></figcaption>
-      <div class="plot">
-        <h4 data-t="chart.ts.net"></h4>
-        <div class="canvas tall"><canvas id="chart-net" aria-hidden="true"></canvas></div>
-        <h4 data-t="chart.ts.calls"></h4>
-        <div class="canvas short"><canvas id="chart-calls" aria-hidden="true"></canvas></div>
-      </div>
-      <div id="data-days" class="sr-only"></div>
-    </figure>
-    <figure class="chart chart-source">
-      <figcaption><h3 data-t="chart.src.title"></h3><span class="soft" data-t="chart.src.unit"></span></figcaption>
-      <p class="source-figure"><span id="source-share" class="num"></span> <span class="hint" data-t="chart.src.center"></span></p>
-      <div id="source-body"></div>
-    </figure>
-    <figure class="chart chart-tools">
-      <figcaption><h3 data-t="chart.tool.title"></h3><span class="soft" data-t="chart.tool.unit"></span></figcaption>
-      <div class="plot"><div class="canvas ranked"><canvas id="chart-tools" aria-hidden="true"></canvas></div></div>
-      <div id="data-tools" class="sr-only"></div>
-    </figure>
-    <figure class="chart chart-models">
-      <figcaption><h3 data-t="chart.model.title"></h3><span class="soft" data-t="chart.model.unit"></span></figcaption>
-      <div class="plot"><div class="canvas ranked"><canvas id="chart-models" aria-hidden="true"></canvas></div></div>
-      <div id="data-models" class="sr-only"></div>
-    </figure>
   </div>
 </section>
