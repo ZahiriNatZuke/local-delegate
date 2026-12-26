@@ -118,7 +118,13 @@ def make_events(scenario: str) -> list[dict]:
                 "steps": [{"kind": "map"}] * pieces + [{"kind": "reduce"}],
             }
         if i % 23 == 5:
-            event |= {"ok": False, "error_class": "timeout", "chars_out": 0}
+            event |= {
+                "ok": False,
+                "error_class": "read_timeout",
+                "error": "ReadTimeout: no data in 300 s",
+                "steps": [{"kind": "map"}] * 2,
+                "chars_out": 0,
+            }
         if i % 17 == 2:
             event |= {
                 "model_requested": LONG,
@@ -191,7 +197,18 @@ def make_series(events: list[dict], offset_minutes: int) -> dict:
     }
 
 
-def make_cost(events: list[dict], language: str) -> dict:
+#: Rows of a long history: more than fit in the section.
+LONG_TAIL = [
+    (f"Claude {name}", thread, effort, 0.08 / 2**i)
+    for i, (name, thread, effort) in enumerate(
+        (n, t, e)
+        for n in ("Opus 5", "Fable 5.2", "Sonnet 5.6", "Haiku 5.5")
+        for t, e in (("main", "high"), ("subagent", "medium"), ("subagent", "low"))
+    )
+]
+
+
+def make_cost(events: list[dict], language: str, scenario: str) -> dict:
     if not events:
         return {
             "figure": None,
@@ -213,7 +230,7 @@ def make_cost(events: list[dict], language: str) -> dict:
             "low_bound": total * part * 5e-6,
             "estimate": total * part * 1.9e-5,
         }
-        for name, thread, effort, part in names
+        for name, thread, effort, part in (*names, *(LONG_TAIL if scenario == "many" else ()))
     ]
     rows.append(
         {
@@ -232,7 +249,7 @@ def make_cost(events: list[dict], language: str) -> dict:
             "estimate": sum(r["estimate"] for r in rows),
         },
         "events": len(events),
-        "T": total,
+        "T": total - 12_400 if scenario == "many" else total,
         "breakdown": rows,
         "bar": {
             "at_call": 610,
@@ -349,6 +366,10 @@ def stats(scenario: str, query: dict, events: list[dict], language: str) -> dict
         "backend_calls": sum(e.get("chunks") or 1 for e in events),
         "estimated_events": 3 if events else 0,
         "fallback_events": sum("model_requested" in e for e in events),
+        "by_backend": [
+            {"backend": k, "calls": len(v)}
+            for k, v in grouped(events, lambda e: e["backend"]).items()
+        ],
         "by_client": clients,
         "by_project": [
             {
@@ -360,7 +381,7 @@ def stats(scenario: str, query: dict, events: list[dict], language: str) -> dict
             }
             for key, rows in grouped(every, lambda e: e["project"]).items()
         ],
-        "cost": None if scenario == "first_run" else make_cost(events, language),
+        "cost": None if scenario == "first_run" else make_cost(events, language, scenario),
         "images": {"n": 12, "bytes": 17_232_705, "chars_returned": 9_410}
         if paid
         else {"n": 0, "bytes": 0, "chars_returned": 0},
@@ -437,7 +458,7 @@ def inflight(scenario: str) -> dict:
             ).isoformat(),
             "tool": "local_commit_msg",
             "model": PAID if scenario == "paid" else CODE,
-            "backend": "remote" if scenario == "paid" else "local",
+            "backend": "remote" if scenario in ("paid", "remote") else "local",
             "chars_in": 12_480,
             "latency_ms": 5_240,
             "ok": scenario != "down",
@@ -541,7 +562,10 @@ def system(scenario: str) -> dict:
             "panel_url": "https://own-pc.example.ts.net:9393/",
             "backend_kind": "llama-swap",
         }
-    ram = {"used_gb": 23.4, "total_gb": 31.9, "pct": 73}
+    # In use, tight and at the limit: the three levels of the memories.
+    used = {"hooks": 88, "many": 95}.get(scenario, 73)
+    ram = {"used_gb": round(31.9 * used / 100, 1), "total_gb": 31.9, "pct": used}
+    card = 98 if scenario == "many" else 91
     if scenario == "paid":
         return {
             "ram": ram,
@@ -554,7 +578,12 @@ def system(scenario: str) -> dict:
         }
     return {
         "ram": ram,
-        "vram": {"used_mb": 14_840, "total_mb": 16_303, "pct": 91, "gpu_util_pct": 97},
+        "vram": {
+            "used_mb": 163 * card,
+            "total_mb": 16_303,
+            "pct": card,
+            "gpu_util_pct": 97,
+        },
         "platform": "win32",
         "origin": "local",
         "host": "127.0.0.1:9292",
