@@ -506,8 +506,8 @@ def test_hook_names_are_the_plugin_contract():
     for script, _gated in hook_entry.HOOKS.values():
         assert (HOOKS / script).is_file(), script
     # La huella del hook de lectura incluye el clasificador (F4-classifier, REQ-019).
-    rules = (HOOKS / "suggest_delegate_read.py").read_bytes() + (
-        HOOKS / "read_classifier.py"
-    ).read_bytes()
+    rules = (HOOKS / "suggest_delegate_read.py").read_bytes() + b"".join(
+        (HOOKS / name).read_bytes() for name in ("read_classifier.py", "command_words.py")
+    )
     digest = hashlib.sha256(rules).hexdigest()[:8]
     assert digest == common.version_de(str(hook_entry.hooks_dir() / "suggest_delegate_read.py"))

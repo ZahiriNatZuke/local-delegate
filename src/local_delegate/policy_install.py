@@ -24,9 +24,15 @@ from .hook_entry import POLICY_GATE
 from .i18n import t
 
 CLIENTS = ("claude", "codex")
-#: Ours are left out: the server asks the policy for its own tools.
-MCP_MATCHER = "mcp__(?!local-delegate__).*"
-MATCHERS = (install._READ_HOOK[2], install._SHELL_HOOK[2], "Edit|Write", MCP_MATCHER)
+#: The tools of the other servers, ours left out since the server asks the policy for them, and those
+#: of the client that run commands or write files besides the ones of the other matchers.
+MCP_MATCHER = "^(?:Monitor|MultiEdit|NotebookEdit|mcp__(?!local-delegate__).*)$"
+MATCHERS = (
+    install._READ_HOOK[2],
+    install._SHELL_HOOK[2],
+    "Edit|Write",
+    MCP_MATCHER,
+)
 ARGS = ["-I", "-m", codex_hooks.HOOK_MODULE, POLICY_GATE]
 #: Above the gate's own budget (`policy_gate.BUDGET_S`): if the client cut the hook first, the call
 #: would go through.

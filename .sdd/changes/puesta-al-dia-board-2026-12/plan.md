@@ -172,7 +172,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Verification: `pytest tests/test_policy_gate.py -q`: instalación por defecto (sin `--enable-read-hook`) con proveedor → `Read` y `cat` de un fichero `block` se bloquean; sin proveedor ni marca → ninguna entrada nueva en settings; fichero pequeño, interruptor apagado, rango y dos rutas en una orden → se consultan; excepción, fallo de importación y plazo agotado → bloquean; `Edit` del fichero de política y `Write` de uno nuevo por debajo → bloquean en `enforce`; `doctor` da error sin la puerta; `update` propone la reinstalación con los paquetes añadidos; test `perf` del presupuesto sin fichero de política; con el mod, un fichero `block` no devuelve ni contenido ni resumen (`claude plugin test` en local)
   - Depends on: T10, T6 y T7 (trae la rama con `hook_common.py` y `checks.py` ya integrados)
 - [x] T11 — Revisión de seguridad del contrato y de sus enganches antes de construir encima (REQ-017, REQ-019)
-  - Files or modules: `evidence/security-review-extensions.md`
+  - Files or modules: `evidence/security-review-contract.md`
   - Verification: revisión del agente de seguridad sin hallazgos con vía de ataque abierta; los que salgan se arreglan con test
   - Depends on: T35
 
@@ -232,7 +232,7 @@ Semántica (REQ-017, REQ-018, REQ-019); segunda revisión aplicada (hallazgos A 
   - Depends on: T13
 - [x] T22 — Revisión de seguridad del repo de equipos (tokens, auditoría, políticas, licencia, recogida, despliegue) (REQ-021, REQ-022, REQ-023, REQ-026)
   - Files or modules: repo de equipos: `.sdd/…/evidence/security-review.md`
-  - Verification: sin hallazgos con vía de ataque abierta; los que salgan, arreglados con test (revisión hecha el 2026-12-24: 11 hallazgos, 1 alto, sin arreglar; el informe y el lote de arreglos están en el repo de equipos, `evidence/security-review.md` y su tarea T12)
+  - Verification: sin hallazgos con vía de ataque abierta; los que salgan, arreglados con test (revisión hecha el 2026-12-24: 11 hallazgos, 1 alto; los 11 arreglados con test y control en el PR #6 de `local-delegate-team`, con revisión limpia de los arreglos; el informe y el lote de arreglos están en el repo de equipos, `evidence/security-review.md` y su tarea T12)
   - Depends on: T19, T20, T21, T15
 - [x] T23 — SBOM y attestations en `publish.yml` (REQ-013)
   - Files or modules: `.github/workflows/publish.yml`, `tests/test_publish_workflow.py` (nuevo), `docs/wiki/Publishing.md` y `.en.md`

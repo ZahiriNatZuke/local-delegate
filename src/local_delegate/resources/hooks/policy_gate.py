@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import fnmatch
 import io
 import json
 import os
@@ -39,6 +40,8 @@ CLIENT_CONFIGS = {
     ".codex": frozenset({"config.toml", "hooks.json"}),
 }
 POLICY_REQUIRED_FILENAME = "policy-required"
+#: `extensions.GROUP`, as it is in the files of the installed packages.
+GROUP = b"local_delegate.extensions"
 #: The whole budget of one call, under the `timeout` of every hook that runs the gate (30 s).
 BUDGET_S = 10.0
 #: In `LOG_DIR`: the sessions already told that nobody can evaluate a policy file.
@@ -50,12 +53,15 @@ _ACTION_TEXTS = {
     "write": "policy.write",
     "link": "policy.link",
     "config": "policy.config",
-    "folder": "policy.config",
+    "folder": "policy.folder",
 }
 _MAX_CAUSE_CHARS = 300
 
 _ABSENT_ERRNO = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG})
 _WINDOWS_LONG_PATH = 240
+_DEEP = 64
+#: Up to here it is cheaper to look than to ask if a policy is in use.
+_FEW = 16
 
 #: How long the caller waits, once the budget is spent, to know if a policy is in use.
 GRACE_S = 2.0
@@ -94,13 +100,37 @@ def _there(path: str) -> bool:
     return True
 
 
+def is_device(path: str) -> bool:
+    """Is `path` a device (`nul`, `/dev/null`) and not a file of any folder? The same as
+    `extensions.is_device` (a test keeps them equal)."""
+    if os.name != "nt":
+        return os.path.dirname(path) == "/dev" and not os.path.isdir(path)
+    # `\\.\C:\x` is a file; `\\.\nul`, which is what `C:\folder\nul` becomes, is not.
+    full = os.path.abspath(path)
+    return full[:4] == "\\\\.\\" and "\\" not in full[4:]
+
+
+def is_share(path: str) -> bool:
+    """Is `path` in another machine? Only looking at it may keep the call waiting for seconds."""
+    text = path.replace("/", "\\")
+    if os.name != "nt" or text[:2] != "\\\\":
+        return False
+    return text[2:4] not in {"?\\", ".\\"} or text[4:8].upper() == "UNC\\"
+
+
 def governed(path: str, seen: dict[str, bool] | None = None, *, sure: bool = False) -> bool:
     """Is there any policy file above `path`, as written or as it really is? It looks in the same
     folders as `extensions.policy_files` (a test keeps them equal), without importing it. `sure`:
     a folder that cannot be looked into does not count as one with a policy file."""
     if "\0" in path:
         raise ValueError("null_character_in_path")
+    if is_device(path):
+        return False
     seen = {} if seen is None else seen
+    if path.count(os.sep) > _DEEP:
+        from local_delegate import read_switch
+
+        path = read_switch.reaches(os.path.abspath(path))
     for start in dict.fromkeys((os.path.abspath(path), os.path.realpath(path))):
         folder = start
         while True:
@@ -196,14 +226,85 @@ def holds_data_folder(path: str) -> bool:
         return True
 
 
+def _surely_unused() -> bool:
+    """Is it sure, without importing the core, that no extension is installed and there is no
+    marker? The import costs more than the rest of the gate, and this is asked where no policy is in
+    use. Whatever looks odd is left to `extensions`."""
+    if "local_delegate.extensions" in sys.modules:
+        return False
+    try:
+        from local_delegate import read_switch
+
+        for folder in (read_switch.log_dir(), read_switch.data_dir()):
+            if _present(os.path.join(folder, POLICY_REQUIRED_FILENAME)):
+                return False
+        for place in dict.fromkeys(sys.path):
+            if not os.path.isdir(place or "."):
+                if os.path.exists(place):
+                    return False  # a zip file has its packages inside
+                continue
+            with os.scandir(place or ".") as entries:
+                for entry in entries:
+                    if entry.name.endswith((".dist-info", ".egg-info", ".egg")) and _declares(
+                        entry.path
+                    ):
+                        return False
+    except Exception:
+        return False
+    return True
+
+
+def _declares(package: str) -> bool:
+    """Does an installed package declare an entry point in the group of the extensions?"""
+    if package.endswith(".egg"):
+        return True  # its data is a level below, or in a zip file
+    try:
+        with open(os.path.join(package, "entry_points.txt"), "rb") as file:
+            return GROUP in file.read()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
 def _gate_needed() -> bool:
     """`extensions.gate_needed`; what cannot be told counts as needed."""
     try:
+        if _surely_unused():
+            return False
         from local_delegate import extensions
 
         return bool(extensions.gate_needed())
-    except BaseException:
+    except (Exception, SystemExit):
         return True
+
+
+def _protected_names() -> frozenset[str]:
+    from local_delegate import extensions
+
+    return extensions.protected_names()
+
+
+class _Knowledge:
+    """What the analysis of a call asks, once each and only if it matters."""
+
+    def __init__(self) -> None:
+        self.needed: bool | None = None
+        self.names: frozenset[str] | None = None
+
+    def in_use(self) -> bool:
+        if self.needed is None:
+            self.needed = _gate_needed()
+        return self.needed
+
+    def reachable(self, path: str) -> bool:
+        """With no policy in use, no other machine is asked for anything."""
+        return not is_share(path) or self.in_use()
+
+    def may_match(self, pattern: str) -> bool:
+        if not self.in_use():
+            return False
+        if self.names is None:
+            self.names = _protected_names()
+        return any(fnmatch.fnmatchcase(name, pattern.casefold()) for name in self.names)
 
 
 def _needed_in_time() -> bool:
@@ -226,6 +327,7 @@ class _State:
         self.verdict: Verdict | None = None
         self.unevaluated: str | None = None  # a policy file nobody can evaluate, for the note
         self.done = False
+        self.knows = _Knowledge()
 
 
 def _plain_touch(tool: str, tool_input: Mapping) -> list[Touch] | None:
@@ -287,13 +389,16 @@ def _one_look():
         return contextlib.nullcontext()
 
 
-def _questions(touches: list[Touch]) -> list[Touch]:
+def _questions(touches: list[Touch], knows: _Knowledge) -> list[Touch]:
     """`(what to ask, path)` of everything that a policy, or what protects it, may have a say in."""
+    if len(touches) > _FEW and not knows.in_use():
+        # Whoever uses no policy has nothing to protect: only a file that is read has a say.
+        touches = [("read", path) for kind, path in touches if kind in {"read", "edit"}]
     # A call that only reads asks nothing about the data folders, nor pays for that import.
     with (
         _one_look() if any(kind != "read" for kind, _path in touches) else contextlib.nullcontext()
     ):
-        return _asked(touches)
+        return _asked([touch for touch in touches if knows.reachable(touch[1])])
 
 
 def _asked(touches: list[Touch]) -> list[Touch]:
@@ -329,11 +434,16 @@ def _only_reads(payload: Mapping, exc: BaseException) -> bool:
 
 def _unread(state: _State, payload: Mapping, exc: BaseException) -> Verdict | None:
     """The denial of a call that raised `exc` before there was an answer, if it has to be one."""
-    needed = _gate_needed()
+    needed = state.knows.in_use()
     late = getattr(exc, "only_in_use", False) and not needed
     places = [*getattr(exc, "paths", ()), *_fallback_paths(payload)]
     found = state.path or next(
-        (path for path in places if not late and governed(path, sure=not needed)), ""
+        (
+            path
+            for path in places
+            if not late and state.knows.reachable(path) and governed(path, sure=not needed)
+        ),
+        "",
     )
     cause = type(exc).__name__
     if found or not needed:
@@ -341,8 +451,10 @@ def _unread(state: _State, payload: Mapping, exc: BaseException) -> Verdict | No
     # With no policy file in sight, what turns the gate off and what the extensions keep is still
     # not to be written by a call nobody could read.
     changes = [touch for touch in getattr(exc, "touches", ()) if touch[0] != "read"]
-    if not _only_reads(payload, exc) or _questions(changes):
-        return {"deny": _text("policy.unread", cause=f"{cause}: {exc}" if str(exc) else cause)}
+    if not _only_reads(payload, exc) or _questions(changes, state.knows):
+        hidden = getattr(exc, "only_in_use", False) and str(exc) != "too_many_words"
+        said = f"{cause}: {exc}" if str(exc) else cause
+        return {"deny": _text("policy.hidden" if hidden else "policy.unread", cause=said)}
     return None
 
 
@@ -361,9 +473,11 @@ def _evaluate(
     touches = _plain_touch(tool, tool_input)
     if touches is None:
         folder = cwd if isinstance(cwd, str) else None
-        touches = _classifier().touched(tool, tool_input, folder, environ)
+        paths, knows = _classifier(), state.knows
+        context = paths.Context(knows.in_use, knows.reachable, knows.may_match)
+        touches = paths.touched(tool, tool_input, folder, environ, context)
     touches += extra() if extra else []
-    asked = _questions(touches)
+    asked = _questions(touches, state.knows)
     if not asked:
         return
     state.path = asked[0][1]
@@ -409,16 +523,24 @@ def check(
     """
     state = _State()
 
+    def broke(exc: BaseException) -> None:
+        try:
+            state.verdict = _unread(state, payload, exc)
+        except Exception:  # nobody can say that there is no policy file
+            cause = type(exc).__name__
+            state.verdict = {"deny": _text("policy.failed", path="?", cause=cause)}
+
     def work() -> None:
         try:
             _evaluate(state, payload, origin, environ, extra)
-        except BaseException as exc:  # an extension may raise anything, `SystemExit` too
-            try:
-                state.verdict = _unread(state, payload, exc)
-            except Exception:  # nobody can say that there is no policy file
-                cause = type(exc).__name__
-                state.verdict = {"deny": _text("policy.failed", path="?", cause=cause)}
-        state.done = True
+        except (Exception, SystemExit) as exc:
+            broke(exc)
+        finally:
+            # What is neither of those ends the thread: it leaves its answer first, as any other.
+            escaped = sys.exc_info()[1]
+            if escaped is not None:
+                broke(escaped)
+            state.done = True
 
     worker = threading.Thread(target=work, name="policy-gate", daemon=True)
     worker.start()
@@ -462,14 +584,24 @@ def run(raw: str, *, origin: str, extra: Callable[[dict], list[Touch]] | None = 
     While it evaluates, `sys.stdout` goes nowhere: a line that an extension prints would spoil the
     JSON of the denial, and the client would let the call through.
     """
+    unread = False
     try:
         loaded = json.loads(raw)
     except ValueError:
         loaded = None
+    except RecursionError:
+        # So many lists inside others that nobody can read it: what it asks for is not known.
+        if not _gate_needed():
+            return False
+        loaded, unread = None, True
     payload: dict = loaded if isinstance(loaded, dict) else {}
     out, sys.stdout = sys.stdout, io.StringIO()
     try:
-        verdict = check(payload, origin=origin, extra=(lambda: extra(payload)) if extra else None)
+        if unread:
+            verdict: Verdict | None = {"deny": _text("policy.unread", cause="RecursionError")}
+        else:
+            asks = (lambda: extra(payload)) if extra else None
+            verdict = check(payload, origin=origin, extra=asks)
         if verdict and "note" in verdict and not _first_note(payload.get("session_id")):
             verdict = None
     finally:

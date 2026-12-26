@@ -11,12 +11,18 @@ So, after the answer, with the whole input at hand, three things are looked for 
   words spell the acronym, when the input does not hold that expansion;
 - a figure (a run of digits, with decimals or thousands groups) that the input does not hold in
   any spelling: `2 862` and `2862`, `2,5` and `2.5`, or `80,00` and `80` represent the same
-  value; small numbers written as words (`tres`) count too. A lone separator with three digits
+  value; numbers written as words, from zero to a hundred (`number_words`, #817), are figures
+  too, on both sides, and so are the rows and columns of the input's tables, counted by the
+  program (`table_detect.table_sizes`). A lone separator with three digits
   after it (`1,234`) is ambiguous and does not on its own ground a reformatted figure. Digits
   glued to a letter or a hyphen (`gemma3-4b`, `M1`, `E501`, a
   date) are names, not figures, and a list marker (`1.` at the start of a line) is not one;
 - a word with a letter outside the alphabet of the summary's language (`ç`, `ã`, `ê`… in a Spanish
   summary; any accent in an English one) that the input does not hold.
+
+A count of rows the summary states for a table («la tabla tiene veintiséis elementos») and that
+is not the program's is reported with the program's figure (#817). An acronym in the plural
+(`GPUs`) is the same term as in the singular (#818).
 
 Text in backticks is left out: it is copied code. Only a warning comes from this: the summary is
 not changed, because a figure may be computed (a percentage) and an expansion may be right; the
@@ -42,6 +48,8 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from . import number_words, table_detect
+
 __all__ = ["MAX_ITEMS", "Findings", "check"]
 
 #: Items named per kind in the warning; the rest are counted out.
@@ -59,22 +67,6 @@ _ALPHABETS: dict[str, frozenset[str]] = {
     "en": frozenset("abcdefghijklmnopqrstuvwxyz"),
 }
 
-#: The small numbers written as words, in the two languages, so «tres fixtures» holds a 3.
-_SPANISH_NUMBERS = (
-    "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince "
-    "dieciséis diecisiete dieciocho diecinueve veinte"
-)
-_ENGLISH_NUMBERS = (
-    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
-    "fifteen sixteen seventeen eighteen nineteen twenty"
-)
-_NUMBER_WORDS: dict[str, str] = {
-    word: str(value)
-    for words in (_SPANISH_NUMBERS, _ENGLISH_NUMBERS)
-    for value, word in enumerate(words.split())
-}
-_NUMBER_WORDS.update({"una": "1", "un": "1"})
-
 _CODE_SPAN = re.compile(r"`[^`\n]*`")
 _LIST_MARKER = re.compile(r"^[ \t]*\d+[.)][ \t]", re.MULTILINE)
 #: A figure: digits with decimals or groups, not glued to a letter, a digit, `_` or `-`.
@@ -86,6 +78,8 @@ _BLANKS = re.compile(r"[ \u00a0\u202f]")
 #: As before, the input also holds numbers glued to a name (`v0.2`, `gemma3`). Try the whole
 #: space-grouped figure first so its component groups do not also become evidence on their own.
 _SOURCE_FIGURE = re.compile(rf"{_GROUPED_PATTERN}|\d+(?:[.,]\d+)*")
+#: A whole number on its own, short enough to be a count of rows.
+_PLAIN_COUNT = re.compile(r"(?<![\w.,-])\d{1,9}(?![\w-]|[.,]\d)")
 _DECIMAL = re.compile(r"(\d+)[.,](\d+)")
 _AMBIGUOUS_FIGURE = re.compile(r"[1-9]\d{0,2}[.,]\d{3}")
 _PUNCT_GROUPED = re.compile(r"\d{1,3}([.,])\d{3}(?:\1\d{3})+")
@@ -113,6 +107,8 @@ class Findings:
     focus_only: list[str] = field(default_factory=list)
     #: Figures the summary holds although the focus asked for none (#752).
     excluded_figures: list[str] = field(default_factory=list)
+    #: #817: (what the summary wrote, the rows the program counted) of a wrong row count.
+    row_counts: list[tuple[str, str]] = field(default_factory=list)
 
     def __bool__(self) -> bool:
         return bool(
@@ -122,6 +118,7 @@ class Findings:
             or self.names
             or self.focus_only
             or self.excluded_figures
+            or self.row_counts
         )
 
 
@@ -164,9 +161,20 @@ def check(
     text = _CODE_SPAN.sub(" ", unicodedata.normalize("NFC", _model_text(summary)))
     source = unicodedata.normalize("NFC", source)
     source_words = [w.lower() for w in _WORD.findall(source)]
+    sizes = table_detect.table_sizes(source)
+    row_counts = _wrong_row_counts(text, sizes, language)
+    numbers: list[str] = []
+    if figures:
+        stated = {written for written, _counts in row_counts}
+        numbers = [
+            raw
+            for raw in _ungrounded_figures(text, source, source_words, sizes, language)
+            if raw not in stated
+        ]
     return Findings(
         acronyms=_ungrounded_acronyms(text, " " + " ".join(source_words) + " "),
-        numbers=_ungrounded_figures(text, source, source_words) if figures else [],
+        row_counts=row_counts,
+        numbers=numbers,
         foreign_words=_foreign_words(text, set(source_words), language),
         excluded_figures=_excluded_figures(text, focus),
         **_names_findings(text, source, source_words, focus),
@@ -278,11 +286,33 @@ def _figure_forms(raw: str) -> set[tuple[str, str]]:
     return forms
 
 
-def _ungrounded_figures(text: str, source: str, source_words: list[str]) -> list[str]:
+def _table_figures(sizes: list[tuple[int, int]]) -> set[str]:
+    """The figures the program counted in the tables: rows, columns and the rows of them all."""
+    counted = {value for size in sizes for value in size}
+    if sizes:
+        counted.add(sum(rows for rows, _columns in sizes))
+    return {str(value) for value in counted}
+
+
+def _ungrounded_figures(
+    text: str,
+    source: str,
+    source_words: list[str],
+    sizes: list[tuple[int, int]],
+    language: str,
+) -> list[str]:
     held: set[tuple[str, str]] = set()
     for match in _SOURCE_FIGURE.finditer(source):
         held.update(_figure_forms(match.group()))
-    held.update(("value", _NUMBER_WORDS[w]) for w in source_words if w in _NUMBER_WORDS)
+    single = number_words.SINGLE_VALUES
+    held.update(("value", str(single[w])) for w in source_words if w in single)
+    # #817: compounds («treinta y dos») in either language, and what the program counted.
+    held.update(
+        ("value", str(number.value))
+        for lang in ("es", "en")
+        for number in number_words.find(source, lang)
+    )
+    held.update(("value", value) for value in _table_figures(sizes))
     text = _LIST_MARKER.sub(" ", text)
     grouped = [(m.start(), m.end(), m.group()) for m in _GROUPED.finditer(text)]
     starts = [start for start, _end, _raw in grouped]
@@ -293,10 +323,82 @@ def _ungrounded_figures(text: str, source: str, source_words: list[str]) -> list
         if i >= 0 and grouped[i][1] >= match.end():
             continue
         figures.append((match.start(), match.end(), match.group()))
+    judged = [(start, raw, _figure_forms(raw)) for start, _end, raw in figures]
+    judged.extend(
+        (number.start, number.raw, {("value", str(number.value))})
+        for number in number_words.find(text, language)
+    )
     found: list[str] = []
-    for _start, _end, raw in sorted(figures):
-        if not _figure_forms(raw) & held and raw not in found:
+    for _start, raw, forms in sorted(judged, key=lambda item: item[0]):
+        if not forms & held and raw not in found:
             found.append(raw)
+    return found
+
+
+#: #817: the words of a row-count claim, data like the number words.
+_CLAIM = number_words.VOCABULARY["row_claim"]
+
+
+def _any_of(words: str, separator: str | None = None) -> str:
+    return "(?:" + "|".join(words.split(separator)) + ")"
+
+
+#: What a row of a table is called in a summary.
+_ROW_NOUN = re.compile(r"[ \t]+" + _any_of(_CLAIM["nouns"]) + r"\b", re.IGNORECASE)
+#: What may follow the noun for the count to be the whole table's: «3 filas fallidas» or «3 rows
+#: with errors» count a part of it.
+_WHOLE_COUNT = re.compile(
+    r"[ \t]*(?:$|[.,;:)!?\"*|\u00bb]|" + _any_of(_CLAIM["whole_after"], "|") + r"\b)", re.IGNORECASE
+)
+#: A total said after the noun, whatever stands before the number.
+_TOTAL_AFTER = re.compile(
+    r"[ \t]*(?:"
+    + _CLAIM["data_qualifier"]
+    + r"[ \t]+)?"
+    + _any_of(_CLAIM["total_after"], "|")
+    + r"\b",
+    re.IGNORECASE,
+)
+#: What stands before a total: «la tabla (de mutantes) tiene», «a table with», «un total de».
+_TOTAL_BEFORE = re.compile(
+    r"(?:\b"
+    + _any_of(_CLAIM["table"])
+    + r"(?:[ \t]+"
+    + _any_of(_CLAIM["of"], "|")
+    + r"[ \t]+\w+)?(?:[ \t]+"
+    + _any_of(_CLAIM["between"])
+    + r"\b)*|\b"
+    + _any_of(_CLAIM["total_of"], "|")
+    + r")[ \t]*$",
+    re.IGNORECASE,
+)
+#: Characters around a number looked at for its row claim.
+_CLAIM_REACH = 80
+
+
+def _wrong_row_counts(
+    text: str, sizes: list[tuple[int, int]], language: str
+) -> list[tuple[str, str]]:
+    """The counts of rows the summary states for a table and the program did not count."""
+    if not sizes:
+        return []
+    rows = [count for count, _columns in sizes]
+    right = {*rows, sum(rows)}
+    stated = [(m.start(), m.end(), m.group(), int(m.group())) for m in _PLAIN_COUNT.finditer(text)]
+    stated += [(n.start, n.end, n.raw, n.value) for n in number_words.find(text, language)]
+    counted = ", ".join(str(count) for count in rows[:MAX_ITEMS])
+    found: list[tuple[str, str]] = []
+    for start, end, raw, value in sorted(stated):
+        noun = _ROW_NOUN.match(text, end, end + _CLAIM_REACH)
+        if value in right or noun is None:
+            continue
+        rest = text[noun.end() : noun.end() + _CLAIM_REACH].split("\n", 1)[0]
+        before = text[max(0, start - _CLAIM_REACH) : start].rsplit("\n", 1)[-1]
+        total = _TOTAL_AFTER.match(rest) or (
+            _TOTAL_BEFORE.search(before) and _WHOLE_COUNT.match(rest)
+        )
+        if total and (raw, counted) not in found:
+            found.append((raw, counted))
     return found
 
 
@@ -418,10 +520,23 @@ def _name_tokens(text: str) -> list[str]:
     return found
 
 
+def _acronym_singulars(token: str) -> list[str]:
+    """#818: `token` without the plural of the acronym it ends in (`GPUs`, `multi-GPUs`, `OSes`)."""
+    head, dash, tail = token.rpartition("-")
+    singulars: list[str] = []
+    for suffix in ("s", "es"):
+        base = tail.removesuffix(suffix)
+        if base != tail and len(base) >= 2 and base.isupper():
+            singulars.append(f"{head}{dash}{base}")
+    return singulars
+
+
 def _held(token: str, source_folded: str, source_set: set[str]) -> bool:
     """Whether the input holds `token`: as a word, or as the same dotted or hyphenated string."""
     low = _fold(token)
     if low in source_set or low in source_folded:
+        return True
+    if any(_held(one, source_folded, source_set) for one in _acronym_singulars(token)):
         return True
     # A plural (`Fixtures`/`fixture`) is the same name.
     stem = low.rstrip("s") if len(low) > 4 else low

@@ -49,7 +49,7 @@ from __future__ import annotations
 
 from itertools import pairwise
 
-__all__ = ["has_table", "table_format"]
+__all__ = ["has_table", "table_format", "table_sizes"]
 
 #: The HTML tags that make a table. `<td`/`<th` are left out: they never come without a `<tr`.
 _TAGS = ("<table", "<tr")
@@ -112,6 +112,95 @@ def table_format(text: str, *, delimited: bool = True) -> str | None:
         if _has_delimited_rows(lines, delimiter, fewest):
             return name
     return None
+
+
+def table_sizes(text: str) -> list[tuple[int, int]]:
+    """#817: (data rows, columns) of each table of `text`, counted by the program.
+
+    Markdown/GFM tables (outside fenced code), HTML tables and ARIA grids, the header row aside. A
+    CSV or TSV is counted only when the whole text is one: inside other text the rows of a log or
+    a list cannot be told apart from those of a table. Tables without data rows are left out.
+    """
+    if not text:
+        return []
+    low = text.lower()
+    lines = text.split("\n")
+    if _has_tag(low):
+        sizes = _html_sizes(low)
+    elif _has_aria_role(low):
+        sizes = _aria_sizes(low)
+    else:
+        sizes = _pipe_sizes(lines) or _delimited_sizes(lines)
+    return [size for size in sizes if size[0] > 0]
+
+
+def _pipe_sizes(lines: list[str]) -> list[tuple[int, int]]:
+    sizes: list[tuple[int, int]] = []
+    fence = ""
+    index = 0
+    while index < len(lines):
+        stripped = lines[index].strip()
+        if fence:
+            fence = "" if stripped.startswith(fence) else fence
+        elif stripped.startswith(("```", "~~~")):
+            fence = stripped[:3]
+        elif index + 1 < len(lines) and "|" in stripped and "|" in lines[index + 1]:
+            separator = lines[index + 1]
+            columns = _cell_count(stripped)
+            if _is_gfm_delimiter(separator, columns) or (
+                stripped.count("|") >= 2 and _is_separator(separator)
+            ):
+                end = index + 2
+                while end < len(lines) and "|" in lines[end]:
+                    end += 1
+                sizes.append((end - index - 2, columns))
+                index = end
+                continue
+        index += 1
+    return sizes
+
+
+def _html_sizes(low: str) -> list[tuple[int, int]]:
+    """Per `<table` (the text before the first one counts as one): its `<tr` with a `<td`."""
+    sizes: list[tuple[int, int]] = []
+    for table in low.split("<table"):
+        rows = [
+            chunk
+            for chunk in table.split("</table")[0].split("<tr")[1:]
+            if chunk[:1] in _TAG_ENDS or chunk[:1].isspace()
+        ]
+        data = [row for row in rows if "<td" in row]
+        columns = data[0].count("<td") + data[0].count("<th") if data else 0
+        sizes.append((len(data), columns))
+    return sizes
+
+
+def _aria_sizes(low: str) -> list[tuple[int, int]]:
+    """Per `table`, `grid` or `treegrid` role: its `row` roles with no column header."""
+    plain = low.replace("'", '"').replace('role="treegrid"', 'role="table"')
+    plain = plain.replace('role="grid"', 'role="table"')
+    sizes: list[tuple[int, int]] = []
+    for table in plain.split('role="table"'):
+        rows = [row for row in table.split('role="row"')[1:] if "columnheader" not in row]
+        columns = rows[0].count("cell") if rows else 0
+        sizes.append((len(rows), columns))
+    return sizes
+
+
+def _delimited_sizes(lines: list[str]) -> list[tuple[int, int]]:
+    """One CSV or TSV that is the whole text: every line that is not blank is a row of it."""
+    filled = [line for line in lines if line.strip()]
+    if len(filled) < _MIN_ROWS:
+        return []
+    for _name, delimiter, fewest in _DELIMITED:
+        if delimiter not in filled[0]:
+            continue
+        count = _row_delimiters(filled[0], delimiter, fewest)
+        if count is not None and all(
+            _row_delimiters(line, delimiter, fewest) == count for line in filled[1:]
+        ):
+            return [(len(filled) - 1, count + 1)]
+    return []
 
 
 def _has_tag(low: str) -> bool:

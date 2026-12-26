@@ -9024,6 +9024,26 @@ def _string_literal_notice(content: str, *, kind: str) -> Callable[[str, bool], 
 _FIGURE_TABLE_FORMATS = frozenset({"html", "aria", "markdown"})
 
 
+#: #817: how many tables the fact of the prompt names one by one.
+_TABLE_FACT_ITEMS = 10
+
+
+def _table_rows_clause(content: str) -> str:
+    """#817: the rows of each table of `content`, counted by the program, as a fact of the prompt:
+    what the program can count is not asked of the model. `""` without a table."""
+    sizes = table_detect.table_sizes(content)
+    if not sizes:
+        return ""
+    counted = "; ".join(
+        f"tabla {index}: {rows} filas de datos"
+        for index, (rows, _columns) in enumerate(sizes[:_TABLE_FACT_ITEMS], start=1)
+    )
+    return (
+        "\n\nDato ya contado por el programa sobre el contenido entero (si das un número de "
+        f"filas, usa este y no lo recuentes): {counted}."
+    )
+
+
 def _grounding_notice(
     content: str, before: Callable[[str, bool], str], focus: str | None = None
 ) -> Callable[[str, bool], str]:
@@ -9058,6 +9078,13 @@ def _grounding_notice(
             for key, items in (
                 ("mcp.warning.ungrounded_acronyms", found.acronyms),
                 ("mcp.warning.ungrounded_numbers", found.numbers),
+                (
+                    "mcp.warning.ungrounded_row_counts",
+                    [
+                        i18n.t("mcp.warning.ungrounded_row_count_item", written=w, counts=c)
+                        for w, c in found.row_counts
+                    ],
+                ),
                 ("mcp.warning.ungrounded_foreign_words", found.foreign_words),
                 ("mcp.warning.ungrounded_names", found.names),
                 ("mcp.warning.ungrounded_focus_terms", found.focus_only),
@@ -9538,7 +9565,7 @@ def local_summarize(
     literal = sections.literal_focus_terms(clean_focus)
     # La orden de idioma (REQ-028) va con el enfoque: así llega al map, al reduce y a cada trozo
     # del resumen estructurado, que la reciben por `extra`/`reduce_extra`.
-    extra = _focus_clause(clean_focus) + _written_language_clause()
+    extra = _focus_clause(clean_focus) + _table_rows_clause(content) + _written_language_clause()
     # Solo con el modelo largo: el mecánico (4B, entradas cortas) se saltó la «Introducción» en la
     # etapa 1 de la v3 (0,86), y el criterio escrito antes de medir era limitarlo al rol `long`.
     # #539: never on a code file: its `## ` lines live in string literals (test fixtures) and are
@@ -10665,12 +10692,12 @@ def local_extract(
     else:
         single_user = _build(model_content)
 
-        def _single(user: str, into: dict) -> str:
+        def _single(user: str, into: dict, cap: int = out_tokens) -> str:
             return _chat(
                 model,
                 system,
                 user,
-                max_tokens=out_tokens,
+                max_tokens=cap,
                 temperature=0.0,
                 tool="local_extract",
                 role=role,
@@ -10721,13 +10748,35 @@ def local_extract(
         elif not truncated_calls and (mismatches := _extract_mismatches(raw, model_fields, kinds)):
             # #692: a value that breaks its field's type (`true` in a list field): ONE retry that
             # says which field and what type, folded into the same usage row. A cut answer is
-            # never retried here: the redo in halves of #666 is the only retry it gets.
+            # not retried here: see the two branches around this one.
             pending_rows = _DEFERRED_EVENTS.get()
             first_row = len(pending_rows) - 1 if pending_rows else None
             retry_report: dict = {}
             again = _single(single_user + extract_schema.retry_message(mismatches), retry_report)
             _fold_retried_row(first_row)
             calls = 2
+            if _extract_object(again) is not None:
+                raw, report = again, retry_report
+                truncated_calls = 1 if report.get("truncated_out") else 0
+        elif (
+            truncated_calls
+            and out_tokens < extract_schema.MAX_OUTPUT_TOKENS
+            and _extract_object(raw) is None
+            and any(
+                kinds.get(name) in ("list", "scalar")
+                for name in model_fields
+                if name not in model_location
+            )
+        ):
+            # #819: a list or a table that did not fit its cap was a JSON cut in two. ONE retry
+            # with the ceiling, folded into the same usage row; still cut, the answer says so.
+            pending_rows = _DEFERRED_EVENTS.get()
+            first_row = len(pending_rows) - 1 if pending_rows else None
+            retry_report = {}
+            again = _single(single_user, retry_report, extract_schema.MAX_OUTPUT_TOKENS)
+            _fold_retried_row(first_row)
+            calls = 2
+            retried_calls = 1
             if _extract_object(again) is not None:
                 raw, report = again, retry_report
                 truncated_calls = 1 if report.get("truncated_out") else 0

@@ -6,6 +6,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-25
+
 ### Añadido
 
 - **Puntos de extensión**: otros paquetes instalados en el mismo entorno pueden añadir
@@ -78,6 +80,15 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   LaunchAgent o unidad de systemd y sus scripts) y en el `settings.local.json` de cada proyecto.
 - **En Codex, un `tail`, `head` o `Get-Content` que trae el 80 % o más de un documento grande cuenta
   como lectura completa** y recibe el mismo trato que un `cat`, en vez de pasar como lectura parcial.
+- **El resumen local ya no cambia en silencio el número de filas de una tabla.** El programa cuenta
+  las filas de datos, se las da ya contadas al modelo y, si el resumen dice otro total, avisa con el
+  correcto. Las cifras escritas con letra (de cero a cien, en español y en inglés) se comprueban como
+  las de dígitos (#817).
+- **El plural de una sigla ya no se marca como término inventado**: «GPUs» con «GPU» en la entrada no
+  lleva aviso (#818).
+- **`local_extract` ya no corta un campo que pide una tabla o una lista.** Un campo cuyo nombre pide
+  filas, tabla o lista recibe más presupuesto de salida y, si aun así la respuesta se corta por
+  `max_tokens`, se repite una vez con el tope; si sigue cortada, lo dice el resultado (#819).
 
 ### Seguridad
 
@@ -98,14 +109,33 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   del sistema (`$HOME`, `$env:LOCALAPPDATA`, `%APPDATA%`) y las órdenes que llegan a un intérprete
   por tubería también se analizan. Límite que queda: la puerta analiza órdenes, no aísla el sistema;
   un programa propio o un enlace duro la esquivan.
+- **La puerta sigue la orden aunque no nombre la carpeta ni el programa.** Entrar en la carpeta de
+  datos y extraer, descargar o borrar «aquí» cuenta como escribir en ella; también lo que `git` hace
+  en la carpeta de `-C`, `GIT_DIR` o `GIT_WORK_TREE`, la edición en masa desde una carpeta superior y
+  una orden guardada en una variable o entregada a `eval`, `Invoke-Expression`, `Start-Process` o un
+  `scriptblock`. `cmd /c "cd /d …"`, el prefijo `FileSystem::` y las comillas tipográficas de
+  PowerShell ya no abren la lectura de un fichero bloqueado. Las tools `Monitor`, `MultiEdit` y
+  `NotebookEdit` pasan por la puerta: tras actualizar, `local-delegate update` la reinstala. Con una
+  política en uso, un programa o una ruta que no se pueden resolver se niegan. Límite que queda,
+  escrito en la wiki: un programa con lenguaje propio (`python -c`, `awk`, `sed` con su orden `w`),
+  un script que se escribe y luego se ejecuta, `ssh` y `docker`.
 - **Quien no usa políticas no ve bloqueos nuevos:** sin política en uso, la puerta ya no niega por
-  agotar su plazo ni por no poder mirar una carpeta superior.
+  agotar su plazo ni por no poder mirar una carpeta superior, ni al leer `nul` o `/dev/null`, y no
+  consulta el disco para rutas de red (una ruta de red inexistente tardaba más de un segundo).
 
 ### Interno
 
 - Bancos de medición en `scripts/` (escapes de lectura, medición de control y citas),
   `medir_enfriamiento.py` retirado en favor de `measure_cooldown.py` (con `--json` en UTF-8) y el
   vigilante de precios decide por el check `ci-gate`.
+- **La puerta de política no carga lo que no usa**: sin política en uso ya no importa `dataclasses`,
+  `inspect`, `pathlib` ni el clasificador de lecturas. En Linux una orden de consola pasa de 2,0 a 0,6
+  arranques de Python, y un test fija la lista de módulos.
+  La huella de telemetría de los hooks de lectura cubre también `command_words.py`, donde viven
+  ahora parte de sus reglas.
+- **Los tests de navegador vuelven a correr en Windows**: desde la 0.57.0 la suite aislaba
+  `LOCALAPPDATA`, Playwright dejaba de encontrar su navegador y los 67 tests del panel se saltaban sin
+  avisar. La suite recuerda ahora dónde está el navegador.
 
 ### Dependencias
 
@@ -5824,7 +5854,8 @@ los ficheros de datos. Lo que lee el usuario sigue en español.
 - Empaquetado para PyPI (`local-delegate-mcp`) ejecutable con `uvx`; `server.json` para el
   registro oficial de MCP.
 
-[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.6...HEAD
+[Unreleased]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.6...v0.58.0
 [0.57.6]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.5...v0.57.6
 [0.57.5]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.4...v0.57.5
 [0.57.4]: https://github.com/ZahiriNatZuke/local-delegate/compare/v0.57.3...v0.57.4

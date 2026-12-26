@@ -10,6 +10,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -333,7 +334,7 @@ def test_a_data_folder_is_known_by_what_it_is_and_not_by_how_it_is_written(
     if not spellings:
         pytest.skip("this file system gives a folder one name only")
     # As on macOS, where the names are not folded before they are compared.
-    monkeypatch.setattr(os.path, "normcase", lambda name: os.fspath(name))
+    monkeypatch.setattr(os.path, "normcase", os.fspath)
     for written in spellings:
         target = os.path.join(written, "policy.toml")
         assert read_switch.below_data_folder(target) == ["policy.toml"], written
@@ -833,6 +834,514 @@ def test_the_folders_of_a_call_are_looked_at_once(team, hook, places, monkeypatc
     assert looked and len(looked) == len(set(looked))
 
 
+# --- The fourth review, that ran them: the last classes -------------------------------------------
+
+
+DEVICES = [
+    _bash("cat nul"),
+    _bash("diff nul x.txt"),
+    _bash("git diff --no-index nul x.txt"),
+    _bash("grep x a.txt nul"),
+    _bash('cmd /c "type nul > x.txt"'),
+    _bash("cat /dev/null"),
+    ("PowerShell", {"command": "Get-Content nul"}),
+    ("Read", {"file_path": "nul"}),
+    ("Edit", {"file_path": "\\\\.\\nul" if os.name == "nt" else "/dev/null"}),
+]
+
+
+@pytest.mark.parametrize("call", DEVICES)
+def test_a_device_has_no_policy_file_above_it(team, install_extensions, hook, places, call):
+    if "file_path" in call[1] and call[1]["file_path"] == "nul":
+        call = call[0], {"file_path": str(places.work / "nul")}
+    assert hook("policy-gate", *call, places.work) is None
+    install_extensions()
+    assert hook("policy-gate", *call, places.work) is None
+
+
+@pytest.mark.parametrize("module", [gate, extensions])
+def test_only_a_device_is_one(module, repo):
+    device = "nul" if os.name == "nt" else "/dev/null"
+    assert module.is_device(device) and not gate.governed(device)
+    for file in (
+        repo / "a.txt",
+        repo / "nul.txt",
+        repo / "secrets",
+        "/dev" if os.name != "nt" else "x",
+    ):
+        assert not module.is_device(str(file)), file
+    if os.name == "nt":
+        assert module.is_device(str(repo / "nul")) and module.is_device("\\\\.\\nul")
+        # A file with the prefix of the devices is still a file of its folder.
+        assert not module.is_device("\\\\.\\" + str(repo / "secrets" / "a.txt"))
+        assert gate.governed("\\\\.\\" + str(repo / "secrets" / "a.txt"))
+
+
+def test_the_core_finds_no_policy_above_a_device(repo):
+    device = "\\\\.\\nul" if os.name == "nt" else "/dev/null"
+    assert extensions.policy_files(device) == []
+    assert extensions.policy_files(str(repo / "a.txt"))
+
+
+def test_the_cheap_answer_is_used(monkeypatch):
+    monkeypatch.setattr(gate, "_surely_unused", lambda: True)
+    monkeypatch.setattr(extensions, "gate_needed", lambda: pytest.fail("the core is asked"))
+    assert not gate._gate_needed()
+    monkeypatch.setattr(gate, "_surely_unused", lambda: False)
+    monkeypatch.setattr(extensions, "gate_needed", lambda: True)
+    assert gate._gate_needed()
+
+
+COSTLY = [
+    "echo " + " ".join(f"w{index}" for index in range(900)) + " | xargs rm",
+    "; ".join(f"v{index}=x{index}" for index in range(500)) + '; rm "$v1" "$v2"',
+    "for a in " + " ".join(f"w{index}" for index in range(900)) + '; do rm "$a"; done',
+]
+
+
+@pytest.mark.parametrize("command", COSTLY)
+def test_with_no_policy_in_use_no_hole_is_filled(install_extensions, places, command, monkeypatch):
+    """What costs is only done where it may tell something: seen by how many paths come out."""
+    monkeypatch.setattr(policy_paths, "_there_is", lambda path: looked.append(path))
+    looked: list[str] = []
+
+    def paths(in_use: bool) -> int:
+        looked.clear()
+        context = policy_paths.Context(in_use=lambda: in_use)
+        call = {"command": command}
+        try:
+            found = policy_paths.touched("Bash", call, str(places.work), None, context)
+        except policy_paths.Unsure as exc:
+            found = exc.touches
+        return len(looked) + len(found)
+
+    assert paths(False) < 20 <= paths(True)
+
+
+def test_with_no_policy_in_use_the_files_that_are_written_are_not_looked_at(
+    team, install_extensions, hook, places, monkeypatch
+):
+    looked: list[str] = []
+    look = gate.may_be_config
+    monkeypatch.setattr(gate, "may_be_config", lambda path: looked.append(path) or look(path))
+    call = _bash("rm " + " ".join(f"f{index}.txt" for index in range(100)))
+    assert hook("policy-gate", *call, places.work) is None and len(looked) == 100
+    looked.clear()
+    install_extensions()
+    assert hook("policy-gate", *call, places.work) is None and looked == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a share is a path on Windows only")
+def test_with_no_policy_in_use_no_other_machine_is_asked(
+    team, install_extensions, hook, places, monkeypatch
+):
+    asked: list[str] = []
+
+    def noted(look):
+        def one(path, *args, **kwargs):
+            if gate.is_share(str(path)):
+                asked.append(str(path))
+                raise FileNotFoundError(errno.ENOENT, "no")
+            return look(path, *args, **kwargs)
+
+        return one
+
+    for name in ("lstat", "stat", "scandir"):
+        monkeypatch.setattr(os, name, noted(getattr(os, name)))
+    monkeypatch.setattr(os.path, "isdir", noted(os.path.isdir))
+    real = os.path.realpath
+    monkeypatch.setattr(
+        os.path,
+        "realpath",
+        lambda path, **kw: path if gate.is_share(str(path)) else real(path, **kw),
+    )
+    share = "//no-such-host/share"
+    calls = [
+        _bash(f"cat {share}/x.txt"),
+        _bash(f"rm {share}/x.txt; cat {share}/*.txt; cp a {share}/"),
+        ("Read", {"file_path": f"{share}/x.txt"}),
+        ("Write", {"file_path": f"{share}/x.txt"}),
+    ]
+    install_extensions()
+    for call in calls:
+        assert hook("policy-gate", *call, places.work) is None, call
+    assert asked == []
+    # Control: with one in use they are looked at.
+    (places.data / extensions.POLICY_REQUIRED_FILENAME).touch()
+    for call in calls:
+        hook("policy-gate", *call, places.work)
+        assert asked, call
+        asked.clear()
+
+
+def test_what_is_a_share():
+    names = {
+        "//host/share/x": True,
+        "\\\\host\\share": True,
+        "\\\\?\\UNC\\host\\share": True,
+        "\\\\?\\C:\\x": False,
+        "\\\\.\\C:\\x": False,
+        "C:\\x": False,
+        "/tmp/x": False,
+    }
+    assert {name: gate.is_share(name) for name in names} == {
+        name: share and os.name == "nt" for name, share in names.items()
+    }
+
+
+def test_an_extension_is_known_without_importing_the_core(tmp_path, monkeypatch):
+    """`gate_needed` in a process that has not paid for that import, as every hook starts."""
+    package = tmp_path / "site" / "x-1.dist-info"
+    package.mkdir(parents=True)
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "site")])
+    monkeypatch.delitem(sys.modules, "local_delegate.extensions")
+    assert gate._surely_unused()
+    marker = tmp_path / "data" / extensions.POLICY_REQUIRED_FILENAME
+    marker.parent.mkdir(exist_ok=True)
+    marker.touch()
+    assert not gate._surely_unused()
+    marker.unlink()
+    (package / "entry_points.txt").write_text(f"[{extensions.GROUP}]\nx = x:y\n", encoding="utf-8")
+    assert not gate._surely_unused()
+    assert gate.GROUP.decode() == extensions.GROUP
+    (package / "entry_points.txt").write_text("[console_scripts]\nx = x:y\n", encoding="utf-8")
+    assert gate._surely_unused()
+    # What it does not know how to read is not for it to say.
+    (tmp_path / "packages.zip").write_bytes(b"")
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "packages.zip")])
+    assert not gate._surely_unused()
+
+
+def test_a_path_with_thousands_of_folders_is_looked_at_as_far_as_it_goes(team, places, monkeypatch):
+    looked: list[str] = []
+    look = os.lstat
+    monkeypatch.setattr(os, "lstat", lambda path, **kw: looked.append(path) or look(path, **kw))
+    deep = str(places.work / "/".join(["a"] * 5000))
+    assert not gate.governed(deep) and not read_switch.ways_from_data_folder(deep)
+    assert len(looked) < 200
+    assert read_switch.ways_from_data_folder(places.data / "/".join(["a"] * 5000))
+    _policy(places.work)
+    assert gate.governed(deep)
+
+
+MOVES_IN_CMD = [
+    'cmd /c "cd /d @D & del policy.toml"',
+    'cmd /c "chdir /D @D & del policy.toml"',
+    'cmd /c "cd/d @D & del policy.toml"',
+    'cmd /c "cd /d @D && ren policy.toml x"',
+    'cmd /c "cd /d @D & echo x> policy.toml"',
+    "cmd //c 'cd /d @U && rd /s /q @N'",
+]
+
+
+@pytest.mark.parametrize("command", MOVES_IN_CMD)
+def test_the_switches_of_cd_in_cmd_are_not_the_folder(only_there, command):
+    only_there("Bash", command)
+
+
+OTHER_NAMES = [
+    "Remove-Item 'FileSystem::@D' -Recurse",
+    "Remove-Item 'filesystem::@D/policy.toml'",
+    "Remove-Item 'Microsoft.PowerShell.Core\\FileSystem::@D/policy.toml'",
+    "'x' > 'FileSystem::@D/policy.toml'",
+    "Remove-Item \u2018@D\u2019 -Recurse",
+    "Set-Content \u201c@D/policy.toml\u201d x",
+    "Set-Content \u2018@D/policy.toml' x",
+]
+
+
+@pytest.mark.parametrize("command", OTHER_NAMES)
+def test_the_names_that_only_powershell_understands_are_known(only_there, command):
+    only_there("PowerShell", command)
+
+
+def test_a_quote_of_typography_inside_other_quotes_is_a_character():
+    assert policy_paths._plain_quotes("gc \u2018a b\u2019") == "gc 'a b'"
+    assert (
+        policy_paths._plain_quotes('gc "it\u2019s"; ri \u201cx\u201d') == 'gc "it\u2019s"; ri "x"'
+    )
+    assert policy_paths._plain_quotes("gc 'say \u201chi\u201d'") == "gc 'say \u201chi\u201d'"
+
+
+OPENED = [
+    ("Bash", 'cd / ; cmd /c "cd /d @R & type secrets\\a.txt"'),
+    ("PowerShell", "Get-Content 'FileSystem::@R/secrets/a.txt'"),
+    ("PowerShell", "Get-Content \u2018secrets/a.txt\u2019"),
+    ("PowerShell", "Get-Content \u201csecrets/a.txt\u201d"),
+    ("Bash", "x='cat secrets/a.txt'; $x"),
+    ("Bash", 'f=secrets/a.txt; cat "$f"'),
+    ("Bash", "$(echo cat) secrets/a.txt"),
+    ("PowerShell", "$f = 'secrets/a.txt'; Get-Content $f"),
+    ("Monitor", "tail -f secrets/a.txt"),
+]
+
+
+@pytest.mark.parametrize(("tool", "command"), OPENED)
+def test_those_names_do_not_open_a_file_that_a_policy_blocks(team, repo, hook, tool, command):
+    if "cmd" in command and os.name != "nt":
+        pytest.skip("cmd is of Windows")
+    call = tool, {"command": command.replace("@R", repo.as_posix())}
+    assert _denied(hook("policy-gate", *call, repo))
+    # Controls: another file of the same folder.
+    other = {"command": call[1]["command"].replace("secrets", "public")}
+    assert hook("policy-gate", tool, other, repo) is None
+
+
+def test_every_tool_of_the_client_that_runs_a_command_is_asked(only_there):
+    from local_delegate.resources.hooks import read_classifier
+
+    only_there("Monitor", "rm @D/policy.toml")
+    for tool in (*read_classifier.SHELL_TOOLS, *read_classifier.WRITE_TOOLS, "mcp__files__write"):
+        assert any(re.search(f"^(?:{m})$", tool) for m in policy_install.MATCHERS), tool
+
+
+WRITES_HERE = [
+    ("Bash", "cd @D; tar xf x.tar"),
+    ("Bash", "cd @D; unzip x.zip"),
+    ("Bash", "cd @D; 7z x x.zip"),
+    ("Bash", "cd @D && cpio -i < x.cpio"),
+    ("Bash", "cd @D && jar xf x.jar"),
+    ("Bash", "cd @D; curl -O http://x/policy.toml"),
+    ("Bash", "cd @D; wget http://x/policy.toml"),
+    ("Bash", "cd @D; patch -p0 < x.diff"),
+    ("Bash", "cd @D && gh release download v1"),
+    ("Bash", "cat x.tar | (cd @D && tar xf -)"),
+    ("Bash", "cd @U; tar xf x.tar"),
+    ("Bash", "tar xf x.tar -C @U"),
+    ("Bash", "unzip x.zip -d @U"),
+    ("Bash", "cd @D; ls | xargs rm"),
+    ("Bash", 'cd @D; ls | while read f; do rm "$f"; done'),
+    ("Bash", 'cd @D; for f in $(ls); do rm "$f"; done'),
+    ("Bash", 'for f in $(ls @D); do rm "@D/$f"; done'),
+    ("Bash", "cd @D; git ls-files | xargs rm"),
+    ("Bash", "cd @U && ls | xargs rm -r"),
+    ("PowerShell", "cd '@D'; Expand-Archive x.zip -Force"),
+    ("PowerShell", "Expand-Archive x.zip '@U' -Force"),
+    ("PowerShell", "cd '@D'; gci | ri"),
+    ("PowerShell", "cd '@U'; gci | % { ri $_ -r }"),
+]
+
+
+@pytest.mark.parametrize(("tool", "command"), WRITES_HERE)
+def test_what_is_written_without_naming_it_is_written_where_the_command_is(
+    only_there, tool, command
+):
+    only_there(tool, command)
+
+
+GOES_ON_THERE = [
+    "cd @D && cat policy.toml | tr a b | sort | uniq -c; tar tf x.tar; unzip -l x.zip",
+    "cd @D && git status && git log -3 && git stash list; df -h; ps aux",
+    "tar tf @D/x.tar; cd @D && tar czf /tmp/x.tgz .",
+]
+
+
+@pytest.mark.parametrize("command", GOES_ON_THERE)
+def test_what_only_looks_from_the_data_folder_goes_on(goes_on, command):
+    goes_on("Bash", command)
+
+
+CHANGED_FROM_ABOVE = [
+    ("Bash", "find @U -name '*.toml' -exec sed -i s/a/b/ {} +"),
+    ("Bash", "find @U -name '*.toml' -exec truncate -s0 {} +"),
+    ("Bash", "find @U -name '*.toml' -exec perl -pi -e s/a/b/ {} +"),
+    ("Bash", "find @U -name policy.toml | xargs tee"),
+    ("Bash", 'find @U -name policy.toml | while read f; do echo > "$f"; done'),
+    ("Bash", "find @U -type f | xargs sed -Ei s/a/b/"),
+    ("Bash", "grep -rl role @U | xargs sed -i s/client/x/"),
+    ("Bash", "rg -l x @U | xargs sed -i s/a/b/"),
+    ("Bash", "sed -i s/a/b/ $(grep -rl x @U)"),
+    ("PowerShell", "Get-ChildItem '@U' -Recurse | Set-Content -Value x"),
+    ("PowerShell", "gci '@U' -r | ? Name -eq policy.toml | % { sc $_ x }"),
+]
+
+
+@pytest.mark.parametrize(("tool", "command"), CHANGED_FROM_ABOVE)
+def test_many_files_are_not_changed_from_a_folder_above(only_there, tool, command):
+    only_there(tool, command)
+
+
+def test_reading_many_files_from_a_folder_above_goes_on(goes_on):
+    goes_on("Bash", "grep -rl role @U | xargs grep -i x; find @U -name '*.toml' -exec cat {} +")
+    goes_on("Bash", "ls @U | xargs du -sh; find @U -type f | xargs wc -l")
+    goes_on("PowerShell", "gci '@U' -r | Get-Content; gci '@U' | % { gc $_ }")
+
+
+GIT_HERE = [
+    "git -C @D reset --hard",
+    "git -C @D stash -u",
+    "git -C @D pull",
+    "git -C @D apply x.diff",
+    "cd @D && git reset --hard",
+    "git apply --directory=@D x.diff",
+    "git submodule add /tmp/x @D/policy",
+    "git --git-dir=@D/policy init",
+    "GIT_DIR=@D/policy git init",
+    "GIT_WORK_TREE=@D git checkout -f",
+    "export GIT_WORK_TREE=@D; git checkout -f",
+]
+
+
+@pytest.mark.parametrize("command", GIT_HERE)
+def test_git_writes_in_the_folder_it_is_told(only_there, command):
+    only_there("Bash", command)
+
+
+def test_git_does_not_put_away_a_policy_file(team, repo, hook):
+    for command in (f"git stash -u -- {NAME}", f"git stash push {NAME}"):
+        assert _denied(hook("policy-gate", *_bash(command), repo)), command
+        assert hook("policy-gate", *_bash(command.replace(NAME, "a.txt")), repo) is None
+
+
+TOLD_IN_ANOTHER_WAY = [
+    ("Bash", "x='rm -f @D/policy.toml'; $x"),
+    ("Bash", "x='rm -f @D/policy.toml'; eval \"$x\""),
+    ("Bash", "x='rm -f @D/policy.toml'; bash -c \"$x\""),
+    ("Bash", "x='rm -f @D/policy.toml'; echo \"$x\" | bash"),
+    ("Bash", "$(echo rm) @D/policy.toml"),
+    ("Bash", "$(which rm) @D/policy.toml"),
+    ("Bash", '"$(command -v rm)" @D/policy.toml'),
+    ("Bash", "for c in ls rm; do $c @D/policy.toml; done"),
+    ("Bash", "start rm -r @D"),
+    ("Bash", "cmd //c start /b del '@D/policy.toml'"),
+    ("Bash", ". /dev/stdin <<< 'rm -f @D/policy.toml'"),
+    ("Bash", "printf -v a '%s' @D/policy.toml; rm \"$a\""),
+    ("Bash", 'a=@D/xx; rm "${a%/xx}/policy.toml"'),
+    ("Bash", 'for f in @D/*.toml; do mv x "${f%.toml}.toml"; done'),
+    ("Bash", "find /tmp -exec cp {} @D/policy.toml \\;"),
+    ("Bash", "CDPATH=@U cd @N; rm policy.toml"),
+    ("PowerShell", "$s = 'Remove-Item @D -Recurse'; iex $s"),
+    ("PowerShell", "iex ('Remove-Item' + ' @D -Recurse')"),
+    ("PowerShell", "& (Get-Command Remove-Item) '@D' -Recurse"),
+    ("PowerShell", "Start-Process cmd '/c del @D/policy.toml'"),
+    ("PowerShell", "Start-Process cmd -ArgumentList '/c','rd /s /q @D'"),
+    ("PowerShell", "saps cmd '/c rd /s /q @D'"),
+    ("PowerShell", "[scriptblock]::Create('Remove-Item @D -Recurse').Invoke()"),
+    ("PowerShell", "$ExecutionContext.InvokeCommand.InvokeScript('Remove-Item @D -Recurse')"),
+    (
+        "PowerShell",
+        "Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{CommandLine='cmd /c rd @D'}",
+    ),
+    ("PowerShell", "New-Object IO.StreamWriter '@D/policy.toml'"),
+    ("PowerShell", "Remove-Item ('@D/pol' + 'icy.toml')"),
+    ("PowerShell", "(Get-ChildItem '@U').ForEach('Delete', $true)"),
+]
+
+
+@pytest.mark.parametrize(("tool", "command"), TOLD_IN_ANOTHER_WAY)
+def test_a_command_told_in_another_way_is_the_same_command(only_there, tool, command):
+    only_there(tool, command)
+
+
+UNKNOWN = [
+    ("Bash", "$TOOL_NOT_SET a.txt"),
+    ("Bash", "$(cat tool.txt) a.txt"),
+    ("Bash", "`cat tool.txt` a.txt"),
+    ("Bash", 'bash -c "$SCRIPT_NOT_SET"'),
+    ("Bash", 'eval "$(cat x.sh)"'),
+    ("Bash", 'rm "${NOT_SET%/x}/y"'),
+    ("PowerShell", "& $tool a.txt"),
+    ("PowerShell", "iex $text"),
+    ("PowerShell", "$p = @{Path='x'}; Remove-Item @p"),
+    ("PowerShell", "Remove-Item ([Environment]::GetFolderPath('Desktop') + '/x')"),
+]
+
+
+@pytest.mark.parametrize(("tool", "command"), UNKNOWN)
+def test_what_cannot_be_resolved_is_denied_only_while_a_policy_is_in_use(
+    team, install_extensions, hook, places, tool, command
+):
+    call = tool, {"command": command}
+    answer = hook("policy-gate", *call, places.work)
+    assert _denied(answer) and "Unsure" in answer["permissionDecisionReason"]
+    install_extensions()
+    assert hook("policy-gate", *call, places.work) is None
+
+
+RESOLVED = [
+    ("Bash", "PYTHON=python3; $PYTHON script.py; PY=$(which python); $PY x.py"),
+    ("Bash", '"$HOME/bin/tool" a; eval "$(ssh-agent -s)"; eval $(ssh-agent)'),
+    ("Bash", 'for f in *.txt; do mv "$f" "${f%.txt}.md"; done; rm "$TMP_FILE"'),
+    ("Bash", 'files=($(ls)); echo $(date) $USER "$x"; git log $(git describe) $REV'),
+    ("PowerShell", "$exe = 'git'; & $exe status; & (Get-Command git) log; $a.b; $i++"),
+    ("PowerShell", "Start-Process notepad x.txt; $r = Invoke-RestMethod @options"),
+]
+
+
+@pytest.mark.parametrize(("tool", "command"), RESOLVED)
+def test_an_ordinary_variable_goes_on(goes_on, tool, command):
+    goes_on(tool, command)
+
+
+def test_the_commands_of_other_servers_are_read_by_any_of_their_names(team, hook, places):
+    for folder, denied in ((places.data, True), (places.near, False)):
+        rm = f"rm {folder.as_posix()}/policy.toml"
+        above = str(folder.parent)
+        for tool, given in (
+            ("run", {"commands": [rm]}),
+            ("run", {"code": rm}),
+            ("purge", {"path": above}),
+            ("erase_dir", {"path": above}),
+            ("git_clean", {"repo_path": above}),
+        ):
+            answer = hook("policy-gate", f"mcp__x__{tool}", given, places.work)
+            assert _denied(answer) is denied, (tool, given)
+    # The code of another language is not a command that cannot be read.
+    script = {"code": "async (page) => { const a = `${b}`; $x; return $(a) }"}
+    assert hook("policy-gate", "mcp__x__run_code", script, places.work) is None
+
+
+def test_a_call_with_too_many_lists_inside_others(team, install_extensions, monkeypatch, capsys):
+    raw = '{"tool_name": "mcp__x__y", "tool_input": {"a": ' + "[" * 100_000 + "]" * 100_000 + "}}"
+    assert gate.run(raw, origin="claude-settings")
+    assert '"deny"' in capsys.readouterr().out
+    install_extensions()
+    assert not gate.run(raw, origin="claude-settings")
+
+
+def test_the_message_says_what_to_do(team, hook, places):
+    def reason(tool, command):
+        call = _on(places.data, tool, command)
+        return hook("policy-gate", *call, places.work)["permissionDecisionReason"]
+
+    def text(key, **values):
+        return gate._text(key, **values)
+
+    encoded = reason("Bash", "pwsh -EncodedCommand cgBtAA==")
+    assert encoded == text("policy.hidden", cause="Unsure: encoded_command")
+    rule = extensions.RULE_GATE_CONFIG
+    assert reason("Bash", "rm -rf @U") == text(
+        "policy.folder", path=str(places.data.parent), rule=rule
+    )
+    many = reason("Bash", "rm " + "{a,b}" * 8)
+    assert many == text("policy.unread", cause="Unsure: too_many_braces")
+
+
+def test_a_pattern_that_reaches_nothing_protected_goes_on(team, hook, places, monkeypatch):
+    """With the session in a folder above the data folder, as the personal one is."""
+    session = places.data.parent
+    for command in (
+        "find . -name '*.pyc' -delete",
+        "find . -type d -name __pycache__ -exec rm -rf {} +",
+        "find . -name '*.log' | xargs rm -f",
+    ):
+        assert hook("policy-gate", *_bash(command), session) is None, command
+    call = "PowerShell", {"command": "Get-ChildItem -Recurse -Filter *.pyc | Remove-Item"}
+    assert hook("policy-gate", *call, session) is None
+    for command in (
+        "find . -delete",
+        "find . -type f -delete",
+        "find . -name '*.toml' -delete",
+        "find . -name 'audit*' | xargs rm",  # what the state has inside
+        "find . -iname 'LOCAL-*' -exec rm -rf {} +",
+        "find . -delete -name '*.pyc'",
+        "find . -name '*.pyc' -o -name 'x' -delete",
+        "find . -name 'settings.json' -delete",
+        "find . | xargs rm",
+    ):
+        assert _denied(hook("policy-gate", *_bash(command), session)), command
+
+
 # --- Who uses no policy -----------------------------------------------------------------------
 
 
@@ -946,6 +1455,40 @@ def test_the_hooks_that_ask_the_gate_deny_only_under_a_policy(
             hook(name, *call, tmp_path)
 
 
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+@pytest.mark.parametrize("error", FAILURES)
+def test_an_evaluation_that_breaks_denies(team, hook, places, monkeypatch, error):
+    """Whatever an extension raises, and in the thread that evaluates."""
+
+    def fail(*_args, **_kwargs):
+        raise error("a detail")
+
+    call = _bash(f"rm {places.data.as_posix()}/policy.toml")
+    monkeypatch.setattr(extensions, "decide_config_write", fail)
+    answer = hook("policy-gate", *call, places.work)
+    assert _denied(answer) and "a detail" not in answer["permissionDecisionReason"]
+    assert hook("policy-gate", *_bash("cat x.txt"), places.work) is None
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+@pytest.mark.parametrize("error", [GeneratorExit, Odd])
+@pytest.mark.parametrize("name", ["policy-gate", "read", codex_reads.NAME])
+def test_a_thread_that_dies_denies_under_a_policy(repo, hook, tmp_path, monkeypatch, name, error):
+    """What ends the thread that evaluates leaves no answer by itself: with a policy file, it is a
+    denial; beside it, nobody is stopped."""
+
+    def fail(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(gate, "_evaluate", fail)
+    monkeypatch.setenv("LD_HOOK_ENABLED", "0")
+    call = _bash("cat open.txt")
+    monkeypatch.chdir(repo)
+    assert _denied(hook(name, *call, repo))
+    monkeypatch.chdir(tmp_path)
+    assert hook(name, *call, tmp_path) is None
+
+
 LAUNCH = """
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -1050,3 +1593,13 @@ def test_the_marker_is_looked_for_in_both_data_folders(tmp_path):
     for folder in (read_switch.log_dir(), read_switch.data_dir()):
         assert extensions.is_protected_config(Path(folder) / extensions.POLICY_REQUIRED_FILENAME)
     assert not extensions.is_protected_config(tmp_path / extensions.POLICY_REQUIRED_FILENAME)
+
+
+def test_nothing_is_packed_over_what_the_gate_protects(only_there):
+    only_there("PowerShell", "Compress-Archive x '@D/policy.toml'")
+    only_there("PowerShell", "Compress-Archive x '@D/policy.toml' -Force")
+    only_there("PowerShell", "Compress-Archive -Path x -DestinationPath '@D/policy.toml'")
+    only_there("PowerShell", "Compress-Archive -DestinationPath '@D/policy.toml' -Path x")
+    only_there("Bash", "zip @D/policy.toml x")
+    only_there("Bash", "tar cf @D/policy.toml x")
+    only_there("Bash", "tar -czf @D/policy.toml x")

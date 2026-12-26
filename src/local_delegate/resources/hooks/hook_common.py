@@ -118,6 +118,8 @@ def new_id() -> str:
 
 #: El clasificador unico de lectura (REQ-019), junto a los scripts.
 CLASSIFIER_FILE = "read_classifier.py"
+#: Donde viven sus reglas: el clasificador y las palabras que comparte con la puerta de politica.
+CLASSIFIER_FILES = (CLASSIFIER_FILE, "command_words.py")
 #: Hooks cuyas reglas de lectura viven en el clasificador: su huella lo incluye, asi que cambiar una
 #: regla abre un tramo nuevo de P-4 aunque el script no cambie. El clasificador no estampa eventos,
 #: asi que no entra en `HASHED_HOOKS` (`tests/test_hook_boundaries.py`).
@@ -132,8 +134,8 @@ def version_de(script: str) -> str:
     leer una medicion no es que release estaba instalada, sino si el script que corrio era el nuevo
     o el viejo, y eso lo dice el contenido.
 
-    Para los hooks de `CLASSIFIER_HOOKS` la huella es la del script **mas** `read_classifier.py`:
-    las reglas que deciden estan alli.
+    Para los hooks de `CLASSIFIER_HOOKS` la huella es la del script **mas** los ficheros de
+    `CLASSIFIER_FILES`: las reglas que deciden estan alli.
 
     Devuelve `""` si el fichero no se puede leer: un evento sin huella es peor que ninguno, pero
     romperle la lectura al usuario por un hash es mucho peor.
@@ -142,7 +144,8 @@ def version_de(script: str) -> str:
         path = Path(script)
         data = path.read_bytes()
         if path.name in CLASSIFIER_HOOKS:
-            data += (path.parent / CLASSIFIER_FILE).read_bytes()
+            for rules in CLASSIFIER_FILES:
+                data += (path.parent / rules).read_bytes()
         return hashlib.sha256(data).hexdigest()[:8]
     except OSError:
         return ""
@@ -1872,6 +1875,16 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
             "`{path}` esta bajo una politica de local-delegate y no se pudo evaluar ({cause}): se "
             "deniega. `local-delegate doctor` dice que falta."
         ),
+        "policy.folder": (
+            "Esta maquina tiene una politica de local-delegate y `{path}` es la carpeta donde guarda "
+            "su estado, o la contiene: no se puede mover, borrar, cubrir ni enlazar desde aqui "
+            "(regla: {rule}). Lo hace una persona."
+        ),
+        "policy.hidden": (
+            "Esta maquina tiene una politica de local-delegate y esta orden no dice a la vista lo que "
+            "ejecuta o cambia ({cause}): se deniega. Escribela con el programa y la ruta literales, "
+            "sin codificar ni construirlos con variables."
+        ),
         "policy.unread": (
             "Esta maquina tiene una politica de local-delegate y no se pudo analizar entera esta "
             "llamada ({cause}), asi que no se sabe que cambia: se deniega. Divide la orden en otras "
@@ -2024,6 +2037,16 @@ HOOK_TEXTS: dict[str, dict[str, str]] = {
         "policy.failed": (
             "`{path}` is under a local-delegate policy that could not be evaluated ({cause}): "
             "denied. `local-delegate doctor` says what is missing."
+        ),
+        "policy.folder": (
+            "This machine has a local-delegate policy and `{path}` is the folder where it keeps its "
+            "state, or holds it: it cannot be moved, deleted, covered or linked from here (rule: "
+            "{rule}). A person does it."
+        ),
+        "policy.hidden": (
+            "This machine has a local-delegate policy and this command does not show what it runs or "
+            "changes ({cause}): it is denied. Write it with the program and the path in full, not "
+            "encoded nor built with variables."
         ),
         "policy.unread": (
             "This machine has a local-delegate policy and this call could not be analysed whole "

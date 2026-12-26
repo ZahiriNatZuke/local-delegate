@@ -356,7 +356,8 @@ def test_a_decision_other_than_allow_is_emitted_without_content(team, tmp_path, 
         assert team.events == []
         return
     [event] = team.events
-    assert event.pop("ts")
+    written = event.pop("ts")
+    assert written
     assert event == {
         "event": "policy",
         "path": str(target),

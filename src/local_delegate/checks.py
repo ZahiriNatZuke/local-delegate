@@ -316,7 +316,7 @@ def _launcher_sources(home: Path, *, platform: str, runner) -> list[tuple[str, s
                 arguments = plistlib.loads(text.encode("utf-8")).get("ProgramArguments", [])
                 scripts = _script_paths(" ".join(f'"{a}"' for a in arguments))
             except (ValueError, AttributeError, TypeError, ExpatError):
-                pass
+                pass  # not a plist: its text is a source all the same, only its scripts are unknown
     else:
         unit = service._unit_path(home, names)
         if (text := _read_launcher(unit)) is not None:

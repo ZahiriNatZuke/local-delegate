@@ -337,3 +337,147 @@ def test_program_lines_are_not_judged_as_model_names() -> None:
         language="es",
     )
     assert not found
+
+
+# --- #817: figures written as words ------------------------------------------------------------
+
+_TABLE = "| Pieza | Nota |\n|---|---|\n| alfa | lista |\n| beta | pendiente |\n\n"
+
+
+@pytest.mark.parametrize(
+    ("language", "summary", "reported"),
+    [
+        ("es", "Quedan veintiséis pendientes.", "veintiséis"),
+        ("es", "Quedan treinta y dos pendientes.", "treinta y dos"),
+        ("es", "Quedan cien pendientes.", "cien"),
+        ("en", "Twenty-six are pending.", "Twenty-six"),
+        ("en", "A hundred are pending.", "A hundred"),
+    ],
+)
+def test_a_figure_written_as_a_word_that_the_input_does_not_hold_is_reported(
+    language, summary, reported
+):
+    assert grounding.check(summary, _TABLE, language=language).numbers == [reported]
+
+
+@pytest.mark.parametrize(
+    ("language", "summary", "source"),
+    [
+        ("es", "Quedan veintiséis pendientes.", "Quedan 26 pendientes."),
+        ("es", "Quedan 26 pendientes.", "Quedan veintiséis pendientes."),
+        ("es", "Quedan 32 pendientes.", "Quedan treinta y dos pendientes."),
+        ("es", "Quedan treinta y dos pendientes.", "Quedan treinta y dos pendientes."),
+        ("en", "Twenty-six are pending.", "26 are pending."),
+        ("en", "100 are pending.", "A hundred are pending."),
+    ],
+)
+def test_a_figure_written_as_a_word_that_the_input_holds_is_not_reported(language, summary, source):
+    assert grounding.check(summary, _TABLE + source, language=language).numbers == []
+
+
+@pytest.mark.parametrize(
+    ("language", "summary"),
+    [
+        ("es", "Una nota, uno de los pasos y un resto."),
+        ("es", "Desde cero, al cien por cien; los dos siguen."),
+        ("es", "Hay ciento veinte casos, dos mil líneas y veinte mil más."),
+        ("es", "El tercero queda en la segunda fase."),
+        ("en", "One of them uses two-factor login from zero."),
+        ("en", "Two hundred cases and a hundred thousand lines, once."),
+    ],
+)
+def test_articles_set_phrases_and_numbers_above_a_hundred_are_left_alone(language, summary):
+    assert grounding.check(summary, _TABLE, language=language).numbers == []
+
+
+# --- #817: the rows of a table are counted by the program --------------------------------------
+
+_LONG_TABLE = (
+    "# Registro\n\nTexto antes de la tabla.\n\n| Id | Estado |\n|---|---|\n"
+    + "".join(f"| T-{n} | hecho |\n" for n in range(1, 31))
+    + "\nTexto después.\n"
+)
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "La tabla tenía veintiséis elementos.",
+        "La tabla tiene 26 filas.",
+        "Son 26 filas en total.",
+    ],
+)
+def test_a_wrong_row_count_is_reported_with_the_counted_one(monkeypatch, tmp_path, summary):
+    path = tmp_path / "log.md"
+    path.write_text(_LONG_TABLE, encoding="utf-8")
+    output = _summarize(monkeypatch, tmp_path, summary, path=str(path))
+    written = "veintiséis" if "veintiséis" in summary else "26"
+    assert f"«{written}: son 30»" in output
+    assert "cifras que la entrada no trae" not in output
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "La tabla tiene treinta elementos.",
+        "La tabla tiene 30 filas.",
+        "La tabla tiene las 30 filas en estado hecho.",
+        "En la tabla, 3 filas quedan aparte.",
+        "La tabla tiene 3 filas con error.",
+    ],
+)
+def test_a_right_row_count_or_a_count_of_a_part_is_not_reported(summary):
+    assert grounding.check(summary, _LONG_TABLE, language="es").row_counts == []
+
+
+def test_the_counted_rows_reach_the_prompt_and_only_with_a_table():
+    assert "tabla 1: 30 filas de datos" in server._table_rows_clause(_LONG_TABLE)
+    assert server._table_rows_clause("Texto sin tabla.\n- uno\n- dos\n") == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "sizes"),
+    [
+        (_LONG_TABLE, [(30, 2)]),
+        ("```\n" + _LONG_TABLE + "```\n", []),
+        ("a | b\n--- | ---\n1 | 2\n\n| c |\n|---|\n| 3 |\n", [(1, 2), (1, 1)]),
+        (
+            "<table><tr><th>a</th></tr><tr><td>1</td></tr><tr><td>2</td></tr></table>",
+            [(2, 1)],
+        ),
+        ('<div role="table"><div role="row"><i role="cell">1</i></div></div>', [(1, 1)]),
+        ("name,qty,price\nalfa,1,2\nbeta,3,4\n", [(2, 3)]),
+        ("Informe.\n\nname,qty,price\nalfa,1,2\nbeta,3,4\n", []),
+    ],
+)
+def test_the_program_counts_the_data_rows_of_each_table(text, sizes):
+    assert table_detect.table_sizes(text) == sizes
+
+
+# --- #818: the plural of an acronym ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("summary", "source"),
+    [
+        ("Usa varias GPUs.", "usa una GPU."),
+        ("Usa varias APIs.", "la API del equipo."),
+        ("Usa varias GPU's.", "usa una GPU."),
+        ("Usa varios OSes.", "el OS del equipo."),
+        ("Usa varias multi-GPUs.", "una placa multi-GPU."),
+        ("Usa una GPU.", "usa varias GPUs."),
+    ],
+)
+def test_the_plural_of_an_acronym_of_the_input_is_no_invented_term(summary, source):
+    assert grounding.check(summary, source, language="es").names == []
+
+
+def test_the_plural_of_an_acronym_the_input_does_not_hold_is_still_reported():
+    assert grounding.check("Usa varias TPUs.", "usa una GPU.", language="es").names == ["TPUs"]
+
+
+def test_the_singular_of_that_acronym_is_reported_when_the_summary_expands_it():
+    # A bare acronym in the singular is not judged by the names check: only its expansion is.
+    summary = "Usa una TPU (tensor processing unit)."
+    found = grounding.check(summary, "usa una GPU.", language="es")
+    assert found.acronyms == ["TPU (tensor processing unit)"]

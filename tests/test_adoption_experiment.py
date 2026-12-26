@@ -359,7 +359,8 @@ def test_the_two_citation_variants_differ_only_in_the_switch(tmp_path):
         )["mcpServers"]["local-delegate"]
         for offer in ("v0", "v1")
     ]
-    assert [c.pop("env") for c in configs] == [
+    switches = [c.pop("env") for c in configs]
+    assert switches == [
         {"LOCAL_DELEGATE_CITATIONS": "0"},
         {"LOCAL_DELEGATE_CITATIONS": "1"},
     ]

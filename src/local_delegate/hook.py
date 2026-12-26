@@ -22,6 +22,12 @@ import os
 import sys
 from collections.abc import Callable
 
+#: Type checkers take the name for true. At run time it is whatever `typing` says if something
+#: already loaded it, and false otherwise: `typing` is never imported just to ask.
+TYPE_CHECKING = getattr(sys.modules.get("typing"), "TYPE_CHECKING", False)
+if TYPE_CHECKING:  # `typing` would be loaded in every call
+    from typing import NoReturn
+
 #: The gate alone (`hook_entry.POLICY_GATE`): it is registered only where a policy is in use.
 POLICY_GATE = "policy-gate"
 #: The hooks that ask the gate before their own work, registered with or without policies.
@@ -79,15 +85,22 @@ def run(target: Callable[[], object], name: str = "") -> None:
     en cualquier otro caso, excepción o `SystemExit` incluidos. Nunca con 2.
 
     `name`: the hook, for `denies_on_failure`."""
-    code = 0
+    code, over = 0, False
     try:
         code = 1 if target() == 1 else 0
+        over = True
     except KeyboardInterrupt:
-        pass
-    except BaseException:
-        # SystemExit(2) incluido: un hook nunca bloquea por su código de salida
-        if denies_on_failure(name):
-            deny()
+        over = True  # the user stopped it: there is no answer to give
+    finally:
+        # Lo que sea que haya roto el hook no pasa de aquí, SystemExit(2) incluido: `_leave` acaba el
+        # proceso, y un hook nunca bloquea por su código de salida.
+        _leave(code, broken=not over and denies_on_failure(name))
+
+
+def _leave(code: int, broken: bool) -> NoReturn:
+    """Ends the process with `code`; a `broken` hook denies the call first."""
+    if broken:
+        deny()
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.flush()
@@ -100,12 +113,14 @@ def run(target: Callable[[], object], name: str = "") -> None:
 
 
 def run_hook(argv: list[str]) -> None:
-    """Despacha `hook <nombre>` dentro de la red."""
+    """Despacha `hook <nombre>` dentro de la red.
+
+    The target goes by its name, as `python -m` takes this one: this module is the net that
+    `hook_entry` and the Codex hooks stand on, and it depends on nothing of the package."""
 
     def dispatch() -> int:
-        from local_delegate.hook_entry import main
-
-        return main(argv)
+        # `__import__` and not `importlib`, whose imports `-X importtime` does not list.
+        return __import__("local_delegate.hook_entry", fromlist=["main"]).main(argv)
 
     run(dispatch, argv[0] if argv else "")
 

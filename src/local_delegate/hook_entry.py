@@ -53,7 +53,13 @@ from __future__ import annotations
 import os
 import re
 import sys
-from pathlib import Path
+
+#: Type checkers take the name for true. At run time it is whatever `typing` says if something
+#: already loaded it, and false otherwise: `typing` is never imported just to ask.
+TYPE_CHECKING = getattr(sys.modules.get("typing"), "TYPE_CHECKING", False)
+if TYPE_CHECKING:  # `pathlib` alone takes longer to load than the policy gate to answer
+    from pathlib import Path
+    from typing import Self
 
 #: Nombre del hook → (script de `resources/hooks/`, ¿depende de la capa «activo» de lectura?).
 #: Es el contrato con `hooks.json` del plugin (decisión 2 del plan).
@@ -121,9 +127,14 @@ FAILURE_LOG = "hook-failures.jsonl"
 FAILURE_LOG_MAX_BYTES = 256 * 1024
 
 
+_HOOKS_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "resources", "hooks")
+
+
 def hooks_dir() -> Path:
     """La carpeta de los scripts empaquetados (la misma que copia la entrega por settings)."""
-    return Path(__file__).resolve().parent / "resources" / "hooks"
+    from pathlib import Path
+
+    return Path(_HOOKS_DIR)
 
 
 def _utf8_streams() -> None:
@@ -168,6 +179,26 @@ def _policy_answered(raw: str, origin: str) -> bool:
     return _load_hook_module("policy_gate").run(raw, origin=origin)
 
 
+class _Contained:
+    """`with _Contained() as kept:` a block that only `KeyboardInterrupt` gets out of.
+
+    A gate that breaks has to deny, and an extension may raise anything: `SystemExit`,
+    `GeneratorExit` or a class of its own that is not an `Exception`. What was raised is in
+    `kept.error`, and the caller answers for it or raises it again."""
+
+    def __init__(self) -> None:
+        self.error: BaseException | None = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, _kind: object, error: BaseException | None, _trace: object) -> bool:
+        if isinstance(error, KeyboardInterrupt):
+            return False
+        self.error = error
+        return True
+
+
 def _denied_by_failure(name: str, exc: BaseException) -> bool:
     """The hook `name` broke before the policy gate answered: whether that denies the call, with the
     denial already printed (`hook.deny`)."""
@@ -184,10 +215,9 @@ def _load_hook_module(name: str):
     """Un módulo suelto de `resources/hooks/` (como lo importan los scripts entre sí)."""
     import importlib
 
-    folder = str(hooks_dir())
-    if folder not in sys.path:
+    if _HOOKS_DIR not in sys.path:
         # Al final: en el daemon `sys.path` es de todos, y ningún nombre de la carpeta tapa a otro.
-        sys.path.append(folder)
+        sys.path.append(_HOOKS_DIR)
     return importlib.import_module(name)
 
 
@@ -363,29 +393,32 @@ def main(argv: list[str]) -> int:
         return 0
     if name.startswith(CODEX_PREFIX):
         try:
-            try:
+            with _Contained() as kept:
                 from . import codex_hooks
-            except KeyboardInterrupt:
-                raise
-            except BaseException as exc:
-                if _denied_by_failure(name, exc):
+            if kept.error is not None:
+                if _denied_by_failure(name, kept.error):
                     return 0
-                raise
+                raise kept.error
 
             if name in codex_hooks.NAMES:
                 _utf8_streams()
-                codex_hooks.run(name, _load_hook_module)
+                with _Contained() as kept:
+                    codex_hooks.run(name, _load_hook_module)
+                if kept.error is not None:
+                    # `codex_reads` has already answered for the ordinary ones.
+                    odd = not isinstance(kept.error, (Exception, SystemExit))
+                    if odd and _denied_by_failure(name, kept.error):
+                        return 0
+                    raise kept.error
         except (Exception, SystemExit) as exc:  # incluye SystemExit(2): nunca bloquear
             _log_failure(name, exc)
         return 0
     if name == POLICY_GATE:
-        try:
+        with _Contained() as kept:
             _utf8_streams()
             _policy_answered(_read_stdin(), "claude-settings")
-        except KeyboardInterrupt:
-            raise
-        except BaseException as exc:  # whatever it is: this hook fails closed
-            _denied_by_failure(name, exc)
+        if kept.error is not None:  # whatever it is: this hook fails closed
+            _denied_by_failure(name, kept.error)
         return 0
     entry = HOOKS.get(name)
     if entry is None:
@@ -400,15 +433,13 @@ def main(argv: list[str]) -> int:
 
             _utf8_streams()
             raw = _read_stdin()
-            try:
+            with _Contained() as kept:
                 if _policy_answered(raw, "claude-plugin"):
                     return 0
-            except KeyboardInterrupt:
-                raise
-            except BaseException as exc:
-                if _denied_by_failure(name, exc):
+            if kept.error is not None:
+                if _denied_by_failure(name, kept.error):
                     return 0
-                raise
+                raise kept.error
             # The script reads the same input again.
             sys.stdin = io.TextIOWrapper(io.BytesIO(raw.encode("utf-8")), encoding="utf-8")
 
