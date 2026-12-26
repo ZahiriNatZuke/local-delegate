@@ -26,6 +26,9 @@ Expected response: an acknowledgement within a few days and an initial assessmen
 be reproduced. This project is maintained by one person in their spare time; there is no SLA and no
 bounty program.
 
+What the maintainer does in an incident is in the
+[incident response plan](docs/trust/incident-response.md). Its times are targets, not commitments.
+
 ## Attack surface to keep in mind
 
 `local-delegate` runs on your machine and is not an exposed service, but there are three things worth

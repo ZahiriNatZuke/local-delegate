@@ -75,8 +75,8 @@ Paths are relative to the repository root. "No" means the control does not exist
 | Private disclosure channel | Yes, GitHub private vulnerability reporting. | `SECURITY.md` |
 | Supported versions | Latest published version only. | `SECURITY.md` |
 | Guaranteed response or fix times | No. | `SECURITY.md` |
-| Written incident response plan | No. | — (a fact about the maintainer; no file can show it) |
-| Customer notification of incidents | No commitment. `SECURITY.md` does not promise any notification. | `SECURITY.md` |
+| Written incident response plan | Yes, a draft. Not reviewed by an external party; no dry run done yet. Its times are targets. | `docs/trust/incident-response.md` |
+| Customer notification of incidents | No commitment. The plan sets targets for a public notice (GitHub advisory, pinned issue, changelog); there is no user list for direct notice. | `docs/trust/incident-response.md`, `SECURITY.md` |
 | Bug bounty | No. | `SECURITY.md` |
 
 ## 7. Continuity

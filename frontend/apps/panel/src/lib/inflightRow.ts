@@ -15,8 +15,8 @@ export interface InflightRow {
   model: string;
   title: string;
   chips: Chip[];
-  /** Pieces of the document: how many are done of how many, to draw one sheet each. */
-  pieces: { done: number; total: number } | null;
+  /** Pieces of the document: how many are done, how many in work and how many in all, one sheet each. */
+  pieces: { done: number; active: number; total: number } | null;
   meta: string;
 }
 
@@ -84,6 +84,8 @@ export function inflightRow(call: InflightCall, index = 0): InflightRow {
 
   const total = Number(call.chunks) || 0;
   const done = call.phase === "reduce" ? total : Math.min(total, Math.max(0, (Number(call.chunk) || 1) - 1));
+  // Only a call the backend is answering has a piece in work: one that waits has none.
+  const active = group === "running" && done < total ? 1 : 0;
   return {
     id: String(call.id ?? `${call.tool}:${call.model}:${index}`),
     group,
@@ -92,7 +94,7 @@ export function inflightRow(call: InflightCall, index = 0): InflightRow {
     model: String(call.model ?? ""),
     title,
     chips,
-    pieces: total > 1 ? { done, total } : null,
+    pieces: total > 1 ? { done, active, total } : null,
     meta: `${fmtRunning(call.elapsed_s || 0)} · ${int(call.chars_in || 0)} ${T("unit.chars_short")}`,
   };
 }

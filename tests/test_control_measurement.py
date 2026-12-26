@@ -136,7 +136,8 @@ class _World:
         options = settings.get("pluginConfigs", {}).get(bench.INLINE_PLUGIN_ID, {}).get("options")
         pinned = []
         if plugin:
-            pinned = (options or {}).get("pinned_tools", PINNED)
+            default = self.faults.get("default_pinned", PINNED)
+            pinned = (options or {}).get("pinned_tools", default)
             if self.faults.get("pinned_wrong"):
                 pinned = []
         skills = ["verify"]
@@ -266,7 +267,7 @@ def test_a_version_that_pins_nothing_does_not_spend_on_two_equal_arms(tmp_path, 
     made = world(default_pinned=[])
     assert _main(tmp_path / "bench", "--tasks", "1") == 1
     assert "mismo brazo" in capsys.readouterr().err
-    assert made.runs == []
+    assert made.real_runs == []
 
 
 def test_a_variable_of_the_profile_cannot_be_set(tmp_path):

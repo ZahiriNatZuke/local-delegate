@@ -12,12 +12,19 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   Chart.js y la tipografía no salían en ninguna lista. Ahora van en
   `local-delegate-mcp-panel-X.Y.Z.cdx.json`, firmado y adjunto a la GitHub Release.
 
+- **Plan de respuesta ante incidentes** (`docs/trust/incident-response.md`): qué se hace si se publica una
+  versión maliciosa, se filtra una cuenta o alguien avisa de una vulnerabilidad. Sus plazos son
+  objetivos, y no lo ha revisado nadie externo.
+
 ### Corregido
 
 - **Los segundos del panel avanzan de uno en uno.** El tiempo de una delegación en curso o en espera
   solo cambiaba con cada respuesta del daemon (dos segundos más lo que tardara), y saltaba de dos en
   dos o de tres en tres. El panel cuenta ahora con su propio reloj entre respuestas, y «hace 8 s» ya
   no puede retroceder.
+- **El panel marca el trozo que se está procesando.** Con «Trozo 2/3» salía un icono lleno y dos vacíos,
+  como si el segundo no hubiera empezado. Ahora los hechos van llenos, el que se procesa a medias y
+  latiendo, y los que faltan vacíos; una delegación en espera no tiene ninguno latiendo.
 - **Los gráficos del panel ya no se quedan en blanco al cambiar de rango, de proyecto o «Pruebas».**
   Pasar el ratón por una barra hacía fallar su animación, y desde ahí ningún gráfico volvía a pintarse
   hasta recargar. También se pintan de nuevo si el navegador los vacía al reiniciarse la tarjeta gráfica.

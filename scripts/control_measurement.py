@@ -477,10 +477,6 @@ def execute(args: argparse.Namespace) -> int:
     with bench.guard("prepare"):
         pieces = bench.prepare(root, python=args.tool_python, install_command=args.install_command)
     print(f"piezas de local-delegate {pieces.version} ({pieces.language})", file=sys.stderr)
-    if spends and not pieces.default_pinned:
-        raise BenchError(
-            "esa versión no fija ninguna tool: `default` y `no_pinned` son el mismo brazo"
-        )
     if args.dry_run:
         print(json.dumps({"arms": len(ARMS), "tasks": len(chosen), **estimate}, indent=2))
         return 0
@@ -488,6 +484,10 @@ def execute(args: argparse.Namespace) -> int:
         check_arms(root, args, pieces)
     if args.check:
         return 0
+    if not pieces.default_pinned:
+        raise BenchError(
+            "esa versión no fija ninguna tool: `default` y `no_pinned` son el mismo brazo"
+        )
     with bench.guard("run"):
         for arm, task in pending:
             row = one_run(root, arm, task, args, pieces)

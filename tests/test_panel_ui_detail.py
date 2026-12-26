@@ -332,7 +332,8 @@ def test_the_detail_of_a_split_delegation_draws_one_sheet_per_piece(
     page = panel.open()
     strip = _open_first(page).locator(".sheets")
     expect(strip).to_be_visible()
-    full, empty = strip.locator("i").nth(0), strip.locator("i").nth(1)
+    full, empty = strip.locator("i").first, strip.locator(".empty")
+    expect(strip.locator(".active")).to_be_hidden()  # it is over: nothing is in work
     expect(full).to_be_visible()
     widths = [full.bounding_box()["width"]]
     if left:
