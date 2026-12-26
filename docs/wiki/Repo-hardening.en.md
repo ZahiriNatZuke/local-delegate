@@ -13,7 +13,7 @@
 | `.github/workflows/codeql.yml` | static security analysis (weekly + on every PR) |
 | `.github/workflows/publish.yml` | publishing via OIDC/Trusted Publishing: **no tokens in secrets**. Global `permissions: {}`, extended only within the job |
 | `.github/workflows/price-watcher.yml` | every Monday compares the official price table and the usage limits article with those in the repo, and opens a PR if they change. **The only workflow with write permissions** (see [Price and limits watcher](#price-and-limits-watcher)) |
-| `.github/dependabot.yml` | weekly PRs for Python dependencies and GitHub Actions |
+| `.github/dependabot.yml` | weekly PRs for Python dependencies, GitHub Actions and the npm packages of the web frontend (`/frontend`) |
 | `.github/CODEOWNERS` | automatic review assignment |
 | `SECURITY.md` | private reporting channel and attack surface considerations |
 | `.pre-commit-config.yaml` | gitleaks + ruff before every local commit |
