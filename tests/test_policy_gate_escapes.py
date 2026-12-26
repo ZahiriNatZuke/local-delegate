@@ -1562,10 +1562,10 @@ def test_the_marker_is_looked_for_in_both_data_folders(tmp_path):
 
 
 def test_nothing_is_packed_over_what_the_gate_protects(only_there):
-    only_there("PowerShell", "Compress-Archive x '@D\\policy.toml'")
-    only_there("PowerShell", "Compress-Archive x '@D\\policy.toml' -Force")
-    only_there("PowerShell", "Compress-Archive -Path x -DestinationPath '@D\\policy.toml'")
-    only_there("PowerShell", "Compress-Archive -DestinationPath '@D\\policy.toml' -Path x")
+    only_there("PowerShell", "Compress-Archive x '@D/policy.toml'")
+    only_there("PowerShell", "Compress-Archive x '@D/policy.toml' -Force")
+    only_there("PowerShell", "Compress-Archive -Path x -DestinationPath '@D/policy.toml'")
+    only_there("PowerShell", "Compress-Archive -DestinationPath '@D/policy.toml' -Path x")
     only_there("Bash", "zip @D/policy.toml x")
     only_there("Bash", "tar cf @D/policy.toml x")
     only_there("Bash", "tar -czf @D/policy.toml x")
