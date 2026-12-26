@@ -23,6 +23,10 @@ Reglas escritas antes de correr (plan v4.1, T5):
 - **Se elige** la variante que supera a V0 en más tareas, mínimo 3 de 8. Desempate: menor coste
   medio sobre sus corridas válidas; después la más simple (V1 < V2). Si ninguna llega, ninguna.
 
+Cada corrida va aislada como las de `control_measurement.py`: la sesión ya iniciada sin redirigir el
+perfil, `--setting-sources project` y, montado en una carpeta propia, lo que instala
+`local-delegate install` (brazo `default`). Lo que no sea de la corrida aborta la tanda.
+
 Guarda cada corrida al terminarla (`--resume` sigue donde se quedó) y nunca guarda rutas ni
 contenido: solo ids, variante, métricas y el veredicto.
 
@@ -60,6 +64,8 @@ VARIANTS = ("v0", "v1", "v2")
 SIMPLICITY = {"v1": 1, "v2": 2}
 MIN_TASKS = 3
 REINTENTOS = 2
+#: Permissions of each run: a person would accept these prompts.
+ALLOWED_TOOLS = "Read,Glob,Grep,mcp__local-delegate"
 CONNECTORS = ("aurora", "boreal", "cierzo", "delta", "estela", "fenix", "granito", "halcon")
 
 
@@ -192,18 +198,23 @@ def citations_env(offer: str, citations: bool) -> dict[str, str]:
 
 
 def bench_mcp_config(
-    run_dir: Path, mcp_command: list[str] | None, offer: str, citations: bool
-) -> Path | None:
-    """The `--mcp-config` of a run: the bench's own stdio `local-delegate`, or `None`.
+    run_dir: Path,
+    mcp_command: list[str] | None,
+    offer: str,
+    citations: bool,
+    env: dict[str, str] | None = None,
+) -> Path:
+    """The `--mcp-config` of a run: the bench's own stdio `local-delegate`.
 
-    The citations pilot needs it: an installed entry over HTTP talks to the daemon, which never
-    inherits the switch, so both variants would be the same. The two variants differ only in
-    `LOCAL_DELEGATE_CITATIONS`. Without `--mcp-command` the pilot starts what `install` writes.
+    Every run is isolated with `--strict-mcp-config`, so this is its only server, and it is stdio:
+    an entry over HTTP talks to the daemon, which never inherits the citations switch. The two
+    variants differ only in `LOCAL_DELEGATE_CITATIONS`. Without `--mcp-command` it starts what
+    `install` writes.
     """
-    if not citations and not mcp_command:
-        return None
     return bench.write_mcp_config(
-        run_dir / "mcp.json", mcp_command or uvx_command(None), citations_env(offer, citations)
+        run_dir / "mcp.json",
+        mcp_command or uvx_command(None),
+        {**(env or {}), **citations_env(offer, citations)},
     )
 
 
@@ -316,11 +327,19 @@ def execute(args: argparse.Namespace) -> int:
         return 1
 
     args.bench.mkdir(parents=True, exist_ok=True)
+    logs = args.bench / "logs"
+    logs.mkdir(exist_ok=True)
     switch = args.bench / "switch-that-does-not-exist"
     switch.unlink(missing_ok=True)
-    sample = args.bench / "precedence.md"
+    with bench.guard("prepare"):
+        pieces = bench.prepare(
+            args.bench, python=args.tool_python, install_command=args.install_command
+        )
+    check_dir = bench.run_folder(args.bench)
+    bench.mount(pieces, check_dir, "default")
+    sample = check_dir / "precedence.md"
     sample.write_text((ROOT / "README.md").read_text(encoding="utf-8"), encoding="utf-8")
-    if not bench.precedence_control(args.bench, sample, switch):
+    if not bench.precedence_control(check_dir, sample, switch, pieces):
         print("ABORTA: con LD_HOOK_ENABLED=0 por --settings el Read siguió bloqueado o no se leyó.")
         return 2
 
@@ -330,29 +349,53 @@ def execute(args: argparse.Namespace) -> int:
         task = by_id[task_id]
         row = None
         for attempt in range(REINTENTOS + 1):
-            run_dir = args.bench / f"{task_id}-{offer}-{rep}-{attempt}"
-            shutil.rmtree(run_dir, ignore_errors=True)
-            run_dir.mkdir(parents=True)
+            # The project folder holds the document and the install; what measures it, apart.
+            folder = bench.run_folder(args.bench)
+            meta = args.bench / "meta" / folder.name
+            meta.mkdir(parents=True)
             source = source_text(task, args.bench / "fuentes", args.sources)
             if args.pilot:
                 text, value = source, ""
             else:
                 text, _connector, value = plant(source, task["style"], rng)
-            file = run_dir / task["name"]
+            file = folder / task["name"]
             file.write_text(text, encoding="utf-8")
-            telemetry = run_dir / "telemetry.jsonl"
-            settings = bench.write_settings(
-                run_dir / "settings.json",
+            bench.mount(pieces, folder, "default")
+            telemetry = meta / "telemetry.jsonl"
+            settings = bench.arm_settings(
+                pieces,
+                "default",
+                meta / "settings.json",
                 {**bench.batch_env(telemetry, switch), **citations_env(offer, args.citations)},
             )
             prompt = pilot_question(file) if args.pilot else question(file, task["style"])
-            mcp = bench_mcp_config(run_dir, args.mcp_command, offer, args.citations)
-            run = bench.run(prompt, args.bench, settings, mcp_config=mcp)
+            mcp = bench_mcp_config(
+                meta,
+                args.mcp_command,
+                offer,
+                args.citations,
+                {"LOCAL_DELEGATE_LOG_DIR": str(logs)},
+            )
+            run = bench.run(
+                prompt,
+                folder,
+                settings,
+                env=bench.bench_env(logs),
+                mcp_config=mcp,
+                plugin_dir=pieces.plugin_dir,
+                allowed_tools=ALLOWED_TOOLS,
+            )
             launched.append(run)
             if run.error or not run.session_id:
                 continue
-            seen = bench.analyze(bench.read_transcript(args.bench, run.session_id), file)
-            valid = seen["deferred_tools"] and bench.valid_run(
+            events = bench.read_transcript(folder, run.session_id)
+            foreign = bench.leaks(pieces, "default", folder, run, events)
+            if foreign:
+                bench.note_window(WINDOWS, "experimento-adopcion (abortado)", launched)
+                print(f"ABORTA: la sesión cargó algo que no es del banco: {', '.join(foreign)}")
+                return 4
+            seen = bench.analyze(bench.without_mod_summaries(events), file)
+            valid = bench.TOOL_PRINCIPAL in (run.init.get("tools") or []) and bench.valid_run(
                 bench.telemetry_events(telemetry), run.session_id
             )
             if not valid:
@@ -437,6 +480,8 @@ def main(argv: list[str] | None = None) -> int:
         help="orden completa (o array JSON) de un MCP stdio propio del banco; con --citations, "
         "sin esta opción se usa la que escribe `install` y se hereda el entorno",
     )
+    parser.add_argument("--tool-python", type=Path, help="intérprete del entorno de `uv tool`")
+    parser.add_argument("--install-command", help="orden de local-delegate (la de `uv tool`)")
     parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -464,7 +509,21 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--bench es obligatorio para correr")
     if not args.dry_run and (ROOT in args.bench.resolve().parents or args.bench.resolve() == ROOT):
         parser.error("--bench tiene que estar fuera del repo (sin memoria de proyecto)")
-    return execute(args)
+    if not args.dry_run:
+        args.bench = args.bench.resolve()
+        above = bench.contaminating_ancestors(args.bench)
+        if above:
+            parser.error(f"--bench tiene memoria o ajustes de Claude por encima: {above[0]}")
+    args.install_command = (
+        bench.parse_mcp_command(args.install_command)
+        if args.install_command
+        else [shutil.which("local-delegate") or "local-delegate"]
+    )
+    try:
+        return execute(args)
+    except bench.BenchError as exc:
+        print(f"ABORTA: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
