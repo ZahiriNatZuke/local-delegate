@@ -14,6 +14,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   escuche en el mismo número de puerto por otra interfaz** (un túnel o una VPN, por ejemplo). En la
   0.58.1 la comprobación nueva miraba solo al primero de la lista y se negaba a terminar el daemon.
   Lo mismo para llama-swap en `update --restart-backend` (#822).
+- El aviso de que el daemon se niega a escuchar sin token salía dos veces en la consola al correr en
+  primer plano.
 
 ### Cambiado
 
