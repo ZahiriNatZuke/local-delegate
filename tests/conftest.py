@@ -70,6 +70,10 @@ def isolate_runtime_logs(tmp_path, monkeypatch):
     # daemon serves its turn. Off by default, so a test's event is what it was before the remote
     # turn client; the tests of the client set `TURN_URL` themselves.
     monkeypatch.setattr(config, "TURN_URL", "off")
+    # panel-redesign-astro: while both panels live together, the suite sees the old one whether or
+    # not `resources/panel/` holds a build. The tests of the built panel remove the variable and use
+    # their own folder (`tests/panel_fake.py`). Retired with the old panel (cut-over task).
+    monkeypatch.setenv("LOCAL_DELEGATE_PANEL", "legacy")
     _reset_languages()
     yield
     _reset_languages()

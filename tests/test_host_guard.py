@@ -13,6 +13,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from panel_fake import APP_JS, install_fake_panel
 
 from local_delegate import config, daemon
 from local_delegate.web import host_guard, metrics
@@ -251,3 +252,12 @@ def test_the_stdio_web_is_guarded_too(monkeypatch):
     with TestClient(served["app"], base_url=LOCAL) as client:
         assert client.get("/api/status", headers={"Host": EVIL}).status_code == 421
         assert client.get("/api/status").status_code == 200
+
+
+def test_the_built_panel_is_behind_the_same_host_guard(monkeypatch, tmp_path):
+    """panel-redesign-astro: the page and its files, like the rest of the panel."""
+    install_fake_panel(monkeypatch, tmp_path)
+    with _client() as client:
+        for path in ("/", f"/panel/{APP_JS}"):
+            assert client.get(path).status_code == 200
+            assert client.get(path, headers={"Host": EVIL}).status_code == 421

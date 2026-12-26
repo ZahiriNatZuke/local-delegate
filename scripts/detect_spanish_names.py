@@ -649,6 +649,9 @@ def scan_file_names(root: Path, scan: Scan) -> None:
         for path in sorted(base.rglob("*")):
             if "__pycache__" in path.parts:
                 continue
+            # The built panel: Astro names its files with a hash of their content, not with words.
+            if _rel(path, root).startswith("src/local_delegate/resources/panel/"):
+                continue
             name = path.name if path.is_dir() else path.stem
             scan.add("file_name", _rel(path, root), 0, name)
 

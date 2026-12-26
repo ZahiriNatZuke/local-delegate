@@ -19,6 +19,7 @@ import time
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from panel_fake import APP_JS, install_fake_panel
 
 from local_delegate import config, daemon, install
 from local_delegate.web import auth, host_guard, metrics
@@ -225,3 +226,19 @@ def test_install_writes_a_loopback_url_for_blank_variables(monkeypatch, blank):
     monkeypatch.setenv("LOCAL_DELEGATE_WEB_HOST", blank)
     monkeypatch.setenv("LOCAL_DELEGATE_WEB_PORT", blank)
     assert install.daemon_mcp_url() == "http://127.0.0.1:9393/mcp"
+
+
+# --- The built panel (panel-redesign-astro) -----------------------------------------------------
+
+
+@pytest.mark.usefixtures("_token")
+@pytest.mark.parametrize("build_app", ["stdio", "daemon"])
+def test_the_built_panel_asks_for_the_token_like_the_page(monkeypatch, tmp_path, build_app):
+    install_fake_panel(monkeypatch, tmp_path)
+    app = _stdio_app(monkeypatch) if build_app == "stdio" else daemon.build_app("127.0.0.1", 19393)
+    paths = ("/", f"/panel/{APP_JS}", "/panel/missing.js")
+    with TestClient(app, base_url=LOCAL) as client:
+        assert [client.get(path).status_code for path in paths] == [401, 401, 401]
+        bearer = {"Authorization": f"Bearer {TOKEN}"}
+        assert [client.get(p, headers=bearer).status_code for p in paths] == [200, 200, 404]
+        assert client.get("/", headers={**bearer, "Host": EVIL}).status_code == 421

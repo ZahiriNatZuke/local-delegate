@@ -14,12 +14,13 @@ import hmac
 import time
 
 import pytest
+from panel_fake import APP_JS, install_fake_panel
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.testclient import TestClient
 
-from local_delegate.web import auth
+from local_delegate.web import auth, metrics
 
 TOKEN = "the-good-token"
 
@@ -385,3 +386,13 @@ def test_a_0_34_session_cookie_asks_to_authenticate_without_error():
     )
     assert accepted.status_code == 200
     assert accepted.headers["set-cookie"].startswith("ld_session=")
+
+
+def test_the_files_of_the_built_panel_are_behind_the_token(monkeypatch, tmp_path):
+    """panel-redesign-astro: `/panel/*` is a route of the same app, so the token covers it."""
+    install_fake_panel(monkeypatch, tmp_path)
+    client = TestClient(auth.protect(metrics.app, TOKEN))
+    path = f"/panel/{APP_JS}"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 200
+    assert client.get(path, headers={"Authorization": _basic("x", TOKEN)}).status_code == 200

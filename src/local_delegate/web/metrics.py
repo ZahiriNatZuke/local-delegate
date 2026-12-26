@@ -38,6 +38,8 @@ de /api/backend, una lectura de estado sin efectos).
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import logging
 import os
@@ -45,7 +47,7 @@ import re
 import socket
 import sys
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from importlib.resources import files as _resource_files
 from pathlib import Path
 from typing import cast
@@ -534,6 +536,55 @@ def _aggregate(rows: list[dict]) -> dict:
     }
 
 
+# --- Aggregates for the charts of the panel (panel-redesign-astro, REQ-011, REQ-017) ----------------
+
+#: Widest offset from UTC of any time zone, in minutes (UTC+14); the western end mirrors it.
+_MAX_TZ_OFFSET_MIN = 840
+
+
+def _tz_offset(value: str | None) -> int:
+    """`?tz_offset_min=`: minutes east of UTC. Absent or invalid means 0 (UTC)."""
+    try:
+        offset = int(value or "")
+    except ValueError:
+        return 0
+    return offset if -_MAX_TZ_OFFSET_MIN <= offset <= _MAX_TZ_OFFSET_MIN else 0
+
+
+def _series(rows: list[dict], data: dict, tz_offset_min: int) -> dict:
+    """The chart series over every row of the range (not the `MAX_EVENTS` of `/api/events`).
+
+    `data` is `_aggregate(rows)`: tools and models come from it and the net of each day from
+    `_accounting`, so the sums of the series are the totals shown beside them.
+    """
+    local = timezone(timedelta(minutes=tz_offset_min))
+    by_day: dict[str, dict[str, int]] = {}
+    sources: dict[str, int] = defaultdict(int)
+    latency = 0
+    for r in rows:
+        when = _parse_ts(r.get("ts"))
+        if when is not None:
+            day = when.astimezone(local).date().isoformat()
+            bucket = by_day.setdefault(day, {"net": 0, "calls": 0})
+            bucket["net"] += _accounting(r)["net"]
+            bucket["calls"] += 1
+        sources[str(r.get("source") or "unknown")] += 1
+        latency += int(r.get("latency_ms", 0) or 0)
+    return {
+        "by_day": [{"day": day, **by_day[day]} for day in sorted(by_day)],
+        "by_tool": [
+            {"tool": t["tool"], "net": t["tokens_net"], "calls": t["calls"]}
+            for t in data["by_tool"]
+        ],
+        "by_model": [{"model": m["model"], "calls": m["calls"]} for m in data["by_model"]],
+        "by_source": [
+            {"source": name, "calls": calls}
+            for name, calls in sorted(sources.items(), key=lambda kv: (-kv[1], kv[0]))
+        ],
+        "latency_avg_ms": round(latency / len(rows)) if rows else None,
+    }
+
+
 def _include_tests(value: str | None) -> bool:
     """`include_tests=1` (o `true`) enciende el interruptor «Pruebas»; cualquier otra cosa, no."""
     return str(value or "").strip().lower() in {"1", "true"}
@@ -721,6 +772,7 @@ def stats(
     lang: str | None = Query(None),
     session: str | None = Query(None),
     project: str | None = Query(None),
+    tz_offset_min: str | None = Query(None),
 ):
     language = _lang(lang)
     range_from, range_to = _resolve_range(from_, to)
@@ -734,6 +786,7 @@ def stats(
     usage, counts = _usage_rows(list(rows), include, chosen)
     data = _aggregate(usage)
     data.update(counts)
+    data["series"] = _series(usage, data, _tz_offset(tz_offset_min))
     # The breakdown per project ignores the project filter (it is what the selector offers) and
     # follows the tests switch, like every other figure.
     data["project"] = chosen
@@ -1599,8 +1652,14 @@ def favicon():
 _CHART_JS: str | None = None
 
 
+def _etag_matches(header: str | None, etag: str) -> bool:
+    """`If-None-Match` against `etag`, with the weak comparison RFC 9110 asks for it."""
+    tags = [tag.strip().removeprefix("W/") for tag in (header or "").split(",")]
+    return etag in tags or "*" in tags
+
+
 @app.get("/vendor/chart.umd.min.js")
-def vendor_chart_js():
+def vendor_chart_js(request: Request):
     global _CHART_JS
     if _CHART_JS is None:
         try:
@@ -1612,11 +1671,13 @@ def vendor_chart_js():
             ).read_text(encoding="utf-8")
         except OSError:
             _CHART_JS = ""  # sin gráficos, pero el resto del panel sigue funcionando
-    return Response(
-        _CHART_JS,
-        media_type="application/javascript",
-        headers={"Cache-Control": "public, max-age=86400"},
-    )
+    # The name carries no fingerprint: the browser revalidates each time, so an upgraded package
+    # never keeps the old library (panel-redesign-astro, REQ-020).
+    etag = '"' + hashlib.sha256(_CHART_JS.encode("utf-8")).hexdigest() + '"'
+    headers = {"Cache-Control": "no-cache", "ETag": etag}
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    return Response(_CHART_JS, media_type="application/javascript", headers=headers)
 
 
 # La tipografía de marca (Inter / JetBrains Mono) es el ÚNICO recurso externo que queda, y es
@@ -1642,7 +1703,48 @@ def _script_json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
 
 
+# --- The built panel (panel-redesign-astro) ------------------------------------------------------
+#
+# `resources/panel/` holds the output of the Astro build (`scripts/build_panel.py`): `index.html`,
+# served at `/`, and every other file under `panel/`, served at `/panel/<name>`. While both panels
+# live together, the built one is served when its `index.html` is there and has the data marker
+# exactly once; otherwise the old one (`HTML`) is served.
+
+PANEL_DIR = Path(str(_resource_files("local_delegate"))) / "resources" / "panel"
+
+#: Replaced in the built `index.html` by the JSON the page starts with.
+PANEL_BOOT_MARKER = "__LD_BOOT__"
+
+#: Development switch: `LOCAL_DELEGATE_PANEL=legacy` serves the old panel.
+# Retired with the old panel (cut-over task)
+PANEL_ENV = "LOCAL_DELEGATE_PANEL"
+
+
+def _built_page() -> str | None:
+    """The built page with its boot data, or `None` when the old panel has to be served."""
+    if os.environ.get(PANEL_ENV, "").strip().lower() == "legacy":
+        return None
+    try:
+        page = (PANEL_DIR / "index.html").read_bytes().decode("utf-8-sig")
+    except (OSError, UnicodeError):
+        return None
+    if page.count(PANEL_BOOT_MARKER) != 1:
+        return None
+    # The browser normalizes newlines before it hashes an inline script (CSP).
+    page = page.replace("\r\n", "\n").replace("\r", "\n")
+    boot = {"i18n": panel_catalogs(), "legacy_values": legacy_names.PANEL_VALUE_ALIASES}
+    return page.replace(PANEL_BOOT_MARKER, _script_json(boot))
+
+
 def render_index() -> str:
+    """The page of `/`: the built panel, or else the old one."""
+    built = _built_page()
+    return built if built is not None else _legacy_index()
+
+
+def _legacy_index() -> str:
+    # Retired with the old panel (cut-over task): `LOCAL_DELEGATE_WEB_FONTS` only affects this one,
+    # the built panel loads no font from outside.
     tags = _WEB_FONTS_TAGS if config.WEB_FONTS else "<!-- LOCAL_DELEGATE_WEB_FONTS=0 -->"
     # La marca del header se **inyecta** desde el mismo fichero que sirve `/favicon.svg` en vez
     # de estar escrita en el HTML. Antes había un SVG dibujado a mano ahí: al unificar la marca
@@ -1661,8 +1763,16 @@ def render_index() -> str:
 # calculado sobre la página ya rellena) y los de este origen (`/vendor/…`): nada de atributos
 # `on…=` ni scripts inyectados. `connect-src 'self'` impide además mandar datos a otro sitio con
 # `fetch`. Estilos, fuentes e imágenes no se tocan (el panel usa `style=` y Google Fonts).
-def inline_scripts(page: str) -> list[str]:
-    """El texto de cada `<script>` sin `src` de `page`, tal cual lo hashea el navegador."""
+#: `type` values of an inline script that the browser runs, so the policy has to allow them.
+_EXECUTABLE_SCRIPT_TYPES = frozenset(
+    {"", "module", "text/javascript", "application/javascript", "importmap"}
+)
+
+
+def inline_scripts(page: str, *, executable_only: bool = False) -> list[str]:
+    """El texto de cada `<script>` sin `src` de `page`, tal cual lo hashea el navegador.
+
+    `executable_only` leaves out the data blocks (`type="application/json"`)."""
     from html.parser import HTMLParser
 
     class _Scripts(HTMLParser):
@@ -1673,7 +1783,9 @@ def inline_scripts(page: str) -> list[str]:
 
         def handle_starttag(self, tag, attrs):
             if tag == "script" and not any(name == "src" for name, _ in attrs):
-                self._open = []
+                kind = (dict(attrs).get("type") or "").strip().lower()
+                if not executable_only or kind in _EXECUTABLE_SCRIPT_TYPES:
+                    self._open = []
 
         def handle_data(self, data):
             if self._open is not None:
@@ -1690,14 +1802,32 @@ def inline_scripts(page: str) -> list[str]:
     return parser.bodies
 
 
-def content_security_policy(page: str) -> str:
-    import base64
-    import hashlib
-
-    hashes = [
+def _script_hashes(bodies: list[str]) -> list[str]:
+    return [
         "'sha256-" + base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode() + "'"
-        for body in inline_scripts(page)
+        for body in bodies
     ]
+
+
+def built_content_security_policy(page: str) -> str:
+    """The policy of the built panel: everything from this origin, plus its own inline scripts."""
+    hashes = _script_hashes(inline_scripts(page, executable_only=True))
+    rules = [
+        ["default-src", "'self'"],
+        ["script-src", "'self'", *hashes],
+        ["style-src", "'self'"],
+        ["img-src", "'self'"],
+        ["font-src", "'self'"],
+        ["connect-src", "'self'"],
+        ["object-src", "'none'"],
+        ["base-uri", "'none'"],
+        ["form-action", "'none'"],
+    ]
+    return "; ".join(" ".join(parts) for parts in rules)
+
+
+def content_security_policy(page: str) -> str:
+    hashes = _script_hashes(inline_scripts(page))
     rules = [
         ["script-src", "'self'", *hashes],
         ["connect-src", "'self'"],
@@ -1710,8 +1840,85 @@ def content_security_policy(page: str) -> str:
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    page = render_index()
-    return HTMLResponse(page, headers={"Content-Security-Policy": content_security_policy(page)})
+    built = _built_page()
+    if built is None:
+        page = _legacy_index()
+        return HTMLResponse(
+            page, headers={"Content-Security-Policy": content_security_policy(page)}
+        )
+    return HTMLResponse(
+        built,
+        headers={
+            "Content-Security-Policy": built_content_security_policy(built),
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Cache-Control": "no-cache",
+        },
+    )
+
+
+#: A built file never changes under its name, which carries the fingerprint of its content.
+#: Joined because the guard of uncatalogued texts reads the whole header value as prose.
+_IMMUTABLE_CACHE = ", ".join(("private", "max-age=31536000", "immutable"))  # noqa: FLY002
+#: The files the built panel may hold, by suffix. Anything else is not served.
+_PANEL_TYPES = {
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".css": "text/css",
+    ".woff2": "font/woff2",
+    ".svg": "image/svg+xml",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    # The licence of the bundled font, which the page links.
+    ".txt": "text/plain",
+}
+#: One segment of a `/panel/` path: no leading dot (so no `..`), no `\`, no `:`, no spaces.
+_PANEL_SEGMENT_RE = re.compile(r"[A-Za-z0-9_@-][A-Za-z0-9._@-]*")
+#: Names Windows opens as a device, whatever the folder and the extension.
+_WINDOWS_DEVICES = frozenset(
+    {"con", "prn", "aux", "nul", "conin$", "conout$"}
+    | {f"{port}{n}" for port in ("com", "lpt") for n in range(10)}
+)
+
+
+def _panel_file(path: str) -> Path | None:
+    """The file of `resources/panel/panel/` that `path` names, or `None`."""
+    segments = path.split("/")
+    for segment in segments:
+        if not _PANEL_SEGMENT_RE.fullmatch(segment) or segment.endswith("."):
+            return None
+        if segment.split(".", 1)[0].lower() in _WINDOWS_DEVICES:
+            return None
+    try:
+        root = (PANEL_DIR / "panel").resolve()
+        found = root.joinpath(*segments).resolve()
+        # `resolve` follows links, so one that leaves the folder is caught here.
+        return found if found.is_relative_to(root) and found.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
+@app.get("/panel/{path:path}")
+def panel_file(path: str):
+    """A file of the built panel. A route of the core and not a `Mount` at `/`, which would cover
+    the routes of the extensions. The same guards as the page apply: they wrap the whole app."""
+    found = _panel_file(path)
+    media_type = _PANEL_TYPES.get(found.suffix.lower()) if found else None
+    if found is None or media_type is None:
+        raise HTTPException(status_code=404)
+    try:
+        content = found.read_bytes()
+    except OSError:
+        raise HTTPException(status_code=404) from None
+    return Response(
+        content,
+        media_type=media_type,
+        headers={
+            "Cache-Control": _IMMUTABLE_CACHE,
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 def run_in_thread(host: str | None = None, port: int | None = None):

@@ -23,6 +23,7 @@ import anyio
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
+from panel_fake import APP_JS, install_fake_panel
 
 from local_delegate import (
     cancellation,
@@ -933,3 +934,16 @@ def test_the_doctor_check_says_the_state(install_extensions):
     status, detail, hint = checks_extensions.extensions_state(PORT_TOKEN)
     assert status == checks.MISSING and "raising" in hint
     assert "healthy" in detail and "RuntimeError" in detail
+
+
+@pytest.mark.usefixtures("healthy")
+def test_the_built_panel_does_not_cover_the_routes_of_an_extension(serve, monkeypatch, tmp_path):
+    """panel-redesign-astro (REQ-015): `/panel/{path}` is a route of the core, not a mount at `/`."""
+    install_fake_panel(monkeypatch, tmp_path)
+    client = serve(PORT_TOKEN)
+    boss, ana = _bearer("boss-token"), _bearer("ana-token")
+    assert client.get("/team/whoami", headers=ana).json() == {"user": "ana"}
+    assert client.get("/team/admin", headers=boss).json() == {"admin": True}
+    assert client.get("/panel/x", headers=_bearer(PORT_TOKEN)).status_code == 404
+    assert client.get(f"/panel/{APP_JS}", headers=_bearer(PORT_TOKEN)).status_code == 200
+    assert client.get(f"/panel/{APP_JS}", headers=ana).status_code == 403
