@@ -111,6 +111,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - **La puerta de política no carga lo que no usa**: sin política en uso ya no importa `dataclasses`,
   `inspect`, `pathlib` ni el clasificador de lecturas. En Linux una orden de consola pasa de 2,0 a 0,6
   arranques de Python, y un test fija la lista de módulos.
+  La huella de telemetría de los hooks de lectura cubre también `command_words.py`, donde viven
+  ahora parte de sus reglas.
 - **Los tests de navegador vuelven a correr en Windows**: desde la 0.57.0 la suite aislaba
   `LOCALAPPDATA`, Playwright dejaba de encontrar su navegador y los 67 tests del panel se saltaban sin
   avisar. La suite recuerda ahora dónde está el navegador.

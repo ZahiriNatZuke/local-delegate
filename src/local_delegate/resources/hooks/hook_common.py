@@ -118,6 +118,8 @@ def new_id() -> str:
 
 #: El clasificador unico de lectura (REQ-019), junto a los scripts.
 CLASSIFIER_FILE = "read_classifier.py"
+#: Donde viven sus reglas: el clasificador y las palabras que comparte con la puerta de politica.
+CLASSIFIER_FILES = (CLASSIFIER_FILE, "command_words.py")
 #: Hooks cuyas reglas de lectura viven en el clasificador: su huella lo incluye, asi que cambiar una
 #: regla abre un tramo nuevo de P-4 aunque el script no cambie. El clasificador no estampa eventos,
 #: asi que no entra en `HASHED_HOOKS` (`tests/test_hook_boundaries.py`).
@@ -132,8 +134,8 @@ def version_de(script: str) -> str:
     leer una medicion no es que release estaba instalada, sino si el script que corrio era el nuevo
     o el viejo, y eso lo dice el contenido.
 
-    Para los hooks de `CLASSIFIER_HOOKS` la huella es la del script **mas** `read_classifier.py`:
-    las reglas que deciden estan alli.
+    Para los hooks de `CLASSIFIER_HOOKS` la huella es la del script **mas** los ficheros de
+    `CLASSIFIER_FILES`: las reglas que deciden estan alli.
 
     Devuelve `""` si el fichero no se puede leer: un evento sin huella es peor que ninguno, pero
     romperle la lectura al usuario por un hash es mucho peor.
@@ -142,7 +144,8 @@ def version_de(script: str) -> str:
         path = Path(script)
         data = path.read_bytes()
         if path.name in CLASSIFIER_HOOKS:
-            data += (path.parent / CLASSIFIER_FILE).read_bytes()
+            for rules in CLASSIFIER_FILES:
+                data += (path.parent / rules).read_bytes()
         return hashlib.sha256(data).hexdigest()[:8]
     except OSError:
         return ""

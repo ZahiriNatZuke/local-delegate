@@ -523,17 +523,24 @@ def check(
     """
     state = _State()
 
+    def broke(exc: BaseException) -> None:
+        try:
+            state.verdict = _unread(state, payload, exc)
+        except Exception:  # nobody can say that there is no policy file
+            cause = type(exc).__name__
+            state.verdict = {"deny": _text("policy.failed", path="?", cause=cause)}
+
     def work() -> None:
         try:
             _evaluate(state, payload, origin, environ, extra)
         except (Exception, SystemExit) as exc:
-            try:
-                state.verdict = _unread(state, payload, exc)
-            except Exception:  # nobody can say that there is no policy file
-                cause = type(exc).__name__
-                state.verdict = {"deny": _text("policy.failed", path="?", cause=cause)}
-        # Not so if an extension raises something else: without an answer, it is denied below.
-        state.done = True
+            broke(exc)
+        finally:
+            # What is neither of those ends the thread: it leaves its answer first, as any other.
+            escaped = sys.exc_info()[1]
+            if escaped is not None:
+                broke(escaped)
+            state.done = True
 
     worker = threading.Thread(target=work, name="policy-gate", daemon=True)
     worker.start()

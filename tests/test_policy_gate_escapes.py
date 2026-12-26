@@ -1470,6 +1470,25 @@ def test_an_evaluation_that_breaks_denies(team, hook, places, monkeypatch, error
     assert hook("policy-gate", *_bash("cat x.txt"), places.work) is None
 
 
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+@pytest.mark.parametrize("error", [GeneratorExit, Odd])
+@pytest.mark.parametrize("name", ["policy-gate", "read", codex_reads.NAME])
+def test_a_thread_that_dies_denies_under_a_policy(repo, hook, tmp_path, monkeypatch, name, error):
+    """What ends the thread that evaluates leaves no answer by itself: with a policy file, it is a
+    denial; beside it, nobody is stopped."""
+
+    def fail(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(gate, "_evaluate", fail)
+    monkeypatch.setenv("LD_HOOK_ENABLED", "0")
+    call = _bash("cat open.txt")
+    monkeypatch.chdir(repo)
+    assert _denied(hook(name, *call, repo))
+    monkeypatch.chdir(tmp_path)
+    assert hook(name, *call, tmp_path) is None
+
+
 LAUNCH = """
 import sys
 sys.path.insert(0, sys.argv[1])
