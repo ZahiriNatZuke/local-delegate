@@ -79,3 +79,5 @@ def test_wheel_built_from_sdist_carries_register_js_with_its_pieces(built):
     assert "register_commands(on, options)" in text
     assert "register_pinned_tools(on, options)" in text
     assert "_build_mod.py" not in names and "hatch_build.py" not in names
+    # Nobody reads the pieces at run time: the wheel would carry the mod twice.
+    assert not [n for n in names if n.startswith(f"{PLUGIN}/mod/")]

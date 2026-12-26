@@ -25,6 +25,11 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   dice las conexiones salientes, lo que se guarda del error de un backend, qué ficheros no se borran
   solos y qué no cubren la firma ni el análisis estático.
 
+### Cambiado
+
+- La rueda deja de llevar las piezas sueltas del mod y sus tests (unos 350 KB): solo se usa el
+  `register.js` que sale de ellas. El sdist las conserva.
+
 ### Eliminado
 
 - **El panel lateral del mod en Claude Desktop.** Repetía lo que dice la banda de encima del prompt y se

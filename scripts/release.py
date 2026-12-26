@@ -5,9 +5,9 @@ Uso:
     uv run python scripts/release.py 0.12.3
     uv run python scripts/release.py 0.12.3 --dry-run
 
-Por qué existe: el tag es el disparador de todo el release, pero crearlo a mano deja fuera dos
-cosas que siempre había que recordar — adjuntar el wheel y el sdist, y crear la GitHub Release, que
-`publish.yml` **no** crea—. Aquí va todo en un comando.
+Por qué existe: el tag es el disparador de todo el release, pero crearlo a mano deja fuera la
+GitHub Release, que `publish.yml` **no** crea (solo le adjunta los ficheros, ya firmados). Aquí va
+todo en un comando.
 
 `gh release create` crea el tag con TU credencial, y por eso sí dispara `publish.yml`. Un tag
 empujado por un workflow con el `GITHUB_TOKEN` no dispararía nada: GitHub lo bloquea para evitar
@@ -123,7 +123,7 @@ def _stale_generated(version: str, root: Path = ROOT) -> list[str]:
     return stale
 
 
-# Lo que nunca debe viajar en el sdist adjunto a la GitHub Release: ficheros ignorados por git o
+# Lo que nunca debe viajar en el sdist: ficheros ignorados por git o
 # que no son del paquete (`.claude/`, el `register.js` que genera la rueda, `docs/launch/` y
 # `docs/assets/`). `pyproject.toml` ya los excluye; esto es el cinturón por si un build en un
 # worktree o con ficheros ignorados los vuelve a meter.
