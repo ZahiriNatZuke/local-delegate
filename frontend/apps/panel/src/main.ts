@@ -18,7 +18,8 @@ import { buildQuery, computeRange, tzOffsetMinutes, tzOffsetText } from "./lib/r
 import { state, type Resource } from "./lib/state.ts";
 import { readChoice, saveChoice } from "./lib/storage.ts";
 import { pickTheme } from "./lib/theme.ts";
-import { paintCharts } from "./sections/charts.ts";
+import { TICK_MS } from "./lib/ticker.ts";
+import { bindCharts, paintCharts } from "./sections/charts.ts";
 import { paintActivity, paintClients, paintHooks, paintProjects } from "./sections/detail.ts";
 import { bindDialogs, paintExplanations, repaintDialogs } from "./sections/dialogs.ts";
 import { paintBackendStats, paintSystem, paintTools } from "./sections/machine.ts";
@@ -62,10 +63,11 @@ const tasks: Task[] = [
       const first = !state.inflight;
       state.inflight = data;
       state.heardAt = new Date().toISOString();
-      state.activity = readActivity(data);
+      state.activity = readActivity(data, Date.now(), state.activity);
+      state.callClock.sync(data.inflight ?? [], performance.now());
       paintBackend(); paintTools(); paintLive(); paintInflight(); paintLast();
       if (first) { paintActivity(); paintCharts(); } // now it is known whether the log has anything
-    }, () => { paintInflight(); paintBackend(); paintLive(); }) },
+    }, () => { state.callClock.hold(performance.now()); paintInflight(); paintBackend(); paintLive(); }) },
   { name: "backend", every: backendApi.EVERY_MS, pauseHidden: true, run: (signal) => load("backend", signal,
     () => backendApi.getBackend(lang(), signal), (data) => {
       const wasDown = state.view && !state.view.available;
@@ -259,10 +261,16 @@ setLang(pickLang(readChoice("ld-lang"), navigator.language));
 state.tests = readChoice("ld-tests") === "1";
 applyLanguage();
 bindControls();
+bindCharts();
 bindDialogs();
 repaintAll();
 document.documentElement.dataset.ready = "";
 scheduler.start();
-// "Live" turns into "at rest" and "8 s ago" into "9 s ago" by the clock, not by new data.
-setInterval(() => { if (isVisible()) { paintLive(); paintLast(); } }, 1000);
+// "Live" turns into "at rest", "8 s ago" into "9 s ago" and a call goes from 12 s to 13 s by the clock, not
+// by new data. If the daemon stops answering, the clock of the calls is on hold.
+setInterval(() => {
+  if (!isVisible()) return;
+  paintLive(); paintLast();
+  if (state.inflight?.inflight?.length) paintInflight();
+}, TICK_MS);
 document.addEventListener("visibilitychange", () => { if (isVisible()) scheduler.wake(); });

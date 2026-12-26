@@ -231,10 +231,12 @@ The full policy is in
 ## How to verify a release
 
 Since 0.58.0, `publish.yml` publishes with each release a CycloneDX 1.5 SBOM of the runtime
-dependencies (attached to the GitHub Release as `local-delegate-mcp-X.Y.Z.cdx.json`) and two signed
-attestations over the wheel and the sdist: build provenance and the SBOM.
+dependencies (attached to the GitHub Release as `local-delegate-mcp-X.Y.Z.cdx.json`) and signed
+attestations over the wheel and the sdist: build provenance and the SBOM. From 0.59.0 there is also an
+SBOM of the web panel that travels inside the wheel (`local-delegate-mcp-panel-X.Y.Z.cdx.json`), signed
+too: its npm packages, Chart.js and the font.
 
-Download the file from PyPI and check it with the GitHub CLI:
+Download the file from PyPI (those of the GitHub Release are the same only from 0.59.0) and check it with the GitHub CLI:
 
 ```bash
 gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNatZuke/local-delegate

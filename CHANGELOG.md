@@ -6,6 +6,52 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Añadido
+
+- **SBOM del panel web en cada versión**: la rueda lleva el panel construido, y sus paquetes de npm,
+  Chart.js y la tipografía no salían en ninguna lista. Ahora van en
+  `local-delegate-mcp-panel-X.Y.Z.cdx.json`, firmado y adjunto a la GitHub Release.
+
+- **Plan de respuesta ante incidentes** (`docs/trust/incident-response.md`): qué se hace si se publica una
+  versión maliciosa, se filtra una cuenta o alguien avisa de una vulnerabilidad. Sus plazos son
+  objetivos, y no lo ha revisado nadie externo.
+
+### Corregido
+
+- **Los segundos del panel avanzan de uno en uno.** El tiempo de una delegación en curso o en espera
+  solo cambiaba con cada respuesta del daemon (dos segundos más lo que tardara), y saltaba de dos en
+  dos o de tres en tres. El panel cuenta ahora con su propio reloj entre respuestas, y «hace 8 s» ya
+  no puede retroceder.
+- **El panel marca el trozo que se está procesando.** Con «Trozo 2/3» salía un icono lleno y dos vacíos,
+  como si el segundo no hubiera empezado. Ahora los hechos van llenos, el que se procesa a medias y
+  latiendo, y los que faltan vacíos; una delegación en espera no tiene ninguno latiendo.
+- **Los gráficos del panel ya no se quedan en blanco al cambiar de rango, de proyecto o «Pruebas».**
+  Pasar el ratón por una barra hacía fallar su animación, y desde ahí ningún gráfico volvía a pintarse
+  hasta recargar. También se pintan de nuevo si el navegador los vacía al reiniciarse la tarjeta gráfica.
+- **El wheel y el sdist de la GitHub Release son los firmados.** Hasta la 0.58.2 eran otra
+  construcción, hecha en local, y `gh attestation verify` fallaba con ellos; los de PyPI siempre
+  estuvieron bien.
+- El cuestionario de seguridad (`docs/trust/vsaq.md`) se contrastó respuesta a respuesta con el código:
+  dice las conexiones salientes, lo que se guarda del error de un backend, qué ficheros no se borran
+  solos y qué no cubren la firma ni el análisis estático.
+
+### Cambiado
+
+- La rueda deja de llevar las piezas sueltas del mod y sus tests (unos 350 KB): solo se usa el
+  `register.js` que sale de ellas. El sdist las conserva.
+- **El mod del plugin de Claude Code ya no deja ninguna tool fija por defecto.** La opción
+  `pinned_tools` viene vacía: en una medición de control de 60 corridas, sin las cuatro tools fijas el
+  modelo delegó y acertó lo mismo que con ellas (con esas, el coste fue menor: 2,08 frente a 2,56 USD,
+  algo que la regla fijada antes de medir no mira). Si nunca guardaste la opción, al actualizar pasa a
+  estar vacía; si guardaste una lista, se conserva. El método y sus límites, en
+  [Ahorro y métricas](docs/wiki/Savings-and-metrics.md#medición-de-control-de-una-instalación-limpia).
+
+### Eliminado
+
+- **El panel lateral del mod en Claude Desktop.** Repetía lo que dice la banda de encima del prompt y se
+  abría en cada sesión. La banda sigue igual, y delegar se apaga y se enciende con
+  `local-delegate off` y `local-delegate on`.
+
 ## [0.58.2] - 2026-12-26
 
 ### Corregido

@@ -890,6 +890,51 @@ uv run python scripts/measure_plugin_adoption.py --install 2026-10-22T20:00:00Z 
 
 Solo lee el `LOG_DIR` y los transcripts, e imprime cifras: no escribe nada ni saca su contenido.
 
+## Medición de control de una instalación limpia
+
+El 2026-12-26 se midió cuánto delega **el modelo** con una instalación limpia y por defecto (0.58.2),
+con `scripts/control_measurement.py`.
+
+**Método.** Opus con `claude -p`, 15 tareas, cada una en un proyecto ajeno al repo con un fichero
+grande (unos 48 KB) y un dato plantado; el encargo nunca menciona delegar. Cuatro brazos, una corrida
+por tarea y brazo: sin local-delegate; por defecto (con las 4 tools fijas); sin tools fijas; sin el
+bloque de `CLAUDE.md`. Las 60 corridas fueron válidas. «Delegó» es que hubo una fila de uso de una
+tool `local_*`; «correcta», que acertó el dato **sin** que entrara al contexto ninguna parte del
+fichero.
+
+| Brazo | Delegó | Correctas | Correctas («light») | Dato acertado | Coste total (USD) |
+|---|---|---|---|---|---|
+| sin local-delegate | 0 | 0 | 0 | 15 | 3,24 |
+| por defecto (4 tools fijas) | 15 | 9 | 15 | 15 | 2,08 |
+| sin tools fijas | 15 | 9 | 15 | 15 | 2,56 |
+| sin bloque de `CLAUDE.md` | 14 | 4 | 15 | 15 | 2,36 |
+
+«light» es un segundo recuento, hecho sobre las transcripciones: acierta el dato y lo que las tools de
+lectura cargaron del fichero es como mucho el 20 % de su tamaño.
+
+**Ahorro, por defecto frente a sin local-delegate:** el coste bajó un 36 % (de 3,24 a 2,08 USD), pero
+el total de tokens, contando los de caché, subió un 27 % (de 1 090 406 a 1 382 321).
+
+**Regla, fijada antes de medir.** Algo se quita por defecto si, sin ello, la delegación no baja más de
+1 tarea de 15 y las correctas no bajan; con menos de 12 corridas válidas en un brazo no se decide. Se
+aplicó al recuento oficial y a otros dos («asked»: la llamada la pidió el modelo y funcionó; y
+«light»), y un valor por defecto solo cambia si los tres dicen quitar.
+
+- **Tools fijas:** los tres dicen quitar. `pinned_tools` pasa a estar vacía por defecto.
+- **Bloque de `CLAUDE.md`:** el oficial y «asked» dicen que se queda y «light» que se quite. Se queda.
+
+**Límites.**
+
+- Una corrida por tarea y brazo: con ese tamaño, aunque no haya efecto real, la regla puede decir
+  «quitar» cerca de la mitad de las veces.
+- El brazo sin tools fijas costó **más** que el de por defecto (2,56 frente a 2,08 USD). La regla no
+  mira el coste.
+- El brazo sin bloque mide «sin bloque», no «con un bloque corto».
+- El banco no es una instalación real: el plugin se carga con `--plugin-dir`, el bloque y la skill van
+  en el proyecto, el MCP entra con `--mcp-config` y las sesiones son `claude -p`, no interactivas.
+- Hubo dos o tres llamadas ajenas al backend durante la medición; solo afectan a la latencia, que no
+  se usa.
+
 ## La web
 
 Dashboard en `http://127.0.0.1:9393`. Con `local-delegate serve` vive en el daemon singleton;

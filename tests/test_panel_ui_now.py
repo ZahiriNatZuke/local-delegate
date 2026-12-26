@@ -84,6 +84,31 @@ def test_calls_are_grouped_by_state_with_their_wait_piece_host_and_job(panel: Pa
     expect(page.locator("#live-text")).to_have_text(f"{text('live.busy')} (4)")
 
 
+def test_the_piece_in_work_is_told_from_the_done_and_the_ones_to_go(panel: Panel):
+    calls = [
+        inflight_call(id="a", chunks=3, chunk=2, phase="map"),
+        inflight_call(id="b", chunks=3, chunk=2, state="queued", local_wait="slot"),
+    ]
+    panel.answers["inflight"] |= {"inflight": calls, "count": 2}
+    page = panel.open()
+
+    def drawn(row):
+        return row.locator(".sheets i").evaluate_all(
+            "all => all.map(i => i.hidden ? 0 : Number(i.style.getPropertyValue('--n')))"
+        )
+
+    running = page.locator("#calls-running li")
+    expect(running).to_have_count(1)
+    assert drawn(running) == [1, 1, 1]
+    active = running.locator(".sheets .active")
+    assert active.evaluate("i => getComputedStyle(i).animationName") == "working"
+    assert drawn(page.locator("#calls-queued li")) == [1, 0, 2]
+    # Without motion it still looks like neither of the others: half full.
+    page.emulate_media(reduced_motion="reduce")
+    assert active.evaluate("i => getComputedStyle(i).animationName") == "none"
+    assert "linear-gradient" in active.evaluate("i => getComputedStyle(i).backgroundImage")
+
+
 def test_with_nothing_running_it_says_so_and_keeps_the_last_delegation(panel: Panel):
     panel.answers["inflight"] |= {
         "inflight": [],
@@ -289,8 +314,12 @@ def test_with_the_daemon_gone_the_last_known_is_marked_old(panel: Panel):
     expect(heard).to_have_text(re.compile(f"^{re.escape(before)}.*\\d.*{re.escape(after)}$"))
     expect(page.locator("#live-text")).to_have_text(text("live.lost"))
     expect(page.locator("#live")).to_have_attribute("data-tone", "bad")
-    # What was last known stays on screen.
+    # What was last known stays on screen, and nobody counts seconds the daemon did not tell.
     expect(page.locator("#calls-running li")).to_have_count(1)
+    clock = page.locator("#calls-running .call-meta")
+    last_known = clock.inner_text()
+    page.wait_for_timeout(4500)
+    expect(clock).to_have_text(last_known)
     expect(page.locator("#models > li")).to_have_count(2)
 
 

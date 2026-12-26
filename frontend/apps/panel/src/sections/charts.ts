@@ -18,6 +18,11 @@ const live = new Map<string, ChartInstance>();
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/* Chart.js reads from the KEYS of this object which options an animation takes. With only the two of
+   ours it forgets `type`, fails on the first colour it animates (a bar under the mouse), and its
+   animation loop never runs again: every chart drawn after that stays blank. */
+const animation = { ...library?.defaults.animation, duration: 240, easing: "easeOutQuart" };
+
 function setDefaults(): void {
   if (!library) return;
   const { defaults } = library;
@@ -26,7 +31,7 @@ function setDefaults(): void {
   defaults.color = token("--ink-soft");
   // `de-DE` groups thousands with a dot from four digits, like the rest of the panel in Spanish.
   defaults.locale = lang() === "en" ? "en-US" : "de-DE";
-  defaults.animation = still() ? false : { duration: 240, easing: "easeOutQuart" };
+  defaults.animation = still() ? false : animation;
   Object.assign(defaults.plugins.tooltip, {
     backgroundColor: token("--slab"), titleColor: token("--on-slab"), bodyColor: token("--on-slab"),
     padding: 10, cornerRadius: 0, displayColors: false,
@@ -138,6 +143,17 @@ function paintSources(series: Series): void {
 }
 
 const drawn = { key: "" };
+/** The browser empties a canvas when the graphics card is reset or runs out of memory, and gives it
+    back blank: Chart.js does not notice, and equal data would never be painted again. */
+export function bindCharts(): void {
+  let asked = 0;
+  document.addEventListener("contextrestored", () => {
+    // One event per canvas, all at once: one repaint is enough.
+    cancelAnimationFrame(asked);
+    asked = requestAnimationFrame(() => paintCharts(true));
+  }, true);
+}
+
 /** `force` repaints with the same data: the theme changed and the colours are other. */
 export function paintCharts(force = false): void {
   const series = state.stats?.series;

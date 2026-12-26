@@ -5,9 +5,9 @@ Uso:
     uv run python scripts/release.py 0.12.3
     uv run python scripts/release.py 0.12.3 --dry-run
 
-Por qué existe: el tag es el disparador de todo el release, pero crearlo a mano deja fuera dos
-cosas que siempre había que recordar — adjuntar el wheel y el sdist, y crear la GitHub Release, que
-`publish.yml` **no** crea—. Aquí va todo en un comando.
+Por qué existe: el tag es el disparador de todo el release, pero crearlo a mano deja fuera la
+GitHub Release, que `publish.yml` **no** crea (solo le adjunta los ficheros, ya firmados). Aquí va
+todo en un comando.
 
 `gh release create` crea el tag con TU credencial, y por eso sí dispara `publish.yml`. Un tag
 empujado por un workflow con el `GITHUB_TOKEN` no dispararía nada: GitHub lo bloquea para evitar
@@ -123,7 +123,7 @@ def _stale_generated(version: str, root: Path = ROOT) -> list[str]:
     return stale
 
 
-# Lo que nunca debe viajar en el sdist adjunto a la GitHub Release: ficheros ignorados por git o
+# Lo que nunca debe viajar en el sdist: ficheros ignorados por git o
 # que no son del paquete (`.claude/`, el `register.js` que genera la rueda, `docs/launch/` y
 # `docs/assets/`). `pyproject.toml` ya los excluye; esto es el cinturón por si un build en un
 # worktree o con ficheros ignorados los vuelve a meter.
@@ -273,7 +273,7 @@ def main() -> int:
 
     if args.dry_run:
         print("\n--dry-run: no se crea nada. Se haría:")
-        print("  1. uv build")
+        print("  1. uv build (solo para comprobarlo)")
         print(f"  2. gh release create v{version} --target main (crea el tag)")
         print("  3. el tag dispara publish.yml -> PyPI -> registro MCP")
         return 0
@@ -303,6 +303,8 @@ def main() -> int:
                 f"(¿build con ficheros ignorados por git?): {', '.join(extra[:5])}"
             )
 
+    # La Release nace sin adjuntos: `publish.yml` le pone el wheel y el sdist que subió a PyPI, ya
+    # firmados. Los de aquí tienen otra huella y solo sirven para comprobar que el build sale bien.
     # Fichero temporal porque `gh` no lee las notas de stdin.
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
         f.write(notes)
@@ -321,7 +323,6 @@ def main() -> int:
                 f"v{version}",
                 "--notes-file",
                 notes_path,
-                *artifacts,
             ],
             cwd=ROOT,
         )

@@ -26,6 +26,10 @@ Respuesta esperada: acuse en unos días y una evaluación inicial en cuanto se p
 Es un proyecto mantenido por una persona en su tiempo libre; no hay SLA ni programa de
 recompensas.
 
+Lo que hace el mantenedor ante un incidente está en el
+[plan de respuesta ante incidentes](docs/trust/incident-response.md) (en inglés). Sus plazos son
+objetivos, no compromisos.
+
 ## Superficie a tener en cuenta
 
 `local-delegate` corre en tu máquina y no es un servicio expuesto, pero hay tres cosas que

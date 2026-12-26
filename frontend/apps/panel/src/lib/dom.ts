@@ -51,17 +51,22 @@ export const setVar = (element: HTMLElement, name: string, value: string | numbe
   element.style.setProperty(name, String(value));
 
 export const MAX_SHEETS = 24;
-/** One sheet per piece of a document: full, done; empty, still to go. */
+/** One sheet per piece of a document: full, done; half full and beating, in work; empty, still to go. */
 export const sheets = (): HTMLElement =>
-  h("span", { class: "sheets", "aria-hidden": "true" }, h("i", { class: "units on-field" }), h("i", { class: "units on-field empty" }));
-export function fillSheets(element: HTMLElement, pieces: { done: number; total: number } | null | undefined): void {
-  const [full, empty] = [...element.children] as HTMLElement[];
+  h("span", { class: "sheets", "aria-hidden": "true" }, h("i", { class: "units on-field" }), h("i", { class: "units on-field active" }),
+    h("i", { class: "units on-field empty" }));
+export function fillSheets(element: HTMLElement, pieces: { done: number; active?: number; total: number } | null | undefined): void {
+  const [full, active, empty] = [...element.children] as HTMLElement[];
   element.hidden = !pieces || pieces.total > MAX_SHEETS;
   if (element.hidden || !pieces) return;
+  const working = pieces.active ?? 0;
+  const left = pieces.total - pieces.done - working;
   full!.hidden = !pieces.done;
-  empty!.hidden = pieces.done >= pieces.total;
+  active!.hidden = !working;
+  empty!.hidden = left <= 0;
   setVar(full!, "--n", pieces.done);
-  setVar(empty!, "--n", pieces.total - pieces.done);
+  setVar(active!, "--n", working);
+  setVar(empty!, "--n", left);
 }
 
 const painted = new WeakMap<Element, string>();

@@ -149,18 +149,16 @@ def test_mod_never_logs_token():
     assert "token" not in beat.lower() and "secret" not in beat.lower()
 
 
-def test_pinned_tools_default_is_the_four_until_the_control_measurement():
-    """REQ-026: the list does not move to empty until the clean-install control is measured.
+def test_pinned_tools_default_is_empty_after_the_control_measurement():
+    """REQ-011: the clean-install control said "remove", so nothing is pinned by default.
 
     The manifest default and the mod's own `DEFAULT_PINNED` are two copies of the same decision;
     a change to one without the other would make the plugin pin different tools than it declares.
     """
     manifest = json.loads((PLUGIN_DIR / ".claude-plugin" / "plugin.json").read_text("utf-8"))
-    default = manifest["userConfig"]["pinned_tools"]["default"]
+    assert manifest["userConfig"]["pinned_tools"]["default"] == []
     source = (MOD_DIR / "pinned-tools.js").read_text(encoding="utf-8")
-    declared = re.search(r"DEFAULT_PINNED = \[(.*?)\]", source).group(1)
-    assert re.findall(r"'(local_\w+)'", declared) == default
-    assert len(default) == 4
+    assert "export const DEFAULT_PINNED = []\n" in source.replace("\r\n", "\n")
 
 
 def test_every_piece_has_a_userconfig_switch():
@@ -173,19 +171,8 @@ def test_every_piece_has_a_userconfig_switch():
     # Every piece in `mod/` is declared, so none can load without a switch.
     shipped = {p.stem for p in MOD_DIR.glob("*.js")} - {build_mod.COMMON}
     assert shipped <= set(declared), sorted(shipped - set(declared))
-    # REQ-013: the four tools of the spec by default; F4-live passed, so the read mod ships on.
+    # REQ-011: the pinned list is empty by default; F4-live passed, so the read mod ships on.
     assert config["pinned_tools"]["multiple"] is True
-    assert config["pinned_tools"]["default"] == [
-        "local_summarize",
-        "local_extract",
-        "local_lint_summary",
-        "local_commit_msg",
-    ]
-    pinned = (MOD_DIR / "pinned-tools.js").read_text(encoding="utf-8")
-    assert (
-        "export const DEFAULT_PINNED = ['local_summarize', 'local_extract', 'local_lint_summary', "
-        "'local_commit_msg']" in pinned
-    )
     for switch in ("commands_enabled", "status_enabled", "read_mod_enabled"):
         assert config[switch]["type"] == "boolean", switch
     assert config["commands_enabled"]["default"] is True
@@ -226,9 +213,7 @@ def _fixture_plugin(tmp_path: Path) -> Path:
     shutil.copytree(
         PLUGIN_DIR,
         plugin,
-        ignore=shutil.ignore_patterns(
-            "register.js", "*.test.ts", "types", "read.js", "desktop-panel.js"
-        ),
+        ignore=shutil.ignore_patterns("register.js", "*.test.ts", "types", "read.js"),
     )
     (plugin / "mod" / "status.js").write_text(
         "export function register(on, options) {\n  throw new Error('status broke')\n}\n",
@@ -271,7 +256,6 @@ def test_register_loads_pieces_dynamically_inside_try(tmp_path):
         "pinned-tools": "on",
         "commands": "on",
         "status": "failed",
-        "desktop-panel": "absent",
         "read": "absent",
     }
     assert "tool.describe" in result["events"] and "command.run" in result["events"]

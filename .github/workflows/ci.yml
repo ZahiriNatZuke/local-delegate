@@ -560,12 +560,12 @@ jobs:
               base + "local-delegate/.claude-plugin/plugin.json",
               base + "local-delegate/hooks/hooks.json",
               base + "local-delegate/register.js",
-              base + "local-delegate/mod/common.js",
-              base + "local-delegate/mod/pinned-tools.js",
           ]
           missing = [n for n in need if n not in names]
           if missing:
               sys.exit(f"faltan en {wheel}: {missing}")
+          if any(n.startswith(base + "local-delegate/mod/") for n in names):
+              sys.exit("la rueda lleva las piezas del mod además de register.js")
           if any(n.startswith(base + "local-delegate/bin/") for n in names):
               sys.exit("la raíz del plugin no debe llevar bin/")
           register = zipfile.ZipFile(wheel).read(base + "local-delegate/register.js").decode()
@@ -693,6 +693,11 @@ jobs:
       - name: Tests of the panel (node --test)
         working-directory: frontend
         run: pnpm --filter @local-delegate/panel test
+
+      # The release makes this list and stops without it: a change of pnpm or of the packages of the
+      # panel that breaks it shows here, not with the tag already pushed.
+      - name: The SBOM of the panel can be made
+        run: python3 scripts/panel_sbom.py --version 0.0.0 --out "$RUNNER_TEMP/panel.cdx.json"
 
       # It builds in a temporary folder, so the versioned output is not overwritten before
       # comparing it.

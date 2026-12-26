@@ -234,10 +234,12 @@ La política completa está en
 ## Cómo verificar una versión
 
 Desde la 0.58.0, `publish.yml` publica en cada versión un SBOM CycloneDX 1.5 de las dependencias de
-ejecución (adjunto a la GitHub Release como `local-delegate-mcp-X.Y.Z.cdx.json`) y dos attestations
-firmadas sobre el wheel y el sdist: la procedencia del build y el SBOM.
+ejecución (adjunto a la GitHub Release como `local-delegate-mcp-X.Y.Z.cdx.json`) y attestations
+firmadas sobre el wheel y el sdist: la procedencia del build y el SBOM. Desde la 0.59.0 hay además un
+SBOM del panel web que viaja en la rueda (`local-delegate-mcp-panel-X.Y.Z.cdx.json`), también firmado:
+sus paquetes de npm, Chart.js y la tipografía.
 
-Descarga el fichero de PyPI y compruébalo con la CLI de GitHub:
+Descarga el fichero de PyPI (los de la GitHub Release son los mismos solo desde la 0.59.0) y compruébalo con la CLI de GitHub:
 
 ```bash
 gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNatZuke/local-delegate

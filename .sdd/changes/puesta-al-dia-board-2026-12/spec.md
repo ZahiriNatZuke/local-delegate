@@ -90,6 +90,12 @@ dos mediciones y se aplica su resultado con la regla fijada aquí.
   dice qué regla se disparó.
   - Request: derived: decisión del usuario del 2026-12-23, «se quita por defecto si al quitarlo la delegación no baja más de 1 tarea de 15; si sale no concluyente, se queda»
   - Verify: test tests/test_mod_static.py y tests/test_memory_block.py
+  - Recuento (2026-12-26, escrito con 9 de 60 corridas hechas y antes de conocer los totales): la revisión del
+    banco vio que «delegó» cuenta también las llamadas fallidas o hechas por el mod, y que «correcta» castiga
+    leer un tramo corto después de delegar. `scripts/control_recount.py` recuenta desde las transcripciones:
+    delegación pedida por el modelo y que funcionó, y respuesta correcta con un 20 % del fichero o menos en el
+    contexto. Un valor por defecto solo cambia si la regla dice «quitar» con el recuento oficial y con los dos
+    nuevos; en otro caso, se queda.
 - **REQ-012** — El piloto de citas corre con el MCP instalado por HTTP (el banco lleva su propio MCP stdio)
   y su veredicto, con las corridas válidas por variante, queda en `evidence/citations-pilot.md`. Si la
   variante con citas gana con el criterio que ya fija el script, las citas cubren también listas y conteos

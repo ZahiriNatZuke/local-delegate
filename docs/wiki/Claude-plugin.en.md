@@ -136,6 +136,21 @@ load them) and for prompts that already name them. It needs the installed Claude
 **Verification.** Before turning it on by default, it was tested live with `claude -p` on Windows: the positive control (without the mod, `Write` passes), the negative (with the mod, after a summary, `Write` is rejected and the file does not change), the save after `--resume`, that the hook steps aside and the heartbeat.
 **Pending verification in interactive session**: that the "summarize with local model / read entire" buttons appear and that the summary arrives as a result, that `Edit` is rejected after the summary and accepted after a `Read` with `offset`/`limit`, and that the save remains active after `--resume` in a terminal session.
 
+## Pinned tools (`pinned_tools`)
+
+The tools of an MCP server wait behind ToolSearch until the model asks for them. The mod can keep in
+the prompt the local-delegate ones you list in the `pinned_tools` option, with short names
+(`local_summarize`) or full ones; each takes about 500 tokens. **It ships empty**: in the
+[control measurement](Savings-and-metrics.en.md#control-measurement-of-a-clean-install) the model
+delegated the same with the four it used to pin and with none.
+
+- To pin them: the plugin's configuration menu (`/plugin configure local-delegate@local-delegate`) or
+  `pluginConfigs."local-delegate@local-delegate".options.pinned_tools` in `settings.json`, for
+  example `["local_summarize", "local_extract", "local_lint_summary", "local_commit_msg"]` (the ones
+  it pinned up to 0.58.2).
+- When updating from 0.58.2 or earlier: `install` and `update` do not write this option. If it was
+  never saved, it becomes empty; a saved list is kept as it is.
+
 ## Claude Desktop (`install --desktop`, Windows and macOS)
 
 Claude Desktop chat does not pass its environment to MCPs nor expands `${VAR}`, so the token cannot be provided in the config. `install --desktop` writes a `local-delegate` entry to

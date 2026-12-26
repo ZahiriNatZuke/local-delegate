@@ -164,6 +164,12 @@
   .call:not([data-group="running"]) .call-tool { font-weight: 400; }
   .sheets { display: flex; }
   .sheets .units { --u: 14px; background: currentColor; mask-repeat: repeat-x; }
+  /* The piece in work: half full, so it reads without motion too, and beating while it lasts. */
+  .sheets .active {
+    background: linear-gradient(to top, currentColor 50%, color-mix(in oklch, currentColor 40%, transparent) 50%);
+    animation: working 1.4s ease-in-out infinite alternate;
+  }
+  .field[data-stale="true"] .sheets .active { animation: none; }
   /* The daemon does not answer: what is painted is the last it said. Nothing looks alive. */
   .field[data-stale="true"] :is(.models, .calls, .last) { color: var(--soft); }
   .field[data-stale="true"] .mark-state { background: none; }
@@ -385,6 +391,7 @@
 }
 
 @keyframes enter { from { opacity: 0; transform: translateY(-8px); clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+@keyframes working { to { opacity: 0.35; } }
 @keyframes changed { from { box-shadow: inset 0 -0.35em 0 var(--answer); } to { box-shadow: inset 0 0 0 var(--answer); } }
 
 /* Before the program runs there are no texts, only empty frames: they keep their place, unseen. */

@@ -41,6 +41,10 @@ export function fmtSec(ms: Num): string {
   return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ""}`;
 }
 
+/** The time of something still running: whole seconds, because it is a clock and not a measurement. */
+export const fmtRunning = (seconds: number): string =>
+  seconds < 60 ? `${int(Math.floor(seconds))} s` : fmtSec(Math.floor(seconds) * 1000);
+
 /** Short form of a big figure: `1,2 M` and `1,2 mil M` in Spanish, `1.2M` and `1.2B` in English. */
 export function fmtCompact(n: Num): string {
   if (missing(n)) return NONE;

@@ -112,8 +112,7 @@ def test_the_packaging_excludes_nothing_of_the_panel():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     targets = data["tool"]["hatch"]["build"]["targets"]
     assert targets["wheel"]["packages"] == ["src/local_delegate"]
-    assert "exclude" not in targets["wheel"]
-    for pattern in targets["sdist"]["exclude"]:
+    for pattern in (*targets["wheel"]["exclude"], *targets["sdist"]["exclude"]):
         assert not f"/{PANEL}/index.html".startswith(f"{pattern.rstrip('/')}/"), pattern
 
 

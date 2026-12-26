@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import random
 import sys
 from pathlib import Path
@@ -238,6 +239,11 @@ def test_the_run_is_only_valid_with_its_prompt_event():
     assert not bench.valid_run([], "s1")
 
 
+def test_the_telemetry_is_read_from_the_monthly_file_the_hooks_write(tmp_path):
+    (tmp_path / "telemetry-202612.jsonl").write_text('{"session_id": "s1"}', encoding="utf-8")
+    assert bench.telemetry_events(tmp_path / "telemetry.jsonl") == [{"session_id": "s1"}]
+
+
 def test_project_dir_follows_the_claude_code_convention():
     path = bench.project_dir(Path(r"C:\Users\ana\AppData\Local\Temp\banco-lector"))
     assert path.name == "C--Users-ana-AppData-Local-Temp-banco-lector"
@@ -370,15 +376,28 @@ def test_the_two_citation_variants_differ_only_in_the_switch(tmp_path):
 def test_without_a_command_the_pilot_starts_its_own_stdio_server(tmp_path):
     config = json.loads(exp.bench_mcp_config(tmp_path, None, "v1", True).read_text("utf-8"))
     assert config["mcpServers"]["local-delegate"]["command"] == "uvx"
-    assert exp.bench_mcp_config(tmp_path, None, "v1", False) is None  # control: not the pilot
+    # Every run is isolated with `--strict-mcp-config`, so it always brings its own server.
+    plain = exp.bench_mcp_config(tmp_path, None, "v1", False)
+    assert json.loads(plain.read_text("utf-8"))["mcpServers"]["local-delegate"]["env"] == {}
+
+
+def _pieces(tmp_path: Path):
+    root = tmp_path / "pieces"
+    (root / "default" / ".claude").mkdir(parents=True)
+    (root / "default" / ".claude" / "CLAUDE.md").write_text("block", encoding="utf-8")
+    options = {"ld_bin": "python", "language": "es"}
+    return exp.bench.Pieces(root, "1.0", "es", options, [], {"type": "stdio"})
 
 
 def test_the_pilot_launches_claude_with_its_own_mcp(tmp_path, monkeypatch, capsys):
     """An installed entry over HTTP no longer matters: every run carries its own server."""
     calls = []
+    staged = _pieces(tmp_path)
+    monkeypatch.setattr(exp.bench, "prepare", lambda *a, **k: staged)
+    monkeypatch.setattr(exp.bench, "contaminating_ancestors", lambda root: [])
 
     def fake_run(prompt, cwd, settings, **kw):
-        calls.append(kw)
+        calls.append({**kw, "cwd": cwd, "settings": settings})
         return exp.bench.Run(
             "", "", 0.0, "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:01+00:00", error="api"
         )
@@ -391,6 +410,15 @@ def test_the_pilot_launches_claude_with_its_own_mcp(tmp_path, monkeypatch, capsy
     assert len(calls) == 3
     server = json.loads(calls[0]["mcp_config"].read_text("utf-8"))["mcpServers"]["local-delegate"]
     assert server["command"] == "launcher"
+    # Same isolation as the control measurement: the install of the default arm, mounted apart.
+    assert calls[0]["plugin_dir"] == staged.plugin_dir
+    assert (calls[0]["cwd"] / ".claude" / "CLAUDE.md").is_file()
+    settings = json.loads(calls[0]["settings"].read_text("utf-8"))
+    assert exp.bench.INLINE_PLUGIN_ID in settings["pluginConfigs"]
+    assert settings["env"]["LOCAL_DELEGATE_CITATIONS"] in {"0", "1"}
+    for call in calls:
+        for name in exp.bench.PROFILE_VARS:
+            assert call["env"].get(name) == os.environ.get(name)
     assert "HTTP" not in capsys.readouterr().out
 
 

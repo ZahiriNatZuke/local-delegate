@@ -137,12 +137,12 @@ export const es: SecurityCopy = {
   },
   verify: {
     heading: "Cómo verificar una versión",
-    intro: "Desde la serie 0.58, cada versión publica un SBOM CycloneDX 1.5 y dos attestations firmadas sobre el wheel y el sdist.",
+    intro: "Desde la serie 0.58, cada versión publica un SBOM CycloneDX 1.5 y attestations firmadas sobre el wheel y el sdist. Desde la 0.59 hay otro SBOM con los paquetes con los que se construye el panel web, Chart.js y su tipografía.",
     download: "Descarga el fichero de PyPI y compruébalo con la CLI de GitHub. Cambia X.Y.Z por la versión.",
     provenance: "Procedencia del build",
-    sbom: "SBOM de las dependencias de ejecución",
+    sbom: "SBOM de las dependencias de ejecución y del panel web",
     proves: "La attestation demuestra que el fichero salió de ese workflow en este repositorio. No dice que el código esté libre de fallos.",
-    releases: "El SBOM también va adjunto a cada GitHub Release",
+    releases: "Los SBOM también van adjuntos a cada GitHub Release",
   },
   copy: { button: "Copiar", copied: "Copiado", selected: "Seleccionado", done: "Comando copiado", failed: "No se pudo copiar. El comando quedó seleccionado." },
   report: {
@@ -237,12 +237,12 @@ export const en: SecurityCopy = {
   },
   verify: {
     heading: "How to verify a release",
-    intro: "Since the 0.58 series, each release publishes a CycloneDX 1.5 SBOM and two signed attestations over the wheel and the sdist.",
+    intro: "Since the 0.58 series, each release publishes a CycloneDX 1.5 SBOM and signed attestations over the wheel and the sdist. Since 0.59 there is another SBOM with the packages the web panel is built with, Chart.js and its font.",
     download: "Download the file from PyPI and check it with the GitHub CLI. Replace X.Y.Z with the version.",
     provenance: "Build provenance",
-    sbom: "SBOM of the runtime dependencies",
+    sbom: "SBOM of the runtime dependencies and of the web panel",
     proves: "The attestation proves that the file came out of that workflow in this repository. It does not say the code is free of defects.",
-    releases: "The SBOM is also attached to each GitHub Release",
+    releases: "The SBOMs are also attached to each GitHub Release",
   },
   copy: { button: "Copy", copied: "Copied", selected: "Selected", done: "Command copied", failed: "Could not copy. The command is selected." },
   report: {
