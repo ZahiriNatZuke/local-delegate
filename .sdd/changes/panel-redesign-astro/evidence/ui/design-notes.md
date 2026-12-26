@@ -39,10 +39,11 @@ abre es una herramienta. Producto y público, en `PRODUCT.md`.
 2. **Ahorro** (depende del rango): la barra de filtros vive aquí, pegada arriba al bajar, porque no afecta
    a «Ahora». Neto con bruto, devuelto y acumulado; libro de cinco cifras (delegaciones, generado, coste
    local, latencia, errores); equivalente a precio de API; gasto real, cuota e imágenes si los hay; gráficas.
-3. **Detalle**: actividad; quién delegó y por proyecto; hooks si los hay; máquina (sistema, procesos,
-   rendimiento del backend, tools).
+3. **Detalle** (depende del rango): actividad; quién delegó; por proyecto; hooks si los hay.
+4. **Máquina** (no depende del rango): sistema, procesos, rendimiento del backend y tools. Va aparte para
+   que el filtro de arriba no parezca mandar sobre ella.
 
-Cambios de sitio respecto al panel de antes: sistema, tools y rendimiento bajan a «Detalle»; los filtros
+Cambios de sitio respecto al panel de antes: sistema, tools y rendimiento bajan a «Máquina»; los filtros
 pasan de la cabecera a la sección que gobiernan; las cinco cifras dejan de ser tarjetas; la gráfica de dos
 ejes se parte en dos (neto y delegaciones) que comparten los días.
 
@@ -74,13 +75,16 @@ Controles de 36 px en escritorio y 44 en móvil. Foco de 3 px con `--focus`, que
 | Backend | «Consultando el backend…» | El backend no expone modelos | Línea de aviso; se conserva lo último, atenuado | Un fallo suelto no cambia nada; al segundo, «caído» con su causa y filas del catálogo en «desconocido» |
 | En curso | Igual | «Nada en curso» y la última terminada | Línea de aviso | Campos que falten no se pintan |
 | Cifras y coste | «–» en su sitio | Ceros y «–» en latencia; coste sin cifra con su motivo | Línea de aviso en la sección | Gasto, cuota e imágenes solo si tienen datos |
-| Gráficas | Hueco del mismo alto | «Sin actividad en el rango» en vez de ejes vacíos | La misma línea de la sección | Sin Chart.js lo dicen y el resto sigue |
+| Gráficas | Hueco del mismo alto | «Sin actividad en el rango» en vez de ejes vacíos | La misma línea de la sección | Sin Chart.js lo dicen y salen las tablas que hay detrás de cada dibujo |
 | Actividad | «Cargando…» | «Sin actividad en el rango seleccionado» | Línea de aviso en la tabla | Eventos viejos sin campos nuevos |
 | Clientes, proyectos | Ocultos | Ocultos | Ocultos: el aviso ya lo da «Ahorro» | — |
-| Hooks | Oculto | Oculto si no hay telemetría | Línea de aviso solo si antes hubo datos | Sin motivos, solo la primera tabla |
+| Hooks | Oculto | Oculto si no hay telemetría | La sección sale con su línea de aviso | Sin motivos, solo la primera tabla |
 | Máquina | «Leyendo métricas…» | «Ningún proceso del backend detectado» | Línea de aviso | «—» en lo que no se mide |
 
-Sin JavaScript: un aviso en los dos idiomas. Nada parpadea mientras carga.
+Si el propio daemon deja de contestar, el campo pasa a pizarra con «Sin conexión», el indicador de arriba a
+«Sin datos» y lo último que se supo queda atenuado: un «Conectado» viejo en verde sería mentira.
+
+Sin JavaScript: solo la marca y un aviso en los dos idiomas. Nada parpadea mientras carga.
 
 ## Movimiento
 
