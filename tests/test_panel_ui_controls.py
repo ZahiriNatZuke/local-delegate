@@ -9,8 +9,6 @@ from panel_ui import ZONE, Panel, expect, panel, ready, row, text, write_log
 
 from local_delegate import i18n
 
-pytestmark = pytest.mark.xdist_group("dashboard_ui")
-
 __all__ = ["panel"]
 
 #: Two project hashes, as the hook writes them.

@@ -692,7 +692,9 @@ def index() -> tuple[bytes, str]:
     page = (BUILT / "index.html").read_bytes().decode()
     page = page.replace("__LD_BOOT__", json.dumps(boot, ensure_ascii=False).replace("</", "<\\/"))
     bodies = re.findall(
-        r"<script(?![^>]*(?:\bsrc=|application/json))[^>]*>(.*?)</script>", page, re.DOTALL
+        r"<script\b(?![^>]*(?:\bsrc=|application/json))[^>]*>(.*?)</script\b[^>]*>",
+        page,
+        re.DOTALL | re.IGNORECASE,
     )
     hashes = [
         "'sha256-" + base64.b64encode(hashlib.sha256(b.encode()).digest()).decode() + "'"

@@ -7,6 +7,7 @@ and `/api/events` are the real ones unless a test patches them.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
@@ -27,13 +28,19 @@ pytest.importorskip("playwright.sync_api", reason="Playwright is not installed (
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import (
     Page,
-    expect,  # noqa: F401 (the tests import it from here)
     sync_playwright,
 )
+from playwright.sync_api import expect as _expect
 
 #: The browser's zone of every page: a fixed offset, so the ranges are computed without tzdata.
 ZONE_NAME = "America/Montevideo"
 ZONE = timezone(timedelta(hours=-3))
+
+
+def expect(value, *args, **kwargs):
+    """Playwright's `expect`, for the tests: they take it from here, after the `importorskip` above."""
+    return _expect(value, *args, **kwargs)
+
 
 #: Read at import, before any fixture moves it: `conftest.py` points `LOCALAPPDATA` to a temporary
 #: folder, where Playwright has no downloads and where no browser must be started.
@@ -333,10 +340,8 @@ def serve(monkeypatch) -> Iterator[Panel]:
         finally:
             # Routes still in flight must not outlive the server.
             for page in panel._pages:
-                try:
+                with contextlib.suppress(PlaywrightError):
                     page.unroute_all(behavior="ignoreErrors")
-                except PlaywrightError:
-                    pass
             browser.close()
             metrics._FILE_CACHE.clear()
 

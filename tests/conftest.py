@@ -892,3 +892,15 @@ def pytest_sessionfinish(session):
             f"{REQUIRE_ENV}: no test passed for the required shell(s): {', '.join(missing)}",
             red=True,
         )
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items):
+    """Los tests de navegador del panel van todos al mismo proceso de xdist.
+
+    Cada uno arranca un servidor y un navegador; repartidos entre procesos se pisan los puertos y la
+    memoria. La marca se pone aquí, antes de que xdist la lea, y no fichero a fichero.
+    """
+    for item in items:
+        if item.path.name.startswith("test_panel_ui_"):
+            item.add_marker(pytest.mark.xdist_group("dashboard_ui"))

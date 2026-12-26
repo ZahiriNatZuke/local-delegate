@@ -10,8 +10,6 @@ from panel_ui import Panel, expect, inflight_call, panel, ready, row, stamp, tex
 
 from local_delegate import config, server
 
-pytestmark = pytest.mark.xdist_group("dashboard_ui")
-
 __all__ = ["panel"]
 
 

@@ -7,8 +7,6 @@ from urllib.parse import urlsplit
 import pytest
 from panel_ui import Panel, expect, inflight_call, last_event, panel, ready, row, text, write_log
 
-pytestmark = pytest.mark.xdist_group("dashboard_ui")
-
 __all__ = ["panel"]
 
 

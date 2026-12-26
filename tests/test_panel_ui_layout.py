@@ -5,8 +5,6 @@ from __future__ import annotations
 import pytest
 from panel_ui import DESKTOP, SMALL, Panel, expect, inflight_call, panel, row, text, write_log
 
-pytestmark = pytest.mark.xdist_group("dashboard_ui")
-
 __all__ = ["panel"]
 
 _LONG = "gemma4-26b-a4b-long-custom-quantised-with-a-very-long-suffix:latest"

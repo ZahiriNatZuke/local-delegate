@@ -9,8 +9,6 @@ from panel_ui import Panel, expect, panel, row, stamp, text, write_log
 
 from local_delegate import config, test_windows
 
-pytestmark = pytest.mark.xdist_group("dashboard_ui")
-
 __all__ = ["panel"]
 
 

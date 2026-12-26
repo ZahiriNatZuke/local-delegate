@@ -7,8 +7,6 @@ import re
 import pytest
 from panel_ui import Panel, expect, grouped, panel, row, text, write_log
 
-pytestmark = pytest.mark.xdist_group("dashboard_ui")
-
 __all__ = ["panel"]
 
 

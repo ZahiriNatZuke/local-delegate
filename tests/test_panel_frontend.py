@@ -236,7 +236,12 @@ def test_the_markup_has_no_text_of_its_own():
     for file in _sources(".astro"):
         text = file.read_text(encoding="utf-8")
         body = text.split("---", 2)[2] if text.startswith("---") else text
-        body = re.sub(r"<script.*?</script>|\{/\*.*?\*/\}|<!--.*?-->", "", body, flags=re.DOTALL)
+        body = re.sub(
+            r"<script\b.*?</script\b[^>]*>|\{/\*.*?\*/\}|<!--.*?-->",
+            "",
+            body,
+            flags=re.DOTALL | re.IGNORECASE,
+        )
         # What is inside braces is code; from the inside out, because they nest.
         while (bare := re.sub(r"\{[^{}]*\}", "", body)) != body:
             body = bare
