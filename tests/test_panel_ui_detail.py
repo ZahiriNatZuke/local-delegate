@@ -53,8 +53,12 @@ def test_the_marks_of_a_row(panel: Panel):
     page = panel.open()
     rows = _rows(page)
     expect(rows).to_have_count(4)
-    failed = text("activity.cause_title", cause="configuration")
+    label = text("label.failureClass.configuration")
+    failed = text("activity.cause_title", cause=label)
     expect(rows.nth(0).get_by_role("img", name=failed)).to_have_count(1)
+    # The cause is also written on the row, not only said by the icon.
+    expect(rows.nth(0).get_by_text(label, exact=True)).to_be_visible()
+    expect(rows.nth(1).get_by_text(label, exact=True)).to_have_count(0)
     expect(rows.nth(1)).to_contain_text("↪ first-choice")
     expect(rows.nth(2)).to_contain_text("3 +1")
     expect(rows.nth(3)).to_contain_text(text("activity.split", wait="4,0 s", inference="2,0 s"))

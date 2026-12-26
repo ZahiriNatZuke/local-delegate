@@ -26,9 +26,13 @@ def test_without_any_data_every_section_says_so(panel: Panel):
     page = panel.open()
     expect(page.locator("#figure-calls")).to_have_text("0")
     expect(page.locator("#saved-stayed")).to_have_text("–")
-    expect(page.locator("#activity")).to_contain_text(text("activity.empty"))
+    # A log where nothing was ever written is not an empty range: both places say it, and there
+    # is no whole history to offer.
+    expect(page.locator("#activity")).to_contain_text(text("backend.none_yet"))
+    expect(page.locator("#activity")).not_to_contain_text(text("activity.empty"))
+    expect(page.locator("#show-all")).to_have_count(0)
     expect(page.locator("#charts")).to_have_attribute("data-state", "empty")
-    expect(page.locator("#charts-note")).to_have_text(text("activity.empty"))
+    expect(page.locator("#charts-note")).to_have_text(text("backend.none_yet"))
     expect(page.locator("#trend")).to_be_hidden()
     expect(page.locator("#last-event")).to_have_text(text("backend.none_yet"))
     for block in ("spend", "quota", "images", "clients", "projects", "hooks", "pager"):
@@ -73,7 +77,10 @@ def test_with_the_stats_down_the_charts_do_not_stay_loading(panel: Panel):
     panel.failing["stats"] = 500
     page = panel.open(settled=False)
     expect(page.locator("#charts")).to_have_attribute("data-state", "failed")
-    expect(page.locator("#charts-note")).to_be_hidden()
+    # Where the charts would be, the failure is said instead of an endless wait.
+    expect(page.locator("#charts-note")).to_have_text(
+        text("error.http", path="/api/stats", status=500)
+    )
     expect(page.locator("#ranged")).not_to_have_attribute("aria-busy", "true")
 
 
@@ -249,3 +256,19 @@ def test_a_turn_wait_of_the_real_daemon_shows_as_a_local_wait(panel: Panel, tmp_
         release.set()
         for thread in threads:
             thread.join(10)
+
+
+def test_with_reduced_motion_nothing_moves_and_everything_is_there(panel: Panel):
+    write_log([row(5)])
+    page = panel.open(motion="reduce")
+    assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
+    _a_new_call_arrives(panel, page)
+    assert not [a for a in page.evaluate(_ANIMATIONS) if a["duration"] > 1]
+    for selector in ("#now", "#saving", "#detail", "#machine", "#calls-running li >> nth=1"):
+        expect(page.locator(selector)).to_be_visible()
+    see_through = page.evaluate(
+        "[...document.querySelectorAll('main *')].filter("
+        "e => getComputedStyle(e).opacity === '0' && !e.closest('[hidden]')).length"
+    )
+    assert see_through == 0
+    assert page.evaluate("Chart.defaults.animation") is False

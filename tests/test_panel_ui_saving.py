@@ -183,6 +183,8 @@ def test_images_of_the_range_come_from_the_log(panel: Panel):
     page = panel.open()
     images = page.locator("#images")
     expect(images).to_be_visible()
-    expect(images).to_contain_text("250.000")
+    # Bytes in a unit that reads at a glance; the exact figure stays one hover away.
+    expect(images).to_contain_text("244,1 KiB")
+    expect(images.get_by_text("244,1 KiB")).to_have_attribute("title", "250.000 B")
     expect(images).to_contain_text("800")
     expect(images).to_contain_text(text("images.outside_net"))

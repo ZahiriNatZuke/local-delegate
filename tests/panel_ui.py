@@ -272,6 +272,7 @@ class Panel:
         viewport: dict | None = None,
         locale: str = "es-UY",
         theme: str = "light",
+        motion: str = "no-preference",
         init_script: str | None = None,
         before: Callable[[Page], None] | None = None,
         settled: bool = True,
@@ -281,6 +282,7 @@ class Panel:
             viewport=viewport or DESKTOP,
             locale=locale,
             color_scheme=theme,
+            reduced_motion=motion,
             timezone_id=ZONE_NAME,
         )
         page = context.new_page()
