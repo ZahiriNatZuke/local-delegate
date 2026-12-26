@@ -1,0 +1,55 @@
+---
+// What leaves the machine, as a plate: sky above the horizon is outside, ground is your machine.
+// Each lane is one route. All labels are real text; the sheets are decoration on top of it.
+import type { SecurityCopy } from "../content/security";
+import Units from "./Units.astro";
+interface Props { flow: SecurityCopy["flow"] }
+const { flow } = Astro.props;
+// Odd pieces between backticks are commands, variables and addresses.
+const parts = (text: string) => text.split("`").map((value, i) => ({ value, code: i % 2 === 1 }));
+const lanes = [
+  { id: "client", inside: flow.client, outside: flow.provider },
+  { id: "mcp", inside: flow.mcp, outside: undefined },
+  { id: "backend", inside: flow.backend, outside: flow.remote },
+  { id: "log", inside: flow.log, outside: flow.others },
+];
+---
+<figure class="flow" aria-labelledby="flow-heading" aria-describedby="flow-alt">
+  <p class="sr-only" id="flow-alt">{flow.alt}</p>
+  <ol class="lanes">
+    {lanes.map((lane) => (
+      <li class="lane">
+        <div class:list={["sky-cell bg-sky", !lane.outside && "blank"]}>
+          {lane.outside && (
+            <Fragment>
+              <p class="where">{flow.outside}</p>
+              <div class:list={["node", lane.id !== "client" && "optional"]}>
+                <h3 class="text-xl">{lane.outside.title}</h3>
+                {lane.outside.text && <p class="mt-2">{parts(lane.outside.text).map((p) => p.code ? <code>{p.value}</code> : p.value)}</p>}
+                {lane.outside.items && <ul class="mt-2 grid gap-1.5">{lane.outside.items.map((item) => <li>{parts(item).map((p) => p.code ? <code>{p.value}</code> : p.value)}</li>)}</ul>}
+              </div>
+              <p class:list={["crossing", lane.id === "client" ? "answer" : "conditional"]}>
+                {lane.id === "client" && <Units n={1} class="ink" />}
+                <span aria-hidden="true">↑</span>
+                <span>{lane.outside.crosses}</span>
+              </p>
+            </Fragment>
+          )}
+        </div>
+        <div class="ground-cell bg-ground text-on-ground">
+          <p class="where">{flow.inside}</p>
+          <h3 class="text-title">{lane.inside.title}</h3>
+          <p class="mt-2">{parts(lane.inside.text).map((p) => p.code ? <code>{p.value}</code> : p.value)}</p>
+          <div class="sheets" aria-hidden="true">
+            {lane.id === "client" && <Units n={1} class="answer" />}
+            {lane.id === "mcp" && <Units n={8} class="on-ground" />}
+            {lane.id === "backend" && <Fragment><Units n={8} class="on-ground" /><Units n={1} class="answer" /></Fragment>}
+            {lane.id === "log" && <Units n={1} class="on-ground empty" />}
+          </div>
+          <p class="sends">{lane.inside.sends}</p>
+        </div>
+      </li>
+    ))}
+  </ol>
+  <figcaption class="mt-4 text-base text-ink-soft">{flow.legend}</figcaption>
+</figure>

@@ -87,6 +87,35 @@
   .tallies .units { --u: 22px; }
   @container (width >= 560px) { .tallies .units { --u: min(100cqi / 30, 28px); } }
 
+  /* Flow plate: one lane per route, sky over ground. Side by side, lanes share the sky and ground
+     rows, so each horizon is one straight line. Four across only where the longest variable name fits. */
+  .lanes { display: grid; gap: 16px 0; grid-template-columns: minmax(0, 1fr); }
+  .lane { display: flex; flex-direction: column; min-width: 0; }
+  .flow .sky-cell { --focus: var(--ink); display: flex; flex-direction: column; gap: 16px; padding: 22px 20px 0; }
+  .flow .sky-cell.blank { display: none; }
+  .flow .ground-cell { display: flex; flex: 1; flex-direction: column; padding: 22px 20px; }
+  .flow .where { font-weight: 500; }
+  .flow .node { margin-bottom: auto; }
+  .flow .node.optional { border: 2px dashed var(--ink); padding: 14px; }
+  .flow .crossing { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 8px 12px; font-weight: 600; line-height: 1.25; }
+  .flow .crossing.answer { background: var(--answer); color: var(--on-answer); }
+  .flow .crossing.answer .units { background: var(--on-answer); }
+  .flow .crossing.conditional { border: 2px dashed var(--ink); border-bottom: 0; }
+  .flow .sheets { display: flex; align-items: center; gap: 12px; margin-top: auto; padding-block: 18px 14px; }
+  .flow .sheets .units { --u: 18px; }
+  .flow .sends { font-weight: 600; line-height: 1.3; }
+  @media (width >= 40rem) {
+    .lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lane { display: grid; grid-row: span 2; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; row-gap: 0; }
+    .flow .sky-cell.blank { display: flex; }
+    /* The colour already says it, and the legend too: kept for screen readers only. */
+    .flow .where { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
+  @media (width >= 80rem) { .lanes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+  /* The verify column sits on the dark field: its commands need their own tone. */
+  .verify .command { background: color-mix(in oklch, var(--on-slab) 11%, var(--slab)); }
+
   .coins { container-type: inline-size; }
   .coins .units { --u: min(calc(100cqi / 10), 64px); }
 }

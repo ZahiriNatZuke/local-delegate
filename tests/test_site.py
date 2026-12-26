@@ -14,6 +14,7 @@ partes es verde sobre cero comprobaciones.
 from __future__ import annotations
 
 import hashlib
+import html
 import importlib.util
 import json
 import os
@@ -42,7 +43,7 @@ if not (ROOT / "scripts").is_dir():
         allow_module_level=True,
     )
 
-# Una página por fichero de `src/pages`: portada y servicios en los dos idiomas.
+# Una página por fichero de `src/pages`: portada, servicios y seguridad.
 PAGES = tuple(sorted(f"{f.stem}.html" for f in (SOURCE / "pages").glob("*.astro")))
 
 
@@ -96,9 +97,10 @@ def _english(page: str) -> dict[str, str]:
     return json.loads(block.group(1))
 
 
-def test_there_is_a_landing_and_one_services_page_per_language():
+def test_there_is_a_landing_and_services_and_security_pages_per_language():
     assert "index.html" in PAGES
-    assert len(PAGES) == 3
+    assert {name for name, _ in SECURITY_PAGES.values()} <= set(PAGES)
+    assert len(PAGES) == 5
 
 
 def test_the_source_carries_the_marker_and_no_literal_version():
@@ -167,16 +169,87 @@ def test_every_page_is_complete_and_does_not_depend_on_other_hosts(site, name):
 
 
 @pytest.mark.parametrize("name", PAGES)
-def test_every_page_links_to_the_security_page_of_the_wiki(site, name):
-    """The trust pack: the security page is one click away from the public site, in the language
-    of each page."""
+def test_every_page_links_to_the_security_page_of_the_site(site, name):
+    """The trust pack: the security page is one click away, in the language of each page."""
     text = (site / name).read_text(encoding="utf-8")
     english = '<html lang="en"' in text
-    assert ('wiki/Security.en">Security</a>' if english else 'wiki/Security">Seguridad</a>') in text
+    expected = 'href="security.html"' if english else 'href="seguridad.html"'
+    assert expected in text
 
 
 def test_the_english_landing_links_to_the_english_security_page(page):
-    assert "wiki/Security.en" in _english(page)["foot_security"]
+    english = _english(page)
+    assert 'href="security.html"' in english["foot_security"]
+    assert 'href="security.html"' in english["nav_security"]
+
+
+def _security_page(lang: str) -> str:
+    """The published name of the security page of a language, read from the page sources."""
+    wanted = f'import {{ {lang} }} from "../content/security";'
+    pages = (SOURCE / "pages").glob("*.astro")
+    return next(f"{f.stem}.html" for f in pages if wanted in f.read_text(encoding="utf-8"))
+
+
+SECURITY_PAGES = {
+    "es": (_security_page("es"), "Security.md"),
+    "en": (_security_page("en"), "Security.en.md"),
+}
+
+
+def _wiki_commands(name: str) -> list[str]:
+    """The commands of the bash blocks in the wiki page, with their continuation lines joined."""
+    text = (ROOT / "docs" / "wiki" / name).read_text(encoding="utf-8").replace("\r\n", "\n")
+    commands: list[str] = []
+    for block in re.findall(r"^```bash\n(.*?)^```", text, re.DOTALL | re.MULTILINE):
+        for line in block.rstrip("\n").split("\n"):
+            if commands and commands[-1].endswith("\\"):
+                commands[-1] += "\n" + line
+            else:
+                commands.append(line)
+    return commands
+
+
+@pytest.mark.parametrize("lang", sorted(SECURITY_PAGES))
+def test_the_security_page_has_its_three_sections_in_order(site, lang):
+    name, wiki = SECURITY_PAGES[lang]
+    text = (site / name).read_text(encoding="utf-8")
+    assert f'<html lang="{lang}"' in text
+    positions = [text.find(f'<section id="{part}"') for part in ("data", "verify", "report")]
+    assert -1 not in positions and positions == sorted(positions), positions
+    assert "/security/advisories/new" in text
+    assert f'/wiki/{wiki.removesuffix(".md")}"' in text
+
+
+@pytest.mark.parametrize("lang", sorted(SECURITY_PAGES))
+def test_the_verification_commands_are_the_ones_in_the_wiki(site, lang):
+    name, wiki = SECURITY_PAGES[lang]
+    text = (site / name).read_text(encoding="utf-8")
+    shown = [html.unescape(c) for c in re.findall(r'data-copy="([^"]*)"', text)]
+    assert shown == _wiki_commands(wiki)
+    assert len(shown) == 2
+
+
+@pytest.mark.parametrize("lang", sorted(SECURITY_PAGES))
+def test_the_security_page_declares_its_metadata_and_its_twin(site, lang):
+    name, _ = SECURITY_PAGES[lang]
+    twin_lang, (twin, _) = next((k, v) for k, v in SECURITY_PAGES.items() if k != lang)
+    text = (site / name).read_text(encoding="utf-8")
+    assert f'<link rel="canonical" href="{BASE}{name}"' in text
+    assert f'<link rel="alternate" hreflang="{twin_lang}" href="{BASE}{twin}"' in text
+    assert re.search(r'<meta name="description" content="[^"]{50,160}"', text)
+    assert f'<a href="{twin}" hreflang="{twin_lang}"' in text
+
+
+@pytest.mark.parametrize("lang", sorted(SECURITY_PAGES))
+def test_the_flow_figure_is_markup_with_a_text_alternative(site, lang):
+    name, _ = SECURITY_PAGES[lang]
+    text = (site / name).read_text(encoding="utf-8")
+    figure = re.search(r"<figure[^>]*>.*?</figure>", text, re.DOTALL)
+    assert figure and "<img" not in figure.group(0)
+    assert 'aria-describedby="flow-alt"' in figure.group(0)
+    assert re.search(r'id="flow-alt"[^>]*>[^<]{100,}<', figure.group(0))
+    for claim in ("LOCAL_DELEGATE_BASE_URL", "LOCAL_DELEGATE_WEB_FONTS=0", "pypi.org"):
+        assert claim in figure.group(0)
 
 
 def test_the_styles_do_not_load_anything_from_other_hosts(site):
