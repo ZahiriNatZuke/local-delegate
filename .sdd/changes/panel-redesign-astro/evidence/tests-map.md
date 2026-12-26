@@ -344,6 +344,28 @@ Los tests de Node están en `frontend/apps/panel/test/` y los corre `test_panel_
 | `test_a_llama_swap_500_that_is_not_about_loading_is_still_the_models` | clasificación de fallos del backend (no es del panel) | se queda | no depende de la plantilla: se queda tal cual |
 | `test_no_capture_carries_paths_or_credentials` | clasificación de fallos del backend (no es del panel) | se queda | no depende de la plantilla: se queda tal cual |
 
+## Tests añadidos tras la revisión de diseño
+
+No sustituyen a ningún test viejo (el recuento de abajo no cambia): fijan lo que cambió con los 15 arreglos.
+
+| Test nuevo | Qué fija |
+|---|---|
+| `test_panel_ui_now::test_the_header_speaks_of_activity_while_the_backend_is_well` y su gemelo `…_does_not_say_activity_over_a_backend_that_fails` | indicador de arriba según el backend, con su tono |
+| `test_panel_ui_now::test_with_the_daemon_gone_the_last_known_is_marked_old` | datos marcados como viejos y «último dato» |
+| `test_panel_ui_now::test_memory_speaks_only_when_it_is_a_problem` | umbrales de VRAM y RAM, con su palabra |
+| `test_panel_ui_detail::test_a_failed_delegation_says_why_on_the_row_and_in_its_detail` y `…_that_went_well_has_no_cause_and_no_error` | causa y texto del error, como texto |
+| `test_panel_ui_detail::test_the_detail_of_a_split_delegation_draws_one_sheet_per_piece` y `…_in_one_piece_has_no_sheets` | una hoja por trozo |
+| `test_panel_ui_detail::test_an_empty_range_offers_the_whole_history` (gemelo: `test_panel_ui_states::test_without_any_data_every_section_says_so`) | rango vacío frente a registro vacío |
+| `test_panel_ui_saving::test_the_cost_breakdown_folds_only_past_six_rows` | 5 filas más «Otras (n)» y tabla completa en el diálogo |
+| `test_panel_ui_saving::test_a_paid_backend_puts_the_spend_first_and_does_not_speak_of_local_work` | orden y rótulos con backend de pago |
+| `test_panel_ui_layout::test_the_navigation_reaches_the_four_sections` | navegación en móvil y escritorio |
+| `test_panel_ui_layout::test_the_stuck_navigation_keeps_its_whole_links_on_screen` | `xfail` estricto: la navegación fija recorta 4 px de cada enlace |
+| `test_panel_ui_states::test_with_reduced_motion_nothing_moves_and_everything_is_there` | movimiento reducido (REQ-007 del cambio) |
+
+Las notas de cobertura parcial de las tablas de arriba (neto por cliente, respaldo al hash, frases exactas
+de los supuestos, variante sin CSP, orden del script en `<head>`, `swap_config` real) siguen igual: ninguno
+de estos tests las toca.
+
 ## Recuento
 
 - Tests revisados: 265.
