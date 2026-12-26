@@ -108,6 +108,9 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - Bancos de medición en `scripts/` (escapes de lectura, medición de control y citas),
   `medir_enfriamiento.py` retirado en favor de `measure_cooldown.py` (con `--json` en UTF-8) y el
   vigilante de precios decide por el check `ci-gate`.
+- **La puerta de política no carga lo que no usa**: sin política en uso ya no importa `dataclasses`,
+  `inspect`, `pathlib` ni el clasificador de lecturas. En Linux una orden de consola pasa de 2,0 a 0,6
+  arranques de Python, y un test fija la lista de módulos.
 - **Los tests de navegador vuelven a correr en Windows**: desde la 0.57.0 la suite aislaba
   `LOCALAPPDATA`, Playwright dejaba de encontrar su navegador y los 67 tests del panel se saltaban sin
   avisar. La suite recuerda ahora dónde está el navegador.
