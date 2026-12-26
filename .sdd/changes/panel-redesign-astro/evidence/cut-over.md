@@ -3,6 +3,10 @@
 Los ficheros tal como estaban antes del corte están en el commit `d572db82`. «Conservados» son los
 tests que siguen sin cambiar una línea; «adaptados», los que cambiaron su forma de mirar el panel.
 
+La revisión final restauró cinco tests en su fichero (cuatro de coste y cuota, y el 401 de la puerta), ya
+contados abajo. Otros restaurados viven en un fichero distinto y aquí siguen como borrados: la columna de
+cada uno está en `tests-map.md`, sección «Tests borrados que no estaban en esta tabla».
+
 | Fichero | Borrados | Adaptados | Nuevos | Conservados |
 |---|---|---|---|---|
 | `tests/test_backend_kind_panel.py` | 1 | 0 | 0 | 12 |
@@ -11,7 +15,7 @@ tests que siguen sin cambiar una línea; «adaptados», los que cambiaron su for
 | `tests/test_capture.py` | 0 | 1 | 0 | 4 |
 | `tests/test_code_role_inkling.py` | 1 | 0 | 0 | 32 |
 | `tests/test_codex_attribution.py` | 1 | 0 | 1 | 35 |
-| `tests/test_dashboard_cost.py` | 8 | 0 | 0 | 6 |
+| `tests/test_dashboard_cost.py` | 4 | 4 | 0 | 6 |
 | `tests/test_dashboard_js.py` (fichero borrado) | 33 | 0 | 0 | 0 |
 | `tests/test_dashboard_project_filter.py` (fichero borrado) | 12 | 0 | 0 | 0 |
 | `tests/test_dashboard_states.py` (fichero borrado) | 44 | 0 | 0 | 0 |
@@ -27,13 +31,13 @@ tests que siguen sin cambiar una línea; «adaptados», los que cambiaron su for
 | `tests/test_no_uncatalogued_text.py` | 5 | 0 | 0 | 13 |
 | `tests/test_panel_escaping.py` (fichero borrado) | 4 | 0 | 0 | 0 |
 | `tests/test_panel_frontend.py` | 0 | 1 | 0 | 14 |
-| `tests/test_panel_hooks_mod_defects.py` | 2 | 0 | 0 | 25 |
+| `tests/test_panel_hooks_mod_defects.py` | 1 | 0 | 0 | 26 |
 | `tests/test_panel_role_aliases.py` | 4 | 0 | 0 | 1 |
 | `tests/test_panel_serving.py` | 3 | 0 | 2 | 10 |
 | `tests/test_panel_xss_ui.py` (fichero borrado) | 1 | 0 | 0 | 0 |
 | `tests/test_site.py` | 0 | 1 | 0 | 33 |
 | `tests/test_smoke.py` | 0 | 1 | 0 | 17 |
-| **Total** | 192 | 9 | 5 | 421 |
+| **Total** | 187 | 13 | 5 | 422 |
 
 ## `tests/test_backend_kind_panel.py`
 
@@ -67,7 +71,8 @@ tests que siguen sin cambiar una línea; «adaptados», los que cambiaron su for
 
 ## `tests/test_dashboard_cost.py`
 
-- **Borrados** (8): `test_an_old_point_expires_without_regenerating`, `test_warning_against_a_rejection`, `test_discard_reasons_are_said_in_words`, `test_empty_home`, `test_forbidden_phrases`, `test_cost_text_with_the_bar_and_the_fallback`, `test_families_are_said_in_words`, `test_a_row_without_saving_shows_no_dollars`
+- **Adaptados** (4): `test_an_old_point_expires_without_regenerating`, `test_warning_against_a_rejection`, `test_empty_home`, `test_forbidden_phrases`
+- **Borrados** (4): `test_discard_reasons_are_said_in_words`, `test_cost_text_with_the_bar_and_the_fallback`, `test_families_are_said_in_words`, `test_a_row_without_saving_shows_no_dollars`
 - **Conservados** (6): `test_the_race_is_closed_by_the_backfill`, `test_api_stats_carries_cost_quota_and_images`, `test_the_quota_does_not_depend_on_the_range`, `test_a_malformed_point_is_dropped_without_bringing_the_response_down`, `test_the_dashboard_does_not_read_claude`, `test_api_stats_opens_no_sockets`
 
 ## `tests/test_dashboard_js.py` (borrado entero)
@@ -145,8 +150,8 @@ tests que siguen sin cambiar una línea; «adaptados», los que cambiaron su for
 
 ## `tests/test_panel_hooks_mod_defects.py`
 
-- **Borrados** (2): `test_the_gate_answers_401_to_non_ascii_credentials`, `test_the_dashboard_accounting_does_not_add_text_as_text`
-- **Conservados** (25): `test_a_non_ascii_credential_is_refused_without_raising`, `test_identity_proof_is_the_hmac_of_the_nonce_and_never_the_token`, `test_identity_rejects_a_nonce_that_is_not_16_to_64_lowercase_hex`, `test_identity_without_a_token_has_nothing_to_prove`, `test_the_port_gate_lets_only_the_identity_route_through_without_the_token`, `test_panel_origins_are_accepted`, `test_other_origins_are_refused`, `test_watch_without_origin_still_works_for_the_cli`, `test_watch_with_a_session_cookie_needs_a_panel_origin`, `test_a_local_origin_may_use_the_port_of_the_host_header`, `test_the_cookie_docstring_says_what_the_cookie_does`, `test_record_read_band_follows_the_request_environment_not_the_daemons`, `test_record_env_carries_the_strong_threshold`, `test_the_hook_steps_aside_only_for_a_mod_that_is_switched_on`, `test_mod_write_guard_normalizes_the_path`, `test_mod_and_classifier_agree_on_exactly_8_kb`, `test_mod_heartbeat_is_refreshed_when_it_is_an_hour_old`, `test_commit_without_a_data_folder_touches_nothing`, `test_token_is_never_sent_to_a_daemon_that_cannot_prove_it`, `test_token_is_sent_to_a_daemon_that_proves_it`, `test_proof_is_remembered_briefly_and_asked_again_with_a_new_nonce`, `test_without_a_token_nothing_is_proved_and_nothing_is_sent`, `test_a_path_that_is_not_the_daemons_sends_nothing`, `test_a_daemon_that_never_answers_does_not_hold_the_mod`, `test_status_band_and_the_retry_queue_have_a_limit`
+- **Borrados** (1): `test_the_dashboard_accounting_does_not_add_text_as_text`
+- **Conservados** (26): `test_the_gate_answers_401_to_non_ascii_credentials`, `test_a_non_ascii_credential_is_refused_without_raising`, `test_identity_proof_is_the_hmac_of_the_nonce_and_never_the_token`, `test_identity_rejects_a_nonce_that_is_not_16_to_64_lowercase_hex`, `test_identity_without_a_token_has_nothing_to_prove`, `test_the_port_gate_lets_only_the_identity_route_through_without_the_token`, `test_panel_origins_are_accepted`, `test_other_origins_are_refused`, `test_watch_without_origin_still_works_for_the_cli`, `test_watch_with_a_session_cookie_needs_a_panel_origin`, `test_a_local_origin_may_use_the_port_of_the_host_header`, `test_the_cookie_docstring_says_what_the_cookie_does`, `test_record_read_band_follows_the_request_environment_not_the_daemons`, `test_record_env_carries_the_strong_threshold`, `test_the_hook_steps_aside_only_for_a_mod_that_is_switched_on`, `test_mod_write_guard_normalizes_the_path`, `test_mod_and_classifier_agree_on_exactly_8_kb`, `test_mod_heartbeat_is_refreshed_when_it_is_an_hour_old`, `test_commit_without_a_data_folder_touches_nothing`, `test_token_is_never_sent_to_a_daemon_that_cannot_prove_it`, `test_token_is_sent_to_a_daemon_that_proves_it`, `test_proof_is_remembered_briefly_and_asked_again_with_a_new_nonce`, `test_without_a_token_nothing_is_proved_and_nothing_is_sent`, `test_a_path_that_is_not_the_daemons_sends_nothing`, `test_a_daemon_that_never_answers_does_not_hold_the_mod`, `test_status_band_and_the_retry_queue_have_a_limit`
 
 ## `tests/test_panel_role_aliases.py`
 

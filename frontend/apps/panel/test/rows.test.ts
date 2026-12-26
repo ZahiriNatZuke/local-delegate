@@ -44,6 +44,33 @@ test("in progress: what waits, for how long and why", () => {
   assert.deepEqual([swap.group, swap.chips[0]!.text], ["waiting", "cargado: a, b"]);
 });
 
+test("in progress: what a queued row says in each case", () => {
+  const queued = (extra: Partial<InflightCall>) => inflightRow(call({ state: "queued", elapsed_s: 115, ...extra }));
+  assert.equal(queued({ local_wait: "turn" }).title, "esperando turno del daemon (en uso: nada)");
+  assert.equal(queued({}).title, "Aún no ha empezado");
+  assert.equal(inflightRow(call({ state: "running" })).title, "");
+  const long = queued({ local_wait: "slot", chunks: 4, chunk: 1, wait_s: 113 }).chips[0]!;
+  assert.equal(long.text, "Espera 1/4 · 1 min 53 s");
+  assert.ok(long.title!.endsWith("Lleva 1 min 53 s esperando; 1 min 55 s desde que empezó la llamada"));
+  // A daemon that does not say how long it waited: the total only, no chip.
+  assert.deepEqual(queued({ local_wait: "slot" }).chips, []);
+  const reduce = queued({ local_wait: "slot", chunks: 3, chunk: 3, phase: "reduce" }).chips;
+  assert.deepEqual(reduce.map((c) => c.text), ["Espera combinar 3"]);
+});
+
+test("in progress: the machine shows only when the call says one", () => {
+  const hosts = (extra: Partial<InflightCall>) => inflightRow(call(extra)).chips.filter((c) => c.kind === "host");
+  assert.deepEqual(hosts({ host: "remote-mac" }).map((c) => [c.text, c.title]), [["remote-mac", "Pedida desde remote-mac"]]);
+  assert.deepEqual(hosts({}), []);
+});
+
+test("the detail says where each parameter came from", () => {
+  const params = eventRows(event({ backend_params: {
+    role: "code", values: { a: 1, b: 2, c: 3 }, source: { a: "model", b: "env", c: "file" },
+  } })).find((r) => r.key === "params")!;
+  assert.deepEqual(params.lines.map((l) => l.tag), ["modelo", "variable", "fichero"]);
+});
+
 test("in progress: origin, machine and background job", () => {
   const row = inflightRow(call({ backend: "remote", host: "mac", job: "j-1" }));
   assert.deepEqual(row.chips.map((c) => c.text), ["Remoto", "mac", "trabajo"]);
