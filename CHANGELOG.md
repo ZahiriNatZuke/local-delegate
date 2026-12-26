@@ -6,12 +6,6 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
-### Añadido
-
-- **Página de seguridad en la web pública**, en español e inglés: un dibujo de qué sale de la máquina
-  y qué no, las órdenes para verificar una versión y cómo avisar de un fallo. El enlace «Seguridad»
-  del pie y de la barra lleva ahora a ella, y ella a la página completa de la wiki.
-
 ## [0.58.0] - 2026-12-25
 
 ### Añadido
@@ -35,6 +29,9 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   darlo por caído (de 0.1 a 10 segundos). `doctor` avisa si el valor no sirve.
 - **Página de seguridad** en la wiki y `SECURITY` en inglés y español: qué sale de la máquina,
   modelo de amenaza y cómo verificar una versión.
+- **Página de seguridad en la web pública**, en español e inglés: un dibujo de qué sale de la máquina
+  y qué no, las órdenes para verificar una versión y cómo avisar de un fallo. El enlace «Seguridad»
+  del pie y de la barra lleva ahora a ella, y ella a la página completa de la wiki.
 - **SBOM CycloneDX y attestations de procedencia** en cada versión publicada, para comprobar con
   `gh attestation verify` de dónde salió el paquete.
 - **`/api/stats` trae `series`** (por día, por herramienta, por modelo, por origen del input y la
@@ -98,6 +95,9 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Seguridad
 
+- **El frontend deja fuera `svgo`** (lo trae Astro para una optimización de SVG que la web no usa) y con
+  él `css-select`, `css-what` y `domutils`, que tenían nueve avisos de seguridad abiertos y cuyas
+  versiones corregidas `svgo` aún no acepta. La web construida no cambia.
 - **Una extensión instalada que no carga no se ignora**: el puerto exige credencial, los ficheros de
   política bloquean y `doctor` lo marca como error.
 - **El modelo no puede escribir un fichero de política** con las tools de local-delegate, y la puerta

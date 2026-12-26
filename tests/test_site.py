@@ -666,3 +666,18 @@ def test_the_frontend_pins_exact_versions_and_keeps_pnpm_hardened():
             for name, version in data.get(group, {}).items():
                 exact = version == "workspace:*" or re.fullmatch(r"\d+\.\d+\.\d+", version)
                 assert exact, f"{file.parent.name}: {name} no va con versión exacta: {version}"
+
+
+def test_the_frontend_does_not_install_what_the_site_does_not_use():
+    """Astro trae svgo para una optimización que la web no enciende, y con él tres paquetes con avisos
+    de seguridad cuyas versiones corregidas svgo aún no acepta. Fuera del árbol, no hay nada que
+    corregir. Si alguien enciende la optimización, este test le dice por qué no construye."""
+    policy = (FRONTEND / "pnpm-workspace.yaml").read_text(encoding="utf-8")
+    assert re.search(r"^overrides:\n(?:  .*\n)*?  svgo: \"-\"$", policy, re.MULTILINE), policy
+    lock = (FRONTEND / "pnpm-lock.yaml").read_text(encoding="utf-8")
+    for name in ("svgo", "css-select", "css-what", "domutils"):
+        assert not re.search(rf"^  {re.escape(name)}@\d", lock, re.MULTILINE), name
+    # Control: the same search does find a package that is there.
+    assert re.search(r"^  astro@\d", lock, re.MULTILINE)
+    for config in FRONTEND.glob("apps/*/astro.config.*"):
+        assert "svgo" not in config.read_text(encoding="utf-8"), config
