@@ -145,9 +145,9 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Dependencias
 
-- `mcp` 2.4.0, `fastapi` 0.168.4, `httpx2` 2.18.1, `filelock` 4.7.0, `uvicorn` 0.58.0,
+- `mcp` 2.4.1, `fastapi` 0.168.4, `httpx2` 2.18.1, `filelock` 4.7.0, `uvicorn` 0.58.0,
   `opentelemetry-api` 1.46.1 y `platformdirs` 4.14.10; de desarrollo, `pytest-xdist` 3.9.0,
-  `playwright` 1.66.0 y `ruff` 0.17.7 (#787, #788, #789, #790, #797, #809, #810, #811, #812, #813).
+  `playwright` 1.66.1 y `ruff` 0.17.8 (#787, #788, #789, #790, #797, #809, #810, #811, #812, #813).
 
 ## [0.57.6] - 2026-12-16
 
