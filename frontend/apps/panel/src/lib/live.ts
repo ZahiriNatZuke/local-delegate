@@ -1,4 +1,5 @@
 import type { Inflight } from "../api/inflight.ts";
+import { backendBadge, type BackendView } from "./backendState.ts";
 import { fmtLocalTs, plural } from "./format.ts";
 import { T } from "./i18n.ts";
 
@@ -21,7 +22,7 @@ export function readActivity(data: Inflight, now = Date.now()): Activity {
   };
 }
 
-export interface LiveBadge { tone: "busy" | "live" | "idle"; text: string; title: string }
+export interface LiveBadge { tone: "busy" | "live" | "idle" | "warn" | "bad"; text: string; title: string }
 
 export function liveBadge(activity: Activity | null, now = Date.now()): LiveBadge {
   if (activity?.running) {
@@ -40,6 +41,17 @@ export function liveBadge(activity: Activity | null, now = Date.now()): LiveBadg
   if (minutes > IDLE_MINUTES)
     return { tone: "idle", text: T("live.idle"), title: T("live.idle_title", { when, min: Math.round(minutes) }) };
   return { tone: "live", text: T("live.live"), title: T("live.last_title", { when }) };
+}
+
+/** The badge of the header. It looks first at who does the work: "live" next to a backend that is down
+    would be two answers to the same question. */
+export function headBadge(lost: boolean, view: BackendView | null, activity: Activity | null, now = Date.now()): LiveBadge {
+  if (lost) return { tone: "bad", text: T("live.lost"), title: "" };
+  if (view?.status === "down") {
+    const { tone, text, title } = backendBadge(view);
+    return tone === "warn" ? { tone, text: text.toUpperCase(), title } : { tone: "bad", text: T("live.down"), title };
+  }
+  return liveBadge(activity, now);
 }
 
 /** Whole seconds since an instant of the server's clock. */

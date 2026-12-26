@@ -142,8 +142,20 @@ export function modelTone(state: ModelCode): "busy" | "ready" | "waiting" | "off
   return state === "cold" || state === "unknown" ? "off" : "waiting";
 }
 
-/** Any status of /v1/models gets a chip; none, no chip. */
-export function statusChip(status: string | null | undefined): "loaded" | "unloaded" | "neutral" | null {
-  if (!status) return null;
-  return status === "loaded" || status === "unloaded" ? status : "neutral";
+const ORDER = { busy: 0, waiting: 1, ready: 2, off: 3 };
+/** Busy, waiting and mounted models before the cold ones; within each, the order they came in. */
+export const activeFirst = <Row extends { state: ModelCode; dimmed: boolean }>(rows: Row[]): Row[] =>
+  [...rows].sort((a, b) => ORDER[a.dimmed ? "off" : modelTone(a.state)] - ORDER[b.dimmed ? "off" : modelTone(b.state)]);
+
+/** What /v1/models may say of a model in each of our states without telling anything new. */
+const AGREES: Partial<Record<ModelCode, string[]>> = {
+  cold: ["unloaded"], mounted: ["loaded", "ready"], processing: ["loaded", "ready"], running: ["loaded", "ready", "unloaded"],
+  loading: ["starting", "loaded", "unloaded"], unloading: ["stopping", "loaded", "unloaded"],
+};
+/** True when the status of /v1/models says something else than the state of the row. Without a backend
+    that answers, or while the call waits here, there is nothing to compare. */
+export function statusContradicts(state: ModelCode, status: string | null | undefined): boolean {
+  if (!status || state === "unknown" || state === "waiting_backend") return false;
+  const agrees = AGREES[state] ?? ["loaded", "ready", "unloaded"];
+  return !agrees.includes(status);
 }

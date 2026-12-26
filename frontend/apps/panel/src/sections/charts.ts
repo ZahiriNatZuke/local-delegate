@@ -6,7 +6,8 @@ import { int, share } from "../lib/format.ts";
 import { lang, T } from "../lib/i18n.ts";
 import { labelFor, shortTool } from "../lib/labels.ts";
 import { fillDays } from "../lib/range.ts";
-import { state } from "../lib/state.ts";
+import { neverUsed, state } from "../lib/state.ts";
+import { errorText } from "./notices.ts";
 
 /* Chart.js is served by the daemon as a plain script; without it the rest of the panel works. */
 interface ChartInstance { destroy(): void }
@@ -145,8 +146,13 @@ export function paintCharts(force = false): void {
   // With its route down the section already says so: nothing is on its way.
   const failed = !series && !!state.errors.stats;
   root.dataset.state = failed ? "failed" : !series ? "loading" : empty ? "empty" : library ? "ready" : "missing";
-  setText(byId("charts-note"), T(!series ? "state.loading" : empty ? "activity.empty" : "chart.unavailable"));
-  byId("charts-note").hidden = failed || !!series && !empty && !!library;
+  // An empty range is said once, in the activity; an empty log is said here too.
+  const note = byId("charts-note");
+  const first = empty && neverUsed();
+  setText(note, failed ? errorText(state.errors.stats!) : T(!series ? "state.loading" : first ? "backend.none_yet" : "chart.unavailable"));
+  note.className = failed ? "notice" : "empty";
+  note.hidden = first ? false : empty || !!series && !!library;
+  byId("saving").dataset.empty = String(empty);
   if (!series || empty) {
     byId("trend").hidden = true;
     drawn.key = "";

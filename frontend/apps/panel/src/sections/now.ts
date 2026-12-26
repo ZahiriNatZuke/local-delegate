@@ -1,14 +1,14 @@
-import { backendBadge, fieldOf, modelState, modelTone, roleChips, sortModels, statusChip } from "../lib/backendState.ts";
-import { byId, h, icon, paint, reconcile, setText, setTitle, setVar } from "../lib/dom.ts";
-import { fmtAgo, fmtSec, int } from "../lib/format.ts";
+import { activeFirst, backendBadge, fieldOf, modelState, modelTone, roleChips, sortModels, statusContradicts } from "../lib/backendState.ts";
+import { byId, fillSheets, h, icon, paint, reconcile, setText, setTitle, sheets } from "../lib/dom.ts";
+import { fmtAgo, fmtLocalTs, fmtSec, int } from "../lib/format.ts";
 import { T } from "../lib/i18n.ts";
 import { inflightRow, type Group, type InflightRow } from "../lib/inflightRow.ts";
 import { humanLabel, labelFor, shortTool } from "../lib/labels.ts";
-import { liveBadge, secondsSince } from "../lib/live.ts";
+import { headBadge, secondsSince } from "../lib/live.ts";
 import { backendHost, backendKind, backendOrigin, daemonLost, state } from "../lib/state.ts";
 
 export function paintLive(): void {
-  const badge = liveBadge(daemonLost() ? null : state.activity);
+  const badge = headBadge(daemonLost(), state.view, state.activity);
   const element = byId("live");
   element.dataset.tone = badge.tone;
   element.title = badge.title;
@@ -21,6 +21,10 @@ export function paintBackend(): void {
   const badge = lost ? { tone: "bad", text: T("backend.lost"), title: "" } : backendBadge(view, status?.base_url);
   byId("now").dataset.field = lost ? "slab" : fieldOf(view, backendKind());
   byId("now").dataset.stale = String(lost);
+  byId("ranged").dataset.stale = String(lost);
+  const heard = byId("backend-heard");
+  heard.hidden = !lost || !state.heardAt;
+  setText(heard, T("backend.last_data", { time: fmtLocalTs(state.heardAt) }));
 
   const word = byId("backend-state");
   word.dataset.tone = badge.tone;
@@ -44,38 +48,40 @@ export function paintBackend(): void {
 
   const probe = view?.ref;
   const statuses = new Map((probe?.models ?? []).map((model) => [model.id, model.status]));
-  const rows = sortModels([...statuses.keys()], status?.catalog).map((id) => ({
+  // What works or waits goes up; the cold ones stay below, in the order of the catalogue.
+  const rows = activeFirst(sortModels([...statuses.keys()], status?.catalog).map((id) => ({
     id, roles: roleChips(id, status), status: statuses.get(id),
     ...modelState(id, view, state.inflight?.inflight),
-  }));
+  })));
   paint(byId("models"), rows.length ? rows : [view?.available, status?.base_url], () => {
     if (!rows.length)
       return [h("p", { class: "empty" }, view?.available ? T("backend.no_models", { url: status?.base_url || "?" }) : T("backend.querying"))];
     return rows.map((row) => {
       const tone = row.dimmed ? "off" : modelTone(row.state);
-      const chip = statusChip(row.status);
+      // The backend's own word only when it does not say the same as ours; if not, in the title.
+      const said = row.status ? labelFor("modelStatus", row.status) : "";
+      const odd = statusContradicts(row.state, row.status);
       return h("li", { class: "model", "data-tone": tone, "data-state": row.state, "data-dimmed": row.dimmed },
         h("span", { class: "mark-state", "aria-hidden": "true" }),
         h("span", { class: "machine model-name", title: row.id }, row.id),
         h("span", { class: "roles" }, ...row.roles.map((role) =>
           h("span", { class: "chip", "data-kind": role.kind, title: role.title }, role.text))),
-        h("span", { class: "model-state", title: row.title }, humanLabel(row.text)),
-        chip ? h("span", { class: "chip model-status", "data-kind": chip, title: row.status }, labelFor("modelStatus", row.status)) : null);
+        h("span", { class: "model-state", title: [row.title, said].filter(Boolean).join(" · ") }, humanLabel(row.text)),
+        odd ? h("span", { class: "chip model-status", title: row.status }, said) : null);
     });
   });
 }
 
 function callRow(): HTMLElement {
   return h("li", { class: "call" },
-    h("span", { class: "sheets", "aria-hidden": "true" }, h("i", { class: "units on-field" }), h("i", { class: "units on-field empty" })),
+    sheets(),
     h("span", { class: "call-names" }, h("b", { class: "call-tool" }), h("span", { class: "machine call-model" })),
     h("span", { class: "call-meta num" }),
     h("span", { class: "call-chips" }));
 }
 
-const MAX_SHEETS = 24;
 function fillRow(element: HTMLElement, row: InflightRow): void {
-  const [sheets, names, meta, chips] = [...element.children] as HTMLElement[];
+  const [pieces, names, meta, chips] = [...element.children] as HTMLElement[];
   element.dataset.group = row.group;
   setTitle(element, row.title);
   const [tool, model] = [...names!.children] as HTMLElement[];
@@ -85,16 +91,7 @@ function fillRow(element: HTMLElement, row: InflightRow): void {
   model!.title = row.model;
   setText(meta!, row.meta);
   paint(chips!, row.chips, () => row.chips.map((chip) => h("span", { class: "chip", "data-kind": chip.kind, title: chip.title }, chip.text)));
-  // One sheet per piece of the document: full, done; empty, still to go.
-  const [full, empty] = [...sheets!.children] as HTMLElement[];
-  const pieces = row.pieces && row.pieces.total <= MAX_SHEETS ? row.pieces : null;
-  sheets!.hidden = !pieces;
-  if (pieces) {
-    full!.hidden = !pieces.done;
-    empty!.hidden = pieces.done === pieces.total;
-    setVar(full!, "--n", pieces.done);
-    setVar(empty!, "--n", pieces.total - pieces.done);
-  }
+  fillSheets(pieces!, row.pieces);
 }
 
 const HEADS: Record<Group, string> = {

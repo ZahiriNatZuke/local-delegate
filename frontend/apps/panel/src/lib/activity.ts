@@ -2,8 +2,9 @@
 // an old log only shows what it has.
 import type { UsageEvent } from "../api/events.ts";
 import { acct } from "./accounting.ts";
-import { fmtNum, fmtSec, int } from "./format.ts";
+import { fmtLocalTs, fmtNum, fmtSec, int } from "./format.ts";
 import { T } from "./i18n.ts";
+import { labelFor } from "./labels.ts";
 
 export interface Mark { text: string; title: string; kind: string }
 
@@ -14,6 +15,22 @@ export const slowText = (e: UsageEvent) =>
 /** Waiting and inference apart; without `inference_ms` no split is made up. */
 export const splitText = (e: UsageEvent) =>
   e.inference_ms == null ? "" : T("activity.split", { wait: fmtSec(e.wait_ms), inference: fmtSec(e.inference_ms) });
+
+/** Why it failed, in words: its class and, without a connection, what happened to it. */
+export function failureText(e: UsageEvent): string {
+  if (e.ok !== false || !e.error_class) return "";
+  const cause = typeof e.connection_failure === "string" && e.connection_failure;
+  return labelFor("failureClass", e.error_class) + (cause ? ` (${labelFor("connectionCause", cause)})` : "");
+}
+
+/** The pieces of a document as sheets: done and total. Of a failure only the steps in the log count. */
+export function sheetsOf(e: UsageEvent): { done: number; total: number } | null {
+  const total = Number(e.pieces) || 0;
+  if (total < 2) return null;
+  if (e.ok !== false) return { done: total, total };
+  if (!Array.isArray(e.steps)) return null;
+  return { done: Math.min(total, e.steps.filter((step) => step?.kind === "map").length), total };
+}
 
 export const isFallback = (e: UsageEvent) => !!e.model_requested && e.routing !== "affinity";
 
@@ -60,9 +77,10 @@ export function modelMarks(e: UsageEvent): Mark[] {
 }
 
 /** One line of a value: words, with an optional tag before or after. */
-export interface Piece { text: string; tag?: string; kind?: string }
+export interface Piece { text: string; tag?: string; kind?: string; sheets?: { done: number; total: number } | null }
 export interface DetailRow { key: string; label: string; lines: Piece[] }
 
+const MAX_ERROR = 400;
 /** Label -> value rows of the dialog. A field that is missing gives no row. */
 export function eventRows(e: UsageEvent | null | undefined): DetailRow[] {
   if (!e) return [];
@@ -72,6 +90,16 @@ export function eventRows(e: UsageEvent | null | undefined): DetailRow[] {
   };
   const count = (key: string, value: unknown) => add(key, Number(value) > 0 ? [{ text: int(Number(value)) }] : []);
 
+  const why = failureText(e);
+  add("result", [e.ok === false
+    ? { text: why ? T("event.failed", { cause: why }) : T("event.failed_unknown"), kind: "bad" }
+    : { text: T("event.ok") }]);
+  add("error", e.ok === false && e.error ? [{ text: String(e.error).slice(0, MAX_ERROR), kind: "machine" }] : []);
+  add("time", e.ts ? [{ text: fmtLocalTs(e.ts) }] : []);
+  const split = splitText(e);
+  add("latency", e.latency_ms == null ? [] : [{ text: fmtSec(e.latency_ms) }, ...(split ? [{ text: split, kind: "soft" }] : [])]);
+  add("chars", e.chars_in == null && e.chars_out == null ? []
+    : [{ text: `${int(Number(e.chars_in) || 0)} → ${int(Number(e.chars_out) || 0)}` }]);
   add("model", e.model ? [{ text: e.model, kind: "machine" }] : []);
   const params = e.backend_params && typeof e.backend_params === "object" ? e.backend_params : null;
   add("role", params?.role ? [{ text: params.role }] : []);
@@ -82,13 +110,13 @@ export function eventRows(e: UsageEvent | null | undefined): DetailRow[] {
     const from = params!.source?.[key];
     return { tag: T(`event.source.${from === "env" || from === "model" ? from : "file"}`), text: `${key} = ${shown}`, kind: "machine" };
   }));
+  add("rejected", e.backend_params_rejected === true ? [{ text: T("event.rejected"), kind: "bad" }] : []);
   const status: Piece[] = [];
-  if (e.backend_params_rejected === true) status.push({ text: T("event.rejected"), kind: "bad" });
   if (e.reasoning_skipped)
     status.push({ text: e.reasoning_skipped === "context" ? T("event.skipped.context") : String(e.reasoning_skipped), kind: "warn" });
   add("status", status);
   count("reasoning_chars", e.reasoning_chars);
-  count("pieces", e.pieces);
+  add("pieces", Number(e.pieces) > 0 ? [{ text: int(Number(e.pieces)), sheets: sheetsOf(e) }] : []);
   count("calls", e.chunks);
   const steps: [string, number][] = [];
   for (const step of Array.isArray(e.steps) ? e.steps : []) {

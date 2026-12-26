@@ -59,18 +59,22 @@ const auto = () => state.auto;
 const tasks: Task[] = [
   { name: "inflight", every: inflightApi.EVERY_MS, pauseHidden: true, run: (signal) => load("inflight", signal,
     () => inflightApi.getInflight(signal), (data) => {
+      const first = !state.inflight;
       state.inflight = data;
+      state.heardAt = new Date().toISOString();
       state.activity = readActivity(data);
       paintBackend(); paintTools(); paintLive(); paintInflight(); paintLast();
+      if (first) { paintActivity(); paintCharts(); } // now it is known whether the log has anything
     }, () => { paintInflight(); paintBackend(); paintLive(); }) },
   { name: "backend", every: backendApi.EVERY_MS, pauseHidden: true, run: (signal) => load("backend", signal,
     () => backendApi.getBackend(lang(), signal), (data) => {
       const wasDown = state.view && !state.view.available;
       state.backend = data;
+      state.heardAt = new Date().toISOString();
       state.view = visibleState(state.view, data);
       // Back again: identity and performance are asked now, not in a minute.
       if (wasDown && state.view.available) { void scheduler.refresh("status"); void scheduler.refresh("backendStats"); }
-      paintBackend();
+      paintBackend(); paintLive();
     }, () => { paintBackend(); paintLive(); }) },
   { name: "system", every: systemApi.EVERY_MS, pauseHidden: true, run: (signal) => load("system", signal,
     () => systemApi.getSystem(lang(), signal), (data) => { state.system = data; paintSystem(); }, paintSystem) },
@@ -177,6 +181,12 @@ function bindControls(): void {
     byId("range-custom").hidden = state.preset !== "custom";
     // A custom range asks when it has a date, not before.
     if (state.preset !== "custom" || state.custom.from || state.custom.to) askRange();
+  });
+  byId("activity-body").addEventListener("click", (event) => {
+    if (!(event.target as Element).closest("#show-all")) return;
+    range.value = "all";
+    range.focus(); // the button goes away with the empty table
+    range.dispatchEvent(new Event("change"));
   });
   for (const input of [from, to]) input.addEventListener("change", () => {
     state.custom = { from: from.value, to: to.value };

@@ -1,7 +1,7 @@
 ---
 const groups = ["running", "waiting", "queued"];
 ---
-<section id="now" class="field" data-field="ground" aria-labelledby="now-title">
+<section id="now" data-section="now" class="field" data-field="ground" aria-labelledby="now-title">
   <div class="wrap now-grid">
     <h2 id="now-title" class="sr-only" data-t="section.now"></h2>
     <div class="now-backend">
@@ -9,6 +9,7 @@ const groups = ["running", "waiting", "queued"];
       <p class="state-line">
         <strong id="backend-state" class="state" role="status"></strong>
         <span id="backend-origin" class="where" hidden><span id="backend-kind"></span> <span id="backend-host" class="machine"></span></span>
+        <span id="backend-heard" class="where" hidden></span>
       </p>
       <p id="backend-detail" class="reason" hidden></p>
       <p class="notice" data-notice="backend status" role="status" hidden></p>

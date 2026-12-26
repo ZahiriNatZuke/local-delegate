@@ -7,7 +7,7 @@ const { id, heading, title, wide = false } = Astro.props;
   <div class="dialog-body">
     <header>
       <h2 id={heading} data-t={title}></h2>
-      <button type="button" class="ctl icon-only" data-close data-t-aria="dialog.close"><Icon name="close" /></button>
+      <button type="button" class="ctl icon-only" data-close data-testid="dialog-close" data-t-aria="dialog.close"><Icon name="close" /></button>
     </header>
     <slot />
   </div>

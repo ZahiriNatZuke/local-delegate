@@ -13,6 +13,9 @@ const KNOWN: Record<string, readonly string[]> = {
   thread: ["main", "subagent"],
   origin: ["local", "remote", "unknown"],
   source: ["path", "inline", "unknown"],
+  failureClass: ["endpoint", "request", "capacity_or_load", "read_timeout", "configuration", "model", "unclassified", "cooldown"],
+  connectionCause: ["dns", "refused", "no_route", "connect_timeout", "credential", "http_error", "no_response",
+    "invalid_response", "invalid_url", "transport", "unknown"],
   modelStatus: ["loaded", "unloaded", "starting", "stopping", "ready"],
 };
 

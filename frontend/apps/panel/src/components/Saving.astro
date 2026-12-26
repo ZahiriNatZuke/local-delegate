@@ -10,13 +10,13 @@ const ledger = [
   { id: "errors", key: "errors" },
 ];
 ---
-<section id="saving" class="wrap" aria-labelledby="saving-title">
+<section id="saving" data-section="saving" class="wrap" aria-labelledby="saving-title">
   <h2 id="saving-title" data-t="section.saving"></h2>
   <p class="notice" data-notice="stats" role="status" hidden></p>
   <div class="figures">
     <div class="saved">
       <h3><span data-t="kpi.saved.label"></span>
-        <button type="button" class="info" data-info="kpi" aria-haspopup="dialog" data-t-title="info.kpi" data-t-aria="kpi.info_aria"><Icon name="info" /></button>
+        <button type="button" class="info" data-info="kpi" data-testid="info-kpi" aria-haspopup="dialog" data-t-title="info.kpi" data-t-aria="kpi.info_aria"><Icon name="info" /></button>
       </h3>
       <p class="saved-figure"><span id="saved-net" class="num">–</span> <span class="unit">tok</span></p>
       <div id="saved-bar" class="saved-bar" data-empty="true" aria-hidden="true"></div>
@@ -33,7 +33,7 @@ const ledger = [
     <dl class="ledger">
       {ledger.map(({ id, key, unit, hint }) => (
         <div>
-          <dt data-t={`kpi.${key}.label`}></dt>
+          <dt id={`label-${id}`} data-t={`kpi.${key}.label`}></dt>
           <dd class="ledger-value"><span id={`figure-${id}`} class="num">–</span>{unit && <span class="unit">tok</span>}</dd>
           <dd id={`hint-${id}`} class="hint" data-t={hint}></dd>
         </div>

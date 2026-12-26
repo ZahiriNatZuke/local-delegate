@@ -68,6 +68,15 @@ export const percent = (n: Num) => `${dec1(n)} %`;
 export const share = (part: number, total: number) => percent(total ? (part / total) * 100 : 0);
 export const megabytes = (mb: number) => (mb >= 1024 ? `${dec1(mb / 1024)} GiB` : `${int(Math.round(mb))} MiB`);
 
+/** `16,4 MiB`; under a KiB, the bytes. */
+export function fmtBytes(n: Num): string {
+  if (missing(n)) return NONE;
+  const units = ["B", "KiB", "MiB", "GiB"];
+  let [size, i] = [n, 0];
+  while (size >= 1024 && i < units.length - 1) { size /= 1024; i++; }
+  return `${i ? dec1(size) : int(size)} ${units[i]}`;
+}
+
 let clock: { lang: string; format: Intl.DateTimeFormat } | null = null;
 /** Day and time in the visitor's clock; the log keeps UTC. */
 export function fmtLocalTs(ts: string | null | undefined): string {

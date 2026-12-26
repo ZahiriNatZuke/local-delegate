@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import type { InflightCall } from "../src/api/inflight.ts";
 import type { UsageEvent } from "../src/api/events.ts";
-import { eventRows, modelMarks, pieceMark, slowText, splitText } from "../src/lib/activity.ts";
-import { calibratedWindows, costLines, noStatsText, quotaLines, spendLines, testsLines } from "../src/lib/explain.ts";
+import { eventRows, failureText, modelMarks, pieceMark, sheetsOf, slowText, splitText } from "../src/lib/activity.ts";
+import { calibratedWindows, costFacts, foldCost, noStatsText, quotaLines, spendLines, testsLines } from "../src/lib/explain.ts";
 import { inflightRow } from "../src/lib/inflightRow.ts";
 import { labelFor, projectLabel } from "../src/lib/labels.ts";
-import { liveBadge, readActivity, secondsSince } from "../src/lib/live.ts";
-import { systemRows } from "../src/lib/systemRows.ts";
+import { headBadge, liveBadge, readActivity, secondsSince } from "../src/lib/live.ts";
+import { memoryLevel, systemRows } from "../src/lib/systemRows.ts";
+import { visibleState } from "../src/lib/backendState.ts";
+import { fmtBytes } from "../src/lib/format.ts";
 import { T } from "../src/lib/i18n.ts";
 import { useTexts } from "./texts.ts";
 
@@ -62,7 +64,7 @@ test("activity marks", () => {
 });
 
 test("the detail only has rows for what the event has", () => {
-  assert.deepEqual(eventRows(event()).map((r) => r.key), ["model"]);
+  assert.deepEqual(eventRows(event()).map((r) => r.key), ["result", "time", "model"]);
   assert.deepEqual(eventRows(null), []);
   const rows = Object.fromEntries(eventRows(event({
     chunks: 4, pieces: 3, reasoning_skipped: "context", steps: [{ kind: "map" }, { kind: "map" }, { kind: "reduce" }],
@@ -74,6 +76,62 @@ test("the detail only has rows for what the event has", () => {
   assert.deepEqual([rows.pieces, rows.calls, rows.steps, rows.status], [["3"], ["4"], ["map ×2 → reduce"], ["sin razonamiento: contexto"]]);
   assert.deepEqual(rows.fallback, ["big ↪ m", "http_500"]);
   assert.deepEqual(rows.net, ["1.400 = 1.600 − 200"]);
+});
+
+const detail = (extra: Partial<UsageEvent>) =>
+  Object.fromEntries(eventRows(event(extra)).map((r) => [r.key, r.lines.map((l) => l.text)]));
+
+test("the detail says how it ended and why", () => {
+  assert.equal(eventRows(event())[0]!.lines[0]!.text, "Correcta");
+  const failed = detail({ ok: false, error_class: "read_timeout", error: "ReadTimeout", latency_ms: 57_500, wait_ms: 47_000, inference_ms: 10_500, chars_in: 72_563, chars_out: 0 });
+  assert.deepEqual([failed.result, failed.error, failed.chars], [["Falló: Tiempo agotado"], ["ReadTimeout"], ["72.563 → 0"]]);
+  assert.deepEqual(failed.latency, ["57,5 s", "espera 47,0 s · inferencia 10,5 s"]);
+  assert.equal(eventRows(event({ ok: false }))[0]!.lines[0]!.text, "Falló, sin causa registrada");
+  assert.equal(eventRows(event({ ok: false }))[0]!.lines[0]!.kind, "bad");
+  assert.equal(failureText(event({ ok: false, error_class: "endpoint", connection_failure: "refused" })), "No se pudo conectar (conexión rechazada)");
+  assert.equal(failureText(event({ ok: true, error_class: "endpoint" })), "");
+  assert.equal(detail({ error: "left over" }).error, undefined, "a call that went well shows no error");
+  assert.equal(detail({ ok: false, error: "x".repeat(900) }).error![0]!.length, 400);
+  const rejected = eventRows(event({ backend_params_rejected: true })).find((r) => r.key === "rejected")!;
+  assert.deepEqual([rejected.label, rejected.lines[0]!.text], ["Parámetros rechazados", "el backend no los aceptó"]);
+});
+
+test("the sheets of a chunked delegation", () => {
+  assert.deepEqual(sheetsOf(event({ pieces: 4 })), { done: 4, total: 4 });
+  assert.deepEqual(sheetsOf(event({ ok: false, pieces: 4, steps: [{ kind: "map" }, { kind: "map" }] })), { done: 2, total: 4 });
+  assert.equal(sheetsOf(event({ ok: false, pieces: 4 })), null, "how far it got is not known");
+  assert.deepEqual([sheetsOf(event()), sheetsOf(event({ pieces: 1 }))], [null, null]);
+});
+
+test("the memories warn late, and with a word", () => {
+  const ram = (pct: number) => memoryLevel("ram", pct);
+  assert.deepEqual([ram(84).tone, ram(85), ram(92).tone, ram(93)], ["", { tone: "warn", word: "justa" }, "warn", { tone: "bad", word: "al límite" }]);
+  assert.deepEqual([memoryLevel("vram", 96), memoryLevel("vram", 97).tone], [{ tone: "", word: "" }, "bad"]);
+});
+
+test("the header says the backend is down before saying it is live", () => {
+  const now = Date.parse("2026-07-15T12:00:00Z");
+  const recent = readActivity({ inflight: [], count: 0, last_event_ts: "2026-07-15T11:59:00Z", now: "2026-07-15T12:00:00Z" }, now);
+  const probe = (extra: object) => ({ available: false, ...extra }) as Parameters<typeof visibleState>[1];
+  const down = (extra: object) => visibleState(visibleState(null, probe(extra)), probe(extra));
+  assert.equal(headBadge(false, visibleState(null, probe({ available: true })), recent, now).tone, "live");
+  assert.deepEqual([headBadge(false, down({ cause: "refused", label: "nadie escucha" }), recent, now).tone, headBadge(false, down({ cause: "refused" }), recent, now).text], ["bad", "BACKEND CAÍDO"]);
+  const denied = headBadge(false, down({ cause: "credential", label: "sin acceso" }), recent, now);
+  assert.deepEqual([denied.tone, denied.text], ["warn", "SIN ACCESO"]);
+  assert.equal(headBadge(true, visibleState(null, probe({ available: true })), recent, now).text, "SIN CONEXIÓN");
+});
+
+test("the breakdown of cost keeps every row, on its own or in the sum", () => {
+  const row = (estimate: number, T = 100) => ({ name: "m", thread: "main", effort: "low", cases: 2, T, low_bound: estimate / 2, estimate });
+  const eight = [1, 8, 3, 7, 2, 6, 5].map((n) => row(n)).concat(row(99, -50));
+  const { top, rest } = foldCost(eight);
+  assert.deepEqual(top.map((r) => r.estimate), [8, 7, 6, 5, 3]);
+  assert.deepEqual(rest, { n: 3, cases: 6, T: 150, low_bound: 1.5, estimate: 3 });
+  assert.deepEqual([foldCost(eight.slice(0, 6)).top.length, foldCost(eight.slice(0, 6)).rest], [6, null]);
+});
+
+test("bytes in the unit that reads best", () => {
+  assert.deepEqual([fmtBytes(17_232_705), fmtBytes(900), fmtBytes(2048), fmtBytes(null)], ["16,4 MiB", "900 B", "2,0 KiB", "–"]);
 });
 
 test("the system says what it does not measure", () => {
@@ -109,9 +167,9 @@ test("the tests dialog", () => {
 });
 
 test("cost, quota and spend never make a figure up", () => {
-  assert.deepEqual([costLines({}), quotaLines({}), spendLines(null)], [[], [], []]);
-  assert.equal(costLines({ cost: { figure: null, reason: "sin precio" } })[0], "Equivalente estimado a precio de API: sin cifra (sin precio)");
-  assert.equal(costLines({ cost: { figure: { low_bound: 1, estimate: 2.5 } } })[0], "Equivalente estimado a precio de API: entre $1,00 y ~$2,50");
+  assert.deepEqual([costFacts({}), quotaLines({}), spendLines(null)], [null, [], []]);
+  assert.equal(costFacts({ cost: { figure: null, reason: "sin precio" } })!.lead, "Sin cifra: sin precio");
+  assert.equal(costFacts({ cost: { figure: { low_bound: 1, estimate: 2.5 } } })!.lead, "Entre $1,00 y ~$2,50");
   const quota = { five_hour: { status: "uncalibrated", reason: "x", discards: { reset: 2, small_delta: 0 } }, seven_day: { status: "calibrated", a_pct: 1, b_pct: 2, points: 3 }, command: "cmd" };
   assert.equal(calibratedWindows(quota), 1);
   const lines = quotaLines({ quota });
