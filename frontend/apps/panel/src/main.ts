@@ -74,7 +74,7 @@ const tasks: Task[] = [
       state.view = visibleState(state.view, data);
       // Back again: identity and performance are asked now, not in a minute.
       if (wasDown && state.view.available) { void scheduler.refresh("status"); void scheduler.refresh("backendStats"); }
-      paintBackend();
+      paintBackend(); paintLive();
     }, () => { paintBackend(); paintLive(); }) },
   { name: "system", every: systemApi.EVERY_MS, pauseHidden: true, run: (signal) => load("system", signal,
     () => systemApi.getSystem(lang(), signal), (data) => { state.system = data; paintSystem(); }, paintSystem) },

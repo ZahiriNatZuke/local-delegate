@@ -82,7 +82,8 @@ class Session:
 
     def open(self, scenario: str, size=DESKTOP, theme="light", preset: str | None = "30") -> None:
         self.page.set_viewport_size({"width": size[0], "height": size[1]})
-        self.page.emulate_media(color_scheme=theme)
+        # Without motion no chart is caught halfway.
+        self.page.emulate_media(color_scheme=theme, reduced_motion="reduce")
         self.page.goto(f"{self.base}/?scenario={scenario}")
         if preset:
             self.page.select_option("#range", preset)
