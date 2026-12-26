@@ -188,3 +188,67 @@ def test_images_of_the_range_come_from_the_log(panel: Panel):
     expect(images.get_by_text("244,1 KiB")).to_have_attribute("title", "250.000 B")
     expect(images).to_contain_text("800")
     expect(images).to_contain_text(text("images.outside_net"))
+
+
+def _many_costs(count: int) -> dict:
+    """`count` rows told apart, the dearest first; the figures of row `n` are multiples of `n`."""
+    rows = [
+        {
+            "name": f"Claude Model {n:02d}",
+            "thread": "main",
+            "effort": "high",
+            "cases": n,
+            "T": n * 100,
+            "low_bound": n * 1.0,
+            "estimate": n * 10.0,
+        }
+        for n in range(count, 0, -1)
+    ]
+    return _COST | {"breakdown": rows}
+
+
+@pytest.mark.parametrize("count", [6, 7, 9])
+def test_the_cost_breakdown_folds_only_past_six_rows(panel: Panel, count):
+    write_log([row(5)])
+    panel.patches["stats"] = _blocks(cost=_many_costs(count))
+    page = panel.open()
+    body = page.locator("#cost-body tbody tr")
+    folded = count > 6
+    expect(body).to_have_count(6 if folded else count)
+    if folded:
+        rest = range(1, count - 4)
+        last = body.nth(5)
+        expect(last).to_contain_text(text("cost.others", n=count - 5))
+        for part in (str(sum(rest)), str(sum(rest) * 100)):
+            expect(last.get_by_text(grouped(int(part)), exact=True).first).to_be_visible()
+        expect(last).to_contain_text(f"${sum(rest)},00")
+        expect(last).to_contain_text(f"${sum(rest) * 10},00")
+    else:
+        expect(page.locator("#cost-body")).not_to_contain_text(
+            text("cost.others", n="").split("(")[0]
+        )
+    page.get_by_test_id("info-explain-cost").click()
+    whole = page.locator("#explain-cost tbody tr")
+    expect(whole).to_have_count(count)
+    expect(whole.filter(has_text="Claude Model 01")).to_have_count(1)
+
+
+@pytest.mark.parametrize("paid", [True, False], ids=["paid", "local"])
+def test_a_paid_backend_puts_the_spend_first_and_does_not_speak_of_local_work(panel: Panel, paid):
+    write_log([row(5)])
+    if paid:
+        panel.answers["backend"] |= {"backend_kind": "paid", "origin": "remote"}
+        panel.answers["status"]["backend"] |= {"kind": "paid", "origin": "remote"}
+    panel.patches["stats"] = _blocks(cost=_COST, backend_spend=_SPEND if paid else None)
+    page = panel.open()
+    suffix = "_backend" if paid else ""
+    expect(page.locator("#label-cost")).to_have_text(text(f"kpi.cost.label{suffix}"))
+    expect(page.locator("#hint-cost")).to_have_text(text(f"kpi.cost.hint{suffix}"))
+    expect(page.locator("#hint-generated")).to_have_text(text(f"kpi.gen.hint{suffix}"))
+    expect(page.locator("#cost")).to_have_attribute("data-secondary", str(paid).lower())
+    if paid:
+        spend = page.locator("#spend")
+        expect(spend).to_contain_text(text("spend.title"))
+        assert spend.bounding_box()["y"] < page.locator("#cost").bounding_box()["y"]
+    else:
+        expect(page.locator("#spend")).to_be_hidden()

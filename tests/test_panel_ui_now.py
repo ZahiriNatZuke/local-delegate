@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from panel_ui import Panel, expect, inflight_call, last_event, panel, stamp, text
 
@@ -238,3 +240,83 @@ def test_roles_follow_the_aliases_of_the_backend(panel: Panel):
     expect(models.nth(1)).to_contain_text("role-vision")
     expect(models.nth(2)).to_contain_text("plain-vision")
     expect(models.nth(2)).to_contain_text(text("role.none"), ignore_case=True)
+
+
+_DOWN = {"available": False, "label": "label-from-daemon", "detail": "detail-from-daemon"}
+
+
+@pytest.mark.parametrize(
+    ("age", "key", "tone"), [(42, "live.live", "live"), (7200, "live.idle", "idle")]
+)
+def test_the_header_speaks_of_activity_while_the_backend_is_well(panel: Panel, age, key, tone):
+    panel.answers["inflight"] |= {
+        "inflight": [],
+        "count": 0,
+        "last_event": last_event(ts=stamp(age)),
+        "last_event_ts": stamp(age),
+    }
+    page = panel.open()
+    expect(page.locator("#live-text")).to_have_text(text(key))
+    expect(page.locator("#live")).to_have_attribute("data-tone", tone)
+
+
+@pytest.mark.parametrize(
+    ("cause", "wanted", "tone"),
+    [("dns", "live.down", "bad"), ("credential", None, "warn")],
+    ids=["down", "no access"],
+)
+def test_the_header_does_not_say_activity_over_a_backend_that_fails(
+    panel: Panel, cause, wanted, tone
+):
+    # A call is in progress: without the backend in the way the badge would say so.
+    panel.answers["backend"] = _DOWN | {"cause": cause}
+    page = panel.open()
+    said = text(wanted) if wanted else "LABEL-FROM-DAEMON"
+    expect(page.locator("#live-text")).to_have_text(said, timeout=15000)
+    expect(page.locator("#live")).to_have_attribute("data-tone", tone)
+
+
+def test_with_the_daemon_gone_the_last_known_is_marked_old(panel: Panel):
+    page = panel.open()
+    heard = page.locator("#backend-heard")
+    # The twin: while the daemon answers nothing is old.
+    expect(page.locator("#now")).to_have_attribute("data-stale", "false")
+    expect(page.locator("#ranged")).to_have_attribute("data-stale", "false")
+    expect(heard).to_be_hidden()
+    panel.failing |= {"backend": "abort", "inflight": "abort"}
+    expect(page.locator("#now")).to_have_attribute("data-stale", "true", timeout=15000)
+    expect(page.locator("#ranged")).to_have_attribute("data-stale", "true")
+    expect(heard).to_be_visible()
+    before, after = text("backend.last_data", time="\0").split("\0")
+    expect(heard).to_have_text(re.compile(f"^{re.escape(before)}.*\\d.*{re.escape(after)}$"))
+    expect(page.locator("#live-text")).to_have_text(text("live.lost"))
+    expect(page.locator("#live")).to_have_attribute("data-tone", "bad")
+    # What was last known stays on screen.
+    expect(page.locator("#calls-running li")).to_have_count(1)
+    expect(page.locator("#models > li")).to_have_count(2)
+
+
+@pytest.mark.parametrize(
+    ("kind", "pct", "tone", "word"),
+    [
+        ("vram", 91, "", None),
+        ("vram", 97, "bad", "system.full"),
+        ("ram", 84, "", None),
+        ("ram", 86, "warn", "system.tight"),
+        ("ram", 94, "bad", "system.full"),
+    ],
+)
+def test_memory_speaks_only_when_it_is_a_problem(panel: Panel, kind, pct, tone, word):
+    panel.answers["system"][kind]["pct"] = pct
+    page = panel.open()
+    block = page.locator("#system-body .meter").nth(0 if kind == "ram" else 2)
+    expect(block).to_contain_text(f"{pct} %")
+    if tone:
+        expect(block).to_have_attribute("data-tone", tone)
+    else:
+        expect(block).not_to_have_attribute("data-tone", re.compile("warn|bad"))
+    said = block.locator(".level-word")
+    if word:
+        expect(said).to_have_text(f"· {text(word)}")
+    else:
+        expect(said).to_have_count(0)

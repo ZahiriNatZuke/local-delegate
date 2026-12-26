@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from panel_ui import DESKTOP, SMALL, Panel, expect, inflight_call, panel, row, write_log
+from panel_ui import DESKTOP, SMALL, Panel, expect, inflight_call, panel, row, text, write_log
 
 pytestmark = pytest.mark.xdist_group("dashboard_ui")
 
@@ -242,3 +242,42 @@ def test_huge_figures_and_long_names_stay_in_their_box(panel: Panel, width):
     expect(page.locator("#calls-queued li")).to_have_count(1)
     result = page.evaluate(_OUT_OF_BOX)
     assert result["seen"] > 10 and not result["out"], result
+
+
+@pytest.mark.parametrize("viewport", [SMALL, DESKTOP], ids=["small", "desktop"])
+def test_the_navigation_reaches_the_four_sections(panel: Panel, viewport):
+    write_log([row(n) for n in range(1, 11)])
+    page = panel.open(viewport=viewport)
+    nav = page.get_by_role("navigation", name=text("section.nav"))
+    links = nav.get_by_role("link")
+    expect(links).to_have_count(4)
+    if viewport == SMALL:
+        # Its own row, big enough for a finger, and the work in progress still in the first view.
+        for index in range(4):
+            box = links.nth(index).bounding_box()
+            assert box["width"] >= 44 and box["height"] >= 44, box
+        assert len({links.nth(i).bounding_box()["y"] for i in range(4)}) == 1
+        assert page.locator("#calls-running li >> nth=0").evaluate(_IS_SHOWN)
+    for section in ("machine", "detail", "saving", "now"):
+        link = nav.get_by_role("link", name=text(f"section.{section}"), exact=True)
+        expect(link).to_have_attribute("href", f"#{section}")
+        link.click()
+        expect(page.locator(f"#{section}")).to_be_in_viewport()
+        if viewport == SMALL:
+            # The row follows the reader down the page.
+            expect(link).to_be_in_viewport()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="front: the header sticks at top -60px but its links start 56px down, "
+    "so 4 of the 44px of each link are above the screen",
+)
+def test_the_stuck_navigation_keeps_its_whole_links_on_screen(panel: Panel):
+    write_log([row(n) for n in range(1, 11)])
+    page = panel.open(viewport=SMALL)
+    nav = page.get_by_role("navigation", name=text("section.nav"))
+    nav.get_by_role("link", name=text("section.machine"), exact=True).click()
+    expect(page.locator("#machine")).to_be_in_viewport()
+    for index in range(4):
+        expect(nav.get_by_role("link").nth(index)).to_be_in_viewport(ratio=1, timeout=2000)

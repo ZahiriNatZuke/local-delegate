@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from panel_ui import Panel, expect, panel, row, text, write_log
+from panel_ui import Panel, expect, panel, row, stamp, text, write_log
 
 from local_delegate import config, test_windows
 
@@ -264,3 +264,99 @@ def test_the_unknown_caller_column_shows_only_with_data(panel: Panel):
     page = panel.open()
     headers = page.locator("#clients th")
     expect(headers.filter(has_text=text("clients.col.unknown"))).to_have_count(1)
+
+
+_HOSTILE = '<img src=x onerror="window.__xss.push(1)">boom'
+
+
+def _open_first(page):
+    page.locator("#activity tbody button").first.click()
+    dialog = page.locator("#event-dialog")
+    expect(dialog).to_be_visible()
+    return dialog
+
+
+def test_a_failed_delegation_says_why_on_the_row_and_in_its_detail(panel: Panel):
+    write_log(
+        [
+            row(
+                5,
+                ok=False,
+                error_class="endpoint",
+                connection_failure="refused",
+                error=_HOSTILE,
+            )
+        ]
+    )
+    page = panel.open()
+    label = text("label.failureClass.endpoint")
+    cause = f"{label} ({text('label.connectionCause.refused')})"
+    expect(_rows(page).first.get_by_text(label, exact=True)).to_be_visible()
+    dialog = _open_first(page)
+    expect(dialog.locator("dt", has_text=text("event.key.result"))).to_have_count(1)
+    expect(dialog.get_by_text(text("event.failed", cause=cause), exact=True)).to_be_visible()
+    expect(dialog.locator("dt", has_text=text("event.key.error"))).to_have_count(1)
+    expect(dialog.get_by_text(_HOSTILE, exact=True)).to_be_visible()
+    expect(page.locator("#event-body img")).to_have_count(0)
+    assert page.evaluate("window.__xss") == []
+
+
+def test_a_delegation_that_went_well_has_no_cause_and_no_error(panel: Panel):
+    write_log([row(5)])
+    page = panel.open()
+    expect(_rows(page).first).not_to_contain_text(text("label.failureClass.endpoint"))
+    dialog = _open_first(page)
+    expect(dialog.get_by_text(text("event.ok"), exact=True)).to_be_visible()
+    expect(dialog.locator("dt", has_text=text("event.key.error"))).to_have_count(0)
+
+
+@pytest.mark.parametrize(
+    ("fields", "done", "left"),
+    [
+        ({"pieces": 3}, 3, 0),
+        ({"pieces": 3, "ok": False, "error_class": "model", "steps": [{"kind": "map"}]}, 1, 2),
+    ],
+    ids=["complete", "failed half way"],
+)
+def test_the_detail_of_a_split_delegation_draws_one_sheet_per_piece(
+    panel: Panel, fields, done, left
+):
+    write_log([row(5, chunks=4, **fields)])
+    page = panel.open()
+    strip = _open_first(page).locator(".sheets")
+    expect(strip).to_be_visible()
+    full, empty = strip.locator("i").nth(0), strip.locator("i").nth(1)
+    expect(full).to_be_visible()
+    widths = [full.bounding_box()["width"]]
+    if left:
+        expect(empty).to_be_visible()
+        widths.append(empty.bounding_box()["width"])
+        # Each piece takes the same room, done or not.
+        assert widths[1] / left == pytest.approx(widths[0] / done, rel=0.1)
+    else:
+        expect(empty).to_be_hidden()
+    counts = strip.evaluate(
+        "e => [...e.children].filter(c => !c.hidden).map(c => c.style.getPropertyValue('--n'))"
+    )
+    assert counts == [str(n) for n in (done, left) if n]
+
+
+def test_the_detail_of_a_delegation_in_one_piece_has_no_sheets(panel: Panel):
+    write_log([row(5)])
+    page = panel.open()
+    expect(_open_first(page).locator(".sheets")).to_have_count(0)
+
+
+def test_an_empty_range_offers_the_whole_history(panel: Panel):
+    write_log([row(5, ts=stamp(3 * 86400))])
+    page = panel.open()
+    activity = page.locator("#activity")
+    expect(activity).to_contain_text(text("activity.empty"))
+    expect(activity).not_to_contain_text(text("backend.none_yet"))
+    button = activity.get_by_role("button", name=text("range.show_all"))
+    panel.forget()
+    with page.expect_response("**/api/events?*"):
+        button.click()
+    expect(page.locator("#range")).to_have_value("all")
+    expect(_rows(page)).to_have_count(1)
+    expect(button).to_have_count(0)
