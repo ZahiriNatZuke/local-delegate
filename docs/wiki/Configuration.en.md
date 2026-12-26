@@ -192,14 +192,15 @@ In `stdio` mode, the same variables only control the legacy embedded web.
 | `LOCAL_DELEGATE_WEB_HOST` | `127.0.0.1` | Web/daemon host. Empty counts as unset (loopback), not as "all interfaces" |
 | `LOCAL_DELEGATE_WEB_PORT` | `9393` | Single web/daemon port |
 | `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS` | *(empty)* | Extra names that the port accepts in the `Host` header, comma-separated. By default, only `127.0.0.1`, `localhost`, `::1`, and `WEB_HOST` itself: a different `Host` receives **421** (defense against DNS rebinding). Add the name used by a front-end proxy here (`tailscale serve`); `*` disables the check. See [Daemon](Daemon.en.md#the-host-of-each-request) |
-| `LOCAL_DELEGATE_WEB_FONTS` | `1` | Brand typography from Google Fonts. `0` disables it and leaves the page with **zero third-party requests** (falls back to the system font stack) |
 | `LOCAL_DELEGATE_WEB_TOKEN` | *(empty)* | Token required for **the entire** daemon port: MCP endpoint, dashboard, and `/api/*`. Empty = no authentication (the usual behavior). Set it if the port is behind a proxy or published. It is also required by the web launched by a `stdio` process when the daemon is not running. On macOS, if missing, it is read from the Keychain (`local-delegate-web-token` service). See [Daemon](Daemon.en.md#port-authentication) |
 | `LOCAL_DELEGATE_REMOTE_WEB_TOKEN` | *(empty)* | Token for the daemon port of the **other** machine (the backend one), to request a turn (`LOCAL_DELEGATE_TURN_URL`). Optional: without it, the backend key (`LOCAL_DELEGATE_API_KEY`) is sent, which that daemon also accepts. On macOS, if missing, it is read from the Keychain (`local-delegate-remote-web-token` service). Never registered |
 | `LOCAL_DELEGATE_WEB_SESSION_DAYS` | `365` | How long the browser session lasts after entering once with the token, renewing on each visit. Only affects the browser: MCP clients and the CLI send the token in every call. `0` disables the session and asks for credentials on every request. See [Daemon](Daemon.en.md#the-browser-session) |
 
 > Chart.js is served from the package itself (`/vendor/chart.umd.min.js`), not from a CDN: the
 > dashboard works on a machine without internet access and does not announce to anyone that you are looking at your
-> metrics. Typography is the only remaining external resource, and it is purely cosmetic.
+> metrics. The typeface also travels in the package: the panel asks third parties for nothing.
+> `LOCAL_DELEGATE_WEB_FONTS`, which turned off the Google fonts of the previous panel, no longer has
+> any effect and `doctor` warns if it is still set.
 
 ## Usage Log
 

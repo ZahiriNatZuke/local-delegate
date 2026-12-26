@@ -293,7 +293,6 @@ swap them for those of your backend.
 | `LOCAL_DELEGATE_WEB` | `1` | Web embedded in `stdio` mode (`0` to disable it). Since 0.42.0 it asks for the `LOCAL_DELEGATE_WEB_TOKEN` token if set, like the daemon |
 | `LOCAL_DELEGATE_WEB_HOST` / `_PORT` | `127.0.0.1` / `9393` | Host/port of the web or the daemon. Empty counts as unset |
 | `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS` | *(empty)* | Extra names the port accepts in the `Host` header, comma-separated (e.g. the one from `tailscale serve`). By default only loopback and `WEB_HOST`, against DNS rebinding (since 0.42.0: without it, coming in through another name gives 421); `*` disables the check |
-| `LOCAL_DELEGATE_WEB_FONTS` | `1` | Brand typography from Google Fonts (`0` = zero requests to third parties) |
 | `LOCAL_DELEGATE_AUTOSTART` | `0` | Auto-start of llama-swap (opt-in) |
 | `LLAMASWAP_EXE` / `LLAMASWAP_CONFIG` / `LLAMASWAP_LISTEN` | — | Only if `AUTOSTART=1`; `LLAMASWAP_CONFIG` also enables the daemon's turn and affinity (with the `[llamaswap]` extra). `LLAMASWAP_EXE` must be an absolute path to an existing file (otherwise it warns and does not start); without it, `llama-swap` is searched only in the absolute folders of `PATH`, never in the current folder (since 0.44.0) |
 | `LLAMASWAP_WATCH_CONFIG` | `0` | `1` adds `-watch-config` to the auto-started backend |

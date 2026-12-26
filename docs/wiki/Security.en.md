@@ -20,7 +20,6 @@ flowchart LR
   end
   backend["Backend: local llama-swap or another one you configure"]
   provider["Model provider of your client"]
-  fonts["Google Fonts"]
 
   client -->|events of each call| hooks
   client -->|tool call| mcp
@@ -31,7 +30,6 @@ flowchart LR
   client -->|conversation context| provider
   mcp -->|one row per call| log
   log --> panel
-  panel -.->|fonts only, can be turned off| fonts
 ```
 
 The backend can be inside or outside your machine: `LOCAL_DELEGATE_BASE_URL` decides it (default
@@ -47,7 +45,6 @@ The backend can be inside or outside your machine: `LOCAL_DELEGATE_BASE_URL` dec
 | MCP → client | The local model's answer. **It enters the conversation**, so your client's model provider receives it | `server.py` |
 | MCP → usage log | One row per call, without the input text or the answer | `server.py:_log_event` |
 | Log → panel | The panel reads the log and shows it | `web/metrics.py` |
-| Panel browser → Google Fonts | The request for two typefaces. `LOCAL_DELEGATE_WEB_FONTS=0` removes it | `web/metrics.py:render_index` |
 
 ### If the backend is remote
 

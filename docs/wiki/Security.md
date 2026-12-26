@@ -20,7 +20,6 @@ flowchart LR
   end
   backend["Backend: llama-swap local u otro que configures"]
   provider["Proveedor del modelo de tu cliente"]
-  fonts["Google Fonts"]
 
   client -->|eventos de cada llamada| hooks
   client -->|llamada a una tool| mcp
@@ -31,7 +30,6 @@ flowchart LR
   client -->|contexto de la conversación| provider
   mcp -->|una fila por llamada| log
   log --> panel
-  panel -.->|solo tipografías, desactivable| fonts
 ```
 
 El backend puede estar dentro o fuera de tu máquina: lo decide `LOCAL_DELEGATE_BASE_URL` (por
@@ -47,7 +45,6 @@ defecto `http://127.0.0.1:9292/v1`, en `config.py`).
 | MCP → cliente | La respuesta del modelo local. **Entra en la conversación**, así que el proveedor del modelo de tu cliente la recibe | `server.py` |
 | MCP → registro de uso | Una fila por llamada, sin el texto de entrada ni la respuesta | `server.py:_log_event` |
 | Registro → panel | El panel lee el registro y lo muestra | `web/metrics.py` |
-| Navegador del panel → Google Fonts | La petición de dos tipografías. `LOCAL_DELEGATE_WEB_FONTS=0` la quita | `web/metrics.py:render_index` |
 
 ### Si el backend es remoto
 

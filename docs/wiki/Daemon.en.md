@@ -15,6 +15,14 @@ other client ┘                       │
                                     └── dashboard /
 ```
 
+## The panel
+
+The daemon serves at `/` the built panel (Astro and Tailwind), with no connection to third parties.
+It has four parts: **now** (backend, models and what is in progress), **savings**, **detail**
+(activity, clients, projects and hooks) and **machine** (memory, processes, performance and tools).
+If the built output is missing, `/` answers 503 and says how to fix it; `/api/*` keeps answering.
+What each part shows: [Savings and metrics](Savings-and-metrics.en.md#the-web).
+
 ## Startup
 
 ```powershell

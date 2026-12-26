@@ -36,12 +36,11 @@ Desde `panel-host-check` la comprobación cubre **todo el puerto** (panel y `/ap
 cuerpo dice `Invalid Host header`. Si llegas por un proxy (`tailscale serve`) o por un nombre que no
 es loopback, añádelo a `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS`. Ver [Daemon](Daemon.md#el-host-de-cada-petición).
 
-## El dashboard sigue enseñando los gráficos viejos tras actualizar
+## La página del panel responde 503: «no está construido»
 
-No es un fallo: el endpoint sirve Chart.js con `Cache-Control: public, max-age=86400`, así que tras
-actualizar el paquete **el navegador sigue usando el de la caché hasta 24 h**. Fuerza la recarga
-(Ctrl+F5) y se acabó. Despista mucho al verificar una actualización: `window.Chart.version` puede
-seguir diciendo la versión vieja con el servidor sirviendo ya la nueva.
+La raíz responde así cuando a la salida construida del panel le falta su `index.html` o está a medias
+(un clon sin terminar de construir o un paquete roto). `/api/*` sigue respondiendo. Desde un clon,
+`python scripts/build_panel.py`; si instalaste el paquete desde PyPI, reinstálalo.
 
 ## `[local-delegate error] no se pudo conectar con el backend: …`
 

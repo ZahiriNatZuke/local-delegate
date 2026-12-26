@@ -29,6 +29,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   modelo de amenaza y cómo verificar una versión.
 - **SBOM CycloneDX y attestations de procedencia** en cada versión publicada, para comprobar con
   `gh attestation verify` de dónde salió el paquete.
+- **`/api/stats` trae `series`** (por día, por herramienta, por modelo, por origen del input y la
+  latencia media) y acepta `tz_offset_min`, el desfase de la zona en minutos, para agrupar por día.
 
 ### Cambiado
 
@@ -44,6 +46,15 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - **La web se construye con Astro y Tailwind** desde `frontend/`, un workspace de pnpm con los
   estilos compartidos en `packages/ui`; sustituye a la carpeta `site/`. La versión sigue saliendo
   de `pyproject.toml`, y la cifra en dólares, de la tabla de precios del paquete.
+- **El panel del daemon está rehecho con Astro y Tailwind**, con un orden nuevo: ahora, ahorro,
+  detalle y máquina. Las gráficas se calculan en el servidor sobre todo el rango, la política de
+  contenido es más estricta y se sirve sin conexión, con su tipografía empaquetada. Si la salida
+  construida falta, la raíz responde 503 y dice cómo arreglarlo; `/api/*` sigue respondiendo.
+
+### Retirado
+
+- **`LOCAL_DELEGATE_WEB_FONTS`** ya no tiene efecto: el panel no carga fuentes de fuera. `doctor`
+  avisa si sigue puesta.
 
 ### Corregido
 

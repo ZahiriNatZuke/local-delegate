@@ -18,6 +18,14 @@ otro cliente ┘                       │
                                     └── dashboard /
 ```
 
+## El panel
+
+El daemon sirve en `/` el panel construido (Astro y Tailwind), sin conexión a terceros. Va en cuatro
+partes: **ahora** (backend, modelos y lo que está en curso), **ahorro**, **detalle** (actividad,
+clientes, proyectos y hooks) y **máquina** (memoria, procesos, rendimiento y tools). Si la salida
+construida falta, `/` responde 503 y dice cómo arreglarlo; `/api/*` sigue respondiendo. Qué muestra
+cada parte: [Ahorro y métricas](Savings-and-metrics.md#la-web).
+
 ## Arranque
 
 ```powershell

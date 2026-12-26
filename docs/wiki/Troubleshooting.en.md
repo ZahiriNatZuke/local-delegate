@@ -28,12 +28,11 @@ protection is not activated and the LAN works. If you still see it, check that t
 From `panel-host-check`, the check covers **the entire port** (including the panel and `/api/*`), and the
 body says `Invalid Host header`. If you are connecting via a proxy (`tailscale serve`) or via a non-loopback name, add it to `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS`. See [Daemon](Daemon.en.md#the-host-of-each-request).
 
-## The dashboard continues to show old charts after updating
+## The panel page answers 503: "not built"
 
-It is not a bug: the endpoint serves Chart.js with `Cache-Control: public, max-age=86400`, so after
-updating the package, **the browser continues to use the cached version for up to 24 h**. Force a reload
-(Ctrl+F5) and you are done. It is very misleading when verifying an update: `window.Chart.version` may
-still show the old version even while the server is already serving the new one.
+The root answers so when the built output of the panel lacks its `index.html` or is incomplete (a
+clone that was never fully built or a broken package). `/api/*` keeps answering. From a clone,
+`python scripts/build_panel.py`; if you installed the package from PyPI, reinstall it.
 
 ## `[local-delegate error] could not connect to the backend: …`
 

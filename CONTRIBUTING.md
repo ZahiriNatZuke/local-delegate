@@ -21,6 +21,15 @@ uv run local-delegate      # arranca el server stdio (necesita un endpoint OpenA
 
 La web de métricas queda en `http://127.0.0.1:9393` (desactiva con `LOCAL_DELEGATE_WEB=0`).
 
+## El panel web
+
+El panel del daemon se escribe en `frontend/apps/panel` (Astro y Tailwind) y su salida construida
+está versionada en `src/local_delegate/resources/panel/`. **Node solo hace falta para cambiar el
+panel**: para instalar el paquete y para correr la suite de Python no (los tests marcados que
+ejecutan su código se saltan sin él). Tras cambiar sus fuentes, reconstruye con
+`python scripts/build_panel.py` (usa pnpm) y commitea la salida; el CI comprueba con
+`python scripts/build_panel.py --check` que coincide.
+
 ## Reglas del proyecto
 
 - **Cliente genérico:** el paquete solo asume "un endpoint OpenAI-compatible en una URL". Nada

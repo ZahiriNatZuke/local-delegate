@@ -8,7 +8,7 @@
 
 | File | Contribution |
 |---|---|
-| `.github/workflows/ci.yml` | tests, ruff, formatting, dashboard JS validation, and secret scanning on every PR. `permissions: contents: read` (least privilege) |
+| `.github/workflows/ci.yml` | tests, ruff, formatting, panel build and tests, and secret scanning on every PR. `permissions: contents: read` (least privilege) |
 | `scripts/ci_gate.py` | the `ci-gate` job: provides the run verdict by looking at the **steps** of each job, so that a job left open by GitHub does not block a merge |
 | `.github/workflows/codeql.yml` | static security analysis (weekly + on every PR) |
 | `.github/workflows/publish.yml` | publishing via OIDC/Trusted Publishing: **no tokens in secrets**. Global `permissions: {}`, extended only within the job |
