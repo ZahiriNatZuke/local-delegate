@@ -51,13 +51,17 @@ PLUGIN_DIR = ROOT / "src" / "local_delegate" / "resources" / "claude-plugin" / "
 OUTPUT_NAME = "register.js"
 
 #: Every piece of the mod, in load order, with its ``userConfig`` switch (REQ-016: each piece can
-#: be turned off). ``pinned_tools`` is a list: empty turns it off. The others are booleans.
+#: be turned off). ``pinned_tools`` is a list: empty turns it off, and empty is its default, so a
+#: value never saved (it arrives unset) is off too. The others are booleans, on unless switched off.
 PIECES: tuple[tuple[str, str], ...] = (
     ("pinned-tools", "pinned_tools"),
     ("commands", "commands_enabled"),
     ("status", "status_enabled"),
     ("read", "read_mod_enabled"),
 )
+
+#: Switches that hold a list whose default is empty: unset means off, not on.
+LIST_SWITCHES = frozenset({"pinned_tools"})
 
 COMMON = "common"
 LANGUAGES = ("es", "en")
@@ -239,10 +243,13 @@ def build(plugin_dir: Path = PLUGIN_DIR, pieces: tuple[tuple[str, str], ...] = P
     ]
     for name, switch in present:
         key = json.dumps(name)
+        value = f"options[{json.dumps(switch)}]"
+        if switch in LIST_SWITCHES:
+            value += " ?? []"
         out += [
             "",
             f"  // {name}: mod/{name}.js, switch `{switch}`.",
-            f"  if (isOff(options[{json.dumps(switch)}])) {{",
+            f"  if (isOff({value})) {{",
             f"    pieces[{key}] = 'off'",
             "  } else {",
             "    try {",

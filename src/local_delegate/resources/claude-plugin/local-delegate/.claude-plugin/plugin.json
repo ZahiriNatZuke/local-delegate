@@ -30,14 +30,9 @@
       "type": "string",
       "multiple": true,
       "title": "Pinned tools",
-      "description": "local-delegate tools whose schema stays in the prompt instead of behind ToolSearch (short names such as local_summarize). An empty list turns this off.",
+      "description": "local-delegate tools whose schema stays in the prompt instead of behind ToolSearch (short names such as local_summarize). Empty by default: nothing is pinned.",
       "required": false,
-      "default": [
-        "local_summarize",
-        "local_extract",
-        "local_lint_summary",
-        "local_commit_msg"
-      ]
+      "default": []
     },
     "commands_enabled": {
       "type": "boolean",

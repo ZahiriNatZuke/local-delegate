@@ -545,6 +545,51 @@ uv run python scripts/measure_plugin_adoption.py --install 2026-10-22T20:00:00Z 
 
 It only reads `LOG_DIR` and transcripts, and prints figures: it does not write anything or extract their content.
 
+## Control measurement of a clean install
+
+On 2026-12-26 we measured how much **the model** delegates with a clean, default install (0.58.2),
+using `scripts/control_measurement.py`.
+
+**Method.** Opus with `claude -p`, 15 tasks, each in a project outside the repo with a large file
+(about 48 KB) and a planted value; the prompt never mentions delegating. Four arms, one run per task
+and arm: no local-delegate; default (with the 4 pinned tools); no pinned tools; no `CLAUDE.md` block.
+All 60 runs were valid. "Delegated" means there was a usage row of a `local_*` tool; "correct" means
+it got the value **without** any part of the file entering the context.
+
+| Arm | Delegated | Correct | Correct ("light") | Value found | Total cost (USD) |
+|---|---|---|---|---|---|
+| no local-delegate | 0 | 0 | 0 | 15 | 3.24 |
+| default (4 pinned tools) | 15 | 9 | 15 | 15 | 2.08 |
+| no pinned tools | 15 | 9 | 15 | 15 | 2.56 |
+| no `CLAUDE.md` block | 14 | 4 | 15 | 15 | 2.36 |
+
+"light" is a second count, made from the transcripts: the value is right and what the reading tools
+loaded from the file is at most 20% of its size.
+
+**Savings, default against no local-delegate:** cost went down 36% (from 3.24 to 2.08 USD), but total
+tokens, cache included, went up 27% (from 1,090,406 to 1,382,321).
+
+**Rule, fixed before measuring.** Something is removed from the defaults if, without it, delegation
+does not drop by more than 1 task in 15 and correct runs do not drop; with fewer than 12 valid runs in
+an arm nothing is decided. It was applied to the official count and to two others ("asked": the model
+made the call and it worked; and "light"), and a default only changes if all three say remove.
+
+- **Pinned tools:** all three say remove. `pinned_tools` is now empty by default.
+- **`CLAUDE.md` block:** the official count and "asked" say keep, "light" says remove. It stays.
+
+**Limits.**
+
+- One run per task and arm: at that size, even with no real effect, the rule can say "remove" about
+  half of the time.
+- The arm without pinned tools cost **more** than the default one (2.56 against 2.08 USD). The rule
+  does not look at cost.
+- The arm without the block measures "no block", not "a short block".
+- The bench is not a real install: the plugin is loaded with `--plugin-dir`, the block and the skill
+  go in the project, the MCP comes in with `--mcp-config` and the sessions are `claude -p`, not
+  interactive.
+- There were two or three unrelated calls to the backend during the measurement; they only affect
+  latency, which is not used.
+
 ## The web
 
 Dashboard at `http://127.0.0.1:9393`. With `local-delegate serve` it lives in the singleton daemon;

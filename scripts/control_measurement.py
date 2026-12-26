@@ -9,7 +9,7 @@ propios), y el instalador y `claude` reciben ese entorno: nada usa el perfil rea
 - `control`: nada de local-delegate (sin MCP, sin hooks, sin plugin, sin bloque de `CLAUDE.md`).
   Corre con `--strict-mcp-config` y una lista de servidores vacía.
 - `default`: `local-delegate install --clients claude`, sin más opciones: el plugin (hooks y mod,
-  `pinned_tools` con sus 4 tools), la skill, el bloque gestionado de `CLAUDE.md` y la entrada MCP
+  `pinned_tools` por defecto: 4 tools cuando se midió, vacío desde ese resultado), la skill, el bloque gestionado de `CLAUDE.md` y la entrada MCP
   stdio de usuario; el bloqueo de lectura queda como lo deje la instalación (no se activa).
 - `no_pinned`: como `default`, y además `pinned_tools: []` en las opciones del plugin.
 - `no_memory`: como `default`, con `install --no-memory` (sin el bloque de `CLAUDE.md`).

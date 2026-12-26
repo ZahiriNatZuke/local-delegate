@@ -465,8 +465,10 @@ El plugin trae además un **mod**, que corre dentro de Claude Code sin gastar tu
 
 - `/local-summarize <ruta>`, `/local-commit` (propone el mensaje desde `git diff --cached`; solo
   lo muestra) y `/local-lint <fichero|comando>` llaman a la tool local directamente.
-- Deja fijas `local_summarize`, `local_extract`, `local_lint_summary` y `local_commit_msg`, para
-  que el modelo no tenga que buscarlas con ToolSearch.
+- Puede dejar fijas las tools que pongas en la opción `pinned_tools`, para que el modelo no tenga
+  que buscarlas con ToolSearch. Viene vacía: en la
+  [medición de control](./docs/wiki/Savings-and-metrics.md#medición-de-control-de-una-instalación-limpia),
+  fijar cuatro tools no hizo que se delegara más ni mejor.
 - Pone sobre el prompt una banda con el estado de local-delegate en la sesión: en la terminal,
   una barra de una fila con fondo y una etiqueta de estado (` ● LISTO `, ` ◐ DELEGANDO `,
   ` ◔ CARGANDO `, ` ○ CAÍDO `), el modelo, la tool en curso con su trozo (`7/9`) y lo que lleva (`3 min 16 s`), las delegaciones y el ahorro de la

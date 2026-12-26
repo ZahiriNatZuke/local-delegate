@@ -32,6 +32,12 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 - La rueda deja de llevar las piezas sueltas del mod y sus tests (unos 350 KB): solo se usa el
   `register.js` que sale de ellas. El sdist las conserva.
+- **El mod del plugin de Claude Code ya no deja ninguna tool fija por defecto.** La opción
+  `pinned_tools` viene vacía: en una medición de control de 60 corridas, sin las cuatro tools fijas el
+  modelo delegó y acertó lo mismo que con ellas (con esas, el coste fue menor: 2,08 frente a 2,56 USD,
+  algo que la regla fijada antes de medir no mira). Si nunca guardaste la opción, al actualizar pasa a
+  estar vacía; si guardaste una lista, se conserva. El método y sus límites, en
+  [Ahorro y métricas](docs/wiki/Savings-and-metrics.md#medición-de-control-de-una-instalación-limpia).
 
 ### Eliminado
 
