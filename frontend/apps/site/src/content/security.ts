@@ -69,7 +69,7 @@ export const es: SecurityCopy = {
   lead: "Qué sale de tu máquina, cómo comprobar lo que instalas y cómo avisar de un fallo.",
   flow: {
     heading: "Qué sale de tu máquina y qué no",
-    alt: "Tu cliente llama al MCP local-delegate, que lee el fichero y envía el contenido al backend, local por defecto. La respuesta vuelve al cliente y entra en la conversación, que recibe el proveedor del modelo de tu cliente. Si configuras un backend remoto, el contenido delegado viaja hasta él. Algunas órdenes y el panel web contactan PyPI, GitHub, Hugging Face, el proveedor que elijas o Google Fonts.",
+    alt: "Tu cliente llama al MCP local-delegate, que lee el fichero y envía el contenido al backend, local por defecto. La respuesta vuelve al cliente y entra en la conversación, que recibe el proveedor del modelo de tu cliente. Si configuras un backend remoto, el contenido delegado viaja hasta él. Algunas órdenes y el panel web contactan PyPI, GitHub, Hugging Face o el proveedor que elijas.",
     outside: "Fuera de tu máquina",
     inside: "En tu máquina",
     client: {
@@ -110,7 +110,6 @@ export const es: SecurityCopy = {
         "`doctor --online`: api.github.com",
         "`setup`: github.com y huggingface.co",
         "`install --provider`: el proveedor que elijas",
-        "Panel web: dos tipografías de Google Fonts (`LOCAL_DELEGATE_WEB_FONTS=0` lo quita)",
       ],
       crosses: "Sale: consultas y descargas",
     },
@@ -170,7 +169,7 @@ export const en: SecurityCopy = {
   lead: "What leaves your machine, how to check what you install and how to report a flaw.",
   flow: {
     heading: "What leaves your machine and what does not",
-    alt: "Your client calls the local-delegate MCP, which reads the file and sends the content to the backend, local by default. The answer goes back to the client and enters the conversation, which your client's model provider receives. If you configure a remote backend, the delegated content travels to it. Some commands and the web panel contact PyPI, GitHub, Hugging Face, the provider you choose or Google Fonts.",
+    alt: "Your client calls the local-delegate MCP, which reads the file and sends the content to the backend, local by default. The answer goes back to the client and enters the conversation, which your client's model provider receives. If you configure a remote backend, the delegated content travels to it. Some commands and the web panel contact PyPI, GitHub, Hugging Face or the provider you choose.",
     outside: "Outside your machine",
     inside: "On your machine",
     client: {
@@ -211,7 +210,6 @@ export const en: SecurityCopy = {
         "`doctor --online`: api.github.com",
         "`setup`: github.com and huggingface.co",
         "`install --provider`: the provider you choose",
-        "Web panel: two Google Fonts typefaces (`LOCAL_DELEGATE_WEB_FONTS=0` removes it)",
       ],
       crosses: "Goes out: checks and downloads",
     },

@@ -58,7 +58,7 @@ class DeprecatedName:
 # salieron del registro en la 0.41.0 (la lista, en el CHANGELOG): nadie los lee ni avisa de ellos.
 DEPRECATED_NAMES: tuple[DeprecatedName, ...] = (
     # The web fonts of the old panel: the built panel carries its own (panel-redesign-astro).
-    DeprecatedName("retired", "LOCAL_DELEGATE_WEB_FONTS", None, "UNRELEASED", "0.60.0"),
+    DeprecatedName("retired", "LOCAL_DELEGATE_WEB_FONTS", None, "0.58.0", "0.60.0"),
 )
 
 

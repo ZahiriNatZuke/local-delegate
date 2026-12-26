@@ -248,8 +248,10 @@ def test_the_flow_figure_is_markup_with_a_text_alternative(site, lang):
     assert figure and "<img" not in figure.group(0)
     assert 'aria-describedby="flow-alt"' in figure.group(0)
     assert re.search(r'id="flow-alt"[^>]*>[^<]{100,}<', figure.group(0))
-    for claim in ("LOCAL_DELEGATE_BASE_URL", "LOCAL_DELEGATE_WEB_FONTS=0", "pypi.org"):
+    for claim in ("LOCAL_DELEGATE_BASE_URL", "pypi.org"):
         assert claim in figure.group(0)
+    # The panel serves its own typefaces: the page no longer says that it asks another host for them.
+    assert "Google Fonts" not in text
 
 
 def test_the_styles_do_not_load_anything_from_other_hosts(site):

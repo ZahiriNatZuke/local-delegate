@@ -400,9 +400,10 @@ html:not([data-ready]) :is(main, .top-controls, .live, footer) { visibility: hid
 @media (max-width: 760px) {
   .wide:not(dialog) { display: none; }
   .narrow { display: inline; }
-  /* The first line is 60 px; stuck 60 px above the edge, only the line of sections stays in sight. */
+  /* The two lines above the sections take 56 px with the padding; stuck 56 px above the edge, only the
+     line of sections stays in sight, whole. */
   .top {
-    position: sticky; top: -60px; z-index: 3; display: grid; grid-template: 28px 24px 44px / minmax(0, 1fr) auto; gap: 0 8px;
+    position: sticky; top: -56px; z-index: 3; display: grid; grid-template: 28px 24px 44px / minmax(0, 1fr) auto; gap: 0 8px;
     padding-top: 4px; padding-bottom: 0; background: var(--paper); border-bottom: 1px solid var(--line);
   }
   html { scroll-padding-top: 52px; }

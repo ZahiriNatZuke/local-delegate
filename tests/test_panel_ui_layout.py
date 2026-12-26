@@ -268,11 +268,6 @@ def test_the_navigation_reaches_the_four_sections(panel: Panel, viewport):
             expect(link).to_be_in_viewport()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="front: the header sticks at top -60px but its links start 56px down, "
-    "so 4 of the 44px of each link are above the screen",
-)
 def test_the_stuck_navigation_keeps_its_whole_links_on_screen(panel: Panel):
     write_log([row(n) for n in range(1, 11)])
     page = panel.open(viewport=SMALL)
