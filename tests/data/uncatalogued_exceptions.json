@@ -229,6 +229,12 @@
       "reason": "prompt del modelo local: el recuento de filas que hace el programa (#817); no es texto de interfaz"
     },
     {
+      "file": "src/local_delegate/extract_schema.py",
+      "text": "tabla tablas table tables filas rows matriz matrix listado lista list",
+      "kind": "verbatim",
+      "reason": "palabras de un nombre de campo que piden filas o una tabla (#819): son datos, nunca salida"
+    },
+    {
       "file": "src/local_delegate/server.py",
       "text": "Local Delegate",
       "kind": "verbatim",

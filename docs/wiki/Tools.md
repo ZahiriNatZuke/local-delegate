@@ -331,6 +331,10 @@ Dos cosas que conviene saber y solo estaban en el código:
   siga cortado), y los elementos se unen por programa. Si aun así no queda JSON, el error dice que
   el corte fue por `max_tokens`. Al trocear, cada trozo corta en los límites de los bloques del
   índice y un ancla se busca primero dentro de su trozo.
+- **Campos de tabla o lista, y respuesta cortada** (#819). Un campo cuyo nombre pide una tabla,
+  sus filas o una lista recibe más presupuesto de salida. Si la respuesta de un campo que no es de
+  líneas (lista o texto) llega cortada por `max_tokens` y no queda JSON, se repite una sola vez con
+  el tope (4096). Si sigue cortada, el resultado lleva el error, `truncated` y su aviso.
 - **Valor de otra fila** (#650). Si el valor de una clave solo aparece en una fila o línea
   etiquetada de la entrada (tabla HTML, Markdown, CSV o TSV, clave de un JSON, `etiqueta: valor`)
   cuya etiqueta casa mejor con otra clave pedida, la clave va en

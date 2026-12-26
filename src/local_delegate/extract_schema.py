@@ -83,6 +83,11 @@ _NOT_PLURALS = frozenset(
 _BASE_TOKENS = 64
 _KIND_TOKENS: dict[str, int] = {"boolean": 16, "count": 32, "scalar": 192, "list": 384}
 _TOKENS_PER_ITEM = 40
+#: #819: a field whose name asks for a table, its rows or a list of them, whatever its kind of
+#: value: a few dozen rows with several cells each did not fit the cap of a plain list.
+_ROWS_TOKENS = 2048
+_ROW_WORDS_TEXT = "tabla tablas table tables filas rows matriz matrix listado lista list"
+_ROW_WORDS = frozenset(_ROW_WORDS_TEXT.split())
 #: Items expected from a location field answered with anchors (no catalogue to count).
 ANCHOR_ITEMS = 40
 #: REQ-017: floor (what one call asked before) and ceiling of the output cap.
@@ -123,6 +128,11 @@ def _is_list(words: list[str]) -> bool:
         ):
             return True
     return False
+
+
+def asks_for_rows(name: str) -> bool:
+    """#819: whether the name of a field asks for the rows of a table or a list of them."""
+    return not _ROW_WORDS.isdisjoint(_words(name))
 
 
 def field_kind(name: str, by_path: bool) -> Kind:
@@ -281,6 +291,8 @@ def output_budget(kinds: Mapping[str, Kind], index_sizes: Mapping[str, int] | No
     for name, kind in kinds.items():
         if kind == "location":
             total += _TOKENS_PER_ITEM * index_sizes.get(name, ANCHOR_ITEMS)
+        elif kind in ("list", "scalar") and asks_for_rows(name):
+            total += _ROWS_TOKENS
         else:
             total += _KIND_TOKENS[kind]
     return max(MIN_OUTPUT_TOKENS, min(MAX_OUTPUT_TOKENS, total))

@@ -10692,12 +10692,12 @@ def local_extract(
     else:
         single_user = _build(model_content)
 
-        def _single(user: str, into: dict) -> str:
+        def _single(user: str, into: dict, cap: int = out_tokens) -> str:
             return _chat(
                 model,
                 system,
                 user,
-                max_tokens=out_tokens,
+                max_tokens=cap,
                 temperature=0.0,
                 tool="local_extract",
                 role=role,
@@ -10748,13 +10748,35 @@ def local_extract(
         elif not truncated_calls and (mismatches := _extract_mismatches(raw, model_fields, kinds)):
             # #692: a value that breaks its field's type (`true` in a list field): ONE retry that
             # says which field and what type, folded into the same usage row. A cut answer is
-            # never retried here: the redo in halves of #666 is the only retry it gets.
+            # not retried here: see the two branches around this one.
             pending_rows = _DEFERRED_EVENTS.get()
             first_row = len(pending_rows) - 1 if pending_rows else None
             retry_report: dict = {}
             again = _single(single_user + extract_schema.retry_message(mismatches), retry_report)
             _fold_retried_row(first_row)
             calls = 2
+            if _extract_object(again) is not None:
+                raw, report = again, retry_report
+                truncated_calls = 1 if report.get("truncated_out") else 0
+        elif (
+            truncated_calls
+            and out_tokens < extract_schema.MAX_OUTPUT_TOKENS
+            and _extract_object(raw) is None
+            and any(
+                kinds.get(name) in ("list", "scalar")
+                for name in model_fields
+                if name not in model_location
+            )
+        ):
+            # #819: a list or a table that did not fit its cap was a JSON cut in two. ONE retry
+            # with the ceiling, folded into the same usage row; still cut, the answer says so.
+            pending_rows = _DEFERRED_EVENTS.get()
+            first_row = len(pending_rows) - 1 if pending_rows else None
+            retry_report = {}
+            again = _single(single_user, retry_report, extract_schema.MAX_OUTPUT_TOKENS)
+            _fold_retried_row(first_row)
+            calls = 2
+            retried_calls = 1
             if _extract_object(again) is not None:
                 raw, report = again, retry_report
                 truncated_calls = 1 if report.get("truncated_out") else 0

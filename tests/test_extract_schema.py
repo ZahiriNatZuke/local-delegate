@@ -72,8 +72,12 @@ def test_output_budget():
     assert extract_schema.output_budget({"a": "scalar"}) == 512
     assert extract_schema.output_budget({"f": "location"}, {"f": 60}) == 64 + 40 * 60 == 2464
     assert extract_schema.output_budget({"f": "location"}, {"f": 500}) == 4096
-    many = {f"lista_{i}": "list" for i in range(5)}
+    many = {f"risks_{i}": "list" for i in range(5)}
     assert extract_schema.output_budget(many) == 64 + 5 * 384
+    # #819: a field that asks for a table, rows or a list by name gets room for them.
+    assert extract_schema.output_budget({"mutant_table": "scalar"}) == 64 + 2048
+    assert extract_schema.output_budget({"rows": "list"}) == 64 + 2048
+    assert extract_schema.output_budget({"has_table": "boolean", "row_count": "count"}) == 512
 
 
 def _ok(text: str, finish: str = "stop"):

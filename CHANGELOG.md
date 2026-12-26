@@ -75,6 +75,9 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   las de dígitos (#817).
 - **El plural de una sigla ya no se marca como término inventado**: «GPUs» con «GPU» en la entrada no
   lleva aviso (#818).
+- **`local_extract` ya no corta un campo que pide una tabla o una lista.** Un campo cuyo nombre pide
+  filas, tabla o lista recibe más presupuesto de salida y, si aun así la respuesta se corta por
+  `max_tokens`, se repite una vez con el tope; si sigue cortada, lo dice el resultado (#819).
 
 ### Seguridad
 
