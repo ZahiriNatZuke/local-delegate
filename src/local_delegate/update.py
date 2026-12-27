@@ -45,6 +45,7 @@ from . import (
     checks_extensions,
     checks_plugin,
     claude_plugin,
+    client_auth,
     completion,
     config,
     deprecations,
@@ -56,6 +57,7 @@ from . import (
     plugin_migration,
     policy_install,
     shell_profiles,
+    token_source,
 )
 from .i18n import t
 
@@ -328,6 +330,11 @@ def _present_targets(home: Path) -> set[str]:
     return install.present_targets(home)
 
 
+def _talks_to_the_daemon(detail: str) -> bool:
+    """The entry goes to the daemon's port: `http`, `remote` (what opencode calls it) or our bridge."""
+    return any(mode in detail for mode in ("http", "remote", checks.BRIDGE))
+
+
 def _infer_mcp_mode(results: list[tuple[checks.Check, checks.Result]]) -> str:
     """Modo de la entrada MCP que hay que escribir cuando falta en un cliente.
 
@@ -340,8 +347,7 @@ def _infer_mcp_mode(results: list[tuple[checks.Check, checks.Result]]) -> str:
         if (
             check.id in _CHECKS_MCP
             and result.status == checks.OK
-            # `remote` es como opencode llama a lo que los otros dos llaman `http`.
-            and ("http" in result.detail or "remote" in result.detail)
+            and _talks_to_the_daemon(result.detail)
         ):
             return "http"
     for check, result in results:
@@ -704,6 +710,55 @@ def plan_desktop_bridge(opts: Options) -> list[install.Action]:
     if current == desktop_config.bridge_entry(executable):
         return []
     return [install._desktop_action(install_opts)]
+
+
+def plan_client_auth(opts: Options) -> list[install.Action]:
+    """REQ-008: the entries that have no way into the port get one, those that start our executable
+    follow it when it moves and, on Windows, those that read the plain-text variable stop doing it.
+    The variable goes last, and only when nobody reads it and the store gives the same token."""
+    host, port = config.WEB_HOST, config.WEB_PORT
+    windows = sys.platform == "win32"
+    target = client_auth.target_for(opts.home, host, port, leave_variable=windows, follow=True)
+    if target is None:
+        return []
+    real = not opts.simulated_home
+    actions = []
+    for client, path in client_auth.pending(opts.home, target):
+
+        def _run(client=client, path=path) -> str:
+            if real:
+                outcome = token_source.share_port_token()
+                if outcome in install._UNSHARED_TOKEN:
+                    raise RuntimeError(install._credential_text(outcome))
+            done = client_auth.switch(client, path, target)
+            if done is None:
+                return t("install.update.nothing_to_repair")
+            if done.blocked:
+                raise RuntimeError(client_auth.describe(done))
+            return client_auth.describe(done)
+
+        actions.append(
+            install.Action("client-auth", path, t("install.update.client_auth_plan"), _run)
+        )
+    variable = token_source.TOKEN_VARIABLE
+    if real and windows and token_source.registry_has(variable):
+
+        def _remove() -> str:
+            readers = install.clients_reading_variable(opts.home, variable)
+            names = [t(f"install.credential.client.{client}") for client in readers]
+            desktop = install.desktop_config_path(install_options(opts))
+            if install.desktop_reads_variable(desktop, variable):
+                names.append(t("install.credential.client.desktop"))
+            if names:
+                clients = ", ".join(names)
+                return t("install.update.variable_kept", variable=variable, clients=clients)
+            return install._credential_text(
+                token_source.migrate_from_registry(variable, remove=True)
+            )
+
+        plan = t("install.update.variable_plan", variable=variable)
+        actions.append(install.Action("credential", variable, plan, _remove))
+    return actions
 
 
 #: El check cuya pista pide «renombra» los nombres viejos (REQ-012).
@@ -1167,21 +1222,40 @@ def _serve_argv() -> list[str]:
 
 
 def wait_until_up(
-    opts: Options, *, other_than: int | None = None, timeout: float = 20.0
+    opts: Options,
+    *,
+    other_than: int | None = None,
+    timeout: float = 20.0,
+    gave_up: Callable[[], bool] | None = None,
 ) -> dict | None:
     """Espera a que ``/api/daemon`` responda. Con ``other_than`` exige que el pid sea distinto.
+
+    ``gave_up`` ends the wait early: nobody is starting any more.
 
     El reloj y el ``sleep`` son inyectables porque si no los tests esperarían de verdad.
     """
     host, port = checks.daemon_host_port()
     deadline = opts.clock() + timeout
+    locked = 0
     while True:
         status = opts.daemon_status(host, port)
         if status and (other_than is None or status.get("pid") != other_than):
             return status
-        if opts.clock() >= deadline:
+        # Twice in a row: once could be the daemon coming up between the two questions.
+        locked = locked + 1 if status is None and port_asks_token(host, port) else 0
+        if locked > 1:
+            return {}
+        if opts.clock() >= deadline or (gave_up is not None and gave_up()):
             return None
         opts.sleep(0.5)
+
+
+def port_asks_token(host: str, port: int) -> bool:
+    """Whether a daemon of ours is there and this console cannot get into it: over SSH, for one, the
+    Keychain is locked. That is a daemon that works, not one that is down."""
+    from . import daemon_client
+
+    return daemon_client.has_another_token(config.http_base(host, port))
 
 
 def daemon_answers(opts: Options) -> bool:
@@ -1289,15 +1363,33 @@ def _wait_after_launch(
     opts: Options, loaded_agent: bool, names: ServiceNames, previous_pid: int | None, out
 ) -> dict | None:
     """`wait_until_up`, giving up on a LaunchAgent that loads but never serves."""
-    status = wait_until_up(opts, other_than=previous_pid)
+    refused = (lambda: _agent_refused(opts, names)) if loaded_agent else None
+    status = wait_until_up(opts, other_than=previous_pid, gave_up=refused)
     if status is not None or not loaded_agent:
         return status
     if opts.daemon_status(*checks.daemon_host_port()) is not None:
+        return None
+    if _agent_refused(opts, names):
+        # Reinstalling would write the same configuration, and a `serve` started from here would run
+        # with this shell's environment, not the service's: the caller says why instead (#826).
         return None
     out(t("install.update.launch_agent_dead", name=names.label))
     opts.runner(["launchctl", "bootout", _launch_target(names.label)])
     _spawn_detached(opts, _serve_argv())
     return wait_until_up(opts, other_than=previous_pid)
+
+
+_LAST_EXIT = re.compile(r"last exit code = (\d+)")
+
+
+def _agent_refused(opts: Options, names: ServiceNames) -> bool:
+    """Did the agent stop on its own with a clean exit? Under launchd that is how a daemon ends when
+    it refuses its configuration (`config.config_refusal_exit_status`)."""
+    done = opts.runner(["launchctl", "print", _launch_target(names.label)])
+    if done.returncode != 0 or "state = running" in (done.stdout or ""):
+        return False
+    found = _LAST_EXIT.search(done.stdout or "")
+    return found is not None and int(found.group(1)) in (0, config.EXIT_CONFIG)
 
 
 #: `daemon.ERROR_LOG_NAME`, without importing the daemon and all it loads.
@@ -1334,8 +1426,6 @@ def _refusal_cause(since: float) -> str | None:
 
     host = config.WEB_HOST
     try:
-        if config.is_ipv6_host(host):
-            return t("cli.daemon.ipv6_unsupported", host=host)
         if not config.web_host_open_without_token(token_source.daemon_token()):
             return _error_log_says(since)
         stale = bool(token_source.web_token())
@@ -1345,6 +1435,18 @@ def _refusal_cause(since: float) -> str | None:
         "install.update.daemon_refused_stale" if stale else "install.update.daemon_refused",
         host=host,
     )
+
+
+def _say_not_up(message: str, since: float, out) -> None:
+    """The cause first, when it is known: the generic advice after it (#826)."""
+    host, port = checks.daemon_host_port()
+    if checks._panel_of_a_session(host, port):
+        cause = t("install.update.session_panel", port=port)
+    else:
+        cause = _refusal_cause(since)
+    if cause:
+        out(cause)
+    out(message)
 
 
 def restart_daemon(opts: Options, out=print) -> int:
@@ -1362,22 +1464,28 @@ def restart_daemon(opts: Options, out=print) -> int:
     else:
         out(t("install.update.starting", mechanism=mechanism_label(mechanism)))
 
+    # Without its token nobody knows its pid, so a daemon that outlives its service cannot be told
+    # from the new one: then the port has to go quiet first.
+    locked = before is None and port_asks_token(host, port)
     # A LaunchAgent that is not loaded does not own the running daemon: nothing else ends it.
     unloaded = mechanism == LAUNCHCTL and not _launch_agent_loaded(opts, names)
     if mechanism == FALLBACK or unloaded:
         _terminate(opts, previous_pid, out)
     else:
         _stop_service(opts, _stop_start_commands(mechanism, names)[0], previous_pid, out)
+    if locked and not _wait_until_down(opts):
+        out(t("install.update.restart_unverified", port=port))
+        return 1
     launched_at = time.time()
     loaded_agent = _launch_daemon(opts, mechanism, names, previous_pid, out)
 
     status = _wait_after_launch(opts, loaded_agent, names, previous_pid, out)
     if status is None:
-        out(t("install.update.daemon_down"))
-        cause = _refusal_cause(launched_at)
-        if cause:
-            out(cause)
+        _say_not_up(t("install.update.daemon_down"), launched_at, out)
         return 1
+    if not status:
+        out(t("install.update.daemon_locked", port=port))
+        return 0
     out(t("install.update.daemon_up", version=status.get("version"), pid=status.get("pid")))
     # REQ-013: el backend es un proceso aparte y no se ha tocado.
     out(t("install.update.backend_untouched"))
@@ -1458,6 +1566,9 @@ def start_daemon(opts: Options, names: ServiceNames | None = None, out=print) ->
         version, pid = before.get("version"), before.get("pid")
         out(t("cli.service.start.already_up", version=version, pid=pid))
         return 0
+    if port_asks_token(host, port):
+        out(t("install.update.daemon_locked", port=port))
+        return 0
     names = _service_names(names)
     mechanism = detect_mechanism(opts, names)
     out(t("install.update.starting", mechanism=mechanism_label(mechanism, names)))
@@ -1465,11 +1576,11 @@ def start_daemon(opts: Options, names: ServiceNames | None = None, out=print) ->
     loaded_agent = _launch_daemon(opts, mechanism, names, None, out)
     status = _wait_after_launch(opts, loaded_agent, names, None, out)
     if status is None:
-        out(t("cli.service.start.failed", port=port))
-        cause = _refusal_cause(launched_at)
-        if cause:
-            out(cause)
+        _say_not_up(t("cli.service.start.failed", port=port), launched_at, out)
         return 1
+    if not status:
+        out(t("install.update.daemon_locked", port=port))
+        return 0
     out(t("install.update.daemon_up", version=status.get("version"), pid=status.get("pid")))
     return 0
 
@@ -1621,6 +1732,7 @@ def run_update(opts: Options, out=print) -> int:
     actions.extend(repairs)
     actions.extend(plan_completion_refresh(opts))
     actions.extend(plan_desktop_bridge(opts))
+    actions.extend(plan_client_auth(opts))
 
     out("")
     # La preferencia va aparte: guardarla no es reparar el andamiaje.
@@ -1694,7 +1806,7 @@ def _daemon_applies(results: list[tuple[checks.Check, checks.Result]]) -> bool:
         if (
             check.id in _CHECKS_MCP
             and result.status == checks.OK
-            and ("http" in result.detail or "remote" in result.detail)
+            and _talks_to_the_daemon(result.detail)
         ):
             return True
     return False

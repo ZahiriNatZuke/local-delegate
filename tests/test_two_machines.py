@@ -43,6 +43,8 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 X = "model-x"
 Y = "model-y"
 API_KEY = "two-machines-test-key-0123456789"
+PORT_TOKEN = "port-token-of-both"
+_PORT_AUTH = {"Authorization": f"Bearer {PORT_TOKEN}"}
 TEST_CAP_S = 120.0
 TURN_YIELD_S = 2.0
 TURN_LEASE_S = 3.0  # heartbeat every 1 s
@@ -155,7 +157,7 @@ def _environment(home: Path, log_dir: Path, machine: str, backend: str, **extra:
             "LOCAL_DELEGATE_LOG": str(log_dir / "usage.jsonl"),
             "LOCAL_DELEGATE_MACHINE_NAME": machine,
             "LOCAL_DELEGATE_API_KEY": API_KEY,
-            "LOCAL_DELEGATE_WEB_TOKEN": "",
+            "LOCAL_DELEGATE_WEB_TOKEN": PORT_TOKEN,
             "LOCAL_DELEGATE_BASE_URL": backend,
             "LOCAL_DELEGATE_MODEL_LONG": X,
             "LOCAL_DELEGATE_MODEL_MECHANICAL": Y,
@@ -257,20 +259,24 @@ class _Pc:
 
     def inflight(self) -> list[dict]:
         try:
-            response = httpx2.get(f"{self.base}/api/inflight", timeout=2.0)
+            response = httpx2.get(f"{self.base}/api/inflight", headers=_PORT_AUTH, timeout=2.0)
         except httpx2.HTTPError:
             return []
         return response.json().get("inflight", []) if response.status_code == 200 else []
 
     def alive(self) -> bool:
         try:
-            return httpx2.get(f"{self.base}/api/daemon", timeout=1.0).status_code == 200
+            return (
+                httpx2.get(f"{self.base}/api/daemon", headers=_PORT_AUTH, timeout=1.0).status_code
+                == 200
+            )
         except httpx2.HTTPError:
             return False
 
     def classify(self) -> dict | None:
         """One `local_classify` (model-y) through the daemon's `/mcp`."""
         headers = {
+            **_PORT_AUTH,
             "Accept": "application/json, text/event-stream",
             "Content-Type": "application/json",
             "Mcp-Protocol-Version": "2025-06-18",

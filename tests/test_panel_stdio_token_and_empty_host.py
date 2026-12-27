@@ -21,7 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 from panel_fake import APP_JS, install_fake_panel
 
-from local_delegate import config, daemon, install
+from local_delegate import config, daemon, daemon_client, install
 from local_delegate.web import auth, host_guard, metrics
 
 TOKEN = "stdio-port-token"
@@ -109,11 +109,13 @@ def test_stdio_web_keeps_the_host_guard_outside_the_token(monkeypatch):
         assert client.get("/api/status", headers=headers).status_code == 421
 
 
-def test_stdio_web_without_a_token_stays_open_as_before(monkeypatch):
+def test_stdio_web_without_a_token_makes_one_and_demands_it(monkeypatch, credential_store_memory):
     monkeypatch.setattr(config, "WEB_TOKEN", "")
     monkeypatch.setattr(config, "WEB_ALLOWED_HOSTS", [])
     with TestClient(_stdio_app(monkeypatch), base_url=LOCAL) as client:
-        assert client.get("/api/status").status_code == 200
+        assert client.get("/api/status").status_code == 401
+        headers = config.web_auth_headers()
+        assert client.get("/api/status", headers=headers).status_code == 200
 
 
 def _free_port() -> int:
@@ -152,7 +154,7 @@ def test_real_stdio_web_lets_its_clients_in_with_the_token(monkeypatch):
             mod = client.get(f"{base}/api/hooks", headers={"Authorization": f"Bearer {TOKEN}"})
             assert mod.status_code == 200
         # `doctor` reconoce el puerto como nuestro y protegido, igual que con el daemon.
-        assert daemon.daemon_requires_token("127.0.0.1", port) is True
+        assert daemon_client.daemon_requires_token("127.0.0.1", port) is True
     finally:
         servers[0].should_exit = True
         thread.join(timeout=10)

@@ -159,9 +159,6 @@ Cómo se comporta:
   el entorno y en el Llavero», y `[WARN]` con el comando `security add-generic-password …` cuando
   **solo** está en el entorno del shell que corre `doctor`, que es justo el caso que una app
   gráfica no ve.
-- Límite: la entrada `--mcp-mode http` de Claude Code manda `Bearer ${LOCAL_DELEGATE_WEB_TOKEN}`, y
-  eso lo expande Claude Code con su propio entorno, no con el Llavero. La entrada `stdio` de esta
-  página no tiene ese problema: el proceso MCP lee la clave él mismo.
 
 El LaunchAgent `remote-env` de [Codex en la Mac](#codex-en-la-mac) sigue siendo la receta para
 Codex, que no lee el Llavero; Claude Code y Claude Desktop no lo necesitan.

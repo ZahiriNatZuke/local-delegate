@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from local_delegate import config, server
+from local_delegate import config, processes, server
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows process handles")
 
@@ -125,6 +125,6 @@ class _FakeKernel32:
     ],
 )
 def test_the_windows_branches(monkeypatch, fake, alive, closed):
-    monkeypatch.setattr(server, "_kernel32", lambda: fake)
-    assert server._pid_alive_windows(4242) is alive
+    monkeypatch.setattr(processes, "_kernel32", lambda: fake)
+    assert processes._pid_alive_windows(4242) is alive
     assert fake.closed == closed

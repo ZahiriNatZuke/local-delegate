@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from filelock import FileLock
 from starlette.applications import Starlette
 
-from local_delegate import cli, config, daemon, server
+from local_delegate import cli, config, daemon, daemon_client, server
 
 # The port's Host guard (`web/host_guard.py`) refuses TestClient's default `testserver`: the
 # daemon's legitimate clients reach it by loopback.
@@ -19,8 +19,11 @@ _LOCAL = "http://127.0.0.1:19393"
 
 
 class _FakeResponse:
+    status_code = 200
+
     def __init__(self, payload):
         self._payload = payload
+        self.status_code = 200
 
     def raise_for_status(self):
         return None
@@ -29,7 +32,7 @@ class _FakeResponse:
         return self._payload
 
 
-def _stub_get(monkeypatch, payload, record=None):
+def _stub_get(monkeypatch, payload, record=None, token=None):
     """Dobla el GET de httpx2 para que `query_backend` reciba `payload`.
 
     `record` recoge las cabeceras de cada llamada. Se pasa como lista y no se lee del doble
@@ -49,14 +52,16 @@ def _stub_get(monkeypatch, payload, record=None):
         def get(self, _url, headers=None):
             if record is not None:
                 record.append(headers or {})
+            if token and headers != {"Authorization": f"Bearer {token}"}:
+                return _HTTPResponse(401, {"www-authenticate": 'Basic realm="local-delegate"'})
             return _FakeResponse(payload)
 
-    monkeypatch.setattr(daemon.httpx2, "Client", _FakeClient)
+    monkeypatch.setattr(daemon_client.httpx2, "Client", _FakeClient)
 
 
 def test_query_backend_returns_what_the_daemon_sees(monkeypatch):
     _stub_get(monkeypatch, {"available": True, "models": []})
-    assert daemon.query_backend("127.0.0.1", 9393) == {"available": True, "models": []}
+    assert daemon_client.query_backend("127.0.0.1", 9393) == {"available": True, "models": []}
 
 
 def test_query_backend_without_the_available_field_is_none(monkeypatch):
@@ -66,18 +71,18 @@ def test_query_backend_without_the_available_field_is_none(monkeypatch):
     un backend caído — un diagnóstico falso a partir de una respuesta que no dice nada.
     """
     _stub_get(monkeypatch, {"models": []})
-    assert daemon.query_backend("127.0.0.1", 9393) is None
+    assert daemon_client.query_backend("127.0.0.1", 9393) is None
 
 
 def test_query_backend_with_a_non_object_response_is_none(monkeypatch):
     _stub_get(monkeypatch, [1, 2, 3])
-    assert daemon.query_backend("127.0.0.1", 9393) is None
+    assert daemon_client.query_backend("127.0.0.1", 9393) is None
 
 
 # --- El token del puerto: el CLI tiene que poder hablar con su propio daemon ---
 
 
-def test_the_cli_authenticates_against_its_own_daemon(monkeypatch):
+def test_the_cli_authenticates_against_its_own_daemon(monkeypatch, port_holder):
     """Con token puesto, quien pregunta por el daemon manda la cabecera.
 
     Es el fallo que no se ve hasta desplegar: poner el token protege el puerto y, de paso, deja
@@ -85,31 +90,34 @@ def test_the_cli_authenticates_against_its_own_daemon(monkeypatch):
     daemon sobre un puerto ocupado, los dos por un 401 que nadie relaciona con el token.
     """
     monkeypatch.setattr(config, "WEB_TOKEN", "the-port-token")
+    port_holder("the-port-token")
     sent: list[dict] = []
-    _stub_get(monkeypatch, {"available": True, "models": []}, record=sent)
+    _stub_get(monkeypatch, {"available": True, "models": []}, record=sent, token="the-port-token")
 
-    daemon.query_backend("127.0.0.1", 9393)
+    daemon_client.query_backend("127.0.0.1", 9393)
 
-    assert sent == [{"Authorization": "Bearer the-port-token"}]
+    assert sent == [{}, {"Authorization": "Bearer the-port-token"}]
 
 
-def test_the_daemon_status_is_also_authenticated(monkeypatch):
+def test_the_daemon_status_is_also_authenticated(monkeypatch, port_holder):
     """`query_daemon` y `query_backend` son dos caminos al mismo puerto: los dos necesitan token.
 
     Doblados por separado a propósito. Con un solo test, una de las dos funciones podría quedarse
     sin cabecera y aprobar por la del otro camino — el error que ya costó un día en este repo.
     """
     monkeypatch.setattr(config, "WEB_TOKEN", "the-port-token")
+    port_holder("the-port-token")
     sent: list[dict] = []
     _stub_get(
         monkeypatch,
         {"service": "local-delegate", "mode": "daemon", "pid": 1},
         record=sent,
+        token="the-port-token",
     )
 
     daemon.query_daemon("127.0.0.1", 9393)
 
-    assert sent == [{"Authorization": "Bearer the-port-token"}]
+    assert sent == [{}, {"Authorization": "Bearer the-port-token"}]
 
 
 def test_without_token_no_header_is_sent(monkeypatch):
@@ -118,7 +126,7 @@ def test_without_token_no_header_is_sent(monkeypatch):
     sent: list[dict] = []
     _stub_get(monkeypatch, {"available": True, "models": []}, record=sent)
 
-    daemon.query_backend("127.0.0.1", 9393)
+    daemon_client.query_backend("127.0.0.1", 9393)
 
     assert sent == [{}]
 
@@ -147,7 +155,7 @@ def _stub_get_raw(monkeypatch, response, record=None):
                 raise response
             return response
 
-    monkeypatch.setattr(daemon.httpx2, "Client", _FakeClient)
+    monkeypatch.setattr(daemon_client.httpx2, "Client", _FakeClient)
 
 
 def test_the_token_question_goes_WITHOUT_credential(monkeypatch):
@@ -166,7 +174,7 @@ def test_the_token_question_goes_WITHOUT_credential(monkeypatch):
     sent: list = []
     _stub_get_raw(monkeypatch, _HTTPResponse(200, {}), record=sent)
 
-    daemon.daemon_requires_token("127.0.0.1", 9393)
+    daemon_client.daemon_requires_token("127.0.0.1", 9393)
 
     assert sent, "no se llegó a preguntar"
     assert not sent[0], f"la pregunta llevaba credencial: {sent[0]}"
@@ -177,7 +185,7 @@ def test_our_own_401_is_recognized_by_the_realm(monkeypatch):
         monkeypatch,
         _HTTPResponse(401, {"www-authenticate": 'Basic realm="local-delegate", charset="UTF-8"'}),
     )
-    assert daemon.daemon_requires_token("127.0.0.1", 9393) is True
+    assert daemon_client.daemon_requires_token("127.0.0.1", 9393) is True
 
 
 def test_a_foreign_401_is_not_attributed_to_our_daemon(monkeypatch):
@@ -188,51 +196,56 @@ def test_a_foreign_401_is_not_attributed_to_our_daemon(monkeypatch):
     distinto no arregla nada.
     """
     _stub_get_raw(monkeypatch, _HTTPResponse(401, {"www-authenticate": 'Basic realm="nginx"'}))
-    assert daemon.daemon_requires_token("127.0.0.1", 9393) is False
+    assert daemon_client.daemon_requires_token("127.0.0.1", 9393) is False
 
 
 def test_a_401_without_challenge_header_is_not_attributed_either(monkeypatch):
     _stub_get_raw(monkeypatch, _HTTPResponse(401, {}))
-    assert daemon.daemon_requires_token("127.0.0.1", 9393) is False
+    assert daemon_client.daemon_requires_token("127.0.0.1", 9393) is False
 
 
 def test_if_it_could_not_ask_there_is_no_verdict(monkeypatch):
     """`None` y `False` son distintos: «no lo sé» no es «no lo exige»."""
-    _stub_get_raw(monkeypatch, daemon.httpx2.ConnectError("nadie escucha"))
-    assert daemon.daemon_requires_token("127.0.0.1", 9393) is None
+    _stub_get_raw(monkeypatch, daemon_client.httpx2.ConnectError("nadie escucha"))
+    assert daemon_client.daemon_requires_token("127.0.0.1", 9393) is None
 
 
 def test_a_port_that_answers_without_asking_anything_does_not_require_a_token(monkeypatch):
     _stub_get_raw(monkeypatch, _HTTPResponse(200, {}))
-    assert daemon.daemon_requires_token("127.0.0.1", 9393) is False
+    assert daemon_client.daemon_requires_token("127.0.0.1", 9393) is False
 
 
 # --- ¿Entra ESTE token? (para Claude Desktop, que lo lleva literal) -----------
 
 
-def test_testing_a_token_sends_that_token_and_not_the_environment_one(monkeypatch):
+def test_testing_a_token_sends_that_token_and_not_the_environment_one(monkeypatch, port_holder):
     """El token que se prueba es el del cliente. Mandar el de `config` diría «entra» siempre aquí."""
     monkeypatch.setattr(config, "WEB_TOKEN", "the-env-token")
+    port_holder("the-clients-one")
     sent: list = []
     _stub_get_raw(monkeypatch, _HTTPResponse(200, {}), record=sent)
 
-    assert daemon.daemon_accepts_token("127.0.0.1", 9393, "the-clients-one") is True
+    assert daemon_client.daemon_accepts_token("127.0.0.1", 9393, "the-clients-one") is True
     assert sent == [{"Authorization": "Bearer the-clients-one"}]
 
 
-def test_a_401_with_the_token_means_it_does_not_get_in(monkeypatch):
-    _stub_get_raw(monkeypatch, _HTTPResponse(401, {}))
-    assert daemon.daemon_accepts_token("127.0.0.1", 9393, "viejo") is False
+def test_a_401_with_the_token_means_it_does_not_get_in(monkeypatch, port_holder):
+    port_holder("another")
+    sent: list = []
+    _stub_get_raw(monkeypatch, _HTTPResponse(401, {}), record=sent)
+    assert daemon_client.daemon_accepts_token("127.0.0.1", 9393, "viejo") is False
+    assert sent == []  # it is known without sending it
 
 
-def test_testing_a_token_without_being_able_to_ask_gives_no_verdict(monkeypatch):
-    _stub_get_raw(monkeypatch, daemon.httpx2.ConnectError("nadie escucha"))
-    assert daemon.daemon_accepts_token("127.0.0.1", 9393, "x") is None
+def test_testing_a_token_without_being_able_to_ask_gives_no_verdict(monkeypatch, port_holder):
+    port_holder(None)
+    assert daemon_client.daemon_accepts_token("127.0.0.1", 9393, "x") is None
 
 
-def test_an_odd_response_is_not_read_as_getting_in(monkeypatch):
+def test_an_odd_response_is_not_read_as_getting_in(monkeypatch, port_holder):
+    port_holder("x")
     _stub_get_raw(monkeypatch, _HTTPResponse(500, {}))
-    assert daemon.daemon_accepts_token("127.0.0.1", 9393, "x") is None
+    assert daemon_client.daemon_accepts_token("127.0.0.1", 9393, "x") is None
 
 
 def test_with_token_the_whole_port_asks_for_credential(monkeypatch):
@@ -505,9 +518,9 @@ def test_serve_without_stdout_supports_pythonw(tmp_path, monkeypatch):
         ("192.168.1.5", "", False, False),
         ("0.0.0.0", "secret", True, True),
         ("0.0.0.0", "secret", False, True),
-        ("127.0.0.1", "", True, True),
-        ("127.0.0.1", "", False, True),  # control: the default install is untouched
-        ("localhost", "", False, True),
+        ("127.0.0.1", "made", True, True),
+        ("127.0.0.1", "made", False, True),
+        ("localhost", "made", False, True),
     ],
 )
 def test_serve_refuses_to_listen_beyond_loopback_without_a_token(
@@ -539,6 +552,22 @@ def test_serve_refuses_to_listen_beyond_loopback_without_a_token(
     assert ("LOCAL_DELEGATE_WEB_TOKEN" in capsys.readouterr().out) is not starts
 
 
+def test_a_store_that_goes_silent_never_opens_the_port_without_a_token(
+    tmp_path, monkeypatch, capsys
+):
+    """«It is there» and, a moment later, nothing: the port would be left without its gate."""
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(config, "AUTOSTART", False)
+    monkeypatch.setattr(daemon, "_port_available", lambda _host, _port: True)
+    monkeypatch.setattr(
+        daemon.token_source, "ensure_port_token", lambda: daemon.token_source.STORE_PRESENT
+    )
+    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "")
+    monkeypatch.setattr(daemon, "build_app", lambda *_a: pytest.fail("it was going to listen"))
+    assert daemon.serve("127.0.0.1", 19393) == config.EXIT_TRY_LATER
+    assert capsys.readouterr().out.strip()
+
+
 def test_the_refusal_to_listen_reaches_the_error_log(tmp_path, monkeypatch, capsys, caplog):
     """Under `pythonw` there is no console: the file is the only place left."""
 
@@ -558,22 +587,6 @@ def test_the_refusal_to_listen_reaches_the_error_log(tmp_path, monkeypatch, caps
     # the foreground would say it twice.
     assert capsys.readouterr().out.count("LOCAL_DELEGATE_WEB_TOKEN") == 1
     assert "LOCAL_DELEGATE_WEB_TOKEN" not in caplog.text
-
-
-@pytest.mark.parametrize("token", ["", "secret"])
-@pytest.mark.parametrize("host", ["::", "::1"])
-def test_an_ipv6_host_is_refused_as_what_it_is(tmp_path, monkeypatch, capsys, host, token):
-    """The port probe and the URLs the daemon hands out only speak IPv4: every IPv6 host ended in
-    "port busy", with a token or without one. The port check is the real one here."""
-    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
-    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: token)
-
-    assert daemon.serve(host, 19393) == config.EXIT_CONFIG
-    out = capsys.readouterr().out
-    assert "IPv6" in out and "LOCAL_DELEGATE_WEB_HOST" in out
-    assert "19393" not in out  # not "port busy"
-    assert "IPv6" in (tmp_path / daemon.ERROR_LOG_NAME).read_text(encoding="utf-8")
-    assert not (tmp_path / "daemon.json").exists()
 
 
 def test_a_refusal_has_an_exit_status_of_its_own():

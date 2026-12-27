@@ -181,7 +181,9 @@ def _fake_app(seen: list):
 @contextmanager
 def fake_daemon(monkeypatch, seen: list):
     from starlette.middleware.base import BaseHTTPMiddleware
-    from starlette.responses import PlainTextResponse
+    from starlette.responses import JSONResponse, PlainTextResponse
+
+    from local_delegate import port_identity
 
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -189,6 +191,9 @@ def fake_daemon(monkeypatch, seen: list):
     app = _fake_app(seen)
 
     async def guard(request, call_next):
+        if request.url.path == port_identity.PATH:
+            proof = port_identity.proof(TOKEN, request.query_params["nonce"])
+            return JSONResponse({"proof": proof})
         if request.headers.get("authorization") != f"Bearer {TOKEN}":
             return PlainTextResponse("no", status_code=401)
         return await call_next(request)

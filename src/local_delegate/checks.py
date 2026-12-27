@@ -28,9 +28,9 @@ import os
 import plistlib
 import re
 import shutil
-import socket
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -94,6 +94,7 @@ SHELL_COMPLETION_INSTALL_HINT = "local-delegate install --shell-completion"
 SHELL_COMPLETION_UPDATE_HINT = "local-delegate update"
 #: `update` rewrites our Codex hooks (`update.REPAIRS`, #669).
 CODEX_HOOKS_UPDATE_HINT = "local-delegate update"
+CLIENTS_UPDATE_HINT = "local-delegate update"
 
 
 # Las pistas con prosa salen del catálogo al llamarlas: el idioma se resuelve en ejecución.
@@ -193,22 +194,21 @@ class Check:
 
 
 # --- Colaboradores por defecto -----------------------------------------------
-# El import de `daemon` es diferido a propósito: arrastra uvicorn y el SDK MCP, que el
-# diagnóstico no necesita cargar. Las sondas de versiones y del backend vienen de `probes`, un
+# `daemon_client` y no `daemon`, que arrastra uvicorn y el SDK MCP: el diagnóstico no los carga. Las sondas de versiones y del backend vienen de `probes`, un
 # módulo hoja que no importa ni este ni `doctor`: cuando vivían en `doctor`, los dos módulos se
 # importaban entre sí. Llamarlas como atributo del módulo (`probes.X()`) y no con `from ...
 # import` es lo que permite a los tests doblarlas con monkeypatch sin inyectar nada.
 def _default_daemon_status(host: str, port: int) -> dict | None:
-    from . import daemon
+    from . import daemon_client
 
-    return daemon.query_daemon(host, port, timeout=1.0)
+    return daemon_client.query_daemon(host, port, timeout=1.0)
 
 
 def _default_daemon_registration() -> dict | None:
     """The daemon in ``daemon.json`` if its process lives. See ``daemon.registered_process``."""
-    from . import daemon
+    from . import daemon_client
 
-    return daemon.registered_process()
+    return daemon_client.registered_process()
 
 
 #: Scripts a service definition (Windows task, LaunchAgent, systemd unit) may start the daemon with.
@@ -344,16 +344,24 @@ def _default_launcher_sources(home: Path) -> list[tuple[str, str]]:
 
 def _default_daemon_needs_token(host: str, port: int) -> bool | None:
     """¿El puerto lo sirve un daemon nuestro protegido? Ver ``daemon.daemon_requires_token``."""
-    from . import daemon
+    from . import daemon_client
 
-    return daemon.daemon_requires_token(host, port, timeout=1.0)
+    return daemon_client.daemon_requires_token(host, port, timeout=1.0)
+
+
+def _panel_of_a_session(host: str, port: int) -> bool:
+    """For a port where `/api/daemon` did not answer: whoever has it holds our token, so it is the
+    panel of a client that works by stdio, which leaves no room for the daemon."""
+    from . import daemon_client
+
+    return bool(daemon_client.proven_token(config.http_base(host, port)))
 
 
 def _default_daemon_accepts_token(host: str, port: int, token: str) -> bool | None:
     """¿Entra ese token al puerto? Ver ``daemon.daemon_accepts_token``."""
-    from . import daemon
+    from . import daemon_client
 
-    return daemon.daemon_accepts_token(host, port, token, timeout=1.0)
+    return daemon_client.daemon_accepts_token(host, port, token, timeout=1.0)
 
 
 def _llamaswap_daemon_destination() -> tuple[str, int, dict[str, str]]:
@@ -362,8 +370,10 @@ def _llamaswap_daemon_destination() -> tuple[str, int, dict[str, str]]:
     Función aparte, como `cli._daemon_target`, para que la suite la apunte a un puerto sin
     daemon (`conftest.real_daemon_down`) sin tocar `config.WEB_PORT`.
     """
+    from . import daemon_client
+
     host, port = daemon_host_port()
-    return host, port, config.web_auth_headers()
+    return host, port, daemon_client.proven_headers(host, port)
 
 
 def _default_llamaswap_daemon():
@@ -416,7 +426,7 @@ def _default_backend_models() -> failures.BackendView:
     """
     import httpx2
 
-    from . import daemon
+    from . import daemon_client
 
     host, port = daemon_host_port()
     # 1 s para conectar con el daemon, que está en esta máquina; para leer, MÁS que el techo de un
@@ -425,7 +435,7 @@ def _default_backend_models() -> failures.BackendView:
     timeout = httpx2.Timeout(
         config.PROBE_CONNECT_TIMEOUT + config.PROBE_READ_TIMEOUT + 1, connect=1.0
     )
-    seen = daemon.query_backend(host, port, timeout=timeout)
+    seen = daemon_client.query_backend(host, port, timeout=timeout)
     if seen is not None:
         if seen.get("available"):
             # `models` of `/api/backend` is the list of `/v1/models` (`[{id, status}]`), and
@@ -606,9 +616,7 @@ def _default_stored_web_token() -> bool:
 def _port_taken(host: str, port: int) -> bool:
     """True si alguien escucha en el puerto (sea o no nuestro daemon)."""
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            sock.settimeout(1.0)
-            return sock.connect_ex((host, port)) == 0
+        return config.port_answers(host, port, timeout=1.0)
     except OSError:
         return False
 
@@ -1405,14 +1413,37 @@ def _probe_memory(ctx: Context) -> Result:
 # El modo de una entrada MCP se deriva en UN solo sitio por cliente: lo miran el probe de la
 # entrada y el de la credencial, y dos definiciones de «esta entrada es stdio» son exactamente la
 # clase de verdad repartida que ya costó caro en este repo.
+#: Mode of an entry that starts our stdio bridge: it talks to the daemon, like `http`.
+BRIDGE = "bridge"
+_DAEMON_MODES = ("http", BRIDGE)
+
+
 def _entry_mode(entry: dict) -> str:
     """Modo de la entrada de Claude Code. Sin ``type`` es stdio, que es el default histórico."""
-    return str(entry.get("type") or "stdio")
+    return BRIDGE if desktop_config.is_bridge_entry(entry) else str(entry.get("type") or "stdio")
 
 
 def _codex_mode(section: str) -> str:
     """Modo del bloque de Codex: el TOML no lleva ``type``, lo delata tener ``url``."""
+    if _codex_bridge(section):
+        return BRIDGE
     return "http" if _CODEX_URL_RE.search(section) else "stdio"
+
+
+def _codex_bridge(section: str) -> str | None:
+    """The executable of the bridge that the block of Codex starts, or ``None``."""
+    try:
+        servers = tomllib.loads(section).get("mcp_servers", {})
+    except tomllib.TOMLDecodeError:
+        return None
+    return desktop_config.bridge_command(servers.get(install.SERVER_NAME))
+
+
+def _opencode_mode(entry: dict) -> str:
+    """`remote` is what opencode calls `http`, and `local` what it calls `stdio`."""
+    if desktop_config.is_bridge_entry(entry):
+        return BRIDGE
+    return "http" if entry.get("type") == "remote" else "stdio"
 
 
 def _claude_mcp_entry(ctx: Context) -> dict | None:
@@ -1880,19 +1911,14 @@ def _probe_mcp_credential(ctx: Context) -> Result:
         entries.append((_client_name("codex"), _codex_mode(section)))
     oc_entry, _path, _reason = _opencode_mcp_entry(ctx)
     if oc_entry is not None:
-        # `remote` es el `http` de opencode y `local` su `stdio`: se normaliza aquí para que la
-        # comparación de abajo —«¿habla por el daemon?»— siga siendo una sola, en vez de tener que
-        # conocer el vocabulario de cada cliente.
-        entries.append(
-            (_client_name("opencode"), "http" if oc_entry.get("type") == "remote" else "stdio")
-        )
+        entries.append((_client_name("opencode"), _opencode_mode(oc_entry)))
     if not entries:
         return Result(UNKNOWN, i18n.t("doctor.probe.credential.no_entries"))
 
     # `--api-key-env` no salva a una entrada stdio aquí: reenvía `${LOCAL_DELEGATE_API_KEY}`, que
     # sale del mismo entorno que acabamos de ver vacío. Por eso el único arreglo que se ofrece es
     # el daemon, que tiene el secreto por otra vía.
-    blind = [client for client, mode in entries if mode != "http"]
+    blind = [client for client, mode in entries if mode not in _DAEMON_MODES]
     if not blind:
         return Result(OK, i18n.t("doctor.probe.credential.via_daemon"))
     key = (
@@ -1911,14 +1937,13 @@ def _probe_mcp_credential(ctx: Context) -> Result:
 
 # --- Probes de servicios y backend --------------------------------------------
 def daemon_host_port() -> tuple[str, int]:
-    """Dónde preguntar por el daemon: con 0.0.0.0 configurado se pregunta por loopback.
+    """Dónde preguntar por el daemon: con 0.0.0.0 o `::` configurado se pregunta por loopback.
 
     Pública porque ``update`` necesita saber a dónde preguntar para reiniciarlo, y esa
     respuesta debe salir del mismo sitio que la del diagnóstico: dos derivaciones del host
     y el puerto es exactamente la clase de verdad duplicada que ya costó caro en este repo.
     """
-    host = config.WEB_HOST
-    return ("127.0.0.1" if host in ("0.0.0.0", "::", "") else host), config.WEB_PORT
+    return config.reachable_host(config.WEB_HOST), config.WEB_PORT
 
 
 def _entry_auth(client: str, mode: str, credential: str | None) -> tuple:
@@ -1994,6 +2019,36 @@ def _daemon_auth_verdict(ctx: Context) -> Result:
 
     entries: list[tuple] = []
     entry = _claude_mcp_entry(ctx)
+    section = _codex_mcp_section(ctx)
+    oc_entry, _path, _reason = _opencode_mcp_entry(ctx)
+    bridges = {
+        _client_name("claude"): desktop_config.bridge_command(entry),
+        _client_name("codex"): _codex_bridge(section or ""),
+        _client_name("opencode"): desktop_config.bridge_command(oc_entry),
+    }
+    bridges = {client: command for client, command in bridges.items() if command}
+    for client, command in bridges.items():
+        if not Path(command).is_file():
+            return Result(
+                WARN,
+                i18n.t("doctor.probe.daemon_auth.bridge_missing", client=client, command=command),
+                CLIENTS_UPDATE_HINT,
+            )
+        entries.append((client, "ok"))
+    if bridges and not ctx.bridge_token():
+        clients = f" {i18n.t('doctor.and')} ".join(bridges)
+        return Result(
+            WARN,
+            i18n.t("doctor.probe.daemon_auth.store_without_token", clients=clients),
+            i18n.t("doctor.hint.helper_without_token"),
+        )
+    if bridges and ctx.daemon_accepts_token(host, port, ctx.bridge_token()) is False:
+        clients = f" {i18n.t('doctor.and')} ".join(bridges)
+        return Result(
+            WARN,
+            i18n.t("doctor.probe.daemon_auth.store_rejected", clients=clients),
+            daemon_token_hint(),
+        )
     if entry is not None:
         helper = entry.get("headersHelper") if _entry_mode(entry) == "http" else None
         if install.is_header_helper(helper):
@@ -2015,18 +2070,15 @@ def _daemon_auth_verdict(ctx: Context) -> Result:
         else:
             header = (entry.get("headers") or {}).get("Authorization")
             entries.append(_entry_auth(_client_name("claude"), _entry_mode(entry), header))
-    section = _codex_mcp_section(ctx)
     if section is not None:
         var = install.codex_bearer_variable(section)
         # Codex referencia la variable por nombre, sin `${...}`: se envuelve para que la
         # comprobación de «¿está en el entorno?» sea una sola para los tres clientes.
         token = "${" + var + "}" if var else None
         entries.append(_entry_auth(_client_name("codex"), _codex_mode(section), token))
-    oc_entry, _path, _reason = _opencode_mcp_entry(ctx)
     if oc_entry is not None:
         header = (oc_entry.get("headers") or {}).get("Authorization")
-        mode = "http" if oc_entry.get("type") == "remote" else "stdio"
-        entries.append(_entry_auth(_client_name("opencode"), mode, header))
+        entries.append(_entry_auth(_client_name("opencode"), _opencode_mode(oc_entry), header))
 
     if not entries:
         return Result(UNKNOWN, i18n.t("doctor.probe.daemon_auth.no_entries"))
@@ -2182,6 +2234,14 @@ def _probe_desktop_auth(ctx: Context) -> Result:
         connection = _desktop_connection_result(ctx, entry, path)
     if connection.status == WARN:
         return connection  # already broken: that comes first
+    exposed = desktop_config.exposed_backups(path)
+    if exposed:
+        names = ", ".join(str(copy) for copy in exposed)
+        return Result(
+            WARN,
+            i18n.t("doctor.probe.desktop_auth.exposed_copy", paths=names),
+            i18n.t("doctor.probe.desktop_auth.exposed_copy_fix", paths=names),
+        )
     if report.literal_token:
         if (
             sys.platform not in install.DESKTOP_PLATFORMS
@@ -2311,6 +2371,12 @@ def _probe_daemon(ctx: Context) -> Result:
         # llevan a acciones opuestas: matar un proceso ajeno, o poner una variable de entorno.
         # Decir «no es nuestro daemon» cuando sí lo es era el diagnóstico correcto solo hasta que
         # existió esta segunda causa, y un mensaje que se quedó viejo miente igual que uno falso.
+        if _panel_of_a_session(host, port):
+            return Result(
+                WARN,
+                i18n.t("doctor.probe.daemon.session_panel", host=host, port=port),
+                i18n.t("doctor.probe.daemon.close_session"),
+            )
         if ctx.daemon_needs_token(host, port):
             return Result(
                 WARN,
@@ -2621,11 +2687,11 @@ def _stale_affinity_cells(photo) -> tuple[list[str], int]:
       pero la afinidad queda inerte y el detalle lo dice, sin `[WARN]`.
 
     Con el GGUF medido, avisan también otro modelo en el rol por variable (la celda se comparó
-    contra otro) y cualquier diferencia de la huella (`-ncmoe`, contexto, tamaño, prompt).
-    Import diferido: `server` trae el SDK de MCP.
+    contra otro) y cualquier diferencia de la huella (`-ncmoe`, contexto, tamaño, prompt). Not for a
+    model that no role uses any more: it is only a spare, and nobody can do anything about it.
     """
+    from . import backend_view, matrix, prompt_builders
     from . import config as configuration
-    from . import matrix, server
 
     roles = configuration.models_by_role()
     language = i18n.response_language().value
@@ -2634,8 +2700,8 @@ def _stale_affinity_cells(photo) -> tuple[list[str], int]:
     for cell in matrix.CELLS:
         if not matrix.applies_to_language(cell, language):
             continue  # its prompt is the one of another language: no base to lose here
-        model_cfg = server._model_config(photo, cell.alternative)
-        prompt = server._affinity_prompt(cell.tool)
+        model_cfg = backend_view._model_config(photo, cell.alternative)
+        prompt = prompt_builders._affinity_prompt(cell.tool)
         if model_cfg is None or prompt is None:
             continue
         current = matrix.current_footprint(model_cfg, prompt)
@@ -2654,6 +2720,8 @@ def _stale_affinity_cells(photo) -> tuple[list[str], int]:
                 )
             )
         changes += [c for c in matrix.footprint_differences(cell, current) if c != "path"]
+        if changes and cell.alternative not in roles.values():
+            continue  # a spare model: no tool loads it, so there is nothing to win back
         if changes:
             stale.append(f"`{cell.tool}` → `{cell.alternative}` ({', '.join(changes)})")
     return stale, elsewhere
@@ -2678,9 +2746,9 @@ def _with_stale_affinity(result: Result, photo) -> Result:
 
 def _no_turn_is_fine(reason: str) -> bool:
     """Motivos de «sin turno» que no son una avería: el daemon va sin turno, como antes."""
-    from . import server, topology
+    from . import backend_view, topology
 
-    return reason in (topology.NO_CONFIG, topology.MATRIX, server.NO_TURN_REMOTE_BACKEND)
+    return reason in (topology.NO_CONFIG, topology.MATRIX, backend_view.NO_TURN_REMOTE_BACKEND)
 
 
 def _probe_topology(ctx: Context) -> Result:
@@ -2690,8 +2758,7 @@ def _probe_topology(ctx: Context) -> Result:
     `LLAMASWAP_CONFIG` y su backend). Si no, se lee la config de este shell (`--config` o
     `LLAMASWAP_CONFIG`) con el lector de topología, y el detalle lo dice. Sin config, con backend
     remoto o con `matrix` no hay nada roto y es `unknown`; una config que no se puede leer o que
-    `load.go` rechazaría es `warn`. Import diferido de `server`: el resto del diagnóstico no lo
-    necesita.
+    `load.go` rechazaría es `warn`.
 
     Encima va el turno remoto (PC+Mac, REQ-027; ver `_with_remote_turn`): en la máquina sin
     backend propio, si el daemon de la otra le da turno; en la del backend, si su endpoint tiene
@@ -2759,7 +2826,7 @@ def _local_turn(ctx: Context, status, why: str) -> tuple[Result, Path | None]:
 
     `status, why` es lo que contestó `ctx.llamaswap_daemon()`, preguntado una sola vez.
     """
-    from . import server, topology
+    from . import backend_view, topology
 
     if status is not None and status.turn_active is not None:
         config_path = Path(status.config_path) if status.config_path else ctx.config_path
@@ -2781,13 +2848,13 @@ def _local_turn(ctx: Context, status, why: str) -> tuple[Result, Path | None]:
     source = i18n.t(
         "doctor.probe.topology.source", why=why or i18n.t("doctor.probe.topology.daemon_silent")
     )
-    if not server._backend_on_loopback():
+    if not backend_view._backend_on_loopback():
         return (
             Result(
                 UNKNOWN,
                 i18n.t(
                     "doctor.probe.topology.none_remote",
-                    reason=server.NO_TURN_REMOTE_BACKEND,
+                    reason=backend_view.NO_TURN_REMOTE_BACKEND,
                     host=config.backend_host(),
                     source=source,
                 ),
@@ -2816,7 +2883,7 @@ def _local_turn(ctx: Context, status, why: str) -> tuple[Result, Path | None]:
             source=source,
         )
         return Result(UNKNOWN if _no_turn_is_fine(photo.reason) else WARN, text), ctx.config_path
-    clashes = server._clashes_by_groups(photo)
+    clashes = backend_view._clashes_by_groups(photo)
     return (
         Result(OK, i18n.t("doctor.probe.topology.active", clashes=clashes, source=source)),
         ctx.config_path,
@@ -2858,9 +2925,9 @@ def _with_remote_turn(
     Las dos preguntas son un `release` de un arrendamiento que nadie tiene (`remote_turn.probe`):
     no ocupan turno ni tocan ningún fichero.
     """
-    from . import remote_turn, server
+    from . import backend_view, remote_turn
 
-    remote_backend = not server._backend_on_loopback()
+    remote_backend = not backend_view._backend_on_loopback()
     if remote_backend or (remote_turn.explicit_url() and result.status != OK):
         return _client_remote_turn(ctx, result, remote_backend=remote_backend)
     if result.status == OK and not daemon_silent:
@@ -2912,9 +2979,7 @@ def _client_remote_turn(ctx: Context, result: Result, *, remote_backend: bool) -
 
 def _local_daemon_url() -> str:
     host, port, _headers = _llamaswap_daemon_destination()
-    if ":" in host:
-        host = f"[{host}]"
-    return f"http://{host}:{port}/"
+    return f"{config.http_base(host, port)}/"
 
 
 def _server_remote_turn(ctx: Context, result: Result, config_path: Path | None) -> Result:
@@ -4026,8 +4091,6 @@ def _port_notes(ctx: Context) -> tuple[list[tuple[str, str]], bool]:
     Each key has its text in `doctor.probe.config_warnings.<key>` and
     `doctor.hint.config_warnings.<key>`."""
     configured = config.WEB_HOST
-    if config.is_ipv6_host(configured):
-        return [("ipv6", configured)], True
     token = ctx.daemon_token()
     registered = _registered_host(ctx)
     found: list[tuple[str, str]] = []
@@ -4072,9 +4135,15 @@ def _service_that_restarts_a_refusal(ctx: Context) -> str | None:
     return None
 
 
+def _exposed_backend() -> str | None:
+    from . import autostart
+
+    return autostart.exposed_backend()
+
+
 def _probe_config_warnings(ctx: Context) -> Result:
-    """REQ-062, REQ-063 (T53): a port that does not listen (beyond loopback without a token, or on
-    IPv6), one that listens beyond loopback with a short token or no allowed folders, and numeric
+    """REQ-062, REQ-063 (T53): a port that does not listen (beyond loopback without a token), a
+    llama-swap open to the network without a key, a port that listens beyond loopback with a short token or no allowed folders, and numeric
     variables written badly that silently fell back to their default. An error only when the daemon
     would not start; never prints a value whose variable name says it may be a secret. Also an
     unusable probe deadline (REQ-006)."""
@@ -4089,6 +4158,10 @@ def _probe_config_warnings(ctx: Context) -> Result:
     if refused and (definition := _service_that_restarts_a_refusal(ctx)):
         notes.append(i18n.t("doctor.probe.config_warnings.service_restarts", path=definition))
         hints.append(i18n.t("doctor.hint.config_warnings.service_restarts"))
+    exposed = _exposed_backend()
+    if exposed:
+        notes.append(exposed)
+        hints.append(i18n.t("doctor.hint.config_warnings.backend_open"))
     for item in config.ignored_variables():
         key = "written" if item.written is not None else "hidden"
         notes.append(

@@ -126,7 +126,6 @@ Behavior:
 - It asks **once per process**, even when nothing is found. If you save or change the value, restart the client (or `launchctl kickstart -k gui/$(id -u)/com.local-delegate.daemon` for the daemon).
 - The value is not logged, not printed, and not written to any file.
 - `local-delegate doctor` reports where the key comes from: `[ OK ]` with "comes from Keychain" or "is in the environment and in the Keychain", and `[WARN]` with the command `security add-generic-password …` when it is **only** in the environment of the shell running `doctor`, which is exactly the case a GUI app cannot see.
-- Limit: Claude Code's `--mcp-mode http` input sends `Bearer ${LOCAL_DELEGATE_WEB_TOKEN}`, and Claude Code expands that with its own environment, not via the Keychain. The `stdio` input on this page does not have this problem: the MCP process reads the key itself.
 
 The `remote-env` LaunchAgent from [Codex on Mac](#codex-on-mac) remains the recipe for Codex, which does not read the Keychain; Claude Code and Claude Desktop do not need it.
 

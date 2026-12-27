@@ -590,6 +590,50 @@ def test_an_agent_that_loads_but_never_serves_gives_way(make, tmp_path, capsys, 
     assert "local-delegate service install" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("entry", ["start", "restart"])
+@pytest.mark.parametrize("code", [0, 78])
+def test_an_agent_that_refuses_its_configuration_is_left_alone(
+    make, tmp_path, capsys, monkeypatch, entry, code
+):
+    """#826: the cause first, no advice to reinstall and no daemon with this shell's environment."""
+    _write_plist(tmp_path)
+    machine, opts = make("darwin", pid=None, agent_brings=None)
+    machine.loaded = False
+    real = opts.runner
+
+    def runner(argv):
+        done = real(argv)
+        if argv[:2] == ["launchctl", "print"] and machine.loaded:
+            done.stdout = f"\tstate = not running\n\truns = 1\n\tlast exit code = {code}\n"
+        return done
+
+    opts.runner = runner
+    monkeypatch.setattr(update, "_refusal_cause", lambda since: "THE CAUSE")
+    run = service.start(opts=opts, env={}) if entry == "start" else update.restart_daemon(opts)
+    assert run == 1
+    out = capsys.readouterr().out
+    assert "service install" not in out
+    assert out.index("THE CAUSE") < out.index("ERROR")
+    assert machine.spawned == [] and not machine.ran(["launchctl", "bootout"])
+    assert machine.ticks < 10  # it does not wait out the whole margin
+
+
+@pytest.mark.parametrize("said", ["last exit code = 1", "last exit code = (never exited)", ""])
+def test_any_other_exit_is_not_a_refusal(make, said):
+    _machine, opts = make("darwin")
+    opts.runner = lambda argv: subprocess.CompletedProcess(argv, 0, f"\tstate = x\n\t{said}\n", "")
+    assert update._agent_refused(opts, update._service_names(None)) is False
+
+
+@pytest.mark.parametrize("pid", [PID, None])
+def test_status_says_whether_the_daemon_answers(make, tmp_path, capsys, pid):
+    machine, opts = make("linux", pid=pid)
+    assert service.status(runner=machine.runner, platform="linux", env={}, opts=opts) == 0
+    out = capsys.readouterr().out
+    assert (f"pid {PID}" in out) is (pid is not None)
+    assert ("No daemon answers" in out) is (pid is None)
+
+
 def test_uninstall_waits_for_a_job_that_takes_time_to_go(make, tmp_path, capsys):
     plist = _write_plist(tmp_path)
     machine, opts = make("darwin", stop_kills=True, unload_delay=4)

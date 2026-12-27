@@ -37,7 +37,7 @@ Paths are relative to the repository root. "No" means the control does not exist
 
 | Question | Answer | Backing |
 | --- | --- | --- |
-| Authentication of the local port | None by default (loopback only). Beyond loopback the daemon and the panel refuse to listen without the port token. Optional shared token for the port on loopback; the identity proof route (`GET /api/identity`) is exempt and the three turn routes check the secret themselves. | `src/local_delegate/web/auth.py`, `SECURITY.md` |
+| Authentication of the local port | A shared token, always, on loopback too. The daemon generates it when there is none, keeps it in the credential store of the system (on Linux without one, in a file only the user can read) and does not listen if it cannot; the identity proof route (`GET /api/identity`) is exempt and the three turn routes check the secret themselves. | `src/local_delegate/web/auth.py`, `SECURITY.md` |
 | SSO, per-user accounts, roles | No in the core package. It offers extension points for authenticators. | `src/local_delegate/extensions.py`, `src/local_delegate/web/auth.py` |
 | Multi-factor authentication for the product | Not applicable: the core package has no user accounts; the port is protected by a shared token. | `src/local_delegate/web/auth.py` |
 | Restricting which files the tools can read | A protected list that is always on, plus optional allowed folders and denied paths. By default any other file the user can read is allowed. | `src/local_delegate/resources/hooks/path_rules.py`, `src/local_delegate/path_guard.py` |
@@ -49,7 +49,7 @@ Paths are relative to the repository root. "No" means the control does not exist
 | Question | Answer | Backing |
 | --- | --- | --- |
 | Threat model | Yes, brief. | `docs/wiki/Security.en.md` |
-| Cross-site and DNS rebinding defenses of the web panel | `Host` and `Origin` checks (not applied if the port listens on all interfaces without `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS`, or if that list contains `*`), `HttpOnly` and `SameSite=Lax` session cookie when a port token is set, Content-Security-Policy on the panel page. | `src/local_delegate/web/host_guard.py`, `src/local_delegate/web/auth.py`, `src/local_delegate/web/metrics.py` |
+| Cross-site and DNS rebinding defenses of the web panel | `Host` and `Origin` checks (not applied if the port listens on all interfaces without `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS`, or if that list contains `*`), `HttpOnly` and `SameSite=Lax` session cookie, Content-Security-Policy on the panel page. | `src/local_delegate/web/host_guard.py`, `src/local_delegate/web/auth.py`, `src/local_delegate/web/metrics.py` |
 | Inbound rate limiting | No: the port gate checks the token and limits nothing else. | `src/local_delegate/web/auth.py` |
 | Automated tests in CI | Yes, on Linux, Windows and macOS (a failure in any of them blocks the merge; macOS is excused only when GitHub provides no machine for it). | `.github/workflows/ci.yml` |
 | Static analysis | Yes, for the Python code: CodeQL and ruff. The JavaScript of the web panel and of the Claude Code plugin has tests but no static security analysis. | `.github/workflows/codeql.yml`, `.github/workflows/ci.yml` |

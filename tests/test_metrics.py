@@ -185,6 +185,7 @@ def test_api_backend_unavailable(monkeypatch):
     client = TestClient(metrics.app)
     assert client.get("/api/backend").json() == {
         "available": False,
+        "base_url": "http://test-backend/v1",
         "running": [],
         "running_ok": False,  # /running ni se pide con /models caído (REQ-013)
         "backend_kind": "llama-swap",  # REQ-032: un host sin punto es un llama-swap

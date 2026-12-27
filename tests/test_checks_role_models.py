@@ -14,7 +14,7 @@ from conftest import make_home
 from fastapi.testclient import TestClient
 from test_checks import make_ctx, result_for
 
-from local_delegate import backend_params, checks, config, failures, i18n, probes
+from local_delegate import backend_params, checks, config, daemon_client, failures, i18n, probes
 
 # At import time and not inside the test: `backend_mock.mock` swaps `httpx2.Client` for a function
 # while the test runs, and `TestClient` subclasses it when its module is first imported.
@@ -192,9 +192,8 @@ def test_one_doctor_run_probes_the_backend_once(tmp_path):
 
 
 def _daemon_ctx(tmp_path, monkeypatch, seen):
-    from local_delegate import daemon
 
-    monkeypatch.setattr(daemon, "query_backend", lambda host, port, timeout=1.0: seen)
+    monkeypatch.setattr(daemon_client, "query_backend", lambda host, port, timeout=1.0: seen)
     return make_ctx(make_home(tmp_path), backend_models=checks._default_backend_models)
 
 

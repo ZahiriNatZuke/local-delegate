@@ -36,6 +36,7 @@ from collections.abc import Iterable
 from urllib.parse import urlsplit
 
 from .. import config
+from .auth import ENTER_ROUTE
 
 #: Hosts de loopback, siempre admitidos.
 LOOPBACK_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost", "::1")
@@ -151,7 +152,10 @@ class HostGuard:
             await self._reject(scope, send, 421, _HOST_MESSAGE)
             return
         origin = headers.get("origin")
-        if origin is not None and not _origin_allowed(origin, self.hosts):
+        # The local page of `local-delegate panel` has the origin `null`. What its route asks for is a
+        # code nobody else can make, so a foreign page with that origin gets nothing there.
+        enters = (scope.get("method"), scope.get("path")) == ENTER_ROUTE and origin == "null"
+        if origin is not None and not enters and not _origin_allowed(origin, self.hosts):
             await self._reject(scope, send, 403, _ORIGIN_MESSAGE)
             return
         await self.app(scope, receive, send)

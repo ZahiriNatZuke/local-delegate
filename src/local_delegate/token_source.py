@@ -46,9 +46,12 @@ import importlib
 import json
 import secrets
 import sys
+import time
 from types import ModuleType
 
-from . import config, credential_store, keychain
+from filelock import FileLock, Timeout
+
+from . import config, credential_store, keychain, port_identity, port_token_file
 
 TOKEN_VARIABLE = "LOCAL_DELEGATE_WEB_TOKEN"
 API_KEY_VARIABLE = "LOCAL_DELEGATE_API_KEY"
@@ -79,7 +82,7 @@ def read_user_environment(name: str) -> str | None:
     `None` también fuera de Windows y cuando el valor está vacío: una variable en blanco es el
     mismo «no hay token» que una ausente, y tratarla como token daría un 401 engañoso.
     """
-    if sys.platform != "win32":
+    if sys.platform != "win32" or port_token_file.only_file():
         return None
     winreg = _winreg()
     try:
@@ -124,8 +127,29 @@ def api_key() -> str:
 
 
 def daemon_token() -> str:
-    """El token del puerto tal como lo usan el propio daemon y sus clientes internos."""
-    return resolve(TOKEN_VARIABLE)[0]
+    """El token del puerto tal como lo usan el propio daemon y sus clientes internos.
+
+    Entorno, fichero o almacén y, como último recurso, el registro de Windows: un daemon lanzado sin
+    la variable en su entorno no debe generar otro token distinto del que ya tiene el usuario.
+    """
+    return resolve(TOKEN_VARIABLE)[0] or keychain.usable(read_user_environment(TOKEN_VARIABLE))
+
+
+def refreshed_token(rejected: str) -> str:
+    """Another port token after a 401 for ``rejected``, or empty when there is none to try.
+
+    A process keeps the variable it was born with, and the cache what it read first: after a
+    rotation both are old. The variable goes last here.
+    """
+    keychain.forget(keychain.WEB_TOKEN_SERVICE)
+    for value in (
+        keychain.read(keychain.WEB_TOKEN_SERVICE),
+        keychain.usable(read_user_environment(TOKEN_VARIABLE)),
+        environment_value(TOKEN_VARIABLE),
+    ):
+        if value and value != rejected:
+            return value
+    return ""
 
 
 def remote_web_token() -> str:
@@ -179,7 +203,11 @@ def registry_has(name: str) -> bool:
 
 
 def stored(name: str) -> str | None:
-    """La credencial ``name`` en el almacén del sistema, sin caché, o ``None``."""
+    """La credencial ``name`` en el almacén del sistema (o el token en su fichero), sin caché, o ``None``."""
+    if name == TOKEN_VARIABLE:
+        value = port_token_file.read()
+        if value:
+            return value
     return credential_store.read(KEYCHAIN_SERVICES[name])
 
 
@@ -246,7 +274,9 @@ def migrate_from_registry(name: str, *, remove: bool) -> str:
     if not credential_store.available():
         return STORE_UNAVAILABLE
     service = KEYCHAIN_SERVICES[name]
-    existing = credential_store.read(service)
+    existing, state = credential_store.lookup(service)
+    if state == credential_store.UNREADABLE:
+        return STORE_UNREADABLE  # what it holds is unknown: writing could replace it
     if existing is not None:
         if not hmac.compare_digest(existing.encode("utf-8"), value.encode("utf-8")):
             return STORE_CONFLICT
@@ -275,6 +305,120 @@ def header_helper_output() -> str | None:
     return json.dumps({"Authorization": f"Bearer {token}"}, separators=(",", ":"))
 
 
+#: The store is there but does not answer (locked, no session): what it holds is unknown.
+STORE_UNREADABLE = "unreadable"
+#: The daemon that is running has another token, which this process cannot see.
+STORE_OTHER_DAEMON = "other_daemon"
+#: Outcomes of `ensure_port_token` with a token to demand.
+READY = (STORE_PRESENT, STORE_GENERATED)
+_LOOKUP_TRIES = 10
+_LOOKUP_PAUSE_S = 0.5
+_LOCK_WAIT_S = 30.0
+
+
+def _sleep(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+def _falls_back_to_file() -> bool:
+    """Linux, and whoever asks for the file. macOS always has a Keychain and Windows its store: a
+    failure there is said, never worked around with a second token."""
+    return port_token_file.only_file() or not (is_macos() or sys.platform == "win32")
+
+
+def _lookup_port_token() -> tuple[str | None, str]:
+    """`credential_store.lookup` of the port token. Where there is no file to fall back to it insists
+    for a few seconds: at the start of a session the store may not be open yet."""
+    service = KEYCHAIN_SERVICES[TOKEN_VARIABLE]
+    found = credential_store.lookup(service)
+    for _ in range(0 if _falls_back_to_file() else _LOOKUP_TRIES):
+        if found[1] != credential_store.UNREADABLE:
+            break
+        _sleep(_LOOKUP_PAUSE_S)
+        found = credential_store.lookup(service)
+    return found
+
+
+def _keep_port_token(value: str, state: str) -> str | None:
+    """Keeps the port token in the store, or in the file where the store does not work.
+    ``None`` when it reads back the same, or the failure. ``state`` is what the store answered: one
+    that did not say what it holds is not written, because it may open just now with a token inside."""
+    failure: str | None = STORE_UNAVAILABLE
+    if credential_store.available() and state != credential_store.UNREADABLE:
+        failure = _store_verified(KEYCHAIN_SERVICES[TOKEN_VARIABLE], value)
+    if failure and _falls_back_to_file():
+        try:
+            port_token_file.write(value)
+        except (OSError, UnicodeError):
+            return STORE_WRITE_FAILED
+        return None if port_token_file.read() == value else STORE_VERIFY_FAILED
+    return failure
+
+
+def ensure_port_token() -> str:
+    """Makes sure there is a port token, for whoever is about to listen (REQ-004, REQ-005).
+
+    Nothing is replaced: only a store that says «it is not there» gets a new one. Returns
+    `STORE_PRESENT`, `STORE_GENERATED` or a failure (`STORE_UNREADABLE`, `STORE_WRITE_FAILED`,
+    `STORE_VERIFY_FAILED`, `STORE_UNAVAILABLE`); never the token.
+    """
+    if daemon_token():
+        return STORE_PRESENT
+    lock = FileLock(str(config.LOG_DIR / "port-token.lock"))
+    try:
+        config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+        lock.acquire(timeout=_LOCK_WAIT_S)
+    except (OSError, Timeout):
+        return STORE_WRITE_FAILED
+    try:
+        if daemon_token():  # another process made it while this one waited
+            return STORE_PRESENT
+        value, state = _lookup_port_token()
+        if value:
+            return STORE_PRESENT
+        if state == credential_store.UNREADABLE and not _falls_back_to_file():
+            return STORE_UNREADABLE
+        return _keep_port_token(secrets.token_urlsafe(TOKEN_BYTES), state) or STORE_GENERATED
+    finally:
+        lock.release()
+
+
+def _listener_has_another() -> bool:
+    """Whether the daemon that is running has a token this process cannot see, as when it lives only
+    in the environment of its service. A new one would leave the clients out of the port."""
+    url = config.http_base(config.reachable_host(config.WEB_HOST), config.WEB_PORT)
+    token = daemon_token()
+    if port_identity.identify(url, [token])[0] != port_identity.OTHER:
+        return False
+    # The variable of this console may be old, and the store right.
+    return port_identity.identify(url, [refreshed_token(token)])[0] == port_identity.OTHER
+
+
+def share_port_token() -> str:
+    """Leaves in the store the token this process uses, for the clients that only look there.
+
+    Returns `STORE_PRESENT`, `STORE_GENERATED`, `STORE_COPIED`, or why the store does not end with
+    that token: `STORE_CONFLICT` when it, or the registry, holds another one (nothing is replaced).
+    """
+    if _listener_has_another():
+        return STORE_OTHER_DAEMON
+    outcome = ensure_port_token()
+    if outcome not in READY:
+        return outcome
+    token = daemon_token()
+    registry = keychain.usable(read_user_environment(TOKEN_VARIABLE))
+    if registry and registry != token:
+        return STORE_CONFLICT
+    value, state = port_token_file.read(), credential_store.ABSENT
+    if not value:
+        value, state = _lookup_port_token()
+        if state == credential_store.UNREADABLE and not _falls_back_to_file():
+            return STORE_UNREADABLE
+    if value:
+        return outcome if value == token else STORE_CONFLICT
+    return _keep_port_token(token, state) or STORE_COPIED
+
+
 def ensure_web_token(*, remove_plaintext: bool) -> str:
     """Deja el token del puerto en el almacén del sistema (`install --web-token-env`, REQ-030).
 
@@ -287,14 +431,14 @@ def ensure_web_token(*, remove_plaintext: bool) -> str:
     """
     if registry_has(TOKEN_VARIABLE):
         return migrate_from_registry(TOKEN_VARIABLE, remove=remove_plaintext)
-    if not credential_store.available():
+    if not credential_store.available() and not _falls_back_to_file():
         return STORE_UNAVAILABLE
-    service = KEYCHAIN_SERVICES[TOKEN_VARIABLE]
-    if credential_store.read(service) is not None:
+    if stored(TOKEN_VARIABLE) is not None:
         return STORE_PRESENT
     from_environment = environment_value(TOKEN_VARIABLE)
-    value = from_environment or secrets.token_urlsafe(TOKEN_BYTES)
-    failure = _store_verified(service, value)
-    if failure:
-        return failure
-    return STORE_COPIED if from_environment else STORE_GENERATED
+    if not from_environment:
+        return STORE_OTHER_DAEMON if _listener_has_another() else ensure_port_token()
+    state = _lookup_port_token()[1]
+    if state == credential_store.UNREADABLE and not _falls_back_to_file():
+        return STORE_UNREADABLE
+    return _keep_port_token(from_environment, state) or STORE_COPIED

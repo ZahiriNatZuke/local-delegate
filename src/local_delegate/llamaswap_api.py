@@ -421,7 +421,7 @@ def daemon_status(host: str, port: int, headers: Mapping[str, str]) -> tuple[Sta
     """
     try:
         r = httpx2.get(
-            f"http://{host}:{port}/api/llamaswap/status",
+            f"{config.http_base(host, port)}/api/llamaswap/status",
             headers=dict(headers),
             timeout=CLI_TO_DAEMON,
             trust_env=False,

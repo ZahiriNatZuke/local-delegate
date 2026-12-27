@@ -19,6 +19,36 @@ local-delegate uninstall             # revierte solo lo que instaló
 > «command not found»—, así que desde la 0.15.0 el `install` lo avisa al terminar y el `doctor` lo
 > reporta como `[FALT]` con el comando que lo arregla.
 
+## `setup`: el recorrido con preguntas
+
+`local-delegate setup`, sin opciones y en una terminal, detecta lo que hay y pregunta cuatro cosas como
+mucho:
+
+1. qué clientes configurar (Claude Code, Codex, opencode y el chat de Claude Desktop);
+2. dónde corren los modelos: el backend que ya tengas, descargar en esta PC lo recomendado para tu
+   tarjeta (son varios gigas), un proveedor o la dirección de otra máquina tuya;
+3. si arrancar el servicio al iniciar sesión, cuando no está puesto ya;
+4. el resumen de todo lo que va a hacer, y sí o no.
+
+Con otra máquina o un proveedor no se pregunta por el servicio, y la cuarta es la clave.
+
+Hasta ese último sí no escribe nada. Después aplica los pasos y termina con los avisos de `doctor`. Sin
+terminal hace lo de siempre: enseña lo detectado y acaba. `install` y las demás opciones de `setup`
+siguen igual.
+
+Para otro programa, `setup --engine <verbo>` hace lo mismo en JSON, con un objeto por línea en la salida:
+
+| Verbo | Entrada | Salida |
+|---|---|---|
+| `detect` | nada | lo que hay en la máquina y unas elecciones propuestas (`suggested`) |
+| `plan` | las elecciones | los pasos exactos, con lo que se escribe, y una huella de aquello de lo que parten |
+| `apply` | el plan, tal cual | un aviso por paso (`started`, `done`, `failed`, `skipped`) y `finished` |
+| `verify` | nada | el diagnóstico de `doctor` |
+
+`apply` se niega, con el código 3 y sin escribir nada, si algo cambió desde que se hizo el plan. La
+clave de un proveedor nunca va en esos datos: se dice el **nombre** de la variable que la tiene
+(`key_env`).
+
 ## Qué instala
 
 | Componente | Destino | Notas |
@@ -141,7 +171,7 @@ opencode mcp list      # debe decir: ✓ local-delegate connected
 | `--mcp-mode stdio\|http` | proceso por sesión (`uvx`) o daemon compartido en `/mcp`. **Si tu backend exige API key, `http` suele ser la única opción que funciona**: el proceso `stdio` lo lanza el cliente y hereda *su* entorno, no el del lanzador del daemon, que es quien tiene el secreto. Lo avisa el check «credencial del backend» |
 | `--base-url URL` | fija `LOCAL_DELEGATE_BASE_URL` en la entrada MCP (backend remoto) |
 | `--api-key-env` | reenvía `LOCAL_DELEGATE_API_KEY` desde el entorno |
-| `--web-token-env` / `--no-web-token-env` | con `--mcp-mode http`, pone o quita la cabecera `Authorization` que referencia `LOCAL_DELEGATE_WEB_TOKEN`. **Sin ninguno de los dos, se conserva la cabecera que ya tuviera cada cliente**, así que reinstalar no deja a nadie en `401` |
+| `--web-token-env` / `--no-web-token-env` | con `--mcp-mode http`, hace que todos los clientes tomen el token del almacén, o les quita la credencial. **Sin ninguno de los dos, se conserva la que ya tuviera cada cliente**, y al que no tenga ninguna se le pone la del almacén |
 | `--pin-version X.Y.Z` | fija la versión del paquete en la entrada MCP |
 | `--python RUTA` | intérprete con el que corren los hooks (default `python3`, `python` en Windows) |
 | `--home RUTA` | HOME alternativo (útil para probar la instalación en un sandbox) |
@@ -373,7 +403,7 @@ Reinicia el cliente. Verifica con:
   daemon y el backend, que el reporte de `install` no mira a propósito.
 - `local_status` → backend, catálogo y si el cómputo es local o remoto.
 - Un prompt tipo "resume este archivo en cinco viñetas" → debe aparecer la sugerencia del hook.
-- `http://127.0.0.1:9393` → panel de ahorro.
+- `local-delegate panel` → abre el panel de ahorro con la sesión iniciada.
 
 **Puerta de política.** Si hay una extensión que evalúa políticas, una extensión que no cargó o la
 política es obligatoria en la máquina, `install` y `update` registran además un hook en Claude Code y
@@ -422,14 +452,14 @@ pusiste ninguno, no añaden ninguno. Se conservan estas claves:
   `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` (ms) en el entorno del cliente, por ejemplo
   `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=900000` en el bloque `env` de `~/.claude/settings.json`.
 - **Codex**: añade **esta línea** a tu bloque `[mcp_servers.local-delegate]` de
-  `~/.codex/config.toml`, sin tocar el resto (en modo HTTP, el bloque que escribe `install` lleva
-  también `bearer_token_env_var`, y sin él el daemon con token responde `401`):
+  `~/.codex/config.toml`, sin tocar el resto (en modo HTTP, el bloque que escribe `install`
+  arranca el puente, que es quien lleva el token):
 
   ```toml
   # local-delegate:begin
   [mcp_servers.local-delegate]
-  url = "http://127.0.0.1:9393/mcp"
-  bearer_token_env_var = "LOCAL_DELEGATE_WEB_TOKEN"
+  command = "C:\\…\\local-delegate.exe"
+  args = ["desktop-bridge"]
   tool_timeout_sec = 900          # ← la línea que añades
   # local-delegate:end
   ```
@@ -726,7 +756,7 @@ local-delegate doctor --home /tmp/x  # diagnostica contra un HOME simulado (solo
 | Servicios | modelo de cada rol | que el id de modelo de cada rol (`mechanical`, `long`, `code`, `vision`) esté en la lista de `BASE_URL/models`, sea llama-swap o un backend en la nube; un alias cuenta si `/models` lo lista (llama-swap solo los lista con `includeAliasesInList`) y un id de Ollama sin etiqueta cuenta si sale como `<id>:latest`. Los ids de los roles son los del daemon (los manda en `/api/backend`), porque las variables pueden estar solo en su lanzador; con un daemon anterior se usan los de la consola y el detalle lo dice. Si falta el de un rol de texto, `[WARN]` con el id y la variable `LOCAL_DELEGATE_MODEL_*` que lo cambia; si solo falta el de visión, `[OK]` con la nota (solo lo usa `local_describe_image`). Sin respuesta del backend o con un daemon que no manda la lista, `unknown`. Usa el mismo sondeo que `backend` (desde la 0.52.0) |
 | Servicios | credencial del backend | si el proceso MCP que arranca **tu cliente** podrá autenticarse. Pregunta al backend **sin** credencial: si lo rechaza y alguna entrada MCP está en modo `stdio`, ese proceso no la tendrá y sus tools `local_*` responderán `401` — aunque el daemon vea el backend perfectamente |
 | Servicios | clave del backend en el Llavero | solo en macOS: si la clave del backend está también en el servicio `local-delegate-api-key` del Llavero, que no lee nadie. `[WARN]` si sus valores no coinciden con los del servicio que lee el daemon (`local-delegate-remote@<origen>`, o el viejo `local-delegate-remote` atado a ese host) o si solo está ahí; compara sin enseñar los valores. Las entradas normales del esquema por host (la de otro host, la apartada `local-delegate-remote-unbound`) no avisan |
-| Servicios | token del puerto del daemon | la **otra** puerta del mismo camino: si el puerto del daemon exige token, si las entradas MCP en modo `http` lo llevan. Pregunta al puerto y compara con lo que llevan las entradas de los tres clientes; sin cabecera, `warn` nombrando al cliente. Existe porque `install` sin `--web-token-env` deja la entrada sin `Authorization` y el cliente en `401` sin que nada lo dijera |
+| Servicios | token del puerto del daemon | la **otra** puerta del mismo camino: si las entradas MCP de los tres clientes pueden entrar al puerto del daemon. Avisa, con el nombre del cliente, de una entrada sin credencial, de un puente cuyo ejecutable ya no existe, de un almacén sin token y de uno que el puerto rechaza |
 | Servicios | extensiones | las extensiones instaladas en el entorno, con su versión y si cargaron. Una que no carga es `[FALT]`: hasta que se arregle, el puerto pide credencial y un fichero de política bloquea |
 | Servicios | puerta de política en los clientes | solo si hay una extensión que evalúa políticas (`.local-delegate-policy.toml`) o la política es obligatoria en esta máquina: que Claude Code (`~/.claude/settings.json`) y Codex (`codex-tool-guard`, aprobado en `/hooks`) consulten la política antes de leer un fichero, con el intérprete de esta instalación. `[FALT]` si falta en alguno, si ese intérprete ya no existe o si la instalación no tiene uno estable (`uvx`, editable, `.venv`); la pone `install` o `update`. También `[FALT]` si un fichero de política de la carpeta actual no se puede leer, y `[WARN]` si hay uno y nadie lo evalúa |
 | Servicios | versión de Claude Code | `claude --version` contra la mínima del plugin (2.1.292); por debajo, `[WARN]` e `install` sigue por settings. Es la versión del **CLI**: la pestaña Code de Claude Desktop y la extensión de VS Code no se pueden medir desde aquí, y piden **2.1.286** y **2.1.299** respectivamente (límite documentado; lo de VS Code no se verificó en vivo). Dentro de WSL no aplica |
@@ -734,7 +764,7 @@ local-delegate doctor --home /tmp/x  # diagnostica contra un HOME simulado (solo
 | Servicios | token de Claude Desktop | si la entrada `local-delegate` de Claude Desktop puede entrar al puerto del daemon. Desde la 0.40 la entrada buena es la del **puente** (`local-delegate desktop-bridge`, la escribe `install --desktop` en Windows y macOS): se comprueba que su ejecutable exista y se prueba **el token que lee el puente**. Claude Desktop no pasa tu entorno a sus MCP ni expande `${VAR}`, así que una entrada con `${…}` o con el token escrito tal cual (en la cabecera o en su `env`) da `[WARN]` aunque el daemon la acepte, y el token nunca se imprime. En Linux, donde no hay puente, el token escrito da `[OK]` si el fichero es tuyo y solo tú puedes leerlo (`0600`) y no queda ningún `${…}` sin expandir (desde la 0.47.1, issue #511). Una `${VAR}` cuya `VAR` tiene valor en el `env` de la misma entrada no cuenta como sin expandir, porque la sustituye el propio `mcp-remote` (la forma `--header Authorization:${AUTH_HEADER}` con `env.AUTH_HEADER`, desde la 0.47.2); una que no lo tiene sigue avisando. Para la entrada antigua de `mcp-remote`: Lee `claude_desktop_config.json` (en Windows, `%APPDATA%\Claude\`), saca la cabecera `Authorization` del `--header` de `mcp-remote` y **prueba ese token** contra el puerto, porque va escrito literal y un token viejo tiene la misma forma que uno bueno. Nunca lo imprime. Sin fichero, sin entrada nuestra, por stdio o apuntando a otra máquina, `unknown`. Existe porque al rotar el token `install` arregla los otros tres clientes y este se quedaba en `401` en silencio |
 | Backend | llama-swap | versión instalada vs probada |
 | Backend | llama-server | versión instalada vs probada |
-| Backend | residencia de llama-swap | la config que usa llama-swap (`--config`, si no `LLAMASWAP_CONFIG` de este shell, si no la que dice el daemon): `[ OK ]` con «sin residente» (lo recomendado); con un residente elegido con `--pin`, también `[ OK ]`, e informa de la VRAM que retiene; `warn` si hay un grupo `persistent` con TTL mayor que 0, porque `persistent` no lo mantiene cargado. Mira también las celdas de la [afinidad](Tools.md#afinidad-usar-el-modelo-que-ya-está-cargado): `warn` («afinidad sin base») si la config apunta a otro GGUF bajo el mismo id en esta máquina, si el modelo del rol cambió por variable o si difiere otra parte de la huella (`-ncmoe`, contexto, tamaño, prompt); en **otra máquina**, donde los GGUF medidos no existen, lo dice en el detalle («afinidad inerte aquí») sin `[WARN]` |
+| Backend | residencia de llama-swap | la config que usa llama-swap (`--config`, si no `LLAMASWAP_CONFIG` de este shell, si no la que dice el daemon): `[ OK ]` con «sin residente» (lo recomendado); con un residente elegido con `--pin`, también `[ OK ]`, e informa de la VRAM que retiene; `warn` si hay un grupo `persistent` con TTL mayor que 0, porque `persistent` no lo mantiene cargado. Mira también las celdas de la [afinidad](Tools.md#afinidad-usar-el-modelo-que-ya-está-cargado): `warn` («afinidad sin base») si la config apunta a otro GGUF bajo el mismo id en esta máquina, si el modelo del rol cambió por variable o si difiere otra parte de la huella (`-ncmoe`, contexto, tamaño, prompt), siempre que alguna tarea use ese modelo; en **otra máquina**, donde los GGUF medidos no existen, lo dice en el detalle («afinidad inerte aquí») sin `[WARN]` |
 | Backend | turno del daemon | si el daemon reparte el backend por turno entre los modelos que chocan y, si no, por qué (sin `LLAMASWAP_CONFIG`, `matrix`, backend remoto…). Lo pregunta al daemon; si no contesta, lee la config de este shell y lo dice. Encima, el **turno remoto** (PC+Mac): con el backend en otra máquina, si el daemon de aquella acepta la credencial de esta (`ok`; `warn` si hay un daemon nuestro mal configurado, o con una `LOCAL_DELEGATE_TURN_URL` explícita que no responde; con `auto`, un backend privado que no responde como daemon queda en nota con la pista `LOCAL_DELEGATE_TURN_URL=off`; nada con `off` ni hacia un host público; `warn` con `http://` hacia un host que no es privado). En la máquina del backend (con el daemon contestando), una nota si su daemon no tiene secreto para `/api/turn/` (lo normal con una sola máquina: no cambia el veredicto) y, si lo tiene, `warn` con los modelos cuyo nombre lleva `:`, `/` u otro carácter que el endpoint quita (irían sin turno). La prueba es un `release` de un arrendamiento que no existe. Ver [Remote backend](Remote-backend.md#turno-común-pcmac) |
 
 Cuatro estados, y la diferencia entre los dos últimos importa:

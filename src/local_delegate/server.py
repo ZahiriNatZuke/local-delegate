@@ -91,6 +91,21 @@ from . import (
     turn,
 )
 from . import budget as call_budget  # REQ-002; `budget` is a local name in several functions
+from .backend_view import (
+    NO_TURN_REMOTE_BACKEND,
+    _backend_on_loopback,
+    _clashes_by_groups,
+    _model_config,
+)
+from .processes import _pid_alive
+from .prompt_builders import (
+    _affinity_prompt,
+    _guard,
+    _language_name,
+    _lint_system,
+    _translate_system,
+    _written_language_head,
+)
 from .version import get_version
 
 # --- Versión del paquete ------------------------------------------------------
@@ -329,91 +344,6 @@ def _call_status(**changes: Any) -> None:
 
 def _inflight_file() -> Path:
     return config.LOG_DIR / "inflight.json"
-
-
-_STILL_ACTIVE = 259  # GetExitCodeProcess: the process has not exited yet
-_ERROR_ACCESS_DENIED = 5
-_win_kernel32 = None
-
-
-def _kernel32():
-    """kernel32 of our own, with explicit signatures and `use_last_error` (issue #483).
-
-    A private `WinDLL` rather than `ctypes.windll.kernel32`: the latter is shared by the whole
-    process, so setting `argtypes` there would change it for any other caller, and only a library
-    loaded with `use_last_error=True` makes `ctypes.get_last_error()` reliable.
-    """
-    global _win_kernel32
-    if _win_kernel32 is None:
-        import ctypes
-        import ctypes.wintypes
-
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-        # restype/argtypes explícitos: sin ellos ctypes asume c_int y TRUNCA el HANDLE de
-        # 64 bits, con lo que CloseHandle recibe un handle inválido y el daemon acaba
-        # filtrando un handle por cada sondeo (el dashboard llama a esto cada 2 s).
-        k32.OpenProcess.restype = ctypes.wintypes.HANDLE
-        k32.OpenProcess.argtypes = [
-            ctypes.wintypes.DWORD,
-            ctypes.wintypes.BOOL,
-            ctypes.wintypes.DWORD,
-        ]
-        k32.GetExitCodeProcess.restype = ctypes.wintypes.BOOL
-        k32.GetExitCodeProcess.argtypes = [
-            ctypes.wintypes.HANDLE,
-            ctypes.POINTER(ctypes.wintypes.DWORD),
-        ]
-        k32.CloseHandle.restype = ctypes.wintypes.BOOL
-        k32.CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
-        _win_kernel32 = k32
-    return _win_kernel32
-
-
-def _pid_alive_windows(pid: int) -> bool:
-    """Issue #483: `OpenProcess` alone is not enough on Windows.
-
-    The process object outlives the process while anyone still holds a handle to it (a parent
-    that launched it, an antivirus, a debugger), so `OpenProcess` keeps succeeding on a dead PID
-    and its `inflight.json` entries waited the whole `_INFLIGHT_STALE_S`. Only an exit code of
-    `STILL_ACTIVE` counts as alive.
-
-    `ERROR_ACCESS_DENIED` on open means the PID exists and belongs to someone we may not query
-    (another user, a protected process): a PID that does not exist fails with
-    `ERROR_INVALID_PARAMETER` instead. That counts as alive: pruning a live delegation from the
-    panel is worse than keeping a dead one until the TTL, which stays as the safety net.
-    """
-    import ctypes
-    import ctypes.wintypes
-
-    k32 = _kernel32()
-    handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return ctypes.get_last_error() == _ERROR_ACCESS_DENIED
-    try:
-        code = ctypes.wintypes.DWORD()
-        if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
-            # Opened but unreadable: it existed a moment ago; the TTL decides, as before #483.
-            return True
-        # A process that exited with code 259 reads as alive: the TTL covers that rare case.
-        return code.value == _STILL_ACTIVE
-    finally:
-        k32.CloseHandle(handle)
-
-
-def _pid_alive(pid: int) -> bool:
-    """Best-effort: True si el proceso con ese PID sigue vivo. Nunca lanza."""
-    if pid == os.getpid():
-        return True
-    try:
-        if sys.platform == "win32":
-            return _pid_alive_windows(pid)
-        os.kill(pid, 0)
-        return True
-    except PermissionError:
-        # EPERM: the PID exists but belongs to another user; alive, as on Windows (#483).
-        return True
-    except Exception:
-        return False
 
 
 # La lectura y la escritura atómica viven en `json_state`, compartidas con el estado de
@@ -2808,16 +2738,6 @@ def _with_load_text(text: str, key: str, cause: str | None, values: dict[str, An
     return said if cause == "busy" else f"{text} {said}"
 
 
-def _backend_on_loopback() -> bool:
-    """¿El host REAL de BASE_URL es de loopback? Lo que pide la regla 7 del clasificador.
-
-    El host va SIN puerto: `config.backend_host()` lo lleva, y `_is_loopback_host("127.0.0.1:9292")`
-    da `False`, así que la regla no se aplicaría nunca. Y es el host real, no el override de
-    origen: un túnel en loopback hacia una máquina remota rechaza como loopback.
-    """
-    return config._is_loopback_host(config._split_host_port(config.BASE_URL)[0])
-
-
 def _log_stopped(token: cancellation.Token, **fields: Any) -> None:
     """The usage event of a call that stopped before writing its own: `ok: false` (issue #476).
 
@@ -3227,10 +3147,6 @@ def _reasoning_chars_of(data: Any) -> int | None:
 # que les toque en vez de quitarse el modelo una a otra. El núcleo vive en `turn.py` y la
 # relación de choques en `topology.py`; aquí solo se conectan.
 
-#: Motivo de REQ-002 cuando el backend no es de loopback (la Mac contra la PC): sin turno. El valor
-#: vive en `topology` para que `topology.reason_text` lo diga en el idioma vigente (B2a).
-NO_TURN_REMOTE_BACKEND = topology.REMOTE_BACKEND
-
 
 def _refresh_topology() -> None:
     """Gancho por tic de cada espera de turno: relee la topología (REQ-009, REQ-003 punto 5).
@@ -3385,32 +3301,6 @@ def _own_call(model: str) -> Generator[None, None, None]:
 def _own_calls_of(model: str) -> int:
     with _own_calls_lock:
         return _own_calls.get(model, 0)
-
-
-def _affinity_prompt(tool: str) -> str | None:
-    """El prompt de la huella de una tool, construido con el código VIGENTE (REQ-010).
-
-    Los mismos parámetros que usó el corpus de la evaluación (`matrix.PROMPT_INPUTS`) pasan por
-    las mismas funciones que usa la tool: si cambia `_guard` o el texto de la tool, cambia la
-    huella y la celda queda «sin base». `None` si la tool no tiene celda posible.
-    """
-    builders: dict[str, Callable[[Any], str]] = {
-        "local_translate": _translate_system,
-        "local_lint_summary": _lint_system,
-        "local_delegate": _guard,
-    }
-    inputs = matrix.PROMPT_INPUTS.get(tool)
-    builder = builders.get(tool)
-    if inputs is None or builder is None:
-        return None
-    return matrix.joined_prompt([builder(value) for value in inputs])
-
-
-def _model_config(snapshot: topology.Snapshot, model: str) -> dict[str, Any] | None:
-    """La entrada de `model` en la config de llama-swap, reducida a lo que mira la huella."""
-    if snapshot.resolve(model) is None:
-        return None
-    return {"cmd": snapshot.cmd(model) or ""}
 
 
 def _approved_alternatives(
@@ -7371,19 +7261,6 @@ def _json_schema_payload(
     return extract_schema.payload(_extract_kinds(fields, by_path), singular=singular, names=names)
 
 
-# Códigos de idioma que se traducen a un nombre legible en la orden de `local_commit_msg`. Un mapa
-# corto a propósito: lo que no esté aquí se usa tal cual lo escribió quien configuró la variable
-# (`LOCAL_DELEGATE_COMMIT_LANGUAGE=catalán` ya funciona sin tocar nada).
-_LANGUAGE_NAMES: dict[str, str] = {
-    "es": "español",
-    "en": "inglés",
-    "fr": "francés",
-    "pt": "portugués",
-    "de": "alemán",
-    "it": "italiano",
-}
-
-
 #: El valor explícito de `LOCAL_DELEGATE_COMMIT_LANGUAGE` que conserva la regla de antes: el
 #: idioma predominante de los textos del diff.
 COMMIT_LANGUAGE_DIFF = "diff"
@@ -7730,15 +7607,6 @@ def _commit_language_instruction(path: str | None = None) -> str:
     return f"Escribe el mensaje de commit entero (primera línea y cuerpo) en {name}."
 
 
-def _language_name(code: str) -> str:
-    """Un código de idioma con su nombre legible para el prompt; lo que no se conoce, tal cual.
-
-    `es-CU` y `es_ES` se reconocen por su primera parte.
-    """
-    first_part = code.lower().replace("_", "-").split("-")[0]
-    return _LANGUAGE_NAMES.get(first_part, code)
-
-
 def _response_language_clause() -> str:
     """La orden de idioma de las 4 tools de texto libre (REQ-028), que va DETRÁS de `_guard`.
 
@@ -7774,44 +7642,6 @@ def _written_language_clause() -> str:
         "subsección: tradúcelas aunque en el contenido aparezcan en otro idioma. Solo se quedan "
         "tal cual los títulos de las líneas '## ' que se piden literales, las rutas, el código, "
         "los identificadores y los códigos de regla o de error."
-    )
-
-
-def _written_language_head(name: str) -> str:
-    """What both hardened orders share: every sentence is written in `name`, not copied."""
-    return (
-        f" Escribe toda la respuesta en {name}, aunque el contenido esté en otro idioma: redacta "
-        f"en {name} cada frase, también la descripción de cada error o regla, con frases "
-        "completas y sin copiar frases del contenido."
-    )
-
-
-def _lint_language_clause() -> str:
-    """The language order of `local_lint_summary`: the hardened one, plus its labels (B2d-fix).
-
-    In the live probe X (`evidence/B2d-fix/live-probe-X.json`) the model wrote its sentences in
-    English but copied 5-8 bold labels and check names of the Spanish `doctor` report as they were
-    ("Cadenas de respaldo", "Coste y relleno", "Servicios"), which the plain hardened order allowed:
-    it said nothing about labels, and it listed "the headings asked for verbatim", which a lint
-    summary does not have and the model could take for its labels. So here the labels, section
-    names and check names are named explicitly as text to write in the requested language, and
-    the verbatim list is only paths, code, identifiers and rule or error codes. `local_summarize`
-    keeps `_written_language_clause`: its `##` headings must stay verbatim.
-    """
-    name = _language_name(i18n.response_language().value)
-    return _written_language_head(name) + (
-        f" También van en {name} las etiquetas en negrita, los nombres de sección y los nombres "
-        "de cada chequeo o prueba: tradúcelos aunque en el contenido aparezcan en otro idioma. "
-        "Solo se quedan tal cual las rutas, el código, los identificadores y los códigos de regla "
-        "o de error."
-    )
-
-
-def _guard(output_format: str, max_words: int | None = None) -> str:
-    limit = f" Máximo {max_words} palabras." if max_words else ""
-    return (
-        "Responde directo desde el input. NO uses herramientas, NO busques en internet. "
-        f"Output EXACTO: {output_format}.{limit} Nada fuera del formato."
     )
 
 
@@ -7895,36 +7725,6 @@ LINT_FINAL_TOKENS_FACTOR = 4
 def _lint_final_max_tokens(words: int) -> int:
     """The cap of the steps that combine partials (reduce and regroup) of the chunked lint."""
     return LINT_FINAL_TOKENS_FACTOR * _lint_chunk_max_tokens(words)
-
-
-def _lint_count_clause() -> str:
-    """The count rule of `local_lint_summary` (B2d-3), in the single call and in the reduce.
-
-    The format asked for "the count per error type/rule" with no condition, and when the log had
-    no figures the model made them up: in the live measurement of B2d-2 `fidelity_total` went from
-    9 to 12 over the 10 logs of set 3, with per-item counts in parentheses ("Claude Code Client
-    (3)") that the log does not carry. A count now comes only from the log: the one it writes (a
-    total line or a written count) or the one obtained by counting lines it repeats; otherwise no
-    number at all.
-
-    Step 1b (2026-10-17): a total line of the log ("Found 10 errors.", "57 passed") is copied as
-    it is. In the live measurement of step 1 the answers of `ruff` lost theirs ("Found 10
-    errors.", "Found 7 errors."; `evidence/B2d-3/live.md`). The examples carry no figures, so
-    that the model has none to copy from the prompt; with no total line, no total.
-
-    B2d-4 (second round, 2026-10-17): no sentence of its own for the compacted block. The marker
-    of `compact_repeated_lines` writes both figures ("y N más", "M en total"), so it is a count the
-    content writes, which this rule already covers. With a sentence of its own, in the first round
-    the model of A12 counted the lines it saw instead of copying N (`evidence/B2d-4/live.md`).
-    """
-    return (
-        " La cantidad sale solo del contenido: la que el contenido escribe (una línea de total o "
-        "un recuento) o la que cuentas tú con las líneas que el contenido repite. Si el contenido "
-        "no la da y no se puede contar, no pongas ningún número: nada de recuentos entre "
-        "paréntesis. Si el contenido trae una línea de total (la que dice cuántos errores, "
-        "avisos o tests hay, como «Found … errors.» o «… passed»), cópiala tal cual, con sus "
-        "cifras; si no la trae, no inventes ninguna."
-    )
 
 
 # B2d-4: lines with the same problem are compacted BEFORE the model sees them. With the count rule
@@ -8461,30 +8261,6 @@ _LINT_NO_FIGURES_CLAUSE = (
     " No des cifras ni recuentos: el programa los pone delante de tu resumen. Nombra cada regla "
     "por su código."
 )
-
-
-def _lint_system(max_words: int) -> str:
-    """El prompt de sistema de `local_lint_summary`. También entra en la huella (T15). Con la orden
-    de idioma de REQ-028 depende del idioma de respuesta; B2-affinity lo midió en `es` y en `en`
-    y la celda de afinidad de lint no llegó al criterio (ni con el 26B ni con Qwen3.6: dejan de
-    nombrar los códigos de regla), así que salió de `matrix.CELLS`. Volvió con la afinidad por
-    idioma (2026-10-19): una celda por idioma, con el inventario también en la llamada mecánica
-    (`_lint_single_user`). B2d-3: la cantidad, solo cuando se puede saber
-    (`_lint_count_clause`)."""
-    return (
-        _guard(
-            "un resumen de los problemas agrupados por archivo, con la cantidad por tipo de "
-            "error/regla cuando se pueda saber y los más relevantes primero",
-            max_words,
-        )
-        + _lint_count_clause()
-        + _lint_language_clause()
-    )
-
-
-def _translate_system(target_lang: str) -> str:
-    """El prompt de sistema de `local_translate`. También entra en la huella (T15)."""
-    return _guard(f"la traducción fiel al {target_lang}, conservando el formato y sin comentarios")
 
 
 # --- Validación de imagen (local_describe_image, F6) -------------------------
@@ -12173,9 +11949,7 @@ def local_describe_image(
 
 def _port_listening(host: str, port: int) -> bool:
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.settimeout(0.5)
-            return s.connect_ex((host, port)) == 0
+        return config.port_answers(host, port, timeout=0.5)
     except OSError:
         return False
 
@@ -12464,8 +12238,9 @@ def _describe_config_warnings() -> list[str]:
             stale = False
         key = "mcp.status.warn.host_stale" if stale else "mcp.status.warn.host"
         lines.append(i18n.t(key, host=config.WEB_HOST))
-    if config.is_ipv6_host(config.WEB_HOST):
-        lines.append(i18n.t("mcp.status.warn.ipv6", host=config.WEB_HOST))
+    exposed = autostart.exposed_backend()
+    if exposed:
+        lines.append(i18n.t("mcp.status.warn.backend_open", detail=exposed))
     for item in config.ignored_variables():
         key = "written" if item.written is not None else "hidden"
         lines.append(
@@ -12546,30 +12321,6 @@ def _describe_cooldown() -> list[str]:
             )
         )
     return lines
-
-
-def _clashes_by_groups(snapshot: topology.Snapshot) -> str:
-    """La relación de choques por grupos de la config (REQ-008): cada grupo con sus banderas.
-
-    Con las banderas se lee la regla de REQ-001: dentro de un grupo `swap` chocan entre sí; un grupo
-    `exclusivo` choca con los demás que no son `persistente`. Los grupos vacíos no salen.
-    """
-    parts = []
-    for name, group in snapshot.groups.items():
-        if not group.members:
-            continue
-        flags = [
-            i18n.t("mcp.status.group.swap" if group.swap else "mcp.status.group.no_swap"),
-            i18n.t(
-                "mcp.status.group.exclusive"
-                if group.exclusive
-                else "mcp.status.group.not_exclusive"
-            ),
-        ]
-        if group.persistent:
-            flags.append(i18n.t("mcp.status.group.persistent"))
-        parts.append(f"{name} [{', '.join(flags)}]: {', '.join(group.members)}")
-    return " | ".join(parts) if parts else i18n.t("mcp.status.group.none")
 
 
 def _describe_turn() -> str:

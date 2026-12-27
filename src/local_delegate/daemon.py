@@ -17,11 +17,11 @@ import os
 import signal
 import socket
 import sys
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
-import httpx2
 import uvicorn
 from filelock import FileLock, Timeout
 from starlette.applications import Starlette
@@ -29,12 +29,27 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
-from . import autostart, cancellation, config, i18n, server, token_source, turn_leases
+from . import (
+    autostart,
+    cancellation,
+    config,
+    i18n,
+    port_token_file,
+    server,
+    token_source,
+    turn_leases,
+)
+from .daemon_client import (
+    DAEMON_STATUS_PATH,
+    MCP_PATH,
+    _is_the_registered_process,
+    _probe_host,
+    _read_registration,
+    _state_path,
+    query_daemon,
+)
 from .web import auth, host_guard, metrics, turn_api
 
-MCP_PATH = "/mcp"
-DAEMON_STATUS_PATH = "/api/daemon"
-BACKEND_STATUS_PATH = "/api/backend"
 _DEVNULL_STREAMS: list[object] = []
 
 # Issue #576: the daemon's own trace. Under `pythonw` there is no console, so without a file the
@@ -68,19 +83,16 @@ def _ensure_standard_streams() -> None:
 def _console_print(message: str) -> None:
     """Escribe solo cuando existe consola (``pythonw.exe`` no define stdout)."""
     if sys.stdout is not None:
-        print(message)
+        # A service sends it to a file, and one that is killed loses whatever was not written yet.
+        print(message, flush=True)
 
 
 def _lock_path() -> Path:
     return config.LOG_DIR / "daemon.lock"
 
 
-def _state_path() -> Path:
-    return config.LOG_DIR / "daemon.json"
-
-
 def _daemon_payload(host: str, port: int) -> dict:
-    base = f"http://{host}:{port}"
+    base = config.http_base(host, port)
     return {
         "service": "local-delegate",
         "mode": "daemon",
@@ -326,11 +338,6 @@ class _ListenerWatch:
         server.should_exit = True  # type: ignore[attr-defined]
 
 
-def _probe_host(host: str) -> str:
-    """Where to connect to reach a daemon listening on ``host`` (a wildcard is not an address)."""
-    return {"0.0.0.0": "127.0.0.1", "::": "::1", "": "127.0.0.1"}.get(host, host)
-
-
 def _refuses_connections(host: str, port: int, attempts: int = 3, pause: float = 0.5) -> bool:
     """True only if every attempt to connect is **refused**: nobody listens on that port.
 
@@ -356,82 +363,6 @@ def _refuses_connections(host: str, port: int, attempts: int = 3, pause: float =
         if attempt + 1 < attempts:
             time.sleep(pause)
     return True
-
-
-def _read_registration() -> dict | None:
-    try:
-        data = json.loads(_state_path().read_text(encoding="utf-8"))
-        return {
-            "pid": int(data["pid"]),
-            "host": str(data["host"]),
-            "port": int(data["port"]),
-            "started_at": int(data.get("started_at") or 0),
-        }
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        return None
-
-
-def _process_started_at(pid: int) -> float | None:
-    """When the process ``pid`` was created (epoch seconds), or ``None`` if it cannot be told.
-
-    Only Windows (where #576 happens) and Linux answer; anywhere else ``None`` means «do not
-    relieve», which is the safe side.
-    """
-    try:
-        if sys.platform == "win32":
-            import ctypes
-            import ctypes.wintypes
-
-            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-            handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-            if not handle:
-                return None
-            try:
-                times = [ctypes.wintypes.FILETIME() for _ in range(4)]
-                if not k32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
-                    return None
-            finally:
-                k32.CloseHandle(handle)
-            ticks = (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
-            return ticks / 10_000_000 - 11_644_473_600  # FILETIME epoch is 1601-01-01
-        if sys.platform.startswith("linux"):
-            fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-            boot = next(
-                float(line.split()[1])
-                for line in Path("/proc/stat").read_text().splitlines()
-                if line.startswith("btime ")
-            )
-            return boot + int(fields[19]) / os.sysconf("SC_CLK_TCK")
-    except (OSError, ValueError, IndexError, StopIteration, AttributeError):
-        return None
-    return None
-
-
-def _is_the_registered_process(data: dict) -> bool:
-    """True if the pid of ``data`` is still the process that registered, not one that reused it.
-
-    A daemon stopped without its `finally` (`schtasks /End`, `TerminateProcess`, a shutdown) leaves
-    `daemon.json` behind, and Windows hands its pid out again. The daemon was created before it
-    wrote `started_at`; a process that reused the pid, only after. Unknown (macOS) is «no».
-    """
-    created = _process_started_at(data["pid"])
-    return created is not None and created <= data["started_at"] + 1
-
-
-def registered_process() -> dict | None:
-    """The registration in ``daemon.json`` if its process is still alive, without asking its port.
-
-    For `doctor`: when nothing listens on the daemon's port, an alive registered process is the
-    state of #576 (a daemon that lost its listener) and not «no daemon at all». Only if that pid is
-    still the daemon (see :func:`_is_the_registered_process`): otherwise `doctor` would blame some
-    other process that got the pid.
-    """
-    data = _read_registration()
-    if data is None or not server._pid_alive(data["pid"]):
-        return None
-    if not _is_the_registered_process(data):
-        return None
-    return data
 
 
 def stale_registration(now: float | None = None) -> dict | None:
@@ -496,107 +427,13 @@ def _relieve(stale: dict, lock: FileLock) -> bool:
 
 def _port_available(host: str, port: int) -> bool:
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            return sock.connect_ex((host, port)) != 0
+        return not config.port_answers(host, port)
     except OSError:
         return False
 
 
-def query_daemon(host: str, port: int, timeout: float = 1.0) -> dict | None:
-    """Devuelve el estado del daemon si el puerto pertenece a local-delegate."""
-    try:
-        with httpx2.Client(timeout=timeout, trust_env=False) as client:
-            response = client.get(
-                f"http://{host}:{port}{DAEMON_STATUS_PATH}", headers=config.web_auth_headers()
-            )
-            response.raise_for_status()
-            data = response.json()
-        if not isinstance(data, dict):
-            return None
-        if data.get("service") == "local-delegate" and data.get("mode") == "daemon":
-            return data
-    except (httpx2.HTTPError, ValueError, TypeError):
-        # La pregunta que responde esta función es «¿este puerto es un daemon nuestro?», y
-        # cualquier fallo significa que no lo es: nadie escucha, responde otra cosa, no habla
-        # HTTP o devuelve algo que no es JSON. Todas esas respuestas son el mismo `None`, y
-        # distinguirlas no cambiaría lo que hace quien llama.
-        pass
-    return None
-
-
-def daemon_requires_token(host: str, port: int, timeout: float = 1.0) -> bool | None:
-    """¿Ese puerto lo sirve un daemon nuestro que exige token? ``None`` si no se pudo saber.
-
-    Función aparte de :func:`query_daemon`, y no un flag suyo, por lo mismo que el probe del
-    backend separa «¿está sano?» de «¿exige credencial?»: son dos preguntas cuya respuesta
-    depende de **quién** las hace, y un booleano cuyo significado cambiara con el entorno de quien
-    pregunta sería justo el dato que engaña. Esta pregunta se hace **sin** cabecera de
-    autorización, que es la única forma de ver lo que encuentra quien no lleva el token.
-
-    El ``realm`` es lo que evita el falso positivo: un 401 a secas podría venir de cualquier cosa
-    escuchando en ese puerto, y decir «es tu daemon, te falta el token» sobre un servicio ajeno
-    sería exactamente el diagnóstico inventado que esta comprobación existe para no dar.
-    """
-    try:
-        with httpx2.Client(timeout=timeout, trust_env=False) as client:
-            response = client.get(f"http://{host}:{port}{DAEMON_STATUS_PATH}")
-    except httpx2.HTTPError:
-        return None
-    if response.status_code != 401:
-        return False
-    return "local-delegate" in response.headers.get("www-authenticate", "")
-
-
-def daemon_accepts_token(host: str, port: int, token: str, timeout: float = 1.0) -> bool | None:
-    """¿Entra ESTE token al puerto del daemon? ``None`` si la respuesta no permite decirlo.
-
-    Hermana de :func:`daemon_requires_token`, y aparte por lo mismo: aquella pregunta sin cabecera
-    y esta con un token que no sale del entorno de quien pregunta, sino de la configuración de un
-    cliente. Existe para Claude Desktop, que lleva el token escrito literal y no se reescribe al
-    rotarlo: saber que el puerto exige token no dice si el que lleva ese fichero sigue valiendo.
-    """
-    try:
-        with httpx2.Client(timeout=timeout, trust_env=False) as client:
-            response = client.get(
-                f"http://{host}:{port}{DAEMON_STATUS_PATH}",
-                headers={"Authorization": f"Bearer {token}"},
-            )
-    except httpx2.HTTPError:
-        return None
-    if response.status_code == 401:
-        return False
-    return True if 200 <= response.status_code < 300 else None
-
-
-def query_backend(host: str, port: int, timeout: float | httpx2.Timeout = 1.0) -> dict | None:
-    """Lo que el daemon ve del backend de inferencia, o ``None`` si no se le pudo preguntar.
-
-    Existe porque el diagnóstico y el daemon **no tienen las mismas credenciales**: la clave del
-    backend se lee del entorno del proceso, y el daemon la recibe de su lanzador mientras que un
-    `local-delegate doctor` escrito en una consola cualquiera no la tiene. Probando el backend por
-    su cuenta, el diagnóstico se llevaba un 401 y no podía decir si estaba sano — sobre una
-    máquina en la que el daemon lo estaba viendo perfectamente.
-
-    Misma forma que :func:`query_daemon` —dict o ``None``— y por el mismo motivo: cualquier fallo
-    significa «no se pudo preguntar», y quien llama hace lo mismo en todos esos casos (probar por
-    su cuenta).
-    """
-    try:
-        with httpx2.Client(timeout=timeout, trust_env=False) as client:
-            response = client.get(
-                f"http://{host}:{port}{BACKEND_STATUS_PATH}", headers=config.web_auth_headers()
-            )
-            response.raise_for_status()
-            data = response.json()
-    except (httpx2.HTTPError, ValueError, TypeError):
-        return None
-    # `available` es el campo que responde la pregunta; sin él, la respuesta no sirve y es más
-    # honesto decir «no se pudo preguntar» que interpretar su ausencia como una caída.
-    return data if isinstance(data, dict) and "available" in data else None
-
-
 def build_app(
-    host: str | None = None, port: int | None = None
+    host: str | None = None, port: int | None = None, port_token: str | None = None
 ) -> Starlette | auth.PortToken | host_guard.HostGuard:
     """Construye el ASGI combinado preservando el lifespan del server MCP.
 
@@ -645,7 +482,8 @@ def build_app(
     # La guarda del `Host` va por FUERA del token: un `Host` ajeno es un navegador engañado por DNS
     # rebinding, no un cliente sin credencial, y recibe 421 antes de llegar a pedirle nada. Cubre
     # también `/daemon/status` y el panel montado en `/`, que la protección del SDK no alcanza.
-    port_token = token_source.daemon_token()
+    if port_token is None:
+        port_token = token_source.daemon_token()
     # Concurrency PC+Mac, lot 3: only the daemon serves `/api/turn/*`, with the same port token as
     # its `PortToken` (a stdio process that wins the port answers 404 there).
     turn_api.enable(port_token)
@@ -681,7 +519,7 @@ def serve(host: str | None = None, port: int | None = None, log_level: str = "wa
     hablaba del puerto pedido y mandaba a buscar el daemon donde no estaba.
     """
     _ensure_standard_streams()
-    host = host or config.WEB_HOST
+    host = config.bare_host(host or config.WEB_HOST)
     port = port or config.WEB_PORT
     with _error_log() as error_log:
         return _serve(host, port, log_level, error_log)
@@ -704,19 +542,66 @@ def _refuses_to_listen(host: str) -> bool:
     return True
 
 
-def _unsupported_host(host: str) -> bool:
-    """An IPv6 host: the port probe and the URLs the daemon hands out only speak IPv4, so it never
-    got to listen there and said "port busy". Said as what it is."""
-    if not config.is_ipv6_host(host):
-        return False
-    _say_refusal(i18n.t("cli.daemon.ipv6_unsupported", host=host))
+def _lacks_a_token(host: str) -> bool:
+    """On loopback the port demands a token too: made here when there is none. True, and said, when
+    it could not be: then nothing listens, and a service manager may try again later."""
+    if not config.listens_on_loopback(host):
+        return False  # `_refuses_to_listen` already asked for one
+    outcome = token_source.ensure_port_token()
+    if outcome == token_source.STORE_GENERATED:
+        _console_print(i18n.t("cli.daemon.token_generated"))
+    if outcome in token_source.READY:
+        if token_source.daemon_token():
+            return False
+        # It was there a moment ago and now the store does not answer: never open without it.
+        outcome = token_source.STORE_UNREADABLE
+    _say_refusal(i18n.t("cli.daemon.no_token", reason=i18n.t(f"cli.daemon.no_token.{outcome}")))
     return True
 
 
-def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | None) -> int:
-    if _unsupported_host(host):
-        return config.config_refusal_exit_status()
+def _credential_for_the_clients(host: str, port: int, listening: Callable[[], bool]) -> None:
+    """Once the port is open, the entries that have no way in get one (REQ-006). It says in the log
+    what it changed and what it could not; nothing here stops the daemon."""
+    deadline = time.monotonic() + 30
+    while not listening():
+        if time.monotonic() > deadline:
+            return
+        time.sleep(0.2)
+    try:
+        from . import client_auth
 
+        home = Path.home()
+        target = client_auth.target_for(home, host, port)
+        for path in client_auth.unreadable(home):
+            _log.warning(i18n.t("install.client_auth.unreadable", path=path))
+        entries = client_auth.pending(home, target or client_auth.Target(host, port, Path()))
+        if not entries:
+            return
+        if target is None:
+            # uvx, pip or a checkout: no entry may point to an executable that will not last.
+            names = sorted({client_auth.client_name(client) for client, _path in entries})
+            _log.warning(i18n.t("install.client_auth.unstable", clients=", ".join(names)))
+            return
+        outcome = token_source.share_port_token()
+        if outcome not in (*token_source.READY, token_source.STORE_COPIED):
+            _log.warning(
+                i18n.t(
+                    "install.client_auth.token_not_shared",
+                    reason=client_auth.install._credential_text(outcome),
+                )
+            )
+            return
+        for client, path in entries:
+            done = client_auth.switch(client, path, target)
+            if done:
+                # The file log keeps warnings and up, and what was written in somebody's
+                # configuration has to be there.
+                _log.warning(client_auth.describe(done))
+    except Exception:
+        _log.exception("the clients could not be given a credential")
+
+
+def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | None) -> int:
     lock = FileLock(str(_lock_path()))
 
     try:
@@ -769,13 +654,22 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
             _console_print(i18n.t("cli.daemon.port_busy", host=host, port=port))
             return 1
 
+        if _lacks_a_token(host):
+            return config.EXIT_TRY_LATER
+
+        port_token = token_source.daemon_token()
+        if not port_token:
+            reason = i18n.t(f"cli.daemon.no_token.{token_source.STORE_UNREADABLE}")
+            _say_refusal(i18n.t("cli.daemon.no_token", reason=reason))
+            return config.EXIT_TRY_LATER
+
         if config.AUTOSTART:
             autostart.ensure_backend(wait=0)
 
         # #777: reap marks left by a previous process at startup, not only when a panel polls.
         server.inflight_snapshot()
         # #576: a client that resets before being accepted must not take the listener down.
-        app = _AcceptResetGuard(build_app(host, port))
+        app = _AcceptResetGuard(build_app(host, port, port_token))
 
         payload = _daemon_payload(host, port)
         payload["started_at"] = int(time.time())
@@ -803,6 +697,12 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
         # con código 3 a mitad del apagado. Igualarlo a Ctrl+C hace que caiga en el `except` de
         # abajo, que es el camino ya probado. El porqué completo, en `server.prepare_ctrl_break`.
         server.prepare_ctrl_break()
+        if not port_token_file.only_file():  # a container or a test: the clients are not here
+            threading.Thread(
+                target=_credential_for_the_clients,
+                args=(host, port, lambda: uvicorn_server.started),
+                daemon=True,
+            ).start()
         try:
             uvicorn_server.run()
         except KeyboardInterrupt:

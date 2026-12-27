@@ -12,6 +12,7 @@ los ids de un setup de referencia con llama-swap. Cámbialos por env para tu bac
 
 from __future__ import annotations
 
+import importlib
 import ipaddress
 import os
 import re
@@ -246,13 +247,44 @@ def already_running_exit_status() -> int:
 
 
 def is_ipv6_host(host: str) -> bool:
-    """`::`, `::1`, `[::]`, `::ffff:127.0.0.1`… The daemon does not listen on IPv6 yet
-    (`daemon._unsupported_host`). Not `127.0.0.1:9393`: a port typed into the host is another
-    mistake."""
+    """`::`, `::1`, `[::]`, `::ffff:127.0.0.1`… Not `127.0.0.1:9393`: a port typed into the host is
+    another mistake."""
     try:
         return ipaddress.ip_address(host.strip().strip("[]")).version == 6
     except ValueError:
         return False
+
+
+def bare_host(host: str) -> str:
+    """`host` as a socket takes it: an IPv6 address without the brackets it has in a URL."""
+    return host.strip().strip("[]") if is_ipv6_host(host) else host
+
+
+def reachable_host(host: str) -> str:
+    """Where to connect to reach what listens on `host`: a wildcard is not an address. `::` listens
+    only on IPv6 (asyncio sets `IPV6_V6ONLY`), so nobody answers for it on 127.0.0.1."""
+    host = bare_host(host)
+    if host in ("", "0.0.0.0"):
+        return "127.0.0.1"
+    return "::1" if is_ipv6_host(host) and ipaddress.ip_address(host).is_unspecified else host
+
+
+def http_base(host: str, port: int) -> str:
+    """The base URL, without a final slash, of what listens on `host`. The only place that puts a
+    daemon's address into a URL: an IPv6 one goes between brackets."""
+    target = reachable_host(host)
+    return f"http://[{target}]:{port}" if ":" in target else f"http://{target}:{port}"
+
+
+def port_answers(host: str, port: int, timeout: float | None = None) -> bool:
+    """Does anybody accept connections there? Raises `OSError` when it cannot even ask."""
+    import socket
+
+    target = reachable_host(host)
+    family = socket.AF_INET6 if is_ipv6_host(target) else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout)
+        return sock.connect_ex((target, port)) == 0
 
 
 def listens_on_loopback(host: str) -> bool:
@@ -783,6 +815,12 @@ def llamaswap_listen() -> str:
     return _env("LLAMASWAP_LISTEN", "127.0.0.1:9292")
 
 
+def llamaswap_listen_host() -> str:
+    """The host of `LLAMASWAP_LISTEN` (`host:port`, `:port`, `[::]:port`): empty is every interface."""
+    host, colon, _port = llamaswap_listen().strip().rpartition(":")
+    return bare_host(host) if colon else ""
+
+
 def llamaswap_watch_config() -> bool:
     return _env_flag("LLAMASWAP_WATCH_CONFIG", False)
 
@@ -902,7 +940,7 @@ MAX_INPUT_MB = _env_int("LOCAL_DELEGATE_MAX_INPUT_MB", 200)
 
 # --- Web de métricas embebida -----------------------------------------------
 WEB_ENABLED = _env_flag("LOCAL_DELEGATE_WEB", True)
-WEB_HOST = _env("LOCAL_DELEGATE_WEB_HOST", "127.0.0.1")
+WEB_HOST = bare_host(_env("LOCAL_DELEGATE_WEB_HOST", "127.0.0.1"))
 WEB_PORT = _env_int("LOCAL_DELEGATE_WEB_PORT", 9393)
 # Nombres extra que el puerto admite en la cabecera `Host`, separados por comas (`web/host_guard.py`).
 # Por defecto solo loopback y el propio WEB_HOST: es lo que cierra el DNS rebinding. Hace falta
@@ -924,10 +962,10 @@ REASONING_CONTEXT_MARGIN = 2
 # Its old name is retired with no effect since 0.38.0; `doctor` and `local_status` warn about it.
 COST_FALLBACK = _env("LOCAL_DELEGATE_COST_FALLBACK", "")
 
-# Token del puerto del daemon. Vacío = sin autenticación en loopback, que es el comportamiento
-# histórico y sigue siendo el default: exigirlo siempre rompería toda instalación existente el día
-# que se actualiza. Fuera de loopback, sin token no se escucha (`web/auth.refuses_to_listen`).
-# Con un valor, TODO el puerto lo exige — el endpoint MCP, el dashboard y `/api/*`.
+# Token del puerto del daemon. TODO el puerto lo exige siempre: el endpoint MCP, el dashboard y
+# `/api/*`. Vacío aquí = se usa el guardado, y en loopback el daemon lo genera si no hay ninguno
+# (`token_source.ensure_port_token`). Fuera de loopback, sin token no se escucha
+# (`web/auth.refuses_to_listen`): publicar en la red es una decisión de quien lo configura.
 #
 # Por qué hace falta, medido y no supuesto: un proxy inverso delante del daemon (`tailscale
 # serve`, nginx, ngrok, un port-forward) alcanza el puerto desde la propia máquina, así que ni la
@@ -966,9 +1004,9 @@ def web_auth_headers() -> dict[str, str]:
     diagnóstico al preguntarle por el backend). Sin esto, poner el token dejaría al CLI incapaz de
     hablar con su propio daemon, que es la clase de rotura que no se ve hasta que se despliega.
     """
-    # El mismo token que protege el puerto (`token_source.daemon_token`): entorno y, en macOS,
-    # el Llavero. Dos fuentes distintas aquí y en el daemon serían un 401 contra uno mismo.
-    token, _source = keychain.credential(WEB_TOKEN, keychain.WEB_TOKEN_SERVICE)
+    # El mismo que protege el puerto: dos fuentes distintas aquí y en el daemon serían un 401 contra
+    # uno mismo. Por nombre, porque `token_source` importa este módulo.
+    token = importlib.import_module(f"{__package__}.token_source").daemon_token()
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 

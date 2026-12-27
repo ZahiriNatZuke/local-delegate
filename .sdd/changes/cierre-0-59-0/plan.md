@@ -82,20 +82,20 @@ mensajes de commit y en el cuerpo del PR el identificador, el autor o la prueba 
   - Files or modules: `scripts/bump_version.py`, `CHANGELOG.md`, `README*.md`, `docs/wiki/`
   - Verification: suite completa y `ruff` después de subir la versión
   - Depends on: T10
-- [ ] T12 — Alertas en cero en el PR después del último push (REQ-014)
+- [x] T12 — Alertas en cero en el PR después del último push (REQ-014)
   - Files or modules: ninguno si están en cero
   - Verification: consulta de alertas de CodeQL y de dependencias del PR tras el último push
   - Depends on: T11
-- [ ] T13 — Mezclar y dejar los tres repositorios sin nada abierto (REQ-014, REQ-017)
+- [x] T13 — Mezclar y dejar los tres repositorios sin nada abierto (REQ-014, REQ-017)
   - Files or modules: PR 824; issues y PR de `local-delegate`, `lookout` y `local-delegate-team`
   - Verification: CI en verde, consulta de alertas de `main` después de mezclar y consultas de `gh`; la
     respuesta a cualquier aviso privado, aprobada antes por el dueño
   - Depends on: T12
-- [ ] T14 — Publicar y comprobar lo publicado (REQ-018)
+- [x] T14 — Publicar y comprobar lo publicado (REQ-018)
   - Files or modules: `scripts/release.py`, esta PC
   - Verification: firmas de la Release y del SBOM, nota de Socket, instalación y `local_status`
   - Depends on: T13
-- [ ] T15 — Avisos privados en cero (REQ-019)
+- [x] T15 — Avisos privados en cero (REQ-019)
   - Files or modules: avisos de seguridad en GitHub; el CHANGELOG puede citarlo después
   - Verification: `gh api …/security-advisories` en los tres repositorios
   - Depends on: T14

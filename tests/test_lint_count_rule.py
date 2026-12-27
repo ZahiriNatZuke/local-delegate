@@ -3,7 +3,7 @@
 In the live measurement of B2d-2 (`evidence/B2d-2/live.md`, point 6) `fidelity_total` went from 9
 to 12 over the 10 logs of set 3: per-item counts in parentheses ("Claude Code Client (3)") that the
 log does not carry. The format asked for "the count per error type/rule" with no condition. The
-prompt now says where a count may come from (`server._lint_count_clause`), in the single call and
+prompt now says where a count may come from (`prompt_builders._lint_count_clause`), in the single call and
 in every step of the chunking, in both languages of the product. Step 1b: a total line of the log
 ("Found 10 errors.") is copied as it is; the live measurement of step 1 lost them.
 
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from local_delegate import config, i18n, server
+from local_delegate import config, i18n, prompt_builders, server
 
 OUTPUT = "LOCAL_DELEGATE_OUTPUT_LANGUAGE"
 #: (product language, output variable): the two batches of the live measurement.
@@ -110,7 +110,7 @@ def test_a_log_without_figures_gets_the_count_rule(monkeypatch, captured, produc
     assert LOG_WITHOUT_FIGURES.strip() in call["user"]
     _assert_count_rule(call["system"])
     # The language order still closes the prompt: the rule goes before it, not after.
-    assert call["system"].endswith(server._lint_language_clause())
+    assert call["system"].endswith(prompt_builders._lint_language_clause())
 
 
 @pytest.mark.parametrize(("product", "output"), BATCHES)
@@ -169,15 +169,15 @@ def test_the_total_line_is_copied_as_it_is(monkeypatch, captured, product, outpu
         _assert_count_rule(step["system"])
         # The language order still closes the prompt, after the total line.
         assert step["system"].index(RULE_TOTAL_LINE) < step["system"].rindex(
-            server._lint_language_clause()
+            prompt_builders._lint_language_clause()
         )
 
 
 def test_the_total_line_rule_gives_the_model_no_figure_to_copy():
     """The examples of the rule carry no digit: a "Found 10 errors." in the prompt would be a
     figure the model could copy into a log that has none."""
-    assert RULE_TOTAL_LINE in server._lint_count_clause()
-    assert not any(ch.isdigit() for ch in server._lint_count_clause())
+    assert RULE_TOTAL_LINE in prompt_builders._lint_count_clause()
+    assert not any(ch.isdigit() for ch in prompt_builders._lint_count_clause())
 
 
 # --- The control of the live measurement (`evidence/B2d-3/check_controls.py`) -------------------
@@ -287,7 +287,7 @@ def test_the_marker_reaches_a_step_of_the_chunking(monkeypatch, captured, produc
 def test_the_count_rule_is_the_one_of_step_1b():
     """Second round of B2d-4: the count rule goes back to step 1b, word for word (the marker is a
     count the content writes). Mutant "the sentence of the first round back": the `==` fails."""
-    assert server._lint_count_clause() == RULE_SOURCE + (
+    assert prompt_builders._lint_count_clause() == RULE_SOURCE + (
         " la que el contenido escribe (una línea de total o un recuento) o la que cuentas tú con "
         "las líneas que el contenido repite. " + RULE_NO_NUMBER + RULE_TOTAL_LINE
     )

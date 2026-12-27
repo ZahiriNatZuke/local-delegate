@@ -120,9 +120,13 @@ en el workflow, con las acciones fijadas por commit.
 
 ## `scripts/release.py`
 
-Un solo comando para todo el release: construye, crea la **GitHub Release** con las notas sacadas
+Un solo comando para todo el release: construye, crea la **GitHub Release** en borrador con las notas sacadas
 de la sección `## [X.Y.Z]` del `CHANGELOG.md` y crea el tag — que es lo que dispara `publish.yml` →
-PyPI → registro MCP. El wheel y el sdist los adjunta `publish.yml`, ya firmados.
+PyPI → registro MCP. El wheel, el sdist y los dos SBOM los adjunta
+`publish.yml`, ya firmados, y **publica la Release como último paso**. Así vale con las *releases inmutables*
+de GitHub, donde una publicada ya no se puede tocar, y si algo falla a mitad no se ve una versión a medias:
+queda el borrador, y basta con relanzar los trabajos que fallaron. Un reintento sobre una ya publicada solo
+comprueba que esté completa.
 
 Existe porque el tag a mano dejaba fuera un paso que había que recordar cada vez: crear la Release,
 **que `publish.yml` no crea**.
@@ -132,7 +136,7 @@ cualquiera de las dos de `server.json` no la declaran; no estás en `main`; `mai
 `origin/main` difieren; el tag o la release ya existen; o el `CHANGELOG.md` no tiene su sección.
 **PyPI es inmutable**: publicar mal no se deshace, solo se tapa con otra versión.
 
-Es un script local y no una acción de GitHub a propósito: `gh release create` crea el tag con tu
+Es un script local y no una acción de GitHub a propósito: crea el tag con tu
 credencial y por eso dispara `publish.yml`. Un tag empujado por un workflow con el `GITHUB_TOKEN`
 no dispararía nada — GitHub lo bloquea para evitar bucles entre workflows.
 

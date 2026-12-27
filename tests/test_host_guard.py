@@ -245,13 +245,15 @@ def test_the_stdio_web_is_guarded_too(monkeypatch):
 
     monkeypatch.setattr(metrics.uvicorn, "Config", _Config)
     monkeypatch.setattr(metrics.uvicorn, "Server", _Server)
+    monkeypatch.setattr(config, "WEB_TOKEN", "the-port-token")
+    with_token = {"Authorization": "Bearer the-port-token"}
     thread = metrics.run_in_thread(host="127.0.0.1", port=1)
     assert thread is not None
     thread.join(timeout=5)
     assert isinstance(served["app"], host_guard.HostGuard)
     with TestClient(served["app"], base_url=LOCAL) as client:
-        assert client.get("/api/status", headers={"Host": EVIL}).status_code == 421
-        assert client.get("/api/status").status_code == 200
+        assert client.get("/api/status", headers={"Host": EVIL, **with_token}).status_code == 421
+        assert client.get("/api/status", headers=with_token).status_code == 200
 
 
 def test_the_built_panel_is_behind_the_same_host_guard(monkeypatch, tmp_path):

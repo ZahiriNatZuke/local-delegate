@@ -231,6 +231,14 @@ def _has_terminal() -> bool:
         return False
 
 
+def _talks_to_a_person() -> bool:
+    """A terminal at both ends: somebody reads the questions and somebody answers them."""
+    try:
+        return _has_terminal() and sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
 def _choose_agents(args: argparse.Namespace, home: Path) -> frozenset[str]:
     """Subagent files (``name.md``) the user picked (REQ-025); only those are written.
 
@@ -679,6 +687,15 @@ def cmd_setup(args: argparse.Namespace) -> int:
     from . import config
     from . import setup as setup_mod
 
+    if args.engine:
+        from . import setup_engine
+
+        return setup_engine.run(args.engine, sys.stdin, sys.stdout, sys.stderr)
+    others = (args.detect, args.json, args.local, args.dir, args.tier, args.dry_run, args.serve)
+    if not any((*others, args.join, args.domain, args.key_env)) and _talks_to_a_person():
+        from . import setup_wizard
+
+        return setup_wizard.Wizard().run()
     if args.serve and args.join:
         print(t("cli.setup.exclusive"), file=sys.stderr)
         return 2
@@ -1326,15 +1343,17 @@ def _daemon_target() -> tuple[str, int, dict[str, str]]:
 
     Función aparte para que la suite la apunte a un puerto muerto (`conftest.real_daemon_down`).
     """
-    from . import checks, config
+    from . import checks, daemon_client
 
     host, port = checks.daemon_host_port()
-    return host, port, config.web_auth_headers()
+    return host, port, daemon_client.proven_headers(host, port)
 
 
-def _daemon_url() -> str:
-    host, port, _header = _daemon_target()
-    return f"http://{host}:{port}"
+def _daemon_url(target: tuple[str, int, dict[str, str]] | None = None) -> str:
+    from . import config
+
+    host, port, _header = target or _daemon_target()
+    return config.http_base(host, port)
 
 
 def _daemon_path(answer=None) -> Path | None:
@@ -1391,11 +1410,11 @@ def _daemon_status():
 
     from . import llamaswap_api
 
-    _host, _port, headers = _daemon_target()
+    target = _daemon_target()
     try:
         response = httpx2.get(
-            f"{_daemon_url()}/api/llamaswap/status",
-            headers=headers,
+            f"{_daemon_url(target)}/api/llamaswap/status",
+            headers=target[2],
             timeout=llamaswap_api.CLI_TO_DAEMON,
             trust_env=False,
         )
@@ -1437,13 +1456,13 @@ def _daemon_watch(watch_id: str):
 
     from . import llamaswap_api
 
-    _host, _port, headers = _daemon_target()
+    target = _daemon_target()
     deadline = time.monotonic() + llamaswap_api.WATCH_TOTAL_S + 5
     while time.monotonic() < deadline:
         try:
             response = httpx2.get(
-                f"{_daemon_url()}/api/llamaswap/watch/{watch_id}",
-                headers=headers,
+                f"{_daemon_url(target)}/api/llamaswap/watch/{watch_id}",
+                headers=target[2],
                 timeout=llamaswap_api.CLI_TO_DAEMON,
                 trust_env=False,
             )
@@ -1468,11 +1487,11 @@ def _open_watch(origin: str, why: str):
     from . import llamaswap_api
 
     if origin == "daemon":
-        _host, _port, headers = _daemon_target()
+        target = _daemon_target()
         try:
             response = httpx2.post(
-                f"{_daemon_url()}/api/llamaswap/watch",
-                headers=headers,
+                f"{_daemon_url(target)}/api/llamaswap/watch",
+                headers=target[2],
                 timeout=llamaswap_api.CLI_TO_DAEMON_WATCH,
                 trust_env=False,
             )
@@ -2203,6 +2222,12 @@ def _add_install_parsers(sub) -> None:
 
     setup_parser = sub.add_parser("setup", help=t("cli.help.setup"))
     setup_parser.add_argument("--detect", action="store_true", help=t("cli.help.setup.detect"))
+    setup_parser.add_argument(
+        "--engine",
+        choices=("detect", "plan", "apply", "verify"),
+        default=None,
+        help=t("cli.help.setup.engine"),
+    )
     setup_parser.add_argument("--json", action="store_true", help=t("cli.help.setup.json"))
     setup_parser.add_argument("--local", action="store_true", help=t("cli.help.setup.local"))
     setup_parser.add_argument("--dir", default=None, help=t("cli.help.setup.dir"))
@@ -2237,6 +2262,9 @@ def _add_install_parsers(sub) -> None:
     token.add_argument("--header", action="store_true", help=t("cli.help.token.header"))
     token.set_defaults(func=cmd_token)
 
+    panel = sub.add_parser("panel", help=t("cli.help.panel"))
+    panel.set_defaults(func=cmd_panel)
+
     # REQ-027 (T25): the general switch, the same file for every installed client.
     switch_on = sub.add_parser("on", help=t("cli.help.switch.on"))
     switch_on.set_defaults(func=cmd_switch_on)
@@ -2261,6 +2289,34 @@ def cmd_switch_off(args: argparse.Namespace) -> int:
 
     target, changed = switch.turn_off()
     print(t("cli.switch.off.done" if changed else "cli.switch.off.already", path=target))
+    return 0
+
+
+def cmd_panel(args: argparse.Namespace) -> int:
+    """`panel`: opens the panel in the browser with the session started (REQ-010)."""
+    import webbrowser
+
+    from . import config, daemon_client, panel_link, port_identity
+
+    host, port = config.reachable_host(config.WEB_HOST), config.WEB_PORT
+    base = config.http_base(host, port)
+    # The daemon, or the web of a session that works by stdio: whoever has the port and the token.
+    token = daemon_client.proven_token(base)
+    if not token:
+        state, _none = port_identity.identify(base, [])
+        message = "no_token" if state == port_identity.OTHER else "not_running"
+        print(t(f"cli.panel.{message}", url=base), file=sys.stderr)
+        return 1
+    if not config.WEB_SESSION_SECONDS:
+        print(t("cli.panel.sessions_off", url=base), file=sys.stderr)
+        return 1
+    try:
+        path = panel_link.write_page(base, token)
+    except OSError as exc:
+        print(t("cli.panel.write_failed", reason=exc.strerror or exc), file=sys.stderr)
+        return 1
+    print(t("cli.panel.opened", url=base, path=path))
+    webbrowser.open(path.as_uri())
     return 0
 
 

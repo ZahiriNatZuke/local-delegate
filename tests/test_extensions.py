@@ -353,9 +353,10 @@ def serve(request, monkeypatch):
 CORE_PATHS = ("/", "/api/status", "/api/stats", "/api/events")
 
 
-def test_without_extensions_the_open_port_stays_open(install_extensions, serve):
+def test_without_extensions_only_the_port_token_is_asked(install_extensions, serve):
     install_extensions()
     client = serve()
+    client.headers.update(config.web_auth_headers())
     assert client.get("/api/status").status_code == 200
 
 
@@ -511,7 +512,8 @@ def test_serve_refuses_after_an_extension_breaks_while_mounting(
     monkeypatch.setattr(config, "LOG_DIR", tmp_path)
     monkeypatch.setattr(config, "AUTOSTART", False)
     monkeypatch.setattr(config, "WEB_TOKEN", "")
-    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "")
+    # On loopback there is always one; beyond it, nobody makes it.
+    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "made" if starts else "")
     monkeypatch.setattr(daemon, "_port_available", lambda _host, _port: True)
     monkeypatch.setattr(daemon.uvicorn, "Server", Server)
     install_extensions(odd=lambda r: r.add_web_router(_UnmountableRouter()))
@@ -555,6 +557,7 @@ def test_routes_without_a_gate_are_served_as_the_open_port_is(install_extensions
 
     install_extensions(routes=register)
     client = serve()
+    client.headers.update(config.web_auth_headers())
     assert client.get("/extra").json() == {"extra": True}
     assert client.get("/api/status").status_code == 200
 

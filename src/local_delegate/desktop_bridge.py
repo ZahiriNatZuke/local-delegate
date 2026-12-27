@@ -31,13 +31,16 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import IO
+from urllib.parse import urlsplit
 
 import anyio
+import anyio.to_thread
 import httpx2
 
-from . import config, i18n, json_state, token_source
+from . import config, i18n, json_state, port_identity, token_source
 
 # Igual que `daemon.MCP_PATH` (lo comprueba la suite). No se importa `daemon` porque arrastra el
 # servidor MCP entero, y este proceso lo lanza Desktop dos veces en cada arranque.
@@ -63,6 +66,10 @@ _CANCEL_TIMEOUT = 0.5
 #: stdout. Sigue por debajo de los 3 s.
 _EOF_GRACE_NO_SESSION = 2.5
 _DETAIL_CHARS = 300
+#: How long a proof of who holds the port is good for, and how long it is waited for.
+_IDENTITY_TTL_S = 30.0
+#: A port with nobody answers at once; a busy daemon takes its time, and that is not being down.
+_IDENTITY_TIMEOUT = 30.0
 
 Write = Callable[[bytes], Awaitable[None]]
 
@@ -84,11 +91,15 @@ def daemon_url() -> str:
     host, port = state.get("host"), state.get("port")
     if not isinstance(host, str) or not isinstance(port, int) or isinstance(port, bool):
         host, port = config.WEB_HOST, config.WEB_PORT
-    if host in ("0.0.0.0", "::", ""):
-        host = "127.0.0.1"
-    if ":" in host:
-        host = f"[{host}]"
-    return f"http://{host}:{port}{MCP_PATH}"
+    return f"{config.http_base(host, port)}{MCP_PATH}"
+
+
+def is_loopback_url(url: str) -> bool:
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        return False
+    return config.listens_on_loopback(host)
 
 
 class Bridge:
@@ -106,6 +117,10 @@ class Bridge:
         self.protocol_version: str | None = None
         self._provider = token_provider
         self._cached_token: str | None = None
+        #: On this machine anyone can hold the port while the daemon is down, so there the token
+        #: goes only to a listener that proved to have it, and the proof is renewed now and then.
+        self._local = is_loopback_url(url)
+        self._proven_until = 0.0
         self._log = log or (lambda message: print(message, file=sys.stderr, flush=True))
         self._init_line: bytes | None = None
         self._write: Write | None = None
@@ -120,19 +135,53 @@ class Bridge:
             # Sin proveedor se busca `token_source.web_token` al llamar, no al construir: así la
             # fuente es siempre la vigente (y la suite puede sustituirla).
             provider = self._provider or token_source.web_token
-            self._cached_token = (provider() or "").strip()
+            token = (provider() or "").strip()
+            if refresh and self._provider is None and token == (self._cached_token or ""):
+                # The usual source still gives the rejected one: a variable this process was born
+                # with, or what it read before the daemon made the token.
+                token = token_source.refreshed_token(token) or token
+            self._cached_token = token
         return self._cached_token
 
     def _headers(self, *, with_session: bool) -> dict[str, str]:
         headers = {"Accept": _ACCEPT, "Content-Type": "application/json"}
         token = self._token()
-        if token:
+        if token and (not self._local or time.monotonic() < self._proven_until):
             headers["Authorization"] = f"Bearer {token}"
         if with_session and self.session_id:
             headers["Mcp-Session-Id"] = self.session_id
         if with_session and self.protocol_version:
             headers["Mcp-Protocol-Version"] = self.protocol_version
         return headers
+
+    async def _identify(self) -> None:
+        """Checks who holds the port before anything is sent there. Raises when it is not a daemon
+        with our token, or when nobody answers."""
+        if not self._local or time.monotonic() < self._proven_until:
+            return
+        for refresh in (False, True):
+            token = self._token(refresh=refresh)
+            state, _proven = await anyio.to_thread.run_sync(
+                port_identity.identify,
+                self.url,
+                [token],
+                _IDENTITY_TIMEOUT,
+                abandon_on_cancel=True,
+            )
+            if state != port_identity.OTHER:
+                break
+        if state == port_identity.PROVEN:
+            self._proven_until = time.monotonic() + _IDENTITY_TTL_S
+        elif state == port_identity.SILENT:
+            raise _BridgeError(
+                ERROR_DAEMON_DOWN,
+                i18n.t("bridge.error.daemon_down", url=self.url, detail="ConnectError"),
+            )
+        elif state in (port_identity.OTHER, port_identity.STRANGER):
+            raise _BridgeError(
+                ERROR_TOKEN_REJECTED,
+                i18n.t("bridge.error.token_rejected", variable=token_source.TOKEN_VARIABLE),
+            )
 
     async def run(self, lines: AsyncIterator[bytes], write: Write) -> None:
         """Lee mensajes de `lines` hasta agotarlas y escribe las respuestas con `write`."""
@@ -191,11 +240,21 @@ class Bridge:
             if tracked:
                 self._pending.remove(request_id)
 
+    async def _may_say_goodbye(self) -> bool:
+        """The proof may be old by now, and without the token the daemon would not listen."""
+        try:
+            await self._identify()
+        except _BridgeError:
+            return False
+        return True
+
     async def _cancel_pending(self) -> None:
         """`notifications/cancelled` por cada petición sin respuesta, con tope y sin insistir."""
         if not self._pending or not self.session_id or self._client is None:
             return
         with anyio.move_on_after(_CANCEL_TIMEOUT):
+            if not await self._may_say_goodbye():
+                return
             for request_id in list(self._pending):
                 notice = {
                     "jsonrpc": "2.0",
@@ -217,6 +276,7 @@ class Bridge:
         refreshed = recovered = False
         while True:
             session = self.session_id
+            await self._identify()
             try:
                 async with self._client.stream(
                     "POST", self.url, content=line, headers=self._headers(with_session=not is_init)
@@ -224,6 +284,7 @@ class Bridge:
                     status = response.status_code
                     if status == 401:
                         await response.aread()
+                        self._proven_until = 0.0
                         if not refreshed:
                             refreshed = True
                             previous = self._token()
@@ -255,6 +316,7 @@ class Bridge:
                         self.session_id = response.headers["mcp-session-id"]
                     return await self._read_body(response, is_init=is_init, request_id=request_id)
             except httpx2.HTTPError as exc:
+                self._proven_until = 0.0
                 raise _BridgeError(
                     ERROR_DAEMON_DOWN,
                     i18n.t("bridge.error.daemon_down", url=self.url, detail=type(exc).__name__),
@@ -342,7 +404,8 @@ class Bridge:
             return
         try:
             with anyio.move_on_after(_CLOSE_TIMEOUT):
-                await self._client.delete(self.url, headers=self._headers(with_session=True))
+                if await self._may_say_goodbye():
+                    await self._client.delete(self.url, headers=self._headers(with_session=True))
         except httpx2.HTTPError:
             # El daemon ya no está o no responde: la sesión morirá con él, no hay nada que hacer.
             pass

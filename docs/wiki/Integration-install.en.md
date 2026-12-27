@@ -19,6 +19,30 @@ local-delegate uninstall             # reverts only what it installed
 > "command not found"—so since 0.15.0, `install` warns about this upon finishing and `doctor`
 > reports it as `[MISSING]` along with the command to fix it.
 
+## `setup`: the guided way
+
+`local-delegate setup`, with no options and on a terminal, detects what there is and asks four things at most:
+
+1. which clients to set up (Claude Code, Codex, opencode and the chat of Claude Desktop);
+2. where the models run: the backend you already have, downloading to this PC what suits your graphics card (several gigabytes), a provider, or the address of another machine of yours;
+3. whether to start the service when you log in, when it is not there yet;
+4. the summary of everything it is going to do, and yes or no.
+
+With another machine or a provider the service is not asked about, and the fourth is the key.
+
+Until that last yes it writes nothing. Then it applies the steps and ends with the warnings of `doctor`. Without a terminal it does what it always did: it shows what it detected and ends. `install` and the other options of `setup` stay the same.
+
+For another program, `setup --engine <verb>` does the same in JSON, with one object per line in the output:
+
+| Verb | Input | Output |
+|---|---|---|
+| `detect` | nothing | what there is on the machine and some proposed choices (`suggested`) |
+| `plan` | the choices | the exact steps, with what is written, and a fingerprint of what they start from |
+| `apply` | the plan, as it is | one notice per step (`started`, `done`, `failed`, `skipped`) and `finished` |
+| `verify` | nothing | the diagnosis of `doctor` |
+
+`apply` refuses, with status 3 and without writing anything, if something changed since the plan was made. The key of a provider is never in that data: the **name** of the variable that holds it is given (`key_env`).
+
 ## What it installs
 
 | Component | Destination | Notes |
@@ -94,7 +118,7 @@ opencode mcp list      # should say: ✓ local-delegate connected
 | `--mcp-mode stdio\|http` | process per session (`uvx`) or shared daemon in `/mcp`. **If your backend requires an API key, `http` is usually the only option that works**: the `stdio` process is launched by the client and inherits *its* environment, not that of the daemon launcher, who holds the secret. This is warned by the "backend credential" check |
 | `--base-url URL` | sets `LOCAL_DELEGATE_BASE_URL` in the MCP entry (remote backend) |
 | `--api-key-env` | forwards `LOCAL_DELEGATE_API_KEY` from the environment |
-| `--web-token-env` / `--no-web-token-env` | with `--mcp-mode http`, adds or removes the `Authorization` header referencing `LOCAL_DELEGATE_WEB_TOKEN`. **Without either, the header already present in each client is preserved**, so reinstalling won't leave anyone with a `401` |
+| `--web-token-env` / `--no-web-token-env` | with `--mcp-mode http`, makes every client take the token from the store, or removes their credential. **Without either, each client keeps the one it had**, and one that has none gets the store's |
 | `--pin-version X.Y.Z` | fixes the package version in the MCP entry |
 | `--python PATH` | interpreter used to run the hooks (default `python3`, `python` on Windows) |
 | `--home PATH` | alternative HOME (useful for testing installation in a sandbox) |
@@ -267,7 +291,7 @@ Restart the client. Verify with:
   daemon and the backend, which the `install` report intentionally ignores.
 - `local_status` → backend, catalog, and whether the computation is local or remote.
 - A prompt like "summarize this file in five bullet points" → the hook suggestion should appear.
-- `http://127.0.0.1:9393` → savings dashboard.
+- `local-delegate panel` → opens the savings dashboard with the session started.
 
 **Policy gate.** If an extension evaluates policies, an extension did not load or the policy is
 required on the machine, `install` and `update` also register a hook in Claude Code and in Codex
@@ -303,13 +327,13 @@ The two timeouts in bold are shorter than what a turn-based operation can last: 
 `local-delegate doctor` shows the timeout set on the line of each entry (for example `(http, tool_timeout_sec timeout = 900)`), and the `install` `--dry-run` warns that it preserves it.
 
 - **Claude Code**: put `"timeout"` (ms) in the entry, or use the variable `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` (ms) in the client environment, for example `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=900000` in the `env` block of `~/.claude/settings.json`.
-- **Codex**: add **this line** to your `[mcp_servers.local-delegate]` block in `~/.codex/config.toml`, without touching the rest (in HTTP mode, the block written by `install` also contains `bearer_token_env_var`, and without it, the daemon with a token responds with `401`):
+- **Codex**: add **this line** to your `[mcp_servers.local-delegate]` block in `~/.codex/config.toml`, without touching the rest (in HTTP mode, the block written by `install` starts the bridge, which is the one that carries the token):
 
   ```toml
   # local-delegate:begin
   [mcp_servers.local-delegate]
-  url = "http://127.0.0.1:9393/mcp"
-  bearer_token_env_var = "LOCAL_DELEGATE_WEB_TOKEN"
+  command = "C:\\…\\local-delegate.exe"
+  args = ["desktop-bridge"]
   tool_timeout_sec = 900          # ← the line you add
   # local-delegate:end
   ```
@@ -529,7 +553,7 @@ local-delegate doctor --home /tmp/x  # diagnoses against a simulated HOME (read-
 | Services | backend | `BASE_URL/models` |
 | Services | model for each role | that the model id for each role (`mechanical`, `long`, `code`, `vision`) is in the `BASE_URL/models` list, whether it is llama-swap or a cloud backend; an alias counts if `/models` lists it (llama-swap only lists them with `includeAliasesInList`) and an untagged Ollama id counts if it appears as `<id>:latest`. The role ids are those of the daemon (it sends them in `/api/backend`), because variables may only be in its launcher; with a previous daemon, the console ones are used and the details state so. If a text role id is missing, `[WARN]` with the id and the `LOCAL_DELEGATE_MODEL_*` variable that changes it; if only the vision one is missing, `[OK]` with the note (only used by `local_describe_image`). If there is no response from the backend or with a daemon that does not send the list, `unknown`. Uses the same polling as `backend` (since 0.52.0) |
 | Services | backend credential | whether the MCP process started by **your client** will be able to authenticate. Ask the backend **without** a credential: if it rejects it and any MCP entry is in `stdio` mode, that process will not have it and its `local_*` tools will respond with `401` — even if the daemon sees the backend perfectly |
-| Services | daemon port token | the **other** door on the same path: if the daemon port requires a token, if the MCP entries in `http` mode carry it. Ask the port and compare with what the three clients' entries carry; without a header, `warn` naming the client. It exists because `install` without `--web-token-env` leaves the entry without `Authorization` and the client in `401` without anything stating so |
+| Services | daemon port token | the **other** door on the same path: whether the MCP entries of the three clients can get into the daemon's port. It warns, naming the client, about an entry without a credential, a bridge whose executable is gone, a store with no token and one the port rejects |
 | Services | extensions | the extensions installed in the environment, with their version and whether they loaded. One that does not load is `[FALT]`: until it is fixed, the port asks for a credential and a policy file blocks |
 | Services | policy gate in the clients | only with an extension that evaluates policies (`.local-delegate-policy.toml`) or a policy required on this machine: that Claude Code (`~/.claude/settings.json`) and Codex (`codex-tool-guard`, approved in `/hooks`) ask the policy before reading a file, with the interpreter of this install. `[FALT]` if it is missing in one of them, if that interpreter is gone or if the install has no stable one (`uvx`, editable, `.venv`); `install` or `update` puts it in. Also `[FALT]` if a policy file of the current folder cannot be read, and `[WARN]` if there is one and nobody evaluates it |
 | Services | Claude Code version | `claude --version` against the plugin minimum (2.1.292); below that, `[WARN]` and `install` proceeds according to settings. This is the **CLI** version: the Claude Desktop Code tab and the VS Code extension cannot be measured from here, and they require **2.1.286** and **2.1.299** respectively (documented limit; the VS Code one was not verified live). Does not apply inside WSL |
@@ -537,7 +561,7 @@ local-delegate doctor --home /tmp/x  # diagnoses against a simulated HOME (read-
 | Services | Claude Desktop token | if Claude Desktop's `local-delegate` input can enter the daemon port. Since 0.40, the correct input is the **bridge** one (`local-delegate desktop-bridge`, written by `install --desktop` on Windows and macOS): it checks if its executable exists and tests **the token read by the bridge**. Claude Desktop does not pass your environment to its MCPs nor expands `${VAR}`, so an input with `${…}` or with the token written as is (in the header or in its `env`) gives `[WARN]` even if the daemon accepts it, and the token is never printed. On Linux, where there is no bridge, the written token gives `[OK]` if the file is yours and only you can read it (`0600`) and no unexpanded `${…}` remains (since 0.47.1, issue #511). A `${VAR}` whose `VAR` has a value in the input's `env` does not count as unexpanded, because `mcp-remote` itself replaces it (the `--header Authorization:${AUTH_HEADER}` form with `env.AUTH_HEADER`, since 0.47.2); one that does not have it continues to warn. For the old `mcp-remote` input: Reads `claude_desktop_config.json` (on Windows, `%APPDATA%\Claude\`), extracts the `Authorization` header from the `mcp-remote` `--header` and **tests that token** against the port, because it is written literally and an old token has the same form as a good one. It never prints it. Without a file, without our input, via stdio or pointing to another machine, `unknown`. It exists because when the token rotates, `install` fixes the other three clients and this one would have remained at `401` silently |
 | Backend | llama-swap | installed version vs tested version |
 | Backend | llama-server | installed version vs tested version |
-| Backend | llama-swap residence | the config used by llama-swap (`--config`, if not `LLAMASWAP_CONFIG` from this shell, if not what the daemon says): `[ OK ]` with "no resident" (recommended); with a resident chosen with `--pin`, also `[ OK ]`, and reports the VRAM it retains; `warn` if there is a `persistent` group with a TTL greater than 0, because `persistent` does not keep it loaded. Also check the [affinity](Tools.en.md#affinity-using-the-loaded-model) cells: `warn` ("no base affinity") if the config points to another GGUF under the same id on this machine, if the role model changed due to a variable, or if another part of the fingerprint differs (`-ncmoe`, context, size, prompt); on **another machine**, where the measured GGUFs do not exist, it states it in the details ("inert affinity here") without `[WARN]` |
+| Backend | llama-swap residence | the config used by llama-swap (`--config`, if not `LLAMASWAP_CONFIG` from this shell, if not what the daemon says): `[ OK ]` with "no resident" (recommended); with a resident chosen with `--pin`, also `[ OK ]`, and reports the VRAM it retains; `warn` if there is a `persistent` group with a TTL greater than 0, because `persistent` does not keep it loaded. Also check the [affinity](Tools.en.md#affinity-using-the-loaded-model) cells: `warn` ("no base affinity") if the config points to another GGUF under the same id on this machine, if the role model changed due to a variable, or if another part of the fingerprint differs (`-ncmoe`, context, size, prompt), as long as some role uses that model; on **another machine**, where the measured GGUFs do not exist, it states it in the details ("inert affinity here") without `[WARN]` |
 | Backend | daemon turn | whether the daemon distributes the backend by turn among colliding models and, if not, why (without `LLAMASWAP_CONFIG`, `matrix`, remote backend…). It asks the daemon; if it doesn't answer, it reads this shell's config and says so. Additionally, the **remote turn** (PC+Mac): with the backend on another machine, if that machine's daemon accepts this one's credential (`ok`; `warn` if there is a misconfigured daemon of ours, or with an explicit `LOCAL_DELEGATE_TURN_URL` that does not respond; with `auto`, a private backend that does not respond as a daemon is noted with the hint `LOCAL_DELEGATE_TURN_URL=off`; nothing with `off` nor towards a public host; `warn` with `http://` towards a host that is not private). On the backend machine (with the daemon answering), a note if its daemon has no secret for `/api/turn/` (normal with a single machine: does not change the verdict) and, if it does, `warn` with models whose names contain `:`, `/` or another character that the endpoint removes (they would go without a turn). The test is a `release` of a lease that does not exist. See [Remote backend](Remote-backend.en.md#common-pcmac-turn) |
 
 Four states, and the difference between the last two matters:

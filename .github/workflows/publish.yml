@@ -208,20 +208,34 @@ jobs:
           subject-path: "dist/*"
           sbom-path: sbom/local-delegate-mcp-panel-${{ needs.check-version.outputs.version }}.cdx.json
 
-      # `scripts/release.py` crea la Release (y con ella el tag que dispara este workflow), así que
-      # aquí ya existe. Si no existiera, el paso falla: no se salta en silencio.
-      # `release.py` crea la Release sin adjuntos: los pone este paso, los mismos que se subieron a PyPI
-      # y se firmaron arriba.
-      - name: Adjuntar los ficheros firmados y los SBOM a la GitHub Release
+      # `scripts/release.py` deja la Release en borrador, sin adjuntos, y crea el tag que dispara este
+      # workflow. Si no existiera, el paso falla: no se salta en silencio. Los ficheros son los mismos
+      # que se subieron a PyPI y se firmaron arriba. Publicarla es lo último: con las releases
+      # inmutables de GitHub, después ya no se puede tocar (por eso un reintento sobre una ya publicada
+      # solo comprueba que esté completa).
+      - name: Adjuntar los ficheros firmados y los SBOM a la GitHub Release y publicarla
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check-version.outputs.version }}
         run: |
           set -euo pipefail
-          gh release upload "v${VERSION}" dist/*.whl dist/*.tar.gz \
-            "sbom/local-delegate-mcp-${VERSION}.cdx.json" \
-            "sbom/local-delegate-mcp-panel-${VERSION}.cdx.json" \
-            --repo "${GITHUB_REPOSITORY}" --clobber
+          files=(dist/*.whl dist/*.tar.gz
+            "sbom/local-delegate-mcp-${VERSION}.cdx.json"
+            "sbom/local-delegate-mcp-panel-${VERSION}.cdx.json")
+          draft="$(gh release view "v${VERSION}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft)"
+          if [ "${draft}" = "true" ]; then
+            gh release upload "v${VERSION}" "${files[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
+          fi
+          attached="$(gh release view "v${VERSION}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name')"
+          for file in "${files[@]}"; do
+            if ! grep -Fxq "$(basename "${file}")" <<< "${attached}"; then
+              echo "::error::a la Release v${VERSION} le falta $(basename "${file}")"
+              exit 1
+            fi
+          done
+          if [ "${draft}" = "true" ]; then
+            gh release edit "v${VERSION}" --repo "${GITHUB_REPOSITORY}" --draft=false
+          fi
 
   mcp-registry:
     needs: [check-version, pypi]

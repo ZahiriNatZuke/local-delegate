@@ -8,7 +8,7 @@ import runpy
 
 import pytest
 
-from local_delegate import checks, config, server, token_source
+from local_delegate import autostart, checks, config, server, token_source
 
 
 @pytest.fixture
@@ -273,10 +273,11 @@ def test_dev_entry_point_in_loopback_starts_as_before(fresh):
     [
         ("0.0.0.0", "", False, "LOCAL_DELEGATE_WEB_TOKEN"),
         ("192.168.1.5", "", False, "LOCAL_DELEGATE_WEB_TOKEN"),
-        ("::", "", False, "IPv6"),
-        ("::1", "abc", False, "IPv6"),  # not a matter of tokens: the daemon has no IPv6 yet
+        ("::", "", False, "LOCAL_DELEGATE_WEB_TOKEN"),
+        ("::", "abc", True, ""),
+        ("::1", "abc", True, ""),
         ("0.0.0.0", "abc", True, ""),
-        ("127.0.0.1", "", True, ""),  # control: the default install keeps its panel
+        ("127.0.0.1", "abc", True, ""),  # control: the default install keeps its panel
     ],
 )
 def test_the_embedded_web_refuses_beyond_loopback_without_a_token(
@@ -311,15 +312,74 @@ def test_the_embedded_web_refuses_beyond_loopback_without_a_token(
 # --- An IPv6 host ------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("host", ["::", "::1"])
-def test_an_ipv6_host_is_an_error_in_doctor_and_said_in_status(fresh, tmp_path, host):
+@pytest.mark.parametrize("host", ["::1", "::"])
+def test_an_ipv6_host_with_a_token_is_not_a_warning(fresh, tmp_path, host):
     fresh.setattr(config, "WEB_HOST", host)
     fresh.setattr(config, "ALLOWED_DIRS", [tmp_path])
     fresh.setattr(token_source, "daemon_token", lambda: TOKEN)
-    result = checks._probe_config_warnings(_ctx(tmp_path, token=TOKEN))
-    assert result.status == checks.MISSING and "IPv6" in result.detail
-    assert "IPv4" in result.fix_hint
-    assert any("IPv6" in line for line in server._describe_config_warnings())
+    assert checks._probe_config_warnings(_ctx(tmp_path, token=TOKEN)).status == checks.OK
+    assert not any("IPv6" in line for line in server._describe_config_warnings())
+
+
+@pytest.mark.parametrize(
+    ("host", "reached", "base"),
+    [
+        ("127.0.0.1", "127.0.0.1", "http://127.0.0.1:9393"),
+        ("0.0.0.0", "127.0.0.1", "http://127.0.0.1:9393"),
+        ("", "127.0.0.1", "http://127.0.0.1:9393"),
+        ("::", "::1", "http://[::1]:9393"),
+        ("[::]", "::1", "http://[::1]:9393"),
+        ("::1", "::1", "http://[::1]:9393"),
+        ("[::1]", "::1", "http://[::1]:9393"),
+        ("fd00::5", "fd00::5", "http://[fd00::5]:9393"),
+        ("localhost", "localhost", "http://localhost:9393"),
+        ("192.168.1.5", "192.168.1.5", "http://192.168.1.5:9393"),
+    ],
+)
+def test_where_a_daemon_is_reached_and_its_url(host, reached, base):
+    assert config.reachable_host(host) == reached
+    assert config.http_base(host, 9393) == base
+
+
+# --- A llama-swap open to the network ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("listen", "keys", "said"),
+    [
+        ("127.0.0.1:9292", None, ""),
+        ("localhost:9292", "", ""),
+        ("[::1]:9292", "", ""),
+        ("0.0.0.0:9292", "apiKeys: [secret-key-1]\n", ""),
+        ("0.0.0.0:9292", "", "cualquiera de la red"),
+        ("0.0.0.0:9292", "apiKeys: []\n", "cualquiera de la red"),
+        (":9292", "", "cualquiera de la red"),
+        ("[::]:9292", "", "cualquiera de la red"),
+        ("192.168.1.5:9292", "", "cualquiera de la red"),
+        ("0.0.0.0:9292", None, "no se pudo comprobar"),
+        ("0.0.0.0:9292", "apiKeys: [secret-key-1\n", "no se pudo comprobar"),
+    ],
+)
+def test_a_backend_open_without_a_key_is_said(fresh, tmp_path, capsys, listen, keys, said):
+    path = tmp_path / "swap.yaml"
+    if keys is not None:
+        path.write_text(f"models: {{}}\n{keys}", encoding="utf-8")
+    fresh.setenv("LLAMASWAP_LISTEN", listen)
+    fresh.setenv("LLAMASWAP_CONFIG", str(path))
+    fresh.setattr(token_source, "daemon_token", lambda: "")
+    fresh.setattr(autostart, "_backend_up", lambda: False)
+    fresh.setattr(autostart, "_find_exe", lambda: "llama-swap")
+    fresh.setattr(autostart.subprocess, "Popen", lambda *a, **k: None)
+
+    result = checks._probe_config_warnings(_ctx(tmp_path))
+    status = " ".join(server._describe_config_warnings())
+    autostart.ensure_backend()
+    stderr = capsys.readouterr().err
+
+    assert result.status == (checks.WARN if said else checks.OK)
+    for text in (result.detail, status, stderr):
+        assert ("LLAMASWAP_LISTEN" in text) is bool(said)
+        assert said in text and "secret-key-1" not in text
 
 
 # --- What counts as loopback to listen on, and what counts as a token ------------------------------

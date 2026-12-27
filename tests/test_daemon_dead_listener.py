@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 from filelock import FileLock
 
-from local_delegate import checks, config, daemon, server
+from local_delegate import checks, config, daemon, daemon_client, processes, server
 
 #: real daemons and sockets: `WinError 10061` under `-n auto` (SDD ci-root-cause): in the serial step, with one retry.
 pytestmark = pytest.mark.real_io
@@ -30,6 +30,12 @@ _SRC = str(Path(daemon.__file__).resolve().parents[1])
 #: Bound on how long a child may take to do what the test expects. Without the fix, the daemon of
 #: the first tests never exits: the bound is what turns that hang into a failure.
 _CAP_S = 40.0
+PORT_TOKEN = "port-token-of-the-child"
+
+
+@pytest.fixture(autouse=True)
+def _same_token(monkeypatch):
+    monkeypatch.setattr(config, "WEB_TOKEN", PORT_TOKEN)
 
 
 def _free_port() -> int:
@@ -56,7 +62,7 @@ def _environment(home: Path, log_dir: Path) -> dict:
             "LOCAL_DELEGATE_LANG": "es",
             "LOCAL_DELEGATE_LOG_DIR": str(log_dir),
             "LOCAL_DELEGATE_LOG": str(log_dir / "usage.jsonl"),
-            "LOCAL_DELEGATE_WEB_TOKEN": "",
+            "LOCAL_DELEGATE_WEB_TOKEN": PORT_TOKEN,
             # A backend nobody answers: the daemon starts without one, and nothing goes out.
             "LOCAL_DELEGATE_BASE_URL": "http://127.0.0.1:9/v1",
         }
@@ -397,7 +403,7 @@ def test_serve_relieves_a_registered_daemon_that_no_longer_listens(tmp_path):
 def _register(tmp_path, monkeypatch, *, pid=4242, started_ago=3600, port=19876):
     monkeypatch.setattr(config, "LOG_DIR", tmp_path)
     started_at = int(time.time()) - started_ago
-    monkeypatch.setattr(daemon, "_process_started_at", lambda _pid: started_at - 2)
+    monkeypatch.setattr(daemon_client, "_process_started_at", lambda _pid: started_at - 2)
     (tmp_path / "daemon.json").write_text(
         json.dumps(
             {
@@ -462,7 +468,7 @@ def test_a_registration_rewritten_meanwhile_is_not_relieved(tmp_path, monkeypatc
 def test_a_pid_reused_by_another_process_is_never_relieved(tmp_path, monkeypatch):
     """The daemon died, its pid went to someone else: that someone was created after it registered."""
     _register(tmp_path, monkeypatch)
-    monkeypatch.setattr(daemon, "_process_started_at", lambda _pid: time.time())
+    monkeypatch.setattr(daemon_client, "_process_started_at", lambda _pid: time.time())
     monkeypatch.setattr(server, "_pid_alive", lambda pid: True)
     monkeypatch.setattr(daemon, "_refuses_connections", lambda host, port: True)
 
@@ -471,7 +477,7 @@ def test_a_pid_reused_by_another_process_is_never_relieved(tmp_path, monkeypatch
 
 def test_a_process_whose_age_cannot_be_told_is_never_relieved(tmp_path, monkeypatch):
     _register(tmp_path, monkeypatch)
-    monkeypatch.setattr(daemon, "_process_started_at", lambda _pid: None)
+    monkeypatch.setattr(daemon_client, "_process_started_at", lambda _pid: None)
     monkeypatch.setattr(server, "_pid_alive", lambda pid: True)
     monkeypatch.setattr(daemon, "_refuses_connections", lambda host, port: True)
 
@@ -480,7 +486,7 @@ def test_a_process_whose_age_cannot_be_told_is_never_relieved(tmp_path, monkeypa
 
 def test_the_creation_time_of_this_very_process_is_read(tmp_path):
     """The guard above is only worth something if the real reading works where #576 happens."""
-    created = daemon._process_started_at(os.getpid())
+    created = daemon_client._process_started_at(os.getpid())
     if sys.platform == "win32" or sys.platform.startswith("linux"):
         assert created is not None and 0 < time.time() - created < 24 * 3600
     else:
@@ -543,17 +549,19 @@ def _probe(tmp_path, monkeypatch, registration):
 def test_doctor_does_not_blame_a_process_that_reused_the_pid(tmp_path, monkeypatch):
     """A daemon killed without its cleanup leaves `daemon.json`; Windows gives its pid to another."""
     _register(tmp_path, monkeypatch)
-    monkeypatch.setattr(server, "_pid_alive", lambda pid: True)
-    monkeypatch.setattr(daemon, "_process_started_at", lambda _pid: time.time())
-    assert daemon.registered_process() is None
-    monkeypatch.setattr(daemon, "_process_started_at", lambda _pid: None)  # cannot tell (macOS)
-    assert daemon.registered_process() is None
+    monkeypatch.setattr(processes, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(daemon_client, "_process_started_at", lambda _pid: time.time())
+    assert daemon_client.registered_process() is None
+    monkeypatch.setattr(
+        daemon_client, "_process_started_at", lambda _pid: None
+    )  # cannot tell (macOS)
+    assert daemon_client.registered_process() is None
 
 
 def test_doctor_sees_the_registered_daemon_when_it_is_still_that_process(tmp_path, monkeypatch):
     _register(tmp_path, monkeypatch)
-    monkeypatch.setattr(server, "_pid_alive", lambda pid: True)
-    assert daemon.registered_process()["pid"] == 4242
+    monkeypatch.setattr(processes, "_pid_alive", lambda pid: True)
+    assert daemon_client.registered_process()["pid"] == 4242
 
 
 def test_doctor_tells_an_alive_daemon_without_listener_from_no_daemon(tmp_path, monkeypatch):

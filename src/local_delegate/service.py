@@ -389,15 +389,31 @@ def status(
     platform: str | None = None,
     env: dict[str, str] | None = None,
     home: Path | None = None,
+    opts: update.Options | None = None,
 ) -> int:
+    """Whether the service is registered (the exit code) and whether a daemon answers."""
     runner = runner or update._default_runner
     platform = platform or sys.platform
     n = names(env)
     what = _what(platform, n)
+    host, port = update.checks.daemon_host_port()
+    opts = opts or update.Options(home=home or Path.home())
+    answer = opts.daemon_status(host, port)
+    if answer:
+        version, pid = answer.get("version"), answer.get("pid")
+        running = t("cli.service.status.up", version=version, pid=pid)
+    elif update.checks._panel_of_a_session(host, port):
+        running = t("cli.service.status.session", port=port)
+    elif update.port_asks_token(host, port):
+        running = t("cli.service.status.locked", port=port)
+    else:
+        running = t("cli.service.status.down", port=port)
     if _installed(runner, platform, n, home or Path.home()):
         print(t("cli.service.status.installed", name=what))
+        print(running)
         return 0
     print(t("cli.service.status.absent", name=what))
+    print(running)
     return 1
 
 

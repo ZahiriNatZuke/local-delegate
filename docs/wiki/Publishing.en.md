@@ -120,13 +120,13 @@ it, the hatchling hook in [`hatch_build.py`](../../hatch_build.py) calls the sam
 
 ## `scripts/release.py`
 
-A single command for the entire release: builds, creates the **GitHub Release** with notes pulled from the `## [X.Y.Z]` section of `CHANGELOG.md` and creates the tag — which is what triggers `publish.yml` → PyPI → MCP registry. `publish.yml` attaches the wheel and the sdist, already signed.
+A single command for the entire release: builds, creates the **GitHub Release** as a draft with notes pulled from the `## [X.Y.Z]` section of `CHANGELOG.md` and creates the tag — which is what triggers `publish.yml` → PyPI → MCP registry. `publish.yml` attaches the wheel, the sdist and the two SBOMs, already signed, and **publishes the Release as its last step**. So it works with the *immutable releases* of GitHub, where a published one cannot be touched any more, and if something fails halfway no half version is seen: the draft stays, and running the failed jobs again is enough. A new run over one already published only checks that it is complete.
 
 It exists because manual tagging left out a step that had to be remembered every time: creating the Release, **which `publish.yml` does not create**.
 
 It aborts before touching anything remote if: the version does not follow the `X.Y.Z` format; `pyproject.toml` or either of the two `server.json` files do not declare it; you are not on `main`; local `main` and `origin/main` differ; the tag or the release already exist; or the `CHANGELOG.md` does not have its section. **PyPI is immutable**: publishing incorrectly cannot be undone; it can only be covered up by another version.
 
-It is a local script and not a GitHub Action on purpose: `gh release create` creates the tag using your credentials and that is why it triggers `publish.yml`. A tag pushed by a workflow using the `GITHUB_TOKEN` would not trigger anything — GitHub blocks it to prevent loops between workflows.
+It is a local script and not a GitHub Action on purpose: it creates the tag using your credentials and that is why it triggers `publish.yml`. A tag pushed by a workflow using the `GITHUB_TOKEN` would not trigger anything — GitHub blocks it to prevent loops between workflows.
 
 **When verifying, watch out for the cache**: the simple index and the package JSON are served via different paths and **either of them can lag behind** for a few minutes. Checking too soon shows the old version and makes it look like the release failed. This happened in both directions: with 0.12.2, the index brought the newly published 0.12.1, and with 0.13.0 it was the opposite — the index was already serving the new one while the JSON was still announcing the previous one. Wait a couple of minutes and repeat with `--refresh`.
 

@@ -7,13 +7,17 @@ runs the build cannot sign or write to the release, and nothing fails silently.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).parents[1]
+RELEASE_STEP = "Adjuntar los ficheros firmados y los SBOM a la GitHub Release y publicarla"
 WORKFLOW = ROOT / ".github" / "workflows" / "publish.yml"
 
 if not WORKFLOW.is_file():
@@ -123,7 +127,7 @@ def test_the_panel_has_its_own_sbom_signed_and_out_of_the_job_with_the_pypi_toke
 def test_the_release_ends_with_the_signed_files(workflow):
     """`release.py` creates it empty: a local build has other hashes and no signature."""
     steps = _steps(workflow, "attest")
-    release = _index(steps, name="Adjuntar los ficheros firmados y los SBOM a la GitHub Release")
+    release = _index(steps, name=RELEASE_STEP)
     assert release == len(steps) - 1  # after every signature
     command = steps[release]["run"]
     for piece in ("dist/*.whl", "dist/*.tar.gz", "--clobber", "-panel-${VERSION}.cdx.json"):
@@ -159,8 +163,75 @@ def test_nothing_in_the_attest_job_fails_silently(workflow):
     for step in job["steps"]:
         assert "continue-on-error" not in step, step.get("name")
         assert "|| true" not in step.get("run", ""), step.get("name")
-    release = job["steps"][
-        _index(job["steps"], name="Adjuntar los ficheros firmados y los SBOM a la GitHub Release")
-    ]
+    release = job["steps"][_index(job["steps"], name=RELEASE_STEP)]
     assert "set -euo pipefail" in release["run"]
     assert "gh release upload" in release["run"]
+    assert job["steps"][-1] is release, "publishing the release is the last thing"
+
+
+#: A `gh` that remembers what it was asked and holds a release: `DRAFT` and the names in `assets`.
+FAKE_GH = """#!/usr/bin/env bash
+echo "$*" >> "$STATE/calls"
+case "$*" in
+  *"--json isDraft"*) [ -f "$STATE/draft" ] || exit 1; cat "$STATE/draft" ;;
+  *"--json assets"*) cat "$STATE/assets" ;;
+  "release upload"*) for file in "$@"; do
+      case "$file" in dist/*|sbom/*) [ "$file" = "$LOST" ] || basename "$file" >> "$STATE/assets" ;; esac
+    done ;;
+  *"--draft=false"*) echo false > "$STATE/draft" ;;
+esac
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the step runs in the bash of the runner")
+@pytest.mark.parametrize(
+    ("draft", "lost", "code", "changes"),
+    [
+        ("true", "", 0, ["upload", "edit"]),
+        ("true", "sbom/local-delegate-mcp-1.2.3.cdx.json", 1, ["upload"]),
+        ("false", "", 1, []),  # published and without its files: it cannot be touched
+        ("", "", 1, []),  # nobody made the release
+    ],
+    ids=["draft", "a-file-is-lost", "already-published", "missing"],
+)
+def test_the_release_is_published_last_and_only_when_complete(
+    workflow, tmp_path, draft, lost, code, changes
+):
+    steps = workflow["jobs"]["attest"]["steps"]
+    state = tmp_path / "state"
+    for folder in ("dist", "sbom", "bin", "state"):
+        (tmp_path / folder).mkdir()
+    for name in (
+        "dist/local_delegate_mcp-1.2.3-py3-none-any.whl",
+        "dist/local_delegate_mcp-1.2.3.tar.gz",
+        "sbom/local-delegate-mcp-1.2.3.cdx.json",
+        "sbom/local-delegate-mcp-panel-1.2.3.cdx.json",
+    ):
+        (tmp_path / name).write_text("x")
+    gh = tmp_path / "bin" / "gh"
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    (state / "assets").write_text("")
+    if draft:
+        (state / "draft").write_text(draft + "\n")
+    env = {
+        "PATH": f"{gh.parent}{os.pathsep}{os.environ['PATH']}",
+        "STATE": str(state),
+        "LOST": lost,
+        "VERSION": "1.2.3",
+        "GITHUB_REPOSITORY": "o/r",
+    }
+
+    def run() -> int:
+        script = steps[_index(steps, name=RELEASE_STEP)]["run"]
+        return subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env).returncode
+
+    def changed() -> list[str]:
+        calls = [line.split()[1] for line in (state / "calls").read_text().splitlines()]
+        return [call for call in calls if call != "view"]
+
+    assert run() == code
+    assert changed() == changes
+    if code == 0:
+        assert run() == 0, "a second run over a complete one only looks"
+        assert changed() == changes

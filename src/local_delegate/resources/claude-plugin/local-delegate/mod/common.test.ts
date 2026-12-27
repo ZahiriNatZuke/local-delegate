@@ -123,6 +123,86 @@ test('outside macOS the Keychain is never asked', OPTIONS, async () => {
   }
 })
 
+// REQ-009 (0.60.0): the port always demands a token and nobody has to define the variable, so without
+// it our own program says it (`token --header`, which reads the store of each system).
+const TOKEN_ARGV = [LD_BIN, '-I', '-m', 'local_delegate', 'token', '--header']
+const WINDOWS_HOME = { USERPROFILE: 'C:\\Users\\ana' }
+
+function programEngine(variables: Record<string, string>, answer: () => Promise<unknown>, extra: Record<string, unknown> = {}) {
+  const seen: unknown[] = []
+  const clock = { at: 1_000_000 }
+  const engine = fakeEngine(variables, {
+    process: { run: async (argv: unknown) => (seen.push(argv), answer()) },
+    clock: { now: async () => clock.at },
+    ...extra,
+  })
+  return { engine, seen, clock }
+}
+const printed = (value: string) => ({ exitCode: 0, stdout: `${JSON.stringify({ Authorization: `Bearer ${value}` })}\n`, stderr: '' })
+
+test('without the variable the token comes from our program, asked once even by two hooks', OPTIONS, async () => {
+  for (const variables of [WINDOWS_HOME, { HOME: '/home/ana' }]) {
+    setup({ ld_bin: LD_BIN }, {})
+    const { engine, seen } = programEngine(variables, async () => printed(TOKEN))
+    expect(await Promise.all([token(engine), token(engine)])).toEqual([TOKEN, TOKEN])
+    expect(await token(engine)).toBe(TOKEN)
+    expect(seen).toEqual([TOKEN_ARGV])
+  }
+})
+
+test('a program with no token is asked again later, not remembered', OPTIONS, async () => {
+  const failures = [
+    async () => ({ exitCode: 1, stdout: '', stderr: '' }),
+    async () => ({ exitCode: 0, stdout: 'not json', stderr: '' }),
+    async () => ({ exitCode: 0, stdout: '{"Authorization": "Basic x"}', stderr: '' }),
+    async () => Promise.reject(new Error('timed out')),
+  ]
+  for (const failure of failures) {
+    setup({ ld_bin: LD_BIN }, {})
+    let answer: () => Promise<unknown> = failure
+    const { engine, seen, clock } = programEngine(WINDOWS_HOME, () => answer())
+    expect(await token(engine)).toBe(null)
+    answer = async () => printed(TOKEN)
+    expect(await token(engine)).toBe(null)
+    expect(seen.length).toBe(1)
+    clock.at += 30_000
+    expect(await token(engine)).toBe(TOKEN)
+  }
+})
+
+test('the variable wins over our program, and without ld_bin nothing runs', OPTIONS, async () => {
+  setup({ ld_bin: LD_BIN }, {})
+  const withVariable = programEngine({ LOCAL_DELEGATE_WEB_TOKEN: 'from-env' }, async () => printed(TOKEN))
+  expect(await token(withVariable.engine)).toBe('from-env')
+  expect(withVariable.seen).toEqual([])
+  setup({}, {})
+  const without = programEngine(WINDOWS_HOME, async () => printed(TOKEN))
+  expect(await token(without.engine)).toBe(null)
+  expect(without.seen).toEqual([])
+})
+
+test('a token the daemon does not hold is never sent and is asked for again', OPTIONS, async () => {
+  setup({ ld_bin: LD_BIN }, {})
+  let current = 'the-old-one'
+  const sent: unknown[] = []
+  const http = {
+    fetch: async (url: string, init: { headers?: Record<string, string> }) => {
+      if (url.includes('/api/identity')) {
+        const nonce = new URL(url).searchParams.get('nonce') as string
+        return { status: 200, ok: true, headers: {}, text: JSON.stringify({ proof: daemonIdentityProof(TOKEN, nonce) }) }
+      }
+      sent.push(init.headers?.Authorization)
+      return { status: 200, ok: true, headers: {}, text: '{}' }
+    },
+  }
+  const { engine, clock } = programEngine(WINDOWS_HOME, async () => printed(current), { http })
+  await daemonFetch(engine, '/api/stats')
+  current = TOKEN
+  clock.at += 30_000
+  await daemonFetch(engine, '/api/stats')
+  expect(sent).toEqual([undefined, `Bearer ${TOKEN}`])
+})
+
 test('daemonFetch_rejects_non_loopback', OPTIONS, async () => {
   const calls: { url: string; auth: unknown }[] = []
   const engine = fakeEngine(

@@ -62,7 +62,7 @@ def test_ctrl_c_in_the_daemon_neither(monkeypatch):
     """El camino que ya estaba bien. Se prueba igual para que no se caiga sin que nadie lo note."""
     monkeypatch.setattr(daemon, "_port_available", lambda host, port: True)
     monkeypatch.setattr(daemon.autostart, "ensure_backend", lambda wait=0: None)
-    monkeypatch.setattr(daemon, "build_app", lambda host, port: object())
+    monkeypatch.setattr(daemon, "build_app", lambda *_a: object())
     monkeypatch.setattr(daemon.uvicorn, "Config", lambda *a, **kw: None)
 
     class _ServerThatReceivesCtrlC:
@@ -85,7 +85,7 @@ def test_both_paths_treat_ctrl_c_the_same(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(daemon.config, "LOG_DIR", tmp_path)
     monkeypatch.setattr(daemon, "_port_available", lambda host, port: True)
     monkeypatch.setattr(daemon.autostart, "ensure_backend", lambda wait=0: None)
-    monkeypatch.setattr(daemon, "build_app", lambda host, port: object())
+    monkeypatch.setattr(daemon, "build_app", lambda *_a: object())
     monkeypatch.setattr(daemon.uvicorn, "Config", lambda *a, **kw: None)
 
     class _Server:
@@ -161,6 +161,9 @@ windows_only = pytest.mark.skipif(
 )
 
 
+_TOKEN = "token-of-the-interrupted-one"
+
+
 def _isolated_env(log_dir) -> dict[str, str]:
     """Entorno del hijo: su propio LOG_DIR, para que el lock del daemon real no interfiera."""
     env = dict(os.environ)
@@ -175,6 +178,8 @@ def _isolated_env(log_dir) -> dict[str, str]:
     # definición y no la mira.
     env["LOCAL_DELEGATE_WEB"] = "0"
     env["LOCAL_DELEGATE_LOG_DIR"] = str(log_dir)
+    env["LOCAL_DELEGATE_CREDENTIAL_STORE"] = "file"  # never the real store of this user
+    env["LOCAL_DELEGATE_WEB_TOKEN"] = _TOKEN
     return env
 
 
@@ -223,7 +228,11 @@ def test_ctrl_break_on_the_daemon_exits_with_zero(tmp_path):
         if proc.poll() is not None:
             break
         try:
-            response = httpx2.get(f"http://127.0.0.1:{port}/api/daemon", timeout=0.5)
+            response = httpx2.get(
+                f"http://127.0.0.1:{port}/api/daemon",
+                headers={"Authorization": f"Bearer {_TOKEN}"},
+                timeout=0.5,
+            )
             if response.status_code == 200:
                 started = True
                 break
