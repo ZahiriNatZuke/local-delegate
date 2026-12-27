@@ -274,8 +274,9 @@ def real_credential_store_unreachable(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def no_real_daemon_asked_for_its_token(monkeypatch):
     """Nobody asks the daemon of whoever runs the suite which token it has."""
-    from local_delegate import token_source, update
+    from local_delegate import checks, token_source, update
 
+    monkeypatch.setattr(checks, "_panel_of_a_session", lambda _host, _port: False)
     monkeypatch.setattr(update, "port_asks_token", lambda _host, _port: False)
     monkeypatch.setattr(token_source, "_listener_has_another", lambda: False)
 

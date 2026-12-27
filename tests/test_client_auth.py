@@ -355,6 +355,35 @@ def updating(started, home, monkeypatch):
     return run
 
 
+@pytest.mark.parametrize("order", ["update", "install"])
+def test_with_a_daemon_that_has_another_token_no_entry_is_written(
+    started, home, executable, monkeypatch, order
+):
+    """Its token may live only in the environment of its service: a new one would close the door to
+    the clients that do get in now."""
+    monkeypatch.setattr(token_source, "_listener_has_another", lambda: True)
+    monkeypatch.setattr(install, "_touches_credentials", lambda _home: True)
+    paths = [_write(home, client, _bare(client)) for client in ("codex", "opencode")]
+    before = [path.read_bytes() for path in paths]
+    if order == "update":
+        monkeypatch.setattr(update.Options, "simulated_home", False, raising=False)
+        actions = update.plan_client_auth(update.Options(home=home))
+    else:
+        actions = install.plan_install(
+            install.Options(
+                home=home,
+                components={"mcp"},
+                targets={"codex", "opencode"},
+                python_exe="python",
+                mcp_mode="http",
+                use_cli=False,
+            )
+        )
+    said: list[str] = []
+    assert install.apply(actions, dry_run=False, out=lambda line: said.append(str(line))) == 2
+    assert [path.read_bytes() for path in paths] == before
+
+
 def test_update_takes_everybody_off_the_variable_and_removes_it(
     updating, home, executable, credential_store_memory
 ):

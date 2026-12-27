@@ -3696,7 +3696,7 @@ def variable_reader_reasons(readers: list[str], prefix: str) -> str:
 
 
 # Outcomes of `token_source.ensure_web_token` that mean the token is NOT safely in the store.
-_CREDENTIAL_FAILURES = ("write_failed", "verify_failed", "unreadable")
+_CREDENTIAL_FAILURES = ("write_failed", "verify_failed", "unreadable", "other_daemon")
 # Those that leave whoever reads the store without the token the port demands.
 _UNSHARED_TOKEN = (*_CREDENTIAL_FAILURES, "unavailable", "conflict")
 

@@ -349,6 +349,14 @@ def _default_daemon_needs_token(host: str, port: int) -> bool | None:
     return daemon_client.daemon_requires_token(host, port, timeout=1.0)
 
 
+def _panel_of_a_session(host: str, port: int) -> bool:
+    """For a port where `/api/daemon` did not answer: whoever has it holds our token, so it is the
+    panel of a client that works by stdio, which leaves no room for the daemon."""
+    from . import daemon_client
+
+    return bool(daemon_client.proven_token(config.http_base(host, port)))
+
+
 def _default_daemon_accepts_token(host: str, port: int, token: str) -> bool | None:
     """¿Entra ese token al puerto? Ver ``daemon.daemon_accepts_token``."""
     from . import daemon_client
@@ -2363,6 +2371,12 @@ def _probe_daemon(ctx: Context) -> Result:
         # llevan a acciones opuestas: matar un proceso ajeno, o poner una variable de entorno.
         # Decir «no es nuestro daemon» cuando sí lo es era el diagnóstico correcto solo hasta que
         # existió esta segunda causa, y un mensaje que se quedó viejo miente igual que uno falso.
+        if _panel_of_a_session(host, port):
+            return Result(
+                WARN,
+                i18n.t("doctor.probe.daemon.session_panel", host=host, port=port),
+                i18n.t("doctor.probe.daemon.close_session"),
+            )
         if ctx.daemon_needs_token(host, port):
             return Result(
                 WARN,

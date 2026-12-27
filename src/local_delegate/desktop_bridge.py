@@ -68,7 +68,8 @@ _EOF_GRACE_NO_SESSION = 2.5
 _DETAIL_CHARS = 300
 #: How long a proof of who holds the port is good for, and how long it is waited for.
 _IDENTITY_TTL_S = 30.0
-_IDENTITY_TIMEOUT = 5.0
+#: A port with nobody answers at once; a busy daemon takes its time, and that is not being down.
+_IDENTITY_TIMEOUT = 30.0
 
 Write = Callable[[bytes], Awaitable[None]]
 
@@ -161,7 +162,11 @@ class Bridge:
         for refresh in (False, True):
             token = self._token(refresh=refresh)
             state, _proven = await anyio.to_thread.run_sync(
-                port_identity.identify, self.url, [token], _IDENTITY_TIMEOUT
+                port_identity.identify,
+                self.url,
+                [token],
+                _IDENTITY_TIMEOUT,
+                abandon_on_cancel=True,
             )
             if state != port_identity.OTHER:
                 break
@@ -235,11 +240,21 @@ class Bridge:
             if tracked:
                 self._pending.remove(request_id)
 
+    async def _may_say_goodbye(self) -> bool:
+        """The proof may be old by now, and without the token the daemon would not listen."""
+        try:
+            await self._identify()
+        except _BridgeError:
+            return False
+        return True
+
     async def _cancel_pending(self) -> None:
         """`notifications/cancelled` por cada petición sin respuesta, con tope y sin insistir."""
         if not self._pending or not self.session_id or self._client is None:
             return
         with anyio.move_on_after(_CANCEL_TIMEOUT):
+            if not await self._may_say_goodbye():
+                return
             for request_id in list(self._pending):
                 notice = {
                     "jsonrpc": "2.0",
@@ -389,7 +404,8 @@ class Bridge:
             return
         try:
             with anyio.move_on_after(_CLOSE_TIMEOUT):
-                await self._client.delete(self.url, headers=self._headers(with_session=True))
+                if await self._may_say_goodbye():
+                    await self._client.delete(self.url, headers=self._headers(with_session=True))
         except httpx2.HTTPError:
             # El daemon ya no está o no responde: la sesión morirá con él, no hay nada que hacer.
             pass

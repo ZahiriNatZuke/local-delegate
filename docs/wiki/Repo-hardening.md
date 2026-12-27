@@ -232,7 +232,15 @@ etiquetas `v*` a quien no sea administrador del repositorio. Una etiqueta `v*` e
 `publish.yml`, así que quien no es administrador (un colaborador, un workflow con el token del
 repositorio) no puede crearla. `scripts/release.py` la crea con la credencial del dueño
 (`gh release create`), que sí puede. No lo cierra todo: una credencial del propio administrador
-sigue pudiendo, y el entorno `pypi` todavía no está limitado a etiquetas `v*` (abajo).
+sigue pudiendo.
+
+El entorno `pypi` solo admite despliegues desde etiquetas `v*`, y el publicador de confianza de PyPI exige
+ese entorno y `publish.yml`: una rama con un workflow cambiado no puede publicar. En PyPI no queda ningún
+token de API que sirva para subir el paquete.
+
+```bash
+gh api repos/ZahiriNatZuke/local-delegate/environments/pypi/deployment-branch-policies   # `v*`, tipo `tag`
+```
 
 ```bash
 gh api repos/ZahiriNatZuke/local-delegate/rulesets          # ver su id y que está `active`
@@ -246,9 +254,8 @@ No lo pruebes creando una etiqueta `v*` de verdad: publicaría. La aprobación m
 
 ### Lo que queda a mano
 
-- **Environment `pypi`**: añade *required reviewers* o restringe el despliegue a tags `v*`, para
-  que un push accidental de tag no publique en PyPI sin confirmación y una rama con un workflow
-  cambiado no pueda publicar sin etiqueta (*Settings → Environments → pypi*).
+- **Environment `pypi`**: *required reviewers*, para que una etiqueta creada por error no publique sin
+  confirmación (*Settings → Environments → pypi*). Con un solo administrador se aprobaría a sí mismo.
 - **Settings → Actions**: *Workflow permissions* en **read-only** y desmarcar *Allow GitHub
   Actions to create and approve pull requests*.
 

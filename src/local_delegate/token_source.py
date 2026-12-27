@@ -387,7 +387,11 @@ def _listener_has_another() -> bool:
     """Whether the daemon that is running has a token this process cannot see, as when it lives only
     in the environment of its service. A new one would leave the clients out of the port."""
     url = config.http_base(config.reachable_host(config.WEB_HOST), config.WEB_PORT)
-    return port_identity.identify(url, [daemon_token()])[0] == port_identity.OTHER
+    token = daemon_token()
+    if port_identity.identify(url, [token])[0] != port_identity.OTHER:
+        return False
+    # The variable of this console may be old, and the store right.
+    return port_identity.identify(url, [refreshed_token(token)])[0] == port_identity.OTHER
 
 
 def share_port_token() -> str:

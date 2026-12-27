@@ -42,11 +42,18 @@ def proof(token: str, nonce: object) -> str | None:
     return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The proof is of whoever holds that port, not of where it sends the question."""
+
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        return None
+
+
 def _ask(url: str, nonce: str, timeout: float) -> tuple[int, object]:
     parts = urllib.parse.urlsplit(url)
     question = f"{parts.scheme}://{parts.netloc}{PATH}?nonce={nonce}"
     # No proxy, like every other question to the daemon.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
     try:
         with opener.open(question, timeout=timeout) as response:
             status, raw = response.status, response.read(_MAX_ANSWER)

@@ -402,6 +402,8 @@ def status(
     if answer:
         version, pid = answer.get("version"), answer.get("pid")
         running = t("cli.service.status.up", version=version, pid=pid)
+    elif update.checks._panel_of_a_session(host, port):
+        running = t("cli.service.status.session", port=port)
     elif update.port_asks_token(host, port):
         running = t("cli.service.status.locked", port=port)
     else:

@@ -19,7 +19,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   escucha y lo dice. Un daemon arrancado con `uvx` o `pip` no puede arreglar las entradas, porque su
   ruta no dura: lo dice en su log, y se resuelve instalándolo con `uv tool install local-delegate-mcp`.
 - **El token solo se manda a quien demuestra que ya lo tiene.** La CLI, `doctor`, el puente y el hook de Codex
-  preguntan antes quién ocupa el puerto; otro programa que lo tomara no lo recibe. Un daemon con token
+  preguntan antes quién ocupa el puerto: un programa que lo tome con el daemon parado no lo recibe por
+  estar ahí. Un daemon con token
   anterior a la 0.57.0 no sabe responder a eso y se da por ajeno: páralo antes de actualizar. El comando
   de cabeceras de Claude Code queda fuera, porque ahí la petición la hace el propio cliente.
 - **Codex y opencode ya no necesitan el token en una variable en claro.** Van por el puente stdio

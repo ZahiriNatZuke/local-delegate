@@ -103,11 +103,11 @@ Decisiones:
   - Files or modules: `CHANGELOG.md`, `README*.md`, `docs/wiki/`, `docs/trust/`, versión
   - Verification: `bump_version.py --check`, suite
   - Depends on: T12
-- [ ] T14 — Prueba real en esta PC, revisión y PR con el CI en verde (REQ-008)
+- [x] T14 — Prueba real en esta PC, revisión y PR con el CI en verde (REQ-008)
   - Files or modules: ninguno
   - Verification: `doctor`, revisión con contexto limpio, `gh pr checks`
   - Depends on: T13
-- [ ] T15 — Tablero al día (REQ-017)
+- [x] T15 — Tablero al día (REQ-017)
   - Files or modules: Project 3
   - Verification: lectura del tablero
   - Depends on: none

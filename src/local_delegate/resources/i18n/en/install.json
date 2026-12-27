@@ -139,6 +139,8 @@
   "install.update.command_failed": "    warning: `{command}` failed ({detail})",
   "install.update.daemon_down": "ERROR: the daemon did not respond again within the waiting time.",
   "install.update.daemon_locked": "    the daemon answers on port {port}, but this console cannot read its token (over SSH the credential store is usually locked), so its version is not known",
+  "install.update.restart_unverified": "ERROR: the daemon that was running still holds port {port}, and this console cannot read its token to stop it: stop it and run this again",
+  "install.update.session_panel": "port {port} is held by the panel of a client that works by stdio, and the daemon needs it: close that client and try again",
   "install.update.daemon_refused": "Likely cause: LOCAL_DELEGATE_WEB_HOST is {host}, beyond loopback, and there is no port token; from this version on the daemon refuses to listen like this. Set LOCAL_DELEGATE_WEB_TOKEN (local-delegate install --web-token-env stores it) or go back to LOCAL_DELEGATE_WEB_HOST=127.0.0.1, then run \"local-delegate update\" again.",
   "install.update.daemon_refused_stale": "Likely cause: LOCAL_DELEGATE_WEB_HOST is {host}, beyond loopback, and the port token is stored but this terminal is older than it. Open a new terminal and run the command again.",
   "install.update.daemon_log_says": "The last thing the daemon left in its error log ({path}): {line}",

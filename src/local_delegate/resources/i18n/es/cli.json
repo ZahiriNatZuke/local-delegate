@@ -793,6 +793,7 @@
   "cli.service.status.up": "El daemon responde: {version} · pid {pid}.",
   "cli.service.status.down": "Ningún daemon responde en el puerto {port}.",
   "cli.service.status.locked": "El daemon responde en el puerto {port}, pero esta consola no puede leer su token.",
+  "cli.service.status.session": "Ningún daemon responde: el puerto {port} lo tiene el panel de un cliente que trabaja por stdio.",
   "cli.service.stop.stopping": "Parando el daemon (pid {pid}) por {mechanism}…",
   "cli.service.stop.stopped": "    daemon parado.",
   "cli.service.stop.already_stopped": "    el daemon ya estaba parado.",

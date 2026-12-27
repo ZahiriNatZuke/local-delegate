@@ -121,6 +121,13 @@ def proven_token(url: str) -> str:
     return port_identity.identify(url, [token_source.refreshed_token(token)])[1]
 
 
+def has_another_token(url: str) -> bool:
+    """Whether a daemon of ours is there with a token this process cannot find."""
+    token = config.web_auth_headers().get("Authorization", "").removeprefix("Bearer ")
+    candidates = [token, token_source.refreshed_token(token)]
+    return port_identity.identify(url, candidates)[0] == port_identity.OTHER
+
+
 def proven_headers(host: str, port: int) -> dict[str, str]:
     """`Authorization` for that port, only if its listener proves to have the token."""
     token = proven_token(config.http_base(host, port))

@@ -167,6 +167,8 @@
   "doctor.probe.daemon.foreign": "something listens on {host}:{port} but it is not our daemon",
   "doctor.probe.daemon.install_behind": "{detail} — but the installed version is {installed}: the installation is behind",
   "doctor.probe.daemon.no_token": "our daemon listens on {host}:{port} but this environment does not have its token",
+  "doctor.probe.daemon.session_panel": "{host}:{port} is held by the panel of a client that works by stdio, not by the daemon",
+  "doctor.probe.daemon.close_session": "if you want the daemon, close that client and run `local-delegate service start`",
   "doctor.probe.daemon.nobody": "nothing listens on {host}:{port}",
   "doctor.probe.daemon_auth.blind_many": "the daemon port requires a token and {clients} come in over HTTP without an authorization header: their local_* tools will answer 401",
   "doctor.probe.daemon_auth.blind_one": "the daemon port requires a token and {clients} comes in over HTTP without an authorization header: its local_* tools will answer 401",

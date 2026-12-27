@@ -52,12 +52,14 @@ def listener(kind: str):
                 nonce = parse_qs(url.query)["nonce"][0]
                 if kind == "no-token":
                     return self._answer(404, {"error": "no_token"})
-                key = {"daemon": TOKEN, "other-token": "another"}.get(kind)
+                key = {"daemon": TOKEN, "session": TOKEN, "other-token": "another"}.get(kind)
                 if key:
                     return self._answer(200, {"proof": port_identity.proof(key, nonce)})
                 return self._answer(200, {"proof": "0" * 64})
             if kind in ("says-yes", "no-token"):
                 return self._answer(200, {"service": "local-delegate", "mode": "daemon", "pid": 1})
+            if self.headers.get("Authorization") == f"Bearer {TOKEN}" and kind == "session":
+                return self._answer(404, {})  # the panel of a stdio client has no `/api/daemon`
             if self.headers.get("Authorization") == f"Bearer {TOKEN}" and kind == "daemon":
                 return self._answer(200, {"service": "local-delegate", "mode": "daemon", "pid": 1})
             return self._answer(401, {}, CHALLENGE)

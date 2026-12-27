@@ -1253,7 +1253,9 @@ def wait_until_up(
 def port_asks_token(host: str, port: int) -> bool:
     """Whether a daemon of ours is there and this console cannot get into it: over SSH, for one, the
     Keychain is locked. That is a daemon that works, not one that is down."""
-    return bool(checks._default_daemon_needs_token(host, port))
+    from . import daemon_client
+
+    return daemon_client.has_another_token(config.http_base(host, port))
 
 
 def daemon_answers(opts: Options) -> bool:
@@ -1437,7 +1439,11 @@ def _refusal_cause(since: float) -> str | None:
 
 def _say_not_up(message: str, since: float, out) -> None:
     """The cause first, when it is known: the generic advice after it (#826)."""
-    cause = _refusal_cause(since)
+    host, port = checks.daemon_host_port()
+    if checks._panel_of_a_session(host, port):
+        cause = t("install.update.session_panel", port=port)
+    else:
+        cause = _refusal_cause(since)
     if cause:
         out(cause)
     out(message)
@@ -1458,12 +1464,18 @@ def restart_daemon(opts: Options, out=print) -> int:
     else:
         out(t("install.update.starting", mechanism=mechanism_label(mechanism)))
 
+    # Without its token nobody knows its pid, so a daemon that outlives its service cannot be told
+    # from the new one: then the port has to go quiet first.
+    locked = before is None and port_asks_token(host, port)
     # A LaunchAgent that is not loaded does not own the running daemon: nothing else ends it.
     unloaded = mechanism == LAUNCHCTL and not _launch_agent_loaded(opts, names)
     if mechanism == FALLBACK or unloaded:
         _terminate(opts, previous_pid, out)
     else:
         _stop_service(opts, _stop_start_commands(mechanism, names)[0], previous_pid, out)
+    if locked and not _wait_until_down(opts):
+        out(t("install.update.restart_unverified", port=port))
+        return 1
     launched_at = time.time()
     loaded_agent = _launch_daemon(opts, mechanism, names, previous_pid, out)
 

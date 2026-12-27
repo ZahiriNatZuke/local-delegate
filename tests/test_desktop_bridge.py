@@ -579,3 +579,21 @@ def test_stdin_eof_cancels_inflight_and_exits_fast(monkeypatch, slow_backend, tm
         assert exit_s <= 3.0, f"el puente tardó {exit_s:.1f} s en salir tras cerrarse stdin"
         assert bridge.session_id
         _assert_summarize_stopped(slow_backend, int(marks["at_cancel"]), tmp_path, "notification")
+
+
+@pytest.mark.real_io
+def test_the_goodbye_carries_the_token_with_an_old_proof(monkeypatch):
+    """After a while with nothing to send, closing the session still has to reach the daemon."""
+    sent: list[tuple[bool, bool]] = []
+    real = desktop_bridge.httpx2.AsyncClient.delete
+
+    async def delete(self, url, *, headers):
+        response = await real(self, url, headers=headers)
+        sent.append(("Authorization" in headers, response.status_code < 400))
+        return response
+
+    monkeypatch.setattr(desktop_bridge, "_IDENTITY_TTL_S", 0.05)
+    monkeypatch.setattr(desktop_bridge.httpx2.AsyncClient, "delete", delete)
+    with real_daemon(monkeypatch, TOKEN) as url:
+        run_session(url, TOKEN, [INIT, INITIALIZED, PING], await_ids=frozenset({1, 3}))
+    assert sent == [(True, True)]
