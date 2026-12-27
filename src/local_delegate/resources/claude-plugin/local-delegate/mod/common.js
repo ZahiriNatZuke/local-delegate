@@ -51,10 +51,17 @@ export const KEYCHAIN_SERVICE = 'local-delegate-web-token'
 export const SECURITY_PROGRAM = '/usr/bin/security'
 export const KEYCHAIN_TIMEOUT_MS = 3000
 
+// Everywhere else (and when the Keychain gave nothing), our own program says it: `token --header`
+// reads the store, or the file where there is no store. It starts a Python, so what it answers is
+// kept; a failure is not, because the daemon may make its token after this session started, but the
+// next try waits.
+export const STORED_TOKEN_TIMEOUT_MS = 10000
+export const STORED_TOKEN_RETRY_MS = 30000
+
 // What `setup` stores: the plugin's options, the embedded texts, the plugin's version, the
 // `isInteractive` of the session's start, and what the Keychain answered (`undefined` until asked;
 // `null`, «nothing», is remembered too, so it is asked once per load).
-const STATE = { options: {}, catalogs: {}, version: null, interactive: null, keychain: undefined, proof: null }
+const STATE = { options: {}, catalogs: {}, version: null, interactive: null, keychain: undefined, proof: null, stored: null, asking: null, retryAt: 0 }
 
 function isText(value) {
   return typeof value === 'string' && value.trim() !== ''
@@ -83,6 +90,9 @@ export function setup(options, extras = {}) {
   STATE.interactive = null
   STATE.keychain = undefined
   STATE.proof = null
+  STATE.stored = null
+  STATE.asking = null
+  STATE.retryAt = 0
 }
 
 /**
@@ -126,7 +136,8 @@ async function keychainToken($) {
 /**
  * The daemon token, or `null`. Never logged: callers put it in a header and nowhere else.
  *
- * The variable first; without it, on macOS, the Keychain (the same order as `token_source.py`).
+ * The variable first; without it, on macOS, the Keychain, and then whatever our program answers (the
+ * same order as `token_source.py`).
  */
 export async function token($) {
   try {
@@ -137,7 +148,41 @@ export async function token($) {
   } catch {
     // An engine without the variable noun: the Keychain is still worth asking.
   }
-  return keychainToken($)
+  return (await keychainToken($)) ?? storedToken($)
+}
+
+/** The token that `local-delegate token --header` prints, or `null`. One program at a time. */
+async function storedToken($) {
+  if (STATE.stored !== null) {
+    return STATE.stored
+  }
+  if (STATE.asking === null) {
+    const now = await daemonNow($)
+    if (now < STATE.retryAt) {
+      return null
+    }
+    // Another hook may have started it while this one asked the time.
+    STATE.asking ??= askStoredToken($).then(found => {
+      STATE.stored = found
+      STATE.asking = null
+      STATE.retryAt = found === null ? now + STORED_TOKEN_RETRY_MS : 0
+      return found
+    })
+  }
+  return STATE.asking
+}
+
+async function askStoredToken($) {
+  const done = await runLd($, ['-I', '-m', 'local_delegate', 'token', '--header'], undefined, STORED_TOKEN_TIMEOUT_MS)
+  if (done === null || done.exitCode !== 0) {
+    return null
+  }
+  try {
+    const header = JSON.parse(done.stdout).Authorization
+    return isText(header) && header.startsWith('Bearer ') ? header.slice(7).trim() || null : null
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -338,6 +383,11 @@ async function daemonProven($, key) {
   const answer = await daemonRequest($, `${DAEMON_IDENTITY_PATH}?nonce=${nonce}`, { method: 'GET' }, DAEMON_IDENTITY_TIMEOUT_MS)
   const proof = answer && answer.ok && answer.json ? answer.json.proof : null
   if (!daemonSame(proof, daemonIdentityProof(key, nonce))) {
+    if (answer !== null && key === STATE.stored) {
+      // It listens and has another token: the one kept here may be old, so it is asked for again.
+      STATE.stored = null
+      STATE.retryAt = now + STORED_TOKEN_RETRY_MS
+    }
     return false
   }
   STATE.proof = { tag, until: now + DAEMON_PROOF_TTL_MS }
