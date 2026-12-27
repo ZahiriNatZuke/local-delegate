@@ -1,4 +1,4 @@
-"""Publica una versión: crea la GitHub Release y, con ella, el tag que dispara `publish.yml`.
+"""Publica una versión: crea la GitHub Release en borrador y el tag que dispara `publish.yml`.
 
 Uso:
 
@@ -6,10 +6,11 @@ Uso:
     uv run python scripts/release.py 0.12.3 --dry-run
 
 Por qué existe: el tag es el disparador de todo el release, pero crearlo a mano deja fuera la
-GitHub Release, que `publish.yml` **no** crea (solo le adjunta los ficheros, ya firmados). Aquí va
+GitHub Release, que `publish.yml` **no** crea (le adjunta los ficheros, ya firmados, y la publica al
+final: con las releases inmutables de GitHub, después no se puede tocar). Aquí va
 todo en un comando.
 
-`gh release create` crea el tag con TU credencial, y por eso sí dispara `publish.yml`. Un tag
+El tag se crea con TU credencial, y por eso sí dispara `publish.yml`. Un tag
 empujado por un workflow con el `GITHUB_TOKEN` no dispararía nada: GitHub lo bloquea para evitar
 bucles entre workflows. De ahí que esto sea un script local y no una acción.
 
@@ -253,6 +254,44 @@ def _checks(version: str) -> None:
         _failure(f"la release v{version} ya existe en GitHub.")
 
 
+def _create_release(version: str, notes: str) -> str:
+    """The draft with the notes and then the tag, which is what starts `publish.yml`. Returns the
+    address of the draft.
+
+    A draft, because GitHub does not let anybody touch a published release when they are immutable:
+    the workflow attaches the files and publishes it at the end. The tag is made here, with the
+    credential of the owner, since a draft does not make it.
+    """
+    tag = f"v{version}"
+    commit = _run(["git", "rev-parse", "HEAD"], cwd=ROOT).stdout.strip()
+    # Fichero temporal porque `gh` no lee las notas de stdin.
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
+        f.write(notes)
+        notes_path = f.name
+    try:
+        draft = _run(
+            ["gh", "release", "create", tag, "--draft", "--target", commit]
+            + ["--title", tag, "--notes-file", notes_path],
+            cwd=ROOT,
+        )
+    finally:
+        Path(notes_path).unlink(missing_ok=True)
+    if draft.returncode != 0:
+        _failure(f"`gh release create` falló:\n{draft.stderr}")
+
+    made = _run(
+        ["gh", "api", "repos/{owner}/{repo}/git/refs"]
+        + ["-f", f"ref=refs/tags/{tag}", "-f", f"sha={commit}"],
+        cwd=ROOT,
+    )
+    if made.returncode != 0:
+        _failure(
+            f"no se pudo crear el tag {tag}, así que no se publica nada:\n{made.stderr}\n"
+            f"Queda un borrador; bórralo antes de repetir:  gh release delete {tag}"
+        )
+    return draft.stdout.strip()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Crea la GitHub Release y dispara la publicación.")
     parser.add_argument("version", help="versión a publicar, en formato X.Y.Z")
@@ -274,8 +313,9 @@ def main() -> int:
     if args.dry_run:
         print("\n--dry-run: no se crea nada. Se haría:")
         print("  1. uv build (solo para comprobarlo)")
-        print(f"  2. gh release create v{version} --target main (crea el tag)")
+        print(f"  2. gh release create v{version} --draft, y el tag v{version}")
         print("  3. el tag dispara publish.yml -> PyPI -> registro MCP")
+        print("  4. publish.yml adjunta los ficheros firmados al borrador y lo publica")
         return 0
 
     ignored = _ignored_in_package()
@@ -305,35 +345,11 @@ def main() -> int:
 
     # La Release nace sin adjuntos: `publish.yml` le pone el wheel y el sdist que subió a PyPI, ya
     # firmados. Los de aquí tienen otra huella y solo sirven para comprobar que el build sale bien.
-    # Fichero temporal porque `gh` no lee las notas de stdin.
-    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
-        f.write(notes)
-        notes_path = f.name
+    address = _create_release(version, notes)
 
-    try:
-        create = _run(
-            [
-                "gh",
-                "release",
-                "create",
-                f"v{version}",
-                "--target",
-                "main",
-                "--title",
-                f"v{version}",
-                "--notes-file",
-                notes_path,
-            ],
-            cwd=ROOT,
-        )
-    finally:
-        Path(notes_path).unlink(missing_ok=True)
-
-    if create.returncode != 0:
-        _failure(f"`gh release create` falló:\n{create.stderr}")
-
-    print(f"\nRelease creada: {create.stdout.strip()}")
-    print("El tag ya disparó publish.yml (check-version -> pypi -> mcp-registry).")
+    print(f"\nRelease en borrador: {address}")
+    print("El tag ya disparó publish.yml (check-version -> pypi -> mcp-registry),")
+    print("que le adjunta los ficheros firmados y la publica al final.")
     print(
         "Seguimiento:  gh run watch $(gh run list --workflow publish.yml --limit 1 --json databaseId -q '.[0].databaseId') --exit-status"
     )

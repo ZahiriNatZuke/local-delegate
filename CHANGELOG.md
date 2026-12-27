@@ -29,6 +29,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   nadie la usa.
 - `local-delegate --version`, `install --help`, `setup --help` y `doctor --help` tardan unos 0,3 s en vez de 1 s: ya
   no cargan el servidor.
+- **La Release de GitHub se publica al final**, ya con sus ficheros firmados: antes salía vacía y se
+  completaba después.
 
 ### Añadido
 

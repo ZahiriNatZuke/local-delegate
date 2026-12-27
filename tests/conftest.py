@@ -269,14 +269,8 @@ def real_credential_store_unreachable(monkeypatch, tmp_path, real_keychain_unrea
     monkeypatch.setattr(credential_store, "_override", store)
     # On macOS `keychain` reads by `security`: without a double of it, what is written in this store
     # has to be read back from it, as in the real Keychain.
-    query, unreachable = keychain._query, keychain.SECURITY_COMMAND
-    monkeypatch.setattr(
-        keychain,
-        "_query",
-        lambda service: (
-            store.read(service) if keychain.SECURITY_COMMAND == unreachable else query(service)
-        ),
-    )
+    query = keychain._query
+    monkeypatch.setattr(keychain, "_query", lambda service: query(service) or store.read(service))
     monkeypatch.setattr(token_source, "_winreg", lambda: _EmptyUserEnvironment)
     yield store
 

@@ -202,8 +202,8 @@ point you need an escape route: `--admin-bypass`.
 The `protect-release-tags` ruleset (active since 2026-12-26) stops anyone who is not a repository
 administrator from **creating, moving or deleting** `v*` tags. A `v*` tag is what triggers
 `publish.yml`, so whoever is not an administrator (a collaborator, a workflow with the repository
-token) cannot create it. `scripts/release.py` creates it with the owner's credential
-(`gh release create`), which can. It does not close everything: a credential of the administrator
+token) cannot create it. `scripts/release.py` creates it with the owner's credential,
+which can. It does not close everything: a credential of the administrator
 still can.
 
 The `pypi` environment only admits deployments from `v*` tags, and the trusted publisher of PyPI demands

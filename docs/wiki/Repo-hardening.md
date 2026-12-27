@@ -230,8 +230,8 @@ momento necesitas la vía de escape: `--admin-bypass`.
 El ruleset `protect-release-tags` (activo desde el 2026-12-26) impide **crear, mover y borrar**
 etiquetas `v*` a quien no sea administrador del repositorio. Una etiqueta `v*` es lo que dispara
 `publish.yml`, así que quien no es administrador (un colaborador, un workflow con el token del
-repositorio) no puede crearla. `scripts/release.py` la crea con la credencial del dueño
-(`gh release create`), que sí puede. No lo cierra todo: una credencial del propio administrador
+repositorio) no puede crearla. `scripts/release.py` la crea con la credencial del dueño,
+que sí puede. No lo cierra todo: una credencial del propio administrador
 sigue pudiendo.
 
 El entorno `pypi` solo admite despliegues desde etiquetas `v*`, y el publicador de confianza de PyPI exige
