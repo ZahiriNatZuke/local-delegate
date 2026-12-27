@@ -116,9 +116,8 @@ local service and common configuration mistakes.
   with another program.
 - With `LOCAL_DELEGATE_ALLOWED_DIRS` empty (the default), the tools can read any file your user can
   read that is not on the protected list.
-- Without `LOCAL_DELEGATE_WEB_TOKEN`, any process on your machine can use the local port. On
-  another interface the daemon and the panel refuse to listen without a token; behind a proxy or a
-  tunnel the program cannot tell, so set the token yourself.
+- The port always requires a token, but a program that runs as your user can read it from the system
+  store, just like your clients do.
 - With the port published and `LOCAL_DELEGATE_ALLOWED_DIRS` empty, whoever has the token reads
   through the tools any file that is not on the protected list: `doctor` warns about it.
 - Serving the panel application by hand with `uvicorn` is not supported: it mounts no port gate.

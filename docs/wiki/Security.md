@@ -116,9 +116,8 @@ alcanzar un servicio local y errores de configuración habituales.
   barreras con otro programa.
 - Con `LOCAL_DELEGATE_ALLOWED_DIRS` vacío (el valor por defecto), las tools pueden leer cualquier
   fichero que tu usuario pueda leer y que no esté en la lista protegida.
-- Sin `LOCAL_DELEGATE_WEB_TOKEN`, cualquier proceso de tu máquina puede usar el puerto local. En
-  otra interfaz el daemon y el panel se niegan a escuchar sin token; detrás de un proxy o un túnel
-  el programa no puede saberlo, así que define el token tú.
+- El puerto exige siempre un token, pero un programa que corre con tu usuario puede leerlo del almacén
+  del sistema, igual que lo leen tus clientes.
 - Con el puerto publicado y `LOCAL_DELEGATE_ALLOWED_DIRS` vacío, quien tenga el token lee con las
   tools cualquier fichero que no esté en la lista protegida: `doctor` lo avisa.
 - Servir a mano la aplicación del panel con `uvicorn` no está soportado: no monta la puerta del

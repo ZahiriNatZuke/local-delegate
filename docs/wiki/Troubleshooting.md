@@ -55,7 +55,13 @@ relanza una y otra vez (launchd sin parar, systemd hasta su límite de arranques
 doctor` lo dice y `local-delegate service install` renueva la definición. Si escribiste la tuya a
 mano, copia las líneas nuevas de [Daemon](Daemon.md#macos-launchagent).
 
-Lo mismo pasa con una dirección IPv6 (`::`, `::1`): el daemon todavía no escucha en IPv6 y lo dice.
+## Un cliente recibe 401 tras actualizar a la 0.60.0
+
+Desde la 0.60.0 el puerto exige token también en loopback. El daemon da la credencial a las entradas
+de Claude Code, Codex y opencode que no la tenían, pero un cliente **abierto** sigue con su
+configuración vieja hasta que lo reinicias. Si después sigue igual, `local-delegate doctor` dice qué entrada no puede
+entrar y `local-delegate update` la corrige. Un programa tuyo que llamaba al puerto sin nada tiene que
+mandar `Authorization: Bearer <token>`: `local-delegate token --header` imprime esa cabecera en JSON.
 
 ## La página del panel responde 503: «no está construido»
 

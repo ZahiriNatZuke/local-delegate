@@ -94,7 +94,7 @@ opencode mcp list      # should say: ✓ local-delegate connected
 | `--mcp-mode stdio\|http` | process per session (`uvx`) or shared daemon in `/mcp`. **If your backend requires an API key, `http` is usually the only option that works**: the `stdio` process is launched by the client and inherits *its* environment, not that of the daemon launcher, who holds the secret. This is warned by the "backend credential" check |
 | `--base-url URL` | sets `LOCAL_DELEGATE_BASE_URL` in the MCP entry (remote backend) |
 | `--api-key-env` | forwards `LOCAL_DELEGATE_API_KEY` from the environment |
-| `--web-token-env` / `--no-web-token-env` | with `--mcp-mode http`, adds or removes the `Authorization` header referencing `LOCAL_DELEGATE_WEB_TOKEN`. **Without either, the header already present in each client is preserved**, so reinstalling won't leave anyone with a `401` |
+| `--web-token-env` / `--no-web-token-env` | with `--mcp-mode http`, makes every client take the token from the store, or removes their credential. **Without either, each client keeps the one it had**, and one that has none gets the store's |
 | `--pin-version X.Y.Z` | fixes the package version in the MCP entry |
 | `--python PATH` | interpreter used to run the hooks (default `python3`, `python` on Windows) |
 | `--home PATH` | alternative HOME (useful for testing installation in a sandbox) |
@@ -303,13 +303,13 @@ The two timeouts in bold are shorter than what a turn-based operation can last: 
 `local-delegate doctor` shows the timeout set on the line of each entry (for example `(http, tool_timeout_sec timeout = 900)`), and the `install` `--dry-run` warns that it preserves it.
 
 - **Claude Code**: put `"timeout"` (ms) in the entry, or use the variable `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` (ms) in the client environment, for example `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=900000` in the `env` block of `~/.claude/settings.json`.
-- **Codex**: add **this line** to your `[mcp_servers.local-delegate]` block in `~/.codex/config.toml`, without touching the rest (in HTTP mode, the block written by `install` also contains `bearer_token_env_var`, and without it, the daemon with a token responds with `401`):
+- **Codex**: add **this line** to your `[mcp_servers.local-delegate]` block in `~/.codex/config.toml`, without touching the rest (in HTTP mode, the block written by `install` starts the bridge, which is the one that carries the token):
 
   ```toml
   # local-delegate:begin
   [mcp_servers.local-delegate]
-  url = "http://127.0.0.1:9393/mcp"
-  bearer_token_env_var = "LOCAL_DELEGATE_WEB_TOKEN"
+  command = "C:\\…\\local-delegate.exe"
+  args = ["desktop-bridge"]
   tool_timeout_sec = 900          # ← the line you add
   # local-delegate:end
   ```
@@ -529,7 +529,7 @@ local-delegate doctor --home /tmp/x  # diagnoses against a simulated HOME (read-
 | Services | backend | `BASE_URL/models` |
 | Services | model for each role | that the model id for each role (`mechanical`, `long`, `code`, `vision`) is in the `BASE_URL/models` list, whether it is llama-swap or a cloud backend; an alias counts if `/models` lists it (llama-swap only lists them with `includeAliasesInList`) and an untagged Ollama id counts if it appears as `<id>:latest`. The role ids are those of the daemon (it sends them in `/api/backend`), because variables may only be in its launcher; with a previous daemon, the console ones are used and the details state so. If a text role id is missing, `[WARN]` with the id and the `LOCAL_DELEGATE_MODEL_*` variable that changes it; if only the vision one is missing, `[OK]` with the note (only used by `local_describe_image`). If there is no response from the backend or with a daemon that does not send the list, `unknown`. Uses the same polling as `backend` (since 0.52.0) |
 | Services | backend credential | whether the MCP process started by **your client** will be able to authenticate. Ask the backend **without** a credential: if it rejects it and any MCP entry is in `stdio` mode, that process will not have it and its `local_*` tools will respond with `401` — even if the daemon sees the backend perfectly |
-| Services | daemon port token | the **other** door on the same path: if the daemon port requires a token, if the MCP entries in `http` mode carry it. Ask the port and compare with what the three clients' entries carry; without a header, `warn` naming the client. It exists because `install` without `--web-token-env` leaves the entry without `Authorization` and the client in `401` without anything stating so |
+| Services | daemon port token | the **other** door on the same path: whether the MCP entries of the three clients can get into the daemon's port. It warns, naming the client, about an entry without a credential, a bridge whose executable is gone, a store with no token and one the port rejects |
 | Services | extensions | the extensions installed in the environment, with their version and whether they loaded. One that does not load is `[FALT]`: until it is fixed, the port asks for a credential and a policy file blocks |
 | Services | policy gate in the clients | only with an extension that evaluates policies (`.local-delegate-policy.toml`) or a policy required on this machine: that Claude Code (`~/.claude/settings.json`) and Codex (`codex-tool-guard`, approved in `/hooks`) ask the policy before reading a file, with the interpreter of this install. `[FALT]` if it is missing in one of them, if that interpreter is gone or if the install has no stable one (`uvx`, editable, `.venv`); `install` or `update` puts it in. Also `[FALT]` if a policy file of the current folder cannot be read, and `[WARN]` if there is one and nobody evaluates it |
 | Services | Claude Code version | `claude --version` against the plugin minimum (2.1.292); below that, `[WARN]` and `install` proceeds according to settings. This is the **CLI** version: the Claude Desktop Code tab and the VS Code extension cannot be measured from here, and they require **2.1.286** and **2.1.299** respectively (documented limit; the VS Code one was not verified live). Does not apply inside WSL |

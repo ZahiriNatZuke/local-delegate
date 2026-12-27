@@ -141,7 +141,7 @@ opencode mcp list      # debe decir: ✓ local-delegate connected
 | `--mcp-mode stdio\|http` | proceso por sesión (`uvx`) o daemon compartido en `/mcp`. **Si tu backend exige API key, `http` suele ser la única opción que funciona**: el proceso `stdio` lo lanza el cliente y hereda *su* entorno, no el del lanzador del daemon, que es quien tiene el secreto. Lo avisa el check «credencial del backend» |
 | `--base-url URL` | fija `LOCAL_DELEGATE_BASE_URL` en la entrada MCP (backend remoto) |
 | `--api-key-env` | reenvía `LOCAL_DELEGATE_API_KEY` desde el entorno |
-| `--web-token-env` / `--no-web-token-env` | con `--mcp-mode http`, pone o quita la cabecera `Authorization` que referencia `LOCAL_DELEGATE_WEB_TOKEN`. **Sin ninguno de los dos, se conserva la cabecera que ya tuviera cada cliente**, así que reinstalar no deja a nadie en `401` |
+| `--web-token-env` / `--no-web-token-env` | con `--mcp-mode http`, hace que todos los clientes tomen el token del almacén, o les quita la credencial. **Sin ninguno de los dos, se conserva la que ya tuviera cada cliente**, y al que no tenga ninguna se le pone la del almacén |
 | `--pin-version X.Y.Z` | fija la versión del paquete en la entrada MCP |
 | `--python RUTA` | intérprete con el que corren los hooks (default `python3`, `python` en Windows) |
 | `--home RUTA` | HOME alternativo (útil para probar la instalación en un sandbox) |
@@ -422,14 +422,14 @@ pusiste ninguno, no añaden ninguno. Se conservan estas claves:
   `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` (ms) en el entorno del cliente, por ejemplo
   `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=900000` en el bloque `env` de `~/.claude/settings.json`.
 - **Codex**: añade **esta línea** a tu bloque `[mcp_servers.local-delegate]` de
-  `~/.codex/config.toml`, sin tocar el resto (en modo HTTP, el bloque que escribe `install` lleva
-  también `bearer_token_env_var`, y sin él el daemon con token responde `401`):
+  `~/.codex/config.toml`, sin tocar el resto (en modo HTTP, el bloque que escribe `install`
+  arranca el puente, que es quien lleva el token):
 
   ```toml
   # local-delegate:begin
   [mcp_servers.local-delegate]
-  url = "http://127.0.0.1:9393/mcp"
-  bearer_token_env_var = "LOCAL_DELEGATE_WEB_TOKEN"
+  command = "C:\\…\\local-delegate.exe"
+  args = ["desktop-bridge"]
   tool_timeout_sec = 900          # ← la línea que añades
   # local-delegate:end
   ```
@@ -726,7 +726,7 @@ local-delegate doctor --home /tmp/x  # diagnostica contra un HOME simulado (solo
 | Servicios | modelo de cada rol | que el id de modelo de cada rol (`mechanical`, `long`, `code`, `vision`) esté en la lista de `BASE_URL/models`, sea llama-swap o un backend en la nube; un alias cuenta si `/models` lo lista (llama-swap solo los lista con `includeAliasesInList`) y un id de Ollama sin etiqueta cuenta si sale como `<id>:latest`. Los ids de los roles son los del daemon (los manda en `/api/backend`), porque las variables pueden estar solo en su lanzador; con un daemon anterior se usan los de la consola y el detalle lo dice. Si falta el de un rol de texto, `[WARN]` con el id y la variable `LOCAL_DELEGATE_MODEL_*` que lo cambia; si solo falta el de visión, `[OK]` con la nota (solo lo usa `local_describe_image`). Sin respuesta del backend o con un daemon que no manda la lista, `unknown`. Usa el mismo sondeo que `backend` (desde la 0.52.0) |
 | Servicios | credencial del backend | si el proceso MCP que arranca **tu cliente** podrá autenticarse. Pregunta al backend **sin** credencial: si lo rechaza y alguna entrada MCP está en modo `stdio`, ese proceso no la tendrá y sus tools `local_*` responderán `401` — aunque el daemon vea el backend perfectamente |
 | Servicios | clave del backend en el Llavero | solo en macOS: si la clave del backend está también en el servicio `local-delegate-api-key` del Llavero, que no lee nadie. `[WARN]` si sus valores no coinciden con los del servicio que lee el daemon (`local-delegate-remote@<origen>`, o el viejo `local-delegate-remote` atado a ese host) o si solo está ahí; compara sin enseñar los valores. Las entradas normales del esquema por host (la de otro host, la apartada `local-delegate-remote-unbound`) no avisan |
-| Servicios | token del puerto del daemon | la **otra** puerta del mismo camino: si el puerto del daemon exige token, si las entradas MCP en modo `http` lo llevan. Pregunta al puerto y compara con lo que llevan las entradas de los tres clientes; sin cabecera, `warn` nombrando al cliente. Existe porque `install` sin `--web-token-env` deja la entrada sin `Authorization` y el cliente en `401` sin que nada lo dijera |
+| Servicios | token del puerto del daemon | la **otra** puerta del mismo camino: si las entradas MCP de los tres clientes pueden entrar al puerto del daemon. Avisa, con el nombre del cliente, de una entrada sin credencial, de un puente cuyo ejecutable ya no existe, de un almacén sin token y de uno que el puerto rechaza |
 | Servicios | extensiones | las extensiones instaladas en el entorno, con su versión y si cargaron. Una que no carga es `[FALT]`: hasta que se arregle, el puerto pide credencial y un fichero de política bloquea |
 | Servicios | puerta de política en los clientes | solo si hay una extensión que evalúa políticas (`.local-delegate-policy.toml`) o la política es obligatoria en esta máquina: que Claude Code (`~/.claude/settings.json`) y Codex (`codex-tool-guard`, aprobado en `/hooks`) consulten la política antes de leer un fichero, con el intérprete de esta instalación. `[FALT]` si falta en alguno, si ese intérprete ya no existe o si la instalación no tiene uno estable (`uvx`, editable, `.venv`); la pone `install` o `update`. También `[FALT]` si un fichero de política de la carpeta actual no se puede leer, y `[WARN]` si hay uno y nadie lo evalúa |
 | Servicios | versión de Claude Code | `claude --version` contra la mínima del plugin (2.1.292); por debajo, `[WARN]` e `install` sigue por settings. Es la versión del **CLI**: la pestaña Code de Claude Desktop y la extensión de VS Code no se pueden medir desde aquí, y piden **2.1.286** y **2.1.299** respectivamente (límite documentado; lo de VS Code no se verificó en vivo). Dentro de WSL no aplica |

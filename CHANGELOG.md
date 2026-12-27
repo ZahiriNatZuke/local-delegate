@@ -6,6 +6,43 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+### Cambiado
+
+- **Incompatible: el puerto exige un token siempre, también en loopback.** Sin él, cualquier programa
+  de la máquina podía delegar con tu credencial y leer el panel. No hay que hacer nada: el daemon
+  genera el token si falta, lo guarda en el almacén del sistema (en un Linux sin llavero, en un
+  fichero que solo lees tú) y da la credencial a las entradas de Claude Code, Codex y opencode que no la tenían.
+  Reinicia los clientes que tengas abiertos. Un programa tuyo que llamaba al puerto sin nada recibe
+  `401`: `local-delegate token --header` da la cabecera. Si el token no se puede guardar, el daemon no
+  escucha y lo dice.
+- **Codex y opencode ya no necesitan el token en una variable en claro.** Van por el puente stdio
+  (`local-delegate desktop-bridge`), que lo lee del almacén, y conservan sus plazos y `omit_tools_from`.
+  En Windows, `local-delegate update` pasa las entradas que leían la variable y la borra cuando ya
+  nadie la usa.
+- `local-delegate --version`, `install --help`, `setup --help` y `doctor --help` tardan unos 0,3 s en vez de 1 s: ya
+  no cargan el servidor.
+
+### Añadido
+
+- **`local-delegate panel`** abre el panel en el navegador con la sesión iniciada, sin enseñar el
+  token: usa un código que vale una vez y durante un minuto.
+- **El daemon escucha en IPv6** (`LOCAL_DELEGATE_WEB_HOST=::1` o `::`), y el puente, `doctor`, `update` y
+  el resto lo encuentran ahí.
+- **Aviso si el backend queda abierto a la red**: con `LLAMASWAP_LISTEN` fuera de loopback y llama-swap
+  sin clave, lo dicen `doctor`, `local_status` y el arranque.
+- `local-delegate service status` dice también si el daemon responde.
+- `LOCAL_DELEGATE_CREDENTIAL_STORE=file` para contenedores y pruebas: no toca el almacén del sistema ni
+  la configuración de los clientes.
+
+### Corregido
+
+- **En macOS, `service start` con una configuración que el daemon rechaza dice la causa** (#826), en vez
+  de aconsejar reinstalar, y termina con error.
+- **Las copias de la configuración de Claude Desktop quedan solo para tu usuario** (#827): podían llevar
+  un token y otros usuarios de la máquina podían leerlas. `install --desktop` conserva los permisos del fichero, y
+  `doctor` avisa de las copias viejas que quedaron abiertas.
+- Lo que el daemon escribe al arrancar llega a su log aunque lo paren de golpe.
+
 ## [0.59.0] - 2026-12-27
 
 ### Añadido

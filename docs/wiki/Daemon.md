@@ -184,27 +184,22 @@ Para eso está el token, abajo.
 
 ## Autenticación del puerto
 
-Por defecto el puerto **no pide nada**: el daemon escucha en loopback y exigir credenciales
-rompería toda instalación existente. Eso vale mientras el puerto sea solo tuyo.
+Desde la 0.60.0 el puerto **siempre exige un token**, también en loopback: sin él, cualquier programa
+de la máquina podía delegar con la credencial del backend que tiene el daemon y leer el panel.
+No hay que hacer nada. Si no hay ninguno, el daemon lo genera al arrancar, lo guarda en el
+[almacén del sistema](#el-token-en-el-almacén-del-sistema) y nunca lo muestra. Si no puede guardarlo, no
+escucha: lo dice y sale con el código 75, para que el gestor del servicio lo intente más tarde.
 
-**Deja de valer en cuanto pones un proxy delante** —un túnel, un nginx, un reenvío de puerto de una
-VPN—, y `LOCAL_DELEGATE_WEB_HOST` no se entera: el proxy conecta contra `127.0.0.1` igual que tú,
-así que ni esa variable ni la IP de origen delatan que el daemon dejó de ser local. Quien alcance
-el puerto puede **delegar con la credencial del backend que tiene el daemon**, y leer el panel y
-`/api/*` sin ni siquiera eso.
-
-Para cerrarlo, define la variable en el entorno **del daemon** (donde esté su lanzador o su tarea
-programada):
+Un token propio se pone en el entorno **del daemon**, y manda sobre el del almacén:
 
 ```powershell
 $env:LOCAL_DELEGATE_WEB_TOKEN = '<un secreto largo y aleatorio>'
 ```
 
-Con ella, **todo** el puerto exige el token: el endpoint MCP, el dashboard y `/api/*`. También la
+**Todo** el puerto lo exige: el endpoint MCP, el dashboard y `/api/*`. También la
 web que levanta un proceso `stdio` cuando el daemon no está corriendo y el 9393 queda libre: sirve el
-mismo panel en el mismo puerto y exige el mismo token (antes lo servía sin pedir nada). Sus
-clientes no cambian: el mod, el CLI, `doctor` y el navegador ya mandan ese token, y no saben qué
-proceso tiene el puerto. Se acepta de tres formas, porque hay tres clases de cliente:
+mismo panel en el mismo puerto y con el mismo token. El mod, el CLI y `doctor` lo toman solos, y no
+saben qué Se acepta de tres formas, porque hay tres clases de cliente:
 
 | Cómo llega | Quién la usa |
 | --- | --- |
@@ -212,7 +207,12 @@ proceso tiene el puerto. Se acepta de tres formas, porque hay tres clases de cli
 | `Authorization: Basic <base64(usuario:token)>` | el navegador, la **primera** vez |
 | `Cookie: ld_session=…` | el navegador, a partir de la segunda |
 
-En el navegador, el usuario da igual —solo se compara la contraseña— y basta con pegar el token
+Para abrir el panel en el navegador, `local-delegate panel`: entra ya con la sesión iniciada, sin
+que veas el token. Deja en la carpeta de datos una página que solo puedes leer tú y que manda al
+daemon un código por POST; el código vale una vez y durante un minuto, y ni él ni el token aparecen
+en ninguna URL. Con `LOCAL_DELEGATE_WEB_SESSION_DAYS=0` no hay sesión que abrir, y lo dice.
+
+También se puede escribir el token a mano. En el navegador, el usuario da igual —solo se compara la contraseña— y basta con pegar el token
 donde pide la clave: el 401 lleva `WWW-Authenticate`, así que el diálogo sale sin más.
 
 ### La sesión del navegador
@@ -248,34 +248,33 @@ navegador vuelve a pedir el token **una vez**, sin ningún error, y desde ahí s
 
 ### Que los clientes sigan funcionando
 
-El token **nunca se escribe en un fichero de configuración**. Se referencia la variable:
+El token **nunca se escribe en un fichero de configuración**. Cada cliente lo toma del almacén:
 
 ```powershell
-local-delegate install --mcp-mode http --web-token-env
+local-delegate install --mcp-mode http
 ```
 
-Eso deja a Claude Code con `"headers": {"Authorization": "Bearer ${LOCAL_DELEGATE_WEB_TOKEN}"}`
-—que expande al conectar—, a Codex con `bearer_token_env_var = "LOCAL_DELEGATE_WEB_TOKEN"`, que es
-la clave que tiene para esto (Codex no expande `${VAR}` en TOML, y de hecho rechaza un token
-literal en este transporte), y a opencode con
-`"Authorization": "Bearer {env:LOCAL_DELEGATE_WEB_TOKEN}"`, que es **su** sintaxis: opencode no
-sustituye `${VAR}`, así que la forma de Claude Code ahí llegaría literal y el backend devolvería
-`401`.
+- **Claude Code** ejecuta `local-delegate token --header` al conectar (`headersHelper`).
+- **Codex y opencode** no tienen un comando de cabeceras: su entrada arranca
+  `local-delegate desktop-bridge`, el mismo puente stdio de Claude Desktop, que lee el token y habla con
+  el daemon. Se conservan los plazos y `omit_tools_from`.
 
-Al **reinstalar** no hace falta repetir el flag: si no pasas `--web-token-env` ni
-`--no-web-token-env`, cada cliente conserva la cabecera que ya tenía, tal cual. Antes de la
-corrección se borraba, y el cliente pasaba a `401` sin que nada lo dijera. Para quitarla a
-propósito, `--no-web-token-env`.
+**Las entradas que ya tenías se arreglan solas.** Al arrancar, el daemon busca en Claude Code, Codex y
+opencode la entrada `local-delegate` que apunta a él sin credencial, y le pone la suya; lo que cambia
+queda en su log. No toca una entrada con otra dirección ni una con credencial propia (otra
+variable, un token escrito, otro programa), ni un fichero de opencode con comentarios: ese lo dice.
+`local-delegate update` hace lo mismo y corrige la ruta si el ejecutable se movió. Los clientes
+abiertos lo ven al reiniciarse.
 
-Para que funcione, **la variable tiene que existir también en el entorno del cliente**, no solo en
-el del daemon (en macOS el daemon puede sacarla del Llavero, pero la cabecera `${VAR}` la expande
-el cliente con **su** entorno). Es el punto donde esto se rompe en silencio: si el cliente no la ve, manda un token
-vacío y se lleva un `401` sin más explicación.
+Al **reinstalar** no hace falta ningún flag: cada cliente conserva la credencial que ya tenía.
+`--web-token-env` los pasa a todos al almacén, y `--no-web-token-env` quita la credencial a
+propósito. Si `local-delegate` corre desde `uvx` o desde un clon, su ruta no dura y no se escribe en
+ninguna entrada: instálalo con `uv tool install`.
 
 ### El token en el almacén del sistema
 
-`install --web-token-env` también deja el token en el almacén de credenciales del sistema, sin
-dependencias nuevas y sin mostrarlo nunca:
+El token vive en el almacén de credenciales del sistema, sin dependencias nuevas y sin mostrarlo
+nunca:
 
 | Sistema | Almacén | Nombre |
 | --- | --- | --- |
@@ -283,7 +282,15 @@ dependencias nuevas y sin mostrarlo nunca:
 | macOS | Llavero (`security`) | servicio `local-delegate-web-token`, cuenta `$USER` |
 | Linux | llavero de la sesión por `secret-tool` (libsecret) | atributos `service local-delegate-web-token` y `account $USER` |
 
-Qué hace, en este orden:
+En un Linux sin `secret-tool`, o cuyo llavero no responde, va en `~/.config/local-delegate/port-token`, un fichero que
+solo puede leer tu usuario; si existe, manda sobre el almacén para todos. Con
+`LOCAL_DELEGATE_CREDENTIAL_STORE=file` (contenedores y pruebas) es el único sitio, dentro de la carpeta de
+datos, y no se toca ni el almacén ni la configuración de ningún cliente.
+
+Si el almacén existe pero no responde (el Llavero bloqueado), no se genera otro token: podría haber
+uno ya. En Windows y macOS el daemon lo reintenta unos segundos y, si sigue igual, no escucha y lo dice.
+
+Qué hace `install --web-token-env`, en este orden:
 
 - si ya está en el almacén, no lo toca;
 - si está en claro en `HKCU\Environment` (Windows), lo copia al almacén, lo vuelve a leer y lo
@@ -296,17 +303,17 @@ El daemon, el puente de Claude Desktop, el CLI y `doctor` lo leen del almacén c
 no está. La clave del backend (`local-delegate-remote`) se lee igual, del Llavero, del
 Administrador de credenciales o de `secret-tool`.
 
-**La variable en claro no se borra mientras algún cliente la lea en su cabecera.** Claude Code,
-Codex y opencode expanden `LOCAL_DELEGATE_WEB_TOKEN` con **su** entorno: si se borrara, les llegaría
-vacía y el puerto les respondería `401`. `install` mira las tres entradas y, si alguna la usa,
-copia el token al almacén pero deja la variable, y dice qué cliente la lee. Con entradas `stdio`
-(o sin cabecera) sí la borra. `doctor` avisa, dentro de «autenticación del daemon», mientras el
+**En Windows, `local-delegate update` quita la variable en claro.** Pasa al almacén las entradas que
+la leían y la borra solo cuando el almacén devuelve el mismo valor y ningún cliente la usa, tampoco
+Claude Desktop; si alguno la sigue leyendo, la deja y dice cuál. `doctor` avisa, dentro de «autenticación del daemon», mientras el
 token siga en claro en el registro, y dice si ya está también en el almacén.
 
 Si el almacén ya tiene **otro** token, no se toca ninguno de los dos: borra el que sobre en el
 Administrador de credenciales (o con `secret-tool clear` / `security delete-generic-password`) y
-repite. En Linux sin `secret-tool` no hay almacén: el token no se genera y hay que ponerlo en la
-variable a mano.
+repite.
+
+**Volver a la 0.59.0** funciona: lee el mismo almacén y ya tenía el puente. Dos cosas cambian: su mod
+de Claude Code necesita la variable en Windows y Linux, y no conoce el fichero de Linux.
 
 El CLI se autentica con la variable de su entorno o, si falta, con el almacén. Si no lo encuentra, `local-delegate
 doctor` lo dice con todas las letras —«nuestro daemon escucha en … pero este entorno no tiene su
@@ -486,7 +493,7 @@ launchctl kickstart -k gui/$(id -u)/com.local-delegate.daemon
 `KeepAlive` con `SuccessfulExit` en falso hace que launchd lo reponga si muere por un fallo, y no
 si termina bien. launchd no sabe apartar un código de salida, así que `LOCAL_DELEGATE_SUPERVISOR`
 le dice al daemon quién lo lanza: si se niega por su configuración (fuera de loopback sin token
-del puerto, o una dirección IPv6) deja el motivo en su log y termina bien, y launchd no lo
+del puerto) deja el motivo en su log y termina bien, y launchd no lo
 relanza sin fin. Es lo mismo que escribe `local-delegate service install`. Por lo mismo, si al
 arrancar ya responde otro daemon (uno lanzado a mano o por `update`), bajo launchd no termina bien
 sino pidiendo otro intento (código 75), para que el servicio lo retome cuando ese otro se vaya.
@@ -536,7 +543,7 @@ systemctl --user restart local-delegate.service
 ```
 
 `RestartPreventExitStatus=78` deja parado al daemon que se niega por su configuración (fuera de
-loopback sin token del puerto, o una dirección IPv6): volvería a negarse en cada arranque. Un
+loopback sin token del puerto): volvería a negarse en cada arranque. Un
 daemon que muere por otro motivo sí se repone.
 
 Si el daemon tiene que sobrevivir al cierre de sesión, habilita *lingering* para tu usuario con

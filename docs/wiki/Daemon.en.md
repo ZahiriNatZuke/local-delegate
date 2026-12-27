@@ -131,17 +131,15 @@ This **is not access control**: a client that is not a browser can send any `Hos
 
 ## Port Authentication
 
-By default, the port **asks for nothing**: the daemon listens on loopback, and requiring credentials would break every existing installation. This holds true as long as the port is yours alone.
+Since 0.60.0 the port **always requires a token**, on loopback too: without it, any program on the machine could delegate with the backend credential that the daemon holds, and read the dashboard. There is nothing to do. When there is none, the daemon generates it at startup, keeps it in the [system store](#the-token-in-the-system-store) and never shows it. If it cannot keep it, it does not listen: it says so and exits with status 75, so that the service manager tries again later.
 
-**It becomes invalid as soon as you put a proxy in front** —a tunnel, an nginx, a VPN port forward—, and `LOCAL_DELEGATE_WEB_HOST` remains unaware: the proxy connects to `127.0.0.1` just like you do, so neither that variable nor the source IP reveals that the daemon is no longer local. Anyone who reaches the port can **delegate using the backend credential that the daemon holds**, and read the dashboard and `/api/*` without even that.
-
-To secure it, define the variable in the **daemon's** environment (where its launcher or scheduled task resides):
+A token of your own goes in the **daemon's** environment, and wins over the one in the store:
 
 ```powershell
 $env:LOCAL_DELEGATE_WEB_TOKEN = '<a long and random secret>'
 ```
 
-With it, the **entire** port requires the token: the MCP endpoint, the dashboard, and `/api/*`. Also, the web interface that starts a `stdio` process when the daemon is not running and port 9393 is free: it serves the same dashboard on the same port and requires the same token (previously it served it without asking for anything). Its clients do not change: the mod, the CLI, `doctor`, and the browser already send that token, and they do not know which process holds the port. It is accepted in three ways, because there are three classes of client:
+The **entire** port requires it: the MCP endpoint, the dashboard, and `/api/*`. Also, the web interface that starts a `stdio` process when the daemon is not running and port 9393 is free: it serves the same dashboard on the same port and requires the same token. The mod, the CLI and `doctor` take it by themselves, and they do not know which process holds the port. It is accepted in three ways, because there are three classes of client:
 
 | How it arrives | Who uses it |
 | --- | --- |
@@ -149,7 +147,9 @@ With it, the **entire** port requires the token: the MCP endpoint, the dashboard
 | `Authorization: Basic <base64(user:token)>` | the browser, the **first** time |
 | `Cookie: ld_session=…` | the browser, from the second time onwards |
 
-In the browser, the username does not matter —only the password is compared— and it is enough to paste the token where the key is requested: the 401 includes `WWW-Authenticate`, so the dialog box appears automatically.
+To open the panel in the browser, `local-delegate panel`: it comes in already signed in, without you seeing the token. It leaves in the data folder a page that only you can read and that sends the daemon a code by POST; the code works once and for one minute, and neither it nor the token appears in any URL. With `LOCAL_DELEGATE_WEB_SESSION_DAYS=0` there is no session to open, and it says so.
+
+The token can also be typed. In the browser, the username does not matter —only the password is compared— and it is enough to paste the token where the key is requested: the 401 includes `WWW-Authenticate`, so the dialog box appears automatically.
 
 ### The browser session
 
@@ -171,21 +171,22 @@ Since 0.35.0, the cookie is named `ld_session` (previously `ld_sesion`) and is s
 
 ### Keeping clients working
 
-The token **is never written to a configuration file**. The variable is referenced:
+The token **is never written to a configuration file**. Each client takes it from the store:
 
 ```powershell
-local-delegate install --mcp-mode http --web-token-env
+local-delegate install --mcp-mode http
 ```
 
-This leaves Claude Code with `"headers": {"Authorization": "Bearer ${LOCAL_DELEGATE_WEB_TOKEN}"}` —which expands upon connecting—, Codex with `bearer_token_env_var = "LOCAL_DELEGATE_WEB_TOKEN"`, which is the key it uses for this (Codex does not expand `${VAR}` in TOML, and in fact rejects a literal token in this transport), and opencode with `"Authorization": "Bearer {env:LOCAL_DELEGATE_WEB_TOKEN}"`, which is **its** syntax: opencode does not substitute `${VAR}`, so Claude Code's method would arrive literally and the backend would return `401`.
+- **Claude Code** runs `local-delegate token --header` when it connects (`headersHelper`).
+- **Codex and opencode** have no header command: their entry starts `local-delegate desktop-bridge`, the same stdio bridge as Claude Desktop, which reads the token and talks to the daemon. Timeouts and `omit_tools_from` are kept.
 
-When **reinstalling**, there is no need to repeat the flag: if you do not pass `--web-token-env` or `--no-web-token-env`, each client retains the header it already had, as is. Before the fix, it was deleted, and the client would result in a `401` without any indication why. To remove it on purpose, use `--no-web-token-env`.
+**The entries you already had fix themselves.** At startup, the daemon looks in Claude Code, Codex and opencode for the `local-delegate` entry that points to it without a credential, and gives it one; what it changes is in its log. It does not touch an entry with another address or one with a credential of its own (another variable, a written token, another program), nor an opencode file with comments: that one is reported. `local-delegate update` does the same and corrects the path if the executable moved. Open clients see it when they restart.
 
-For it to work, **the variable must also exist in the client's environment**, not just in the daemon's (on macOS the daemon can retrieve it from the Keychain, but the `${VAR}` header is expanded by the client using **its own** environment). This is the point where it breaks silently: if the client cannot see it, it sends an empty token and receives a `401` without further explanation.
+When **reinstalling**, no flag is needed: each client keeps the credential it had. `--web-token-env` moves all of them to the store, and `--no-web-token-env` removes the credential on purpose. If `local-delegate` runs from `uvx` or from a clone, its path does not last and it is not written in any entry: install it with `uv tool install`.
 
 ### The token in the system store
 
-`install --web-token-env` also leaves the token in the system credential store, without new dependencies and without ever displaying it:
+The token lives in the system credential store, without new dependencies and without ever being displayed:
 
 | System | Store | Name |
 | --- | --- | --- |
@@ -193,7 +194,11 @@ For it to work, **the variable must also exist in the client's environment**, no
 | macOS | Keychain (`security`) | service `local-delegate-web-token`, account `$USER` |
 | Linux | session keyring via `secret-tool` (libsecret) | attributes `service local-delegate-web-token` and `account $USER` |
 
-What it does, in this order:
+On a Linux without `secret-tool`, or whose keyring does not answer, it goes in `~/.config/local-delegate/port-token`, a file only your user can read; when it exists it wins over the store for everyone. With `LOCAL_DELEGATE_CREDENTIAL_STORE=file` (containers and tests) it is the only place, inside the data folder, and neither the store nor the configuration of any client is touched.
+
+If the store is there but does not answer (a locked Keychain), no other token is generated: there may already be one. On Windows and macOS the daemon tries for a few seconds and, if nothing changes, it does not listen and says so.
+
+What `install --web-token-env` does, in this order:
 
 - if it is already in the store, it does not touch it;
 - if it is in plaintext in `HKCU\Environment` (Windows), it copies it to the store, re-reads it, compares it, and **only then** deletes the variable; if something fails, the variable remains as it was and the output states so;
@@ -202,9 +207,11 @@ What it does, in this order:
 
 The daemon, the Claude Desktop bridge, the CLI, and `doctor` read it from the store when the variable is missing. The backend key (`local-delegate-remote`) is read the same way, from the Keychain, the Credential Manager, or `secret-tool`.
 
-**The plaintext variable is not deleted as long as some client reads it in its header.** Claude Code, Codex, and opencode expand `LOCAL_DELEGATE_WEB_TOKEN` with **their** environment: if it were deleted, they would receive it empty and the port would respond with `401`. `install` checks the three entries and, if any of them uses it, copies the token to the store but leaves the variable, and states which client reads it. With `stdio` inputs (or without a header), it does delete it. `doctor` warns, under "daemon authentication", as long as the token remains in plaintext in the registry, and states if it is also already in the store.
+**On Windows, `local-delegate update` removes the plaintext variable.** It moves the entries that read it to the store and deletes it only when the store returns the same value and no client uses it, Claude Desktop included; if one still reads it, the variable stays and the output says which. `doctor` warns, under "daemon authentication", as long as the token remains in plaintext in the registry, and states if it is also already in the store.
 
-If the store already has **another** token, neither is touched: it deletes the extra one in the Credential Manager (or with `secret-tool clear` / `security delete-generic-password`) and repeats. On Linux without `secret-tool`, there is no store: the token is not generated and must be placed in the variable manually.
+If the store already has **another** token, neither is touched: it deletes the extra one in the Credential Manager (or with `secret-tool clear` / `security delete-generic-password`) and repeats.
+
+**Going back to 0.59.0** works: it reads the same store and already had the bridge. Two things change: its Claude Code mod needs the variable on Windows and Linux, and it does not know the Linux file.
 
 The CLI authenticates with its environment variable or, if missing, with the store. If it cannot find it, `local-delegate doctor` says so explicitly —"our daemon is listening on ... but this environment does not have its token"— instead of accusing the port of being busy with another process.
 
@@ -353,7 +360,7 @@ launchctl kickstart -k gui/$(id -u)/com.local-delegate.daemon
 `KeepAlive` with `SuccessfulExit` set to false makes launchd replace it if it dies of a failure,
 and not if it ends well. launchd cannot spare one exit status, so `LOCAL_DELEGATE_SUPERVISOR`
 tells the daemon who runs it: if it refuses its configuration (beyond loopback without a port
-token, or an IPv6 address) it leaves the reason in its log and ends well, and launchd does not
+token) it leaves the reason in its log and ends well, and launchd does not
 start it again without end. It is what `local-delegate service install` writes. For the same
 reason, if another daemon already answers at start (one started by hand or by `update`), under
 launchd it does not end well but asks to be tried again (status 75), so that the service takes
@@ -404,7 +411,7 @@ systemctl --user restart local-delegate.service
 ```
 
 `RestartPreventExitStatus=78` leaves stopped a daemon that refuses its configuration (beyond
-loopback without a port token, or an IPv6 address): it would refuse again on every start. A
+loopback without a port token): it would refuse again on every start. A
 daemon that dies of anything else is still replaced.
 
 If the daemon needs to survive logout, enable *lingering* for your user with

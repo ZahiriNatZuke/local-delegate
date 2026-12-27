@@ -45,49 +45,49 @@ Decisiones:
 
 ## Ordered tasks
 
-- [ ] T1 — Permisos de la config de Claude Desktop y sus copias (REQ-014)
+- [x] T1 — Permisos de la config de Claude Desktop y sus copias (REQ-014)
   - Files or modules: `desktop_config.py`, `checks.py`
   - Verification: tests POSIX y de `doctor`
   - Depends on: none
-- [ ] T2 — `service start` dice la causa y `service status` si responde (REQ-013, REQ-015)
+- [x] T2 — `service start` dice la causa y `service status` si responde (REQ-013, REQ-015)
   - Files or modules: `update.py`, `service.py`
   - Verification: tests
   - Depends on: none
-- [ ] T3 — Arranque sin servidor ni SDK (REQ-001)
+- [x] T3 — Arranque sin servidor ni SDK (REQ-001)
   - Files or modules: `entrypoint.py`, `daemon_client.py`, `backend_view.py`, `daemon.py`, `server.py`, `checks.py`, `cli.py`
   - Verification: test por orden y medición
   - Depends on: none
-- [ ] T4 — Aviso del backend abierto a la red (REQ-002)
+- [x] T4 — Aviso del backend abierto a la red (REQ-002)
   - Files or modules: `config.py`, `autostart.py`, `checks.py`, `server.py`
   - Verification: tests por combinación
   - Depends on: T3
-- [ ] T5 — IPv6 (REQ-003)
+- [x] T5 — IPv6 (REQ-003)
   - Files or modules: `config.py`, `daemon.py`, `web/metrics.py`, `checks.py`, `server.py`, `install.py`, `llamaswap_api.py`,
     `desktop_bridge.py`, `update.py`, `cli.py`
   - Verification: daemon real en `::1` y en `::`, con el puente y `doctor`
   - Depends on: T3
-- [ ] T6 — Token siempre: generar, guardar y exigir (REQ-004, REQ-005)
+- [x] T6 — Token siempre: generar, guardar y exigir (REQ-004, REQ-005)
   - Files or modules: `credential_store.py`, `keychain.py`, `token_source.py`, `daemon.py`, `web/metrics.py`,
     `desktop_bridge.py`; primero, `tests/child_isolation`, `test_ctrl_c.py`, `test_daemon_dead_listener.py` y
     `test_two_machines.py`
   - Verification: daemon real sin token previo; permisos; error del almacén no rota; `update` desde un daemon sin token
     acaba en 0; puente arrancado antes de que exista el token; la suite no toca almacén ni ficheros reales
   - Depends on: T5
-- [ ] T7 — Codex y opencode por el puente (REQ-007)
+- [x] T7 — Codex y opencode por el puente (REQ-007)
   - Files or modules: `install.py`, `checks.py`, `update.py`, `desktop_bridge.py`, `desktop_config.py`
   - Verification: tests, `update` con Codex por el puente y el daemon parado, `codex mcp get`, daemon con puerto y carpeta
     propios con el puente en entorno limpio, y token solo en el entorno del daemon o solo en el registro
   - Depends on: T6
-- [ ] T8 — Migración al arrancar y en `update` (REQ-006, REQ-008)
+- [x] T8 — Migración al arrancar y en `update` (REQ-006, REQ-008)
   - Files or modules: `client_auth.py`, `daemon.py`, `update.py`, `token_source.py`
   - Verification: tests por cliente y caso, y con escritura concurrente; la variable no se borra si Desktop la usa
   - Depends on: T7
-- [ ] T9 — El token del mod sin variable (REQ-009)
+- [x] T9 — El token del mod sin variable (REQ-009)
   - Files or modules: `mod/common.js`, `register.js` generado
   - Verification: tests del mod: no recuerda el fallo, y sin `ld_bin` sigue como antes; `update` refresca el plugin
     antes de reiniciar el daemon
   - Depends on: T6
-- [ ] T10 — `local-delegate panel` (REQ-010)
+- [x] T10 — `local-delegate panel` (REQ-010)
   - Files or modules: `web/auth.py`, `cli.py`
   - Verification: tests
   - Depends on: T6
