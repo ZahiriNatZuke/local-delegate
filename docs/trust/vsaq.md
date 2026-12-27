@@ -37,7 +37,7 @@ Paths are relative to the repository root. "No" means the control does not exist
 
 | Question | Answer | Backing |
 | --- | --- | --- |
-| Authentication of the local port | None by default (loopback only). Optional shared token for the port; the identity proof route (`GET /api/identity`) is exempt and the three turn routes check the secret themselves. | `src/local_delegate/web/auth.py`, `SECURITY.md` |
+| Authentication of the local port | None by default (loopback only). Beyond loopback the daemon and the panel refuse to listen without the port token. Optional shared token for the port on loopback; the identity proof route (`GET /api/identity`) is exempt and the three turn routes check the secret themselves. | `src/local_delegate/web/auth.py`, `SECURITY.md` |
 | SSO, per-user accounts, roles | No in the core package. It offers extension points for authenticators. | `src/local_delegate/extensions.py`, `src/local_delegate/web/auth.py` |
 | Multi-factor authentication for the product | Not applicable: the core package has no user accounts; the port is protected by a shared token. | `src/local_delegate/web/auth.py` |
 | Restricting which files the tools can read | A protected list that is always on, plus optional allowed folders and denied paths. By default any other file the user can read is allowed. | `src/local_delegate/resources/hooks/path_rules.py`, `src/local_delegate/path_guard.py` |
@@ -75,8 +75,8 @@ Paths are relative to the repository root. "No" means the control does not exist
 | Private disclosure channel | Yes, GitHub private vulnerability reporting. | `SECURITY.md` |
 | Supported versions | Latest published version only. | `SECURITY.md` |
 | Guaranteed response or fix times | No. | `SECURITY.md` |
-| Written incident response plan | Yes, a draft. Not reviewed by an external party; no dry run done yet. Its times are targets. | `docs/trust/incident-response.md` |
-| Customer notification of incidents | No commitment. The plan sets targets for a public notice (GitHub advisory, pinned issue, changelog); there is no user list for direct notice. | `docs/trust/incident-response.md`, `SECURITY.md` |
+| Written incident response plan | Yes, a draft. Not reviewed by an external party; no dry run done yet. Its times are targets, accepted as such by the maintainer. | `docs/trust/incident-response.md` |
+| Customer notification of incidents | Free core: no commitment; the plan sets targets for a public notice (GitHub advisory, pinned issue, changelog) and there is no user list for direct notice. Paying customers of the team edition (in development): direct notice within 72 hours, as a term of their contract. | `docs/trust/incident-response.md`, `SECURITY.md` |
 | Bug bounty | No. | `SECURITY.md` |
 
 ## 7. Continuity

@@ -225,6 +225,24 @@ un PR con la CI en verde"*, no el conteo de revisiones. Cuando haya más gente:
 no protege del descuido — que es exactamente el riesgo en un repo de una persona. Si en algún
 momento necesitas la vía de escape: `--admin-bypass`.
 
+### Etiquetas de versión: solo el administrador
+
+El ruleset `protect-release-tags` (activo desde el 2026-12-26) impide **crear, mover y borrar**
+etiquetas `v*` a quien no sea administrador del repositorio. Una etiqueta `v*` es lo que dispara
+`publish.yml`, así que ni un workflow ni un token con permiso de escritura pueden empezar una
+publicación. `scripts/release.py` la crea con la credencial del dueño (`gh release create`), que sí
+puede.
+
+```bash
+gh api repos/ZahiriNatZuke/local-delegate/rulesets          # ver su id y que está `active`
+# Si bloquea una publicación legítima: desactivar, publicar y volver a activar.
+gh api -X PUT repos/ZahiriNatZuke/local-delegate/rulesets/<id> -f enforcement=disabled
+gh api -X PUT repos/ZahiriNatZuke/local-delegate/rulesets/<id> -f enforcement=active
+```
+
+No lo pruebes creando una etiqueta `v*` de verdad: publicaría. La aprobación manual del entorno
+`pypi` sigue sin ponerse (abajo).
+
 ### Lo que queda a mano
 
 - **Environment `pypi`**: añade *required reviewers* o restringe el despliegue a tags `v*`, para

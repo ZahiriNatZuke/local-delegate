@@ -197,6 +197,23 @@ a PR with green CI"*, not the review count. When there are more people:
 does not protect against oversight —which is exactly the risk in a one-person repo. If at any
 point you need an escape route: `--admin-bypass`.
 
+### Release tags: administrator only
+
+The `protect-release-tags` ruleset (active since 2026-12-26) stops anyone who is not a repository
+administrator from **creating, moving or deleting** `v*` tags. A `v*` tag is what triggers
+`publish.yml`, so neither a workflow nor a token with write access can start a release.
+`scripts/release.py` creates it with the owner's credential (`gh release create`), which can.
+
+```bash
+gh api repos/ZahiriNatZuke/local-delegate/rulesets          # see its id and that it is `active`
+# If it blocks a legitimate release: disable, publish, enable again.
+gh api -X PUT repos/ZahiriNatZuke/local-delegate/rulesets/<id> -f enforcement=disabled
+gh api -X PUT repos/ZahiriNatZuke/local-delegate/rulesets/<id> -f enforcement=active
+```
+
+Do not test it by creating a real `v*` tag: that would publish. Manual approval on the `pypi`
+environment is still not set (below).
+
 ### What remains manual
 
 - **Environment `pypi`**: add *required reviewers* or restrict deployment to tags `v*`, so

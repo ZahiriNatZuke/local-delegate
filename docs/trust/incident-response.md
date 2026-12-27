@@ -1,8 +1,9 @@
 # Incident response plan
 
-> **DRAFT, pending maintainer review. Not reviewed by an external party. Not legal advice.** Times are
-> targets, not guarantees: one person maintains this project in their spare time, with no SLA. If this
-> page and [`SECURITY.md`](../../SECURITY.md) differ, `SECURITY.md` prevails.
+> **DRAFT. Not reviewed by an external party. Not legal advice.** On 2026-12-26 the maintainer accepted
+> its times as targets, not guarantees, and decided who is told; the rest is pending their review. One
+> person maintains this project in their spare time, with no SLA. If this page and
+> [`SECURITY.md`](../../SECURITY.md) differ, `SECURITY.md` prevails.
 
 ## Scope
 
@@ -22,9 +23,18 @@ installation. The customer leads an incident on its own machines or team server.
 ## Who does what
 
 The maintainer does everything, from a device that is not under suspicion. **Nobody stands in when the maintainer is
-away**: the PyPI project has one owner and the repository one administrator. Anyone can still use *Report
+away**: the PyPI project has one owner and the repository one administrator. This is a known gap, accepted
+for now. Anyone can still use *Report
 project as malware* on [PyPI](https://pypi.org/project/local-delegate-mcp/); PyPI administrators can then
 [quarantine](https://docs.pypi.org/project-management/troubleshooting/) it without the maintainer.
+
+## Who is told
+
+- **Free core:** no commitment to notify anyone directly. There is no list of users; the notice is public
+  (see [Notice](#notice)), with the targets of the table above.
+- **Paying customers of the team edition** (in development): direct notice within 72 hours of confirming an
+  incident that affects them, as a term of their contract. Until a contract with that term is signed, this
+  is the intended term and not an obligation.
 
 ## Steps
 
@@ -127,6 +137,8 @@ yearly with a dry run of Guide 1.
 
 ## Known gaps
 
-- A `v*` tag publishes with no manual approval: the `pypi` environment has no required reviewer, and no rule
-  restricts who creates tags. GitHub Releases are not immutable.
+- A `v*` tag publishes with no manual approval: the `pypi` environment has no required reviewer. GitHub
+  Releases are not immutable. Since 2026-12-26 a repository rule lets only the repository administrator
+  create, move or delete `v*` tags, so a workflow or a token with write access cannot start a release.
+- Nobody stands in when the maintainer is away.
 - No automatic alert for a version published outside the workflow, and no dry run done yet.

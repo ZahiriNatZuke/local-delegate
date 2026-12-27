@@ -35,6 +35,15 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   dice las conexiones salientes, lo que se guarda del error de un backend, qué ficheros no se borran
   solos y qué no cubren la firma ni el análisis estático.
 
+- **El 401 del puerto habla el idioma en uso.** Con el programa en inglés, la respuesta a una petición
+  sin token seguía en español.
+- **Con un host IPv6 (`::`, `::1`) se dice lo que pasa.** `local-delegate serve` contestaba «puerto
+  ocupado» y el panel del modo stdio no arrancaba sin decir nada: el daemon todavía no escucha en IPv6.
+  Ahora lo dicen `serve`, `doctor` y `local_status`, con qué poner.
+- **Las delegaciones de OpenCode ya no se valoran a precio de la API de Claude.** Solo se apartaban las
+  de Codex; las de OpenCode entraban en el equivalente en dólares con el modelo de respaldo de Claude.
+  Siguen contando como uso.
+
 ### Cambiado
 
 - La rueda deja de llevar las piezas sueltas del mod y sus tests (unos 350 KB): solo se usa el
@@ -46,11 +55,47 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   estar vacía; si guardaste una lista, se conserva. El método y sus límites, en
   [Ahorro y métricas](docs/wiki/Savings-and-metrics.md#medición-de-control-de-una-instalación-limpia).
 
+- **Eslogan nuevo: «Lo mecánico no tiene por qué gastar tu cuota».** El anterior («…ir a la nube») dejaba
+  fuera a quien delega en un modelo de un proveedor que paga aparte. El sitio, su imagen para compartir,
+  la primera frase de los README y la descripción del paquete dicen ahora «un modelo en tu máquina, o en
+  un proveedor que pagas tú». El sitio también dice lo que dio la medición de control, que antes daba
+  por pendiente.
+- **El panel deja de atribuir a Claude lo que vale para cualquier cliente.** Con Codex u OpenCode decía
+  «No viajó a Claude» y «Devuelto a Claude»; ahora dice «tu asistente». Las cifras que sí son de Claude
+  lo dicen: «Equivalente a precio de la API de Claude», «Cuota de la suscripción de Claude», y que los
+  tokens se estiman con las densidades de Claude sea cual sea el cliente. OpenCode sale con su nombre en
+  «Quién delegó».
+- **Plan ante incidentes** (`docs/trust/incident-response.md`): la versión libre no promete aviso
+  directo; a los clientes de pago de la edición para equipos, 72 horas por contrato; los plazos quedan
+  aceptados como objetivos, y que nadie sustituye al mantenedor queda escrito como carencia.
+- **Solo el administrador del repositorio crea, mueve o borra etiquetas `v*`**, que son las que publican
+  (ruleset `protect-release-tags`). La aprobación manual para publicar en PyPI sigue sin ponerse.
+
 ### Eliminado
 
 - **El panel lateral del mod en Claude Desktop.** Repetía lo que dice la banda de encima del prompt y se
   abría en cada sesión. La banda sigue igual, y delegar se apaga y se enciende con
   `local-delegate off` y `local-delegate on`.
+
+### Seguridad
+
+- **El daemon y el panel se niegan a escuchar fuera de la máquina sin token del puerto.** Con
+  `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` (u otra interfaz que no sea de loopback) y sin
+  `LOCAL_DELEGATE_WEB_TOKEN`, `local-delegate serve` sale con 1 y dice qué poner, y el panel del modo
+  stdio no arranca. Hasta ahora eso solo pasaba si una extensión pedía autenticación; sin ella, el
+  puerto quedaba en la red sin credencial, con las tools que leen ficheros detrás. No hay opción para
+  saltárselo. **Cambio incompatible** si publicabas el puerto en la red local sin token: define
+  `LOCAL_DELEGATE_WEB_TOKEN` (`local-delegate install --web-token-env` lo guarda en el almacén del
+  sistema) o vuelve a `LOCAL_DELEGATE_WEB_HOST=127.0.0.1`. La instalación por defecto, en loopback, no
+  cambia. Si el daemon no vuelve tras `local-delegate update` por este motivo, `update` lo dice.
+- **`python -m local_delegate.web.metrics` solo escucha en loopback.** Esa entrada de desarrollo no
+  monta la puerta del puerto: con token puesto servía el panel fuera de la máquina sin pedirlo.
+- **`doctor` y `local_status` dicen que el puerto no se sirve** (fuera de loopback sin token), como
+  error y no como aviso, también con extensiones instaladas; y distinguen el caso de un token guardado
+  que el proceso todavía no tiene.
+- **`doctor` avisa si el puerto escucha fuera de loopback, con token, y `LOCAL_DELEGATE_ALLOWED_DIRS`
+  está vacía**: quien tenga el token lee con las tools cualquier fichero que no esté en la lista
+  protegida.
 
 ## [0.58.2] - 2026-12-26
 
