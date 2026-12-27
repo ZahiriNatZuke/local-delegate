@@ -48,6 +48,8 @@ import binascii
 import hashlib
 import hmac
 import re
+import secrets
+import threading
 import time
 import urllib.parse
 from collections.abc import Iterable, Iterator
@@ -93,6 +95,78 @@ IDENTITY_ROUTE = ("GET", IDENTITY_PATH)
 _IDENTITY_DOMAIN = "ld-identity|v1|"
 #: The nonce is lower-case hex, 16 to 64 characters (the mod sends 32): nothing else is signed.
 _NONCE = re.compile(r"[0-9a-f]{16,64}")
+
+
+#: Where `local-delegate panel` signs the browser in: a POST with a code that works once.
+ENTER_PATH = "/api/enter"
+ENTER_ROUTE = ("POST", ENTER_PATH)
+ENTER_SECONDS = 60
+_ENTER_DOMAIN = "ld-enter|v1|"
+_ENTER_CODE = re.compile(r"([0-9]{1,16})\.([0-9a-f]{32})\.([0-9a-f]{64})")
+_ENTER_MAX_BODY = 1024
+#: How far ahead of this clock a code may be: both ends are this machine.
+_ENTER_SKEW_MS = 2000
+
+
+def _enter_signature(token: str, issued: str, nonce: str) -> str:
+    message = f"{_ENTER_DOMAIN}{issued}|{nonce}".encode("ascii")
+    return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def enter_code(token: str, now: float | None = None) -> str:
+    """A code that opens one browser session: the moment, a nonce and their signature with the token,
+    which is not in it and cannot be worked out from it."""
+    issued, nonce = (
+        str(int((now if now is not None else time.time()) * 1000)),
+        secrets.token_hex(16),
+    )
+    return f"{issued}.{nonce}.{_enter_signature(token, issued, nonce)}"
+
+
+class EnterCodes:
+    """The codes this daemon already took. Kept in memory: a code from before it started is refused,
+    because another run may have taken it."""
+
+    def __init__(self, token: str, now: float | None = None) -> None:
+        self._token = token
+        self._since = int((now if now is not None else time.time()) * 1000)
+        self._spent: dict[str, int] = {}
+        self._lock = threading.Lock()
+
+    def spend(self, code: str, now: float | None = None) -> bool:
+        """Whether ``code`` is good, and then never again."""
+        match = _ENTER_CODE.fullmatch(code)
+        if match is None or not self._token:
+            return False
+        issued, nonce, signature = match.groups()
+        if not same_secret(signature, _enter_signature(self._token, issued, nonce)):
+            return False
+        moment = int((now if now is not None else time.time()) * 1000)
+        limit = moment - ENTER_SECONDS * 1000
+        if not max(self._since, limit) <= int(issued) <= moment + _ENTER_SKEW_MS:
+            return False
+        with self._lock:
+            self._spent = {seen: at for seen, at in self._spent.items() if at >= limit}
+            if nonce in self._spent:
+                return False
+            self._spent[nonce] = int(issued)
+        return True
+
+
+async def _form_code(receive) -> str:
+    """The `code` field of a small form; empty for anything else."""
+    body = b""
+    while True:
+        message = await receive()
+        if message["type"] != "http.request":
+            return ""
+        body += message.get("body", b"")
+        if len(body) > _ENTER_MAX_BODY:
+            return ""
+        if not message.get("more_body"):
+            break
+    fields = urllib.parse.parse_qs(body.decode("ascii", "replace"))
+    return fields.get("code", [""])[0]
 
 
 def is_exempt(method: object, path: object) -> bool:
@@ -428,6 +502,22 @@ class PortToken:
         # `duracion <= 0` desactiva la sesión y deja la puerta como estaba: solo cabecera. Es la
         # salida para quien prefiera que el navegador no guarde nada.
         self.duration = max(0, int(duration))
+        self._codes = EnterCodes(token)
+
+    async def _enter(self, receive, send) -> None:
+        """`POST /api/enter`: the code for a session cookie, and on to the panel."""
+        private = ((b"cache-control", b"no-store"), (b"referrer-policy", b"no-referrer"))
+        if not (self.duration and self.token):
+            text = i18n.t("panel.enter.sessions_off")
+            await _plain_answer(send, 409, f"local-delegate: {text}\n".encode(), *private)
+        elif not self._codes.spend(await _form_code(receive)):
+            text = i18n.t("panel.enter.refused")
+            await _plain_answer(send, 403, f"local-delegate: {text}\n".encode(), *private)
+        else:
+            cookie = _set_cookie(create_session(self.token, self.duration), self.duration)
+            await _plain_answer(
+                send, 303, b"", (b"location", b"/"), (b"set-cookie", cookie), *private
+            )
 
     def _delivering_session(self, send, value: str):
         """`send` envuelto para colgar la cookie de la primera respuesta que salga."""
@@ -458,6 +548,10 @@ class PortToken:
         if is_exempt(scope.get("method"), scope.get("path")):
             # Their own dependency checks the secret (and refuses Basic and the cookie).
             await self.app(scope, receive, send)
+            return
+
+        if (scope.get("method"), scope.get("path")) == ENTER_ROUTE:
+            await self._enter(receive, send)
             return
 
         header = None

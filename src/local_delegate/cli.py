@@ -2239,6 +2239,9 @@ def _add_install_parsers(sub) -> None:
     token.add_argument("--header", action="store_true", help=t("cli.help.token.header"))
     token.set_defaults(func=cmd_token)
 
+    panel = sub.add_parser("panel", help=t("cli.help.panel"))
+    panel.set_defaults(func=cmd_panel)
+
     # REQ-027 (T25): the general switch, the same file for every installed client.
     switch_on = sub.add_parser("on", help=t("cli.help.switch.on"))
     switch_on.set_defaults(func=cmd_switch_on)
@@ -2263,6 +2266,34 @@ def cmd_switch_off(args: argparse.Namespace) -> int:
 
     target, changed = switch.turn_off()
     print(t("cli.switch.off.done" if changed else "cli.switch.off.already", path=target))
+    return 0
+
+
+def cmd_panel(args: argparse.Namespace) -> int:
+    """`panel`: opens the panel in the browser with the session started (REQ-010)."""
+    import webbrowser
+
+    from . import config, daemon_client, panel_link, token_source
+
+    host, port = config.reachable_host(config.WEB_HOST), config.WEB_PORT
+    base = config.http_base(host, port)
+    if daemon_client.query_daemon(host, port) is None:
+        print(t("cli.panel.not_running", url=base), file=sys.stderr)
+        return 1
+    if not config.WEB_SESSION_SECONDS:
+        print(t("cli.panel.sessions_off", url=base), file=sys.stderr)
+        return 1
+    token = token_source.daemon_token()
+    if not token:
+        print(t("cli.panel.no_token"), file=sys.stderr)
+        return 1
+    try:
+        path = panel_link.write_page(base, token)
+    except OSError as exc:
+        print(t("cli.panel.write_failed", reason=exc.strerror or exc), file=sys.stderr)
+        return 1
+    print(t("cli.panel.opened", url=base, path=path))
+    webbrowser.open(path.as_uri())
     return 0
 
 
