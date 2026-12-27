@@ -433,7 +433,7 @@ def _port_available(host: str, port: int) -> bool:
 
 
 def build_app(
-    host: str | None = None, port: int | None = None
+    host: str | None = None, port: int | None = None, port_token: str | None = None
 ) -> Starlette | auth.PortToken | host_guard.HostGuard:
     """Construye el ASGI combinado preservando el lifespan del server MCP.
 
@@ -482,7 +482,8 @@ def build_app(
     # La guarda del `Host` va por FUERA del token: un `Host` ajeno es un navegador engañado por DNS
     # rebinding, no un cliente sin credencial, y recibe 421 antes de llegar a pedirle nada. Cubre
     # también `/daemon/status` y el panel montado en `/`, que la protección del SDK no alcanza.
-    port_token = token_source.daemon_token()
+    if port_token is None:
+        port_token = token_source.daemon_token()
     # Concurrency PC+Mac, lot 3: only the daemon serves `/api/turn/*`, with the same port token as
     # its `PortToken` (a stdio process that wins the port answers 404 there).
     turn_api.enable(port_token)
@@ -550,7 +551,10 @@ def _lacks_a_token(host: str) -> bool:
     if outcome == token_source.STORE_GENERATED:
         _console_print(i18n.t("cli.daemon.token_generated"))
     if outcome in token_source.READY:
-        return False
+        if token_source.daemon_token():
+            return False
+        # It was there a moment ago and now the store does not answer: never open without it.
+        outcome = token_source.STORE_UNREADABLE
     _say_refusal(i18n.t("cli.daemon.no_token", reason=i18n.t(f"cli.daemon.no_token.{outcome}")))
     return True
 
@@ -568,8 +572,15 @@ def _credential_for_the_clients(host: str, port: int, listening: Callable[[], bo
 
         home = Path.home()
         target = client_auth.target_for(home, host, port)
-        entries = client_auth.pending(home, target) if target else []
+        for path in client_auth.unreadable(home):
+            _log.warning(i18n.t("install.client_auth.unreadable", path=path))
+        entries = client_auth.pending(home, target or client_auth.Target(host, port, Path()))
         if not entries:
+            return
+        if target is None:
+            # uvx, pip or a checkout: no entry may point to an executable that will not last.
+            names = sorted({client_auth.client_name(client) for client, _path in entries})
+            _log.warning(i18n.t("install.client_auth.unstable", clients=", ".join(names)))
             return
         outcome = token_source.share_port_token()
         if outcome not in (*token_source.READY, token_source.STORE_COPIED):
@@ -583,9 +594,9 @@ def _credential_for_the_clients(host: str, port: int, listening: Callable[[], bo
         for client, path in entries:
             done = client_auth.switch(client, path, target)
             if done:
-                _log.log(
-                    logging.WARNING if done.blocked else logging.INFO, client_auth.describe(done)
-                )
+                # The file log keeps warnings and up, and what was written in somebody's
+                # configuration has to be there.
+                _log.warning(client_auth.describe(done))
     except Exception:
         _log.exception("the clients could not be given a credential")
 
@@ -646,13 +657,19 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
         if _lacks_a_token(host):
             return config.EXIT_TRY_LATER
 
+        port_token = token_source.daemon_token()
+        if not port_token:
+            reason = i18n.t(f"cli.daemon.no_token.{token_source.STORE_UNREADABLE}")
+            _say_refusal(i18n.t("cli.daemon.no_token", reason=reason))
+            return config.EXIT_TRY_LATER
+
         if config.AUTOSTART:
             autostart.ensure_backend(wait=0)
 
         # #777: reap marks left by a previous process at startup, not only when a panel polls.
         server.inflight_snapshot()
         # #576: a client that resets before being accepted must not take the listener down.
-        app = _AcceptResetGuard(build_app(host, port))
+        app = _AcceptResetGuard(build_app(host, port, port_token))
 
         payload = _daemon_payload(host, port)
         payload["started_at"] = int(time.time())

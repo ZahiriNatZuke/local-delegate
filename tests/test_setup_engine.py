@@ -47,6 +47,7 @@ def machine(monkeypatch, tmp_path):
     monkeypatch.setattr(hardware, "detect", lambda: detection.hw)
     monkeypatch.setattr(setup, "run_local", lambda opts: done.append(f"models:{opts.tier}") or 0)
     monkeypatch.setattr(daemon_client, "query_daemon", lambda *_a, **_k: None)
+    monkeypatch.setattr(daemon_client, "query_backend", lambda *_a, **_k: None)
     monkeypatch.setattr(install, "desktop_executable", lambda _opts: executable)
     monkeypatch.setattr(install, "desktop_unstable_reason", lambda _opts: None)
     monkeypatch.setattr(service, "install", lambda: done.append("service") or 0)
@@ -211,6 +212,32 @@ def test_the_key_can_come_from_a_variable(real, monkeypatch, credential_store_me
     assert "from-the-variable" in credential_store_memory.values.values()
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"LOCAL_DELEGATE_REMOTE_WEB_TOKEN": "a-secret"},
+        {"LOCAL_DELEGATE_API_KEY": "a-secret"},
+        {"LOCAL_DELEGATE_BASE_URL": "https://me:a-secret@pc.example/v1"},
+    ],
+)
+def test_a_secret_written_in_an_entry_is_neither_shown_nor_copied_nor_lost(machine, extra):
+    home, _done = machine
+    env = {"LOCAL_DELEGATE_BASE_URL": "https://pc.example/v1", **extra}
+    entry = {"type": "stdio", "command": "uvx", "args": [], "env": env}
+    (home / ".claude.json").write_text(json.dumps({"mcpServers": {NAME: entry}}), encoding="utf-8")
+    before = _files(home)
+    assert "a-secret" not in json.dumps(setup_engine.detect(home))
+    with pytest.raises(EngineError) as error:
+        setup_engine.plan(Choices(clients=("claude", "codex")), home)
+    assert error.value.code == "secret_in_entry" and "a-secret" not in str(error.value)
+    assert _files(home) == before
+    # And for whoever gets there by another way: not on the screen and not in an argument.
+    assert install.has_literal_token(entry)
+    assert "a-secret" not in json.dumps(install._without_secrets(entry))
+    reference = {"env": {"LOCAL_DELEGATE_API_KEY": "${LOCAL_DELEGATE_API_KEY}"}}
+    assert not install.has_literal_token(reference)
+
+
 def test_a_codex_entry_written_by_hand_is_left_alone(machine):
     home, _done = machine
     path = home / ".codex" / "config.toml"
@@ -337,12 +364,37 @@ def test_saying_no_leaving_or_not_answering_writes_nothing(real, answers):
 def test_another_machine_with_its_key(real, monkeypatch, credential_store_memory):
     home, done = real
     monkeypatch.setattr(setup, "pair_check", lambda *_a: None)
-    person = Person("", "2", "http://insecure.example", "https://pc.example", "", secret="the-key")
+    person = Person("", "http://insecure.example", "https://pc.example", "", secret="the-key")
     assert person.run(home) == 0, person.told
     env = install.codex_mcp_installed(home)["env"]
     assert env["LOCAL_DELEGATE_BASE_URL"] == "https://pc.example/v1"
-    assert done == [] and "the-key" in credential_store_memory.values.values()
+    # The address that was refused is asked for again; with the key, the limit is four.
+    assert (
+        len(person.asked) == 4
+        and done == []
+        and "the-key" in credential_store_memory.values.values()
+    )
     assert "the-key" not in "".join(map(str, person.told))
+
+
+def test_a_provider_is_one_question_too(real, credential_store_memory):
+    home, _done = real
+    person = Person("", "2", "", secret="the-key")
+    assert person.run(home) == 0, person.told
+    assert len(person.asked) + 1 == 4  # the key is the fourth
+    env = install.codex_mcp_installed(home)["env"]
+    assert env["LOCAL_DELEGATE_BASE_URL"].startswith("https://openrouter.ai/")
+
+
+def test_the_backend_the_service_already_uses_goes_first(real, monkeypatch):
+    """With entries by HTTP only the daemon knows it: downloading models would be for nothing."""
+    home, done = real
+    answer = {"available": True, "base_url": "https://pc.example/v1"}
+    monkeypatch.setattr(daemon_client, "query_backend", lambda *_a, **_k: answer)
+    person = Person("", "", "", "")
+    assert person.run(home) == 0
+    assert any("https://pc.example/v1" in str(line) for line in person.told)
+    assert done == ["service", "daemon"]
 
 
 def test_without_clients_it_says_so(machine, monkeypatch, tmp_path):

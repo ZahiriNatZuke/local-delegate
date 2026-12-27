@@ -11,12 +11,17 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 ### Cambiado
 
 - **Incompatible: el puerto exige un token siempre, también en loopback.** Sin él, cualquier programa
-  de la máquina podía delegar con tu credencial y leer el panel. No hay que hacer nada: el daemon
+  de la máquina podía delegar con tu credencial y leer el panel. Si lo instalaste con `uv tool install`, no hay que hacer nada: el daemon
   genera el token si falta, lo guarda en el almacén del sistema (en un Linux sin llavero, en un
   fichero que solo lees tú) y da la credencial a las entradas de Claude Code, Codex y opencode que no la tenían.
   Reinicia los clientes que tengas abiertos. Un programa tuyo que llamaba al puerto sin nada recibe
   `401`: `local-delegate token --header` da la cabecera. Si el token no se puede guardar, el daemon no
-  escucha y lo dice.
+  escucha y lo dice. Un daemon arrancado con `uvx` o `pip` no puede arreglar las entradas, porque su
+  ruta no dura: lo dice en su log, y se resuelve instalándolo con `uv tool install local-delegate-mcp`.
+- **El token solo se manda a quien demuestra que ya lo tiene.** La CLI, `doctor`, el puente y el hook de Codex
+  preguntan antes quién ocupa el puerto; otro programa que lo tomara no lo recibe. Un daemon con token
+  anterior a la 0.57.0 no sabe responder a eso y se da por ajeno: páralo antes de actualizar. El comando
+  de cabeceras de Claude Code queda fuera, porque ahí la petición la hace el propio cliente.
 - **Codex y opencode ya no necesitan el token en una variable en claro.** Van por el puente stdio
   (`local-delegate desktop-bridge`), que lo lee del almacén, y conservan sus plazos y `omit_tools_from`.
   En Windows, `local-delegate update` pasa las entradas que leían la variable y la borra cuando ya

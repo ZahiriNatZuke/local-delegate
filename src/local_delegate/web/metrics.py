@@ -1075,6 +1075,7 @@ def backend(lang: str | None = Query(None)):
     return JSONResponse(
         {
             "available": probe.available,
+            "base_url": config.display_url(),
             "running": running,
             "running_ok": running_ok,
             "backend_kind": server.backend_kind(),
@@ -1380,7 +1381,7 @@ _WITH_WEB_TOKEN_AND_ORIGIN = [Depends(_require_web_token), Depends(_require_pane
 
 
 @app.get("/api/identity")
-def daemon_identity(nonce: str = ""):
+async def daemon_identity(nonce: str = ""):
     """The identity proof of this daemon (REQ-017): HMAC-SHA256 of the caller's nonce keyed with the
     port token, never the token. `PortToken` lets it through without the token (`auth.IDENTITY_ROUTE`)
     because the answer is what only a holder of the token can compute. 404 with no token configured
@@ -1905,32 +1906,47 @@ def run_in_thread(host: str | None = None, port: int | None = None):
             return None
         if config.port_answers(host, port):
             return None  # ya hay algo escuchando: no montamos una segunda web
-        if not token:
-            # On loopback, as the daemon: the port always demands a token, made here if missing.
-            outcome = token_source.ensure_port_token()
-            token = token_source.daemon_token()
-            if outcome not in token_source.READY or not token:
-                reason = i18n.t(f"cli.daemon.no_token.{outcome}")
-                logger.warning(i18n.t("cli.daemon.no_token", reason=reason))
-                return None
-        # La misma guarda del `Host` que el daemon (`web/host_guard.py`): la web del modo stdio
-        # sirve el mismo panel en el mismo puerto y el DNS rebinding la alcanza igual.
-        from . import host_guard
-
-        # Y el mismo token del puerto, envuelto igual que en `daemon.build_app`: el token por dentro
-        # y el `Host` por fuera. Sin esto, una sesión stdio que ganaba el puerto servía todo el panel
-        # y `/api/*` sin credencial aunque `LOCAL_DELEGATE_WEB_TOKEN` estuviera puesta. Sus clientes
-        # (el mod, el CLI, `doctor`, el navegador) ya mandan ese token: no saben qué proceso tiene
-        # el puerto.
-        guarded = host_guard.protect(auth.protect(app, token, config.WEB_SESSION_SECONDS), host)
-        cfg = uvicorn.Config(guarded, host=host, port=port, log_level="warning", access_log=False)
-        server = uvicorn.Server(cfg)
-        server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
-        t = threading.Thread(target=server.run, daemon=True, name="metrics-web")
+        # A store that does not answer takes its time, and the client waits for this process to
+        # start: with no token yet, everything goes in the thread.
+        work = _web_server(host, port, token).run if token else lambda: _serve_making(host, port)
+        t = threading.Thread(target=work, daemon=True, name="metrics-web")
         t.start()
         return t
     except Exception:
         return None
+
+
+def _serve_making(host: str, port: int) -> None:
+    """On loopback, as the daemon: the port always demands a token, made here if missing."""
+    try:
+        outcome = token_source.ensure_port_token()
+        token = token_source.daemon_token()
+        if outcome not in token_source.READY or not token:
+            if outcome in token_source.READY:
+                outcome = token_source.STORE_UNREADABLE
+            reason = i18n.t(f"cli.daemon.no_token.{outcome}")
+            logger.warning(i18n.t("cli.daemon.no_token", reason=reason))
+            return
+        _web_server(host, port, token).run()
+    except Exception:
+        logger.exception("the panel could not start")
+
+
+def _web_server(host: str, port: int, token: str) -> uvicorn.Server:
+    # La misma guarda del `Host` que el daemon (`web/host_guard.py`): la web del modo stdio
+    # sirve el mismo panel en el mismo puerto y el DNS rebinding la alcanza igual.
+    from . import host_guard
+
+    # Y el mismo token del puerto, envuelto igual que en `daemon.build_app`: el token por dentro
+    # y el `Host` por fuera. Sin esto, una sesión stdio que ganaba el puerto servía todo el panel
+    # y `/api/*` sin credencial aunque `LOCAL_DELEGATE_WEB_TOKEN` estuviera puesta. Sus clientes
+    # (el mod, el CLI, `doctor`, el navegador) ya mandan ese token: no saben qué proceso tiene
+    # el puerto.
+    guarded = host_guard.protect(auth.protect(app, token, config.WEB_SESSION_SECONDS), host)
+    cfg = uvicorn.Config(guarded, host=host, port=port, log_level="warning", access_log=False)
+    server = uvicorn.Server(cfg)
+    server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+    return server
 
 
 if __name__ == "__main__":

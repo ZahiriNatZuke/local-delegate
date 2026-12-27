@@ -512,7 +512,8 @@ def test_serve_refuses_after_an_extension_breaks_while_mounting(
     monkeypatch.setattr(config, "LOG_DIR", tmp_path)
     monkeypatch.setattr(config, "AUTOSTART", False)
     monkeypatch.setattr(config, "WEB_TOKEN", "")
-    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "")
+    # On loopback there is always one; beyond it, nobody makes it.
+    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "made" if starts else "")
     monkeypatch.setattr(daemon, "_port_available", lambda _host, _port: True)
     monkeypatch.setattr(daemon.uvicorn, "Server", Server)
     install_extensions(odd=lambda r: r.add_web_router(_UnmountableRouter()))

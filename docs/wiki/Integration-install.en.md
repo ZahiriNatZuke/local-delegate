@@ -24,9 +24,11 @@ local-delegate uninstall             # reverts only what it installed
 `local-delegate setup`, with no options and on a terminal, detects what there is and asks four things at most:
 
 1. which clients to set up (Claude Code, Codex, opencode and the chat of Claude Desktop);
-2. where the models run: the backend you already have, downloading to this PC what suits your graphics card (several gigabytes), another machine of yours or a provider;
+2. where the models run: the backend you already have, downloading to this PC what suits your graphics card (several gigabytes), a provider, or the address of another machine of yours;
 3. whether to start the service when you log in, when it is not there yet;
 4. the summary of everything it is going to do, and yes or no.
+
+With another machine or a provider the service is not asked about, and the fourth is the key.
 
 Until that last yes it writes nothing. Then it applies the steps and ends with the warnings of `doctor`. Without a terminal it does what it always did: it shows what it detected and ends. `install` and the other options of `setup` stay the same.
 
@@ -289,7 +291,7 @@ Restart the client. Verify with:
   daemon and the backend, which the `install` report intentionally ignores.
 - `local_status` → backend, catalog, and whether the computation is local or remote.
 - A prompt like "summarize this file in five bullet points" → the hook suggestion should appear.
-- `http://127.0.0.1:9393` → savings dashboard.
+- `local-delegate panel` → opens the savings dashboard with the session started.
 
 **Policy gate.** If an extension evaluates policies, an extension did not load or the policy is
 required on the machine, `install` and `update` also register a hook in Claude Code and in Codex

@@ -22,6 +22,7 @@ from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TextIO
+from urllib.parse import urlsplit
 
 from . import config, desktop_config, install, providers, setup
 from .i18n import t
@@ -177,8 +178,11 @@ def detect(home: Path | None = None) -> dict:
             }
         )
     own = current_backend(home)
-    port = str(setup._backend_port(config.BASE_URL))
     host = config.reachable_host(config.WEB_HOST)
+    daemon = None if own else daemon_client.query_backend(host, config.WEB_PORT)
+    port = str(setup._backend_port(config.BASE_URL))
+    url = own.get("LOCAL_DELEGATE_BASE_URL") or (daemon or {}).get("base_url") or config.BASE_URL
+    name = urlsplit(url).hostname or ""
     suggested = Choices(
         clients=tuple(str(client["id"]) for client in clients if client["present"]),
         service=not own,
@@ -189,10 +193,16 @@ def detect(home: Path | None = None) -> dict:
         "machine": machine,
         "clients": clients,
         "backend": {
-            "url": own.get("LOCAL_DELEGATE_BASE_URL") or config.display_url(),
+            "url": config.display_url(url),
+            #: Another machine or a provider, whether an entry or the service says so.
+            "remote": bool(name) and not config.listens_on_loopback(name),
             #: The entries name it: another machine or a provider.
             "elsewhere": bool(own),
-            "answers": None if own else machine["ports"].get(port, False),
+            "answers": None
+            if own
+            else bool(daemon["available"])
+            if daemon
+            else machine["ports"].get(port, False),
         },
         "service": {
             "registered": _service_registered(home),
@@ -291,6 +301,11 @@ def _backend(
         return {}
     if choices.backend == "keep":
         own = current_backend(home)
+        secret = sorted(k for k, v in own.items() if install.is_literal_credential(k, v))
+        if secret:
+            # Neither copied to other files nor lost: moving it to the store is the way out.
+            names = ", ".join(secret)
+            raise EngineError("secret_in_entry", t("setup.engine.error.secret", names=names))
         special = ("LOCAL_DELEGATE_BASE_URL", "LOCAL_DELEGATE_AUTOSTART", "LOCAL_DELEGATE_API_KEY")
         return {
             "base_url": own.get(special[0]),

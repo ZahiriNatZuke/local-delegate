@@ -102,8 +102,9 @@ Extensions installed as Python packages run inside the process and receive the e
   can add paths with `LOCAL_DELEGATE_DENY_PATHS` and limit the tools to some folders with
   `LOCAL_DELEGATE_ALLOWED_DIRS`.
 - **The daemon and panel port.** It listens on `127.0.0.1` by default, rejects requests with a
-  foreign `Host` or `Origin` (`web/host_guard.py`) and, with `LOCAL_DELEGATE_WEB_TOKEN`, requires the
-  token (`web/auth.py`). See [Daemon](Daemon.en.md).
+  foreign `Host` or `Origin` (`web/host_guard.py`) and always requires the token
+  (`web/auth.py`). The CLI, the bridge and the hooks send it to nobody who does not prove to have it
+  already (`port_identity.py`). See [Daemon](Daemon.en.md).
 - **The backend key.** It is not sent to a host other than the configured one (`keychain.py`,
   `providers.py:SameOriginRedirect`).
 
@@ -118,6 +119,9 @@ local service and common configuration mistakes.
   read that is not on the protected list.
 - The port always requires a token, but a program that runs as your user can read it from the system
   store, just like your clients do.
+- Claude Code itself sends the header that `local-delegate token --header` gives it, without checking
+  first who holds the port: with the daemon stopped, another user of the machine who took it would
+  receive it.
 - With the port published and `LOCAL_DELEGATE_ALLOWED_DIRS` empty, whoever has the token reads
   through the tools any file that is not on the protected list: `doctor` warns about it.
 - Serving the panel application by hand with `uvicorn` is not supported: it mounts no port gate.

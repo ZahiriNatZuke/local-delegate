@@ -362,8 +362,10 @@ def _llamaswap_daemon_destination() -> tuple[str, int, dict[str, str]]:
     Función aparte, como `cli._daemon_target`, para que la suite la apunte a un puerto sin
     daemon (`conftest.real_daemon_down`) sin tocar `config.WEB_PORT`.
     """
+    from . import daemon_client
+
     host, port = daemon_host_port()
-    return host, port, config.web_auth_headers()
+    return host, port, daemon_client.proven_headers(host, port)
 
 
 def _default_llamaswap_daemon():

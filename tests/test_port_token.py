@@ -154,6 +154,8 @@ def test_linux_falls_back_to_the_file_and_the_file_wins_from_then_on(monkeypatch
     monkeypatch.setattr(credential_store, "backend", lambda: store)
     assert token_source.ensure_port_token() == token_source.STORE_GENERATED
     made = port_token_file.path().read_text()
+    if store is not None:
+        assert store.written == []  # it may hold a token: only the file was written
     assert token_source.daemon_token() == made
     # The keyring opens later with another value: daemon and clients still agree.
     monkeypatch.setattr(credential_store, "backend", lambda: Store(value="another"))
@@ -258,7 +260,10 @@ def _gate(expected: str):
     return httpx2.MockTransport(handler)
 
 
-def test_an_old_variable_does_not_hide_a_rotated_token(monkeypatch, credential_store_memory):
+def test_an_old_variable_does_not_hide_a_rotated_token(
+    monkeypatch, credential_store_memory, port_holder
+):
+    port_holder("the-new-one")
     credential_store_memory.values[SERVICE] = "the-new-one"
     monkeypatch.setattr(config, "WEB_TOKEN", "the-old-one")
     real = httpx2.Client
@@ -311,3 +316,37 @@ def test_a_child_of_the_suite_leaves_the_home_alone(tmp_path):
     env = child_daemon.environment(tmp_path)
     with child_daemon.serving(env, "127.0.0.1", child_daemon.free_port()):
         assert os.listdir(env["HOME"]) == []
+
+
+# --- A daemon this console cannot get into ----------------------------------------------------------
+_really_another = token_source._listener_has_another
+
+
+@pytest.mark.parametrize(("holder", "refused"), [("only-the-service", True), ("", False)])
+def test_no_new_token_next_to_a_daemon_that_has_another(
+    monkeypatch, system, port_holder, holder, refused
+):
+    system("darwin")
+    store = Store()
+    monkeypatch.setattr(credential_store, "backend", lambda: store)
+    monkeypatch.setattr(token_source, "_listener_has_another", _really_another)
+    port_holder(holder)
+    for share in (
+        token_source.share_port_token,
+        lambda: token_source.ensure_web_token(remove_plaintext=False),
+    ):
+        store.value, store.written = None, []
+        keychain.forget(SERVICE)
+        outcome = share()
+        assert (outcome == token_source.STORE_OTHER_DAEMON) is refused
+        assert (store.written == []) is refused
+
+
+def test_a_registry_copy_does_not_write_over_a_store_that_does_not_answer(monkeypatch, system):
+    system("win32")
+    store = Store(value="inside", read_fails=1000)
+    monkeypatch.setattr(credential_store, "backend", lambda: store)
+    monkeypatch.setattr(token_source, "read_user_environment", lambda _name: "of-the-registry")
+    name = token_source.TOKEN_VARIABLE
+    assert token_source.migrate_from_registry(name, remove=True) == token_source.STORE_UNREADABLE
+    assert store.value == "inside" and store.written == []

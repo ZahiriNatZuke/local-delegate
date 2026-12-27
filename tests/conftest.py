@@ -243,6 +243,8 @@ def clients_of_the_user_untouched(monkeypatch, request):
         from local_delegate import daemon
 
         monkeypatch.setattr(daemon, "_credential_for_the_clients", lambda *_a: None)
+    # With `Path.home` patched, `opencode_dir` would still follow the variable to the real one.
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
 
 
 @pytest.fixture
@@ -267,6 +269,35 @@ def real_credential_store_unreachable(monkeypatch, tmp_path):
     monkeypatch.setattr(credential_store, "_override", store)
     monkeypatch.setattr(token_source, "_winreg", lambda: _EmptyUserEnvironment)
     yield store
+
+
+@pytest.fixture(autouse=True)
+def no_real_daemon_asked_for_its_token(monkeypatch):
+    """Nobody asks the daemon of whoever runs the suite which token it has."""
+    from local_delegate import token_source, update
+
+    monkeypatch.setattr(update, "port_asks_token", lambda _host, _port: False)
+    monkeypatch.setattr(token_source, "_listener_has_another", lambda: False)
+
+
+@pytest.fixture
+def port_holder(monkeypatch):
+    """`port_holder(token)`: whoever listens proves to have ``token``, with no network. ``None``
+    stands for nobody, and an empty one for a daemon without a token."""
+    from local_delegate import port_identity
+
+    def hold(token: str | None) -> None:
+        def identify(_url, tokens, _timeout=1.0):
+            if token is None:
+                return port_identity.SILENT, ""
+            if not token:
+                return port_identity.OPEN, ""
+            found = token in list(tokens)
+            return (port_identity.PROVEN, token) if found else (port_identity.OTHER, "")
+
+        monkeypatch.setattr(port_identity, "identify", identify)
+
+    return hold
 
 
 @pytest.fixture

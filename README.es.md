@@ -95,7 +95,8 @@ por si prefieres cargarlo tú. Ver [Autocompletado del shell](./docs/wiki/Integr
 Si usas **varias sesiones o varios clientes** en la misma máquina, se recomienda un solo daemon:
 
 ```powershell
-uvx local-delegate-mcp serve
+uv tool install local-delegate-mcp
+local-delegate serve
 ```
 
 El daemon sirve MCP en `http://127.0.0.1:9393/mcp` y el dashboard en

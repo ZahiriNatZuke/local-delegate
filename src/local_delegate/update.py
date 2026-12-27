@@ -1236,13 +1236,24 @@ def wait_until_up(
     """
     host, port = checks.daemon_host_port()
     deadline = opts.clock() + timeout
+    locked = 0
     while True:
         status = opts.daemon_status(host, port)
         if status and (other_than is None or status.get("pid") != other_than):
             return status
+        # Twice in a row: once could be the daemon coming up between the two questions.
+        locked = locked + 1 if status is None and port_asks_token(host, port) else 0
+        if locked > 1:
+            return {}
         if opts.clock() >= deadline or (gave_up is not None and gave_up()):
             return None
         opts.sleep(0.5)
+
+
+def port_asks_token(host: str, port: int) -> bool:
+    """Whether a daemon of ours is there and this console cannot get into it: over SSH, for one, the
+    Keychain is locked. That is a daemon that works, not one that is down."""
+    return bool(checks._default_daemon_needs_token(host, port))
 
 
 def daemon_answers(opts: Options) -> bool:
@@ -1460,6 +1471,9 @@ def restart_daemon(opts: Options, out=print) -> int:
     if status is None:
         _say_not_up(t("install.update.daemon_down"), launched_at, out)
         return 1
+    if not status:
+        out(t("install.update.daemon_locked", port=port))
+        return 0
     out(t("install.update.daemon_up", version=status.get("version"), pid=status.get("pid")))
     # REQ-013: el backend es un proceso aparte y no se ha tocado.
     out(t("install.update.backend_untouched"))
@@ -1540,6 +1554,9 @@ def start_daemon(opts: Options, names: ServiceNames | None = None, out=print) ->
         version, pid = before.get("version"), before.get("pid")
         out(t("cli.service.start.already_up", version=version, pid=pid))
         return 0
+    if port_asks_token(host, port):
+        out(t("install.update.daemon_locked", port=port))
+        return 0
     names = _service_names(names)
     mechanism = detect_mechanism(opts, names)
     out(t("install.update.starting", mechanism=mechanism_label(mechanism, names)))
@@ -1549,6 +1566,9 @@ def start_daemon(opts: Options, names: ServiceNames | None = None, out=print) ->
     if status is None:
         _say_not_up(t("cli.service.start.failed", port=port), launched_at, out)
         return 1
+    if not status:
+        out(t("install.update.daemon_locked", port=port))
+        return 0
     out(t("install.update.daemon_up", version=status.get("version"), pid=status.get("pid")))
     return 0
 

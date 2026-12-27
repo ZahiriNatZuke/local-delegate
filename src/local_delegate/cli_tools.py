@@ -17,7 +17,7 @@ from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any, cast
 
-from . import desktop_bridge, token_source
+from . import desktop_bridge, port_identity, token_source
 from .i18n import t
 from .version import get_version
 
@@ -44,6 +44,7 @@ class DaemonUnavailableError(Exception):
 
 async def call_daemon(tool: str, arguments: dict[str, Any]) -> str:
     """Llama a `tool` en el `/mcp` del daemon y devuelve su texto. El token solo va en la cabecera."""
+    import anyio.to_thread
     import httpx2
     from mcp import ClientSession, types
     from mcp.client.streamable_http import streamable_http_client
@@ -52,7 +53,8 @@ async def call_daemon(tool: str, arguments: dict[str, Any]) -> str:
     url = desktop_bridge.daemon_url()
     headers = {}
     token = token_source.web_token()
-    if token:
+    state, _proven = await anyio.to_thread.run_sync(port_identity.identify, url, [token], 5.0)
+    if state == port_identity.PROVEN:
         headers["Authorization"] = f"Bearer {token}"
     statuses: list[int] = []
 

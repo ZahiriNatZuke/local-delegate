@@ -464,9 +464,9 @@ def daemon_summarize(
                 daemon = daemon_url()
             secret = token
             if secret is None:
-                from . import token_source
+                from . import port_identity, token_source
 
-                secret = token_source.web_token()
+                secret = port_identity.identify(daemon, [token_source.web_token()], timeout)[1]
             result = DaemonClient(daemon, secret, timeout).call(SUMMARY_TOOL, {"path": path})
             box["text"] = result_text(result)
         except Exception:

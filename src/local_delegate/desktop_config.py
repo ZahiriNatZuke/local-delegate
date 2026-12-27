@@ -287,6 +287,27 @@ def _strings(value: object):
             yield from _strings(item)
 
 
+_SECRET_NAMES = ("_TOKEN", "_KEY", "_SECRET", "_PASSWORD")
+
+
+def _holds_a_secret(path: Path) -> bool:
+    """A literal credential of any server, not only ours: the copy is of the whole file."""
+    try:
+        servers = _load(path).get("mcpServers")
+    except (DesktopConfigError, AttributeError):
+        return False
+    for entry in servers.values() if isinstance(servers, dict) else ():
+        if any(_LITERAL_BEARER.search(text) for text in _strings(entry)):
+            return True
+        env = entry.get("env") if isinstance(entry, dict) else None
+        for name, value in env.items() if isinstance(env, dict) else ():
+            if not (isinstance(value, str) and value.strip()) or _UNEXPANDED.search(value):
+                continue
+            if name.upper().endswith(_SECRET_NAMES):
+                return True
+    return False
+
+
 def exposed_backups(path: Path) -> list[Path]:
     """The copies that hold a literal token and that other users of the machine can read (POSIX)."""
     if sys.platform == "win32":
@@ -297,7 +318,7 @@ def exposed_backups(path: Path) -> list[Path]:
             readable = copy.stat().st_mode & 0o077
         except OSError:
             continue
-        if readable and check_entry(copy, None).literal_token:
+        if readable and _holds_a_secret(copy):
             found.append(copy)
     return found
 

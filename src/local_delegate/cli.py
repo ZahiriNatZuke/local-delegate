@@ -1343,16 +1343,16 @@ def _daemon_target() -> tuple[str, int, dict[str, str]]:
 
     Función aparte para que la suite la apunte a un puerto muerto (`conftest.real_daemon_down`).
     """
-    from . import checks, config
+    from . import checks, daemon_client
 
     host, port = checks.daemon_host_port()
-    return host, port, config.web_auth_headers()
+    return host, port, daemon_client.proven_headers(host, port)
 
 
-def _daemon_url() -> str:
+def _daemon_url(target: tuple[str, int, dict[str, str]] | None = None) -> str:
     from . import config
 
-    host, port, _header = _daemon_target()
+    host, port, _header = target or _daemon_target()
     return config.http_base(host, port)
 
 
@@ -1410,11 +1410,11 @@ def _daemon_status():
 
     from . import llamaswap_api
 
-    _host, _port, headers = _daemon_target()
+    target = _daemon_target()
     try:
         response = httpx2.get(
-            f"{_daemon_url()}/api/llamaswap/status",
-            headers=headers,
+            f"{_daemon_url(target)}/api/llamaswap/status",
+            headers=target[2],
             timeout=llamaswap_api.CLI_TO_DAEMON,
             trust_env=False,
         )
@@ -1456,13 +1456,13 @@ def _daemon_watch(watch_id: str):
 
     from . import llamaswap_api
 
-    _host, _port, headers = _daemon_target()
+    target = _daemon_target()
     deadline = time.monotonic() + llamaswap_api.WATCH_TOTAL_S + 5
     while time.monotonic() < deadline:
         try:
             response = httpx2.get(
-                f"{_daemon_url()}/api/llamaswap/watch/{watch_id}",
-                headers=headers,
+                f"{_daemon_url(target)}/api/llamaswap/watch/{watch_id}",
+                headers=target[2],
                 timeout=llamaswap_api.CLI_TO_DAEMON,
                 trust_env=False,
             )
@@ -1487,11 +1487,11 @@ def _open_watch(origin: str, why: str):
     from . import llamaswap_api
 
     if origin == "daemon":
-        _host, _port, headers = _daemon_target()
+        target = _daemon_target()
         try:
             response = httpx2.post(
-                f"{_daemon_url()}/api/llamaswap/watch",
-                headers=headers,
+                f"{_daemon_url(target)}/api/llamaswap/watch",
+                headers=target[2],
                 timeout=llamaswap_api.CLI_TO_DAEMON_WATCH,
                 trust_env=False,
             )
@@ -2296,19 +2296,19 @@ def cmd_panel(args: argparse.Namespace) -> int:
     """`panel`: opens the panel in the browser with the session started (REQ-010)."""
     import webbrowser
 
-    from . import config, daemon_client, panel_link, token_source
+    from . import config, daemon_client, panel_link, port_identity
 
     host, port = config.reachable_host(config.WEB_HOST), config.WEB_PORT
     base = config.http_base(host, port)
-    if daemon_client.query_daemon(host, port) is None:
-        print(t("cli.panel.not_running", url=base), file=sys.stderr)
+    # The daemon, or the web of a session that works by stdio: whoever has the port and the token.
+    token = daemon_client.proven_token(base)
+    if not token:
+        state, _none = port_identity.identify(base, [])
+        message = "no_token" if state == port_identity.OTHER else "not_running"
+        print(t(f"cli.panel.{message}", url=base), file=sys.stderr)
         return 1
     if not config.WEB_SESSION_SECONDS:
         print(t("cli.panel.sessions_off", url=base), file=sys.stderr)
-        return 1
-    token = token_source.daemon_token()
-    if not token:
-        print(t("cli.panel.no_token"), file=sys.stderr)
         return 1
     try:
         path = panel_link.write_page(base, token)

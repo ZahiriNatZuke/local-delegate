@@ -26,9 +26,11 @@ mucho:
 
 1. qué clientes configurar (Claude Code, Codex, opencode y el chat de Claude Desktop);
 2. dónde corren los modelos: el backend que ya tengas, descargar en esta PC lo recomendado para tu
-   tarjeta (son varios gigas), otra máquina tuya o un proveedor;
+   tarjeta (son varios gigas), un proveedor o la dirección de otra máquina tuya;
 3. si arrancar el servicio al iniciar sesión, cuando no está puesto ya;
 4. el resumen de todo lo que va a hacer, y sí o no.
+
+Con otra máquina o un proveedor no se pregunta por el servicio, y la cuarta es la clave.
 
 Hasta ese último sí no escribe nada. Después aplica los pasos y termina con los avisos de `doctor`. Sin
 terminal hace lo de siempre: enseña lo detectado y acaba. `install` y las demás opciones de `setup`
@@ -401,7 +403,7 @@ Reinicia el cliente. Verifica con:
   daemon y el backend, que el reporte de `install` no mira a propósito.
 - `local_status` → backend, catálogo y si el cómputo es local o remoto.
 - Un prompt tipo "resume este archivo en cinco viñetas" → debe aparecer la sugerencia del hook.
-- `http://127.0.0.1:9393` → panel de ahorro.
+- `local-delegate panel` → abre el panel de ahorro con la sesión iniciada.
 
 **Puerta de política.** Si hay una extensión que evalúa políticas, una extensión que no cargó o la
 política es obligatoria en la máquina, `install` y `update` registran además un hook en Claude Code y

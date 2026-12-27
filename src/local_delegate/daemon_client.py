@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx2
 
-from . import config, processes, token_source
+from . import config, port_identity, processes, token_source
 
 MCP_PATH = "/mcp"
 DAEMON_STATUS_PATH = "/api/daemon"
@@ -110,14 +110,27 @@ def _is_our_401(response: httpx2.Response) -> bool:
     )
 
 
+def proven_token(url: str) -> str:
+    """The port token, if the listener of ``url`` proves to have it; empty otherwise. After the one
+    of this process it tries the one that is stored now: the process may be older than the token
+    (`update` talks to the daemon before and after it starts)."""
+    token = config.web_auth_headers().get("Authorization", "").removeprefix("Bearer ")
+    state, proven = port_identity.identify(url, [token])
+    if state != port_identity.OTHER:
+        return proven
+    return port_identity.identify(url, [token_source.refreshed_token(token)])[1]
+
+
+def proven_headers(host: str, port: int) -> dict[str, str]:
+    """`Authorization` for that port, only if its listener proves to have the token."""
+    token = proven_token(config.http_base(host, port))
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 def _get_with_token(client: httpx2.Client, url: str) -> httpx2.Response:
-    """GET with the port token; after a 401 of ours, once more with the one that is stored now. This
-    process may be older than the token (`update` talks to the daemon before and after it starts)."""
-    headers = config.web_auth_headers()
-    response = client.get(url, headers=headers)
-    if not _is_our_401(response):
-        return response
-    token = token_source.refreshed_token(headers.get("Authorization", "").removeprefix("Bearer "))
+    """GET, and after a 401 of ours once more with the port token, once the listener proved it."""
+    response = client.get(url)
+    token = proven_token(url) if _is_our_401(response) else ""
     return client.get(url, headers={"Authorization": f"Bearer {token}"}) if token else response
 
 
@@ -171,12 +184,18 @@ def daemon_accepts_token(host: str, port: int, token: str, timeout: float = 1.0)
     y esta con un token que no sale del entorno de quien pregunta, sino de la configuración de un
     cliente. Existe para Claude Desktop, que lleva el token escrito literal y no se reescribe al
     rotarlo: saber que el puerto exige token no dice si el que lleva ese fichero sigue valiendo.
+    The token travels only once the listener proved to have the same one.
     """
+    state, proven = port_identity.identify(config.http_base(host, port), [token])
+    if state == port_identity.OTHER:
+        return False
+    if state not in (port_identity.PROVEN, port_identity.OPEN):
+        return None
     try:
         with httpx2.Client(timeout=timeout, trust_env=False) as client:
             response = client.get(
                 f"{config.http_base(host, port)}{DAEMON_STATUS_PATH}",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"Authorization": f"Bearer {proven}"} if proven else {},
             )
     except httpx2.HTTPError:
         return None

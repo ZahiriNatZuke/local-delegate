@@ -11,7 +11,7 @@ import child_daemon
 import httpx2
 import pytest
 
-from local_delegate import cli, config, daemon_client, panel_link, token_source
+from local_delegate import cli, config, panel_link, token_source
 from local_delegate.web import auth, host_guard
 
 TOKEN = "the-port-token"
@@ -107,13 +107,13 @@ def test_what_is_kept_of_the_spent_codes_does_not_grow():
 
 # --- The command --------------------------------------------------------------------------------------
 @pytest.fixture
-def opened(monkeypatch, tmp_path):
+def opened(monkeypatch, tmp_path, port_holder):
     seen: list[str] = []
     monkeypatch.setattr(webbrowser, "open", lambda url: seen.append(url) or True)
     monkeypatch.setattr(config, "LOG_DIR", tmp_path / "data")
     monkeypatch.setattr(config, "WEB_SESSION_SECONDS", 3600)
     monkeypatch.setattr(token_source, "daemon_token", lambda: TOKEN)
-    monkeypatch.setattr(daemon_client, "query_daemon", lambda *_a: {"pid": 1})
+    port_holder(TOKEN)
     return seen
 
 
@@ -132,13 +132,15 @@ def test_the_command_opens_a_private_page_without_the_token(opened, capsys):
 
 
 @pytest.mark.parametrize("broken", ["daemon", "sessions", "token", "disk"])
-def test_when_it_cannot_it_says_so_and_opens_nothing(opened, monkeypatch, capsys, broken, tmp_path):
+def test_when_it_cannot_it_says_so_and_opens_nothing(
+    opened, monkeypatch, capsys, broken, tmp_path, port_holder
+):
     if broken == "daemon":
-        monkeypatch.setattr(daemon_client, "query_daemon", lambda *_a: None)
+        port_holder(None)
     elif broken == "sessions":
         monkeypatch.setattr(config, "WEB_SESSION_SECONDS", 0)
     elif broken == "token":
-        monkeypatch.setattr(token_source, "daemon_token", lambda: "")
+        port_holder("another-one")
     else:
         blocked = tmp_path / "a-file"
         blocked.write_text("")

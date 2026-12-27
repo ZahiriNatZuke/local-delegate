@@ -26,8 +26,11 @@ What each part shows: [Savings and metrics](Savings-and-metrics.en.md#the-web).
 ## Startup
 
 ```powershell
-uvx local-delegate-mcp serve
+uv tool install local-delegate-mcp
+local-delegate serve
 ```
+
+With `uvx` or `pip` it starts too, but its path does not last: the daemon cannot give the credential of the port to the clients, and says so in its log.
 
 Defaults:
 
@@ -48,7 +51,7 @@ $env:LOCAL_DELEGATE_AUTOSTART='1'
 $env:LLAMASWAP_EXE='D:\\path\\to\\llama-swap.exe'
 $env:LLAMASWAP_CONFIG='D:\\path\\to\\config.yaml'
 $env:LLAMASWAP_WATCH_CONFIG='1'
-uvx local-delegate-mcp serve
+local-delegate serve
 ```
 
 ## Clients
@@ -103,7 +106,7 @@ For `llamaswap residency` to see the reload, llama-swap must run with `-watch-co
 
 ## The `Host` of each request
 
-Without a token, the port is open to everything running on the machine, **and also to any website you visit**: with *DNS rebinding*, a page makes its own name resolve to `127.0.0.1` and the browser treats it as if it were from the same origin as the panel. Thus it could read `/api/events`, `/api/status`, `/api/system`, and `/api/hooks`, and used `POST /api/hook/classify` to find out if any file exists and how much it weighs.
+The token is not the only gate. Without looking at the `Host`, the port would be open **to any website you visit**: with *DNS rebinding*, a page makes its own name resolve to `127.0.0.1` and the browser treats it as if it were from the same origin as the panel. Thus it could read `/api/events`, `/api/status`, `/api/system`, and `/api/hooks`, and used `POST /api/hook/classify` to find out if any file exists and how much it weighs.
 
 What that page cannot change is the `Host` header: it carries its own name, not `127.0.0.1`. Therefore, since 0.42.0, **the entire port** —the panel, `/api/*`, `/daemon/status`, and `/mcp`, as well as the `stdio` mode web— responds with **421** to a `Host` that is not:
 
@@ -147,7 +150,7 @@ The **entire** port requires it: the MCP endpoint, the dashboard, and `/api/*`. 
 | `Authorization: Basic <base64(user:token)>` | the browser, the **first** time |
 | `Cookie: ld_session=…` | the browser, from the second time onwards |
 
-To open the panel in the browser, `local-delegate panel`: it comes in already signed in, without you seeing the token. It leaves in the data folder a page that only you can read and that sends the daemon a code by POST; the code works once and for one minute, and neither it nor the token appears in any URL. With `LOCAL_DELEGATE_WEB_SESSION_DAYS=0` there is no session to open, and it says so.
+To open the panel in the browser, `local-delegate panel`: it comes in already signed in, without you seeing the token. It leaves in the data folder a page that only you can read and that sends the daemon a code by POST; the code works once and for one minute, and neither it nor the token appears in any URL. With `LOCAL_DELEGATE_WEB_SESSION_DAYS=0` there is no session to open, and it says so. A browser installed as a snap may not be allowed to read that folder: there, type the token by hand.
 
 The token can also be typed. In the browser, the username does not matter —only the password is compared— and it is enough to paste the token where the key is requested: the 401 includes `WWW-Authenticate`, so the dialog box appears automatically.
 
@@ -180,7 +183,7 @@ local-delegate install --mcp-mode http
 - **Claude Code** runs `local-delegate token --header` when it connects (`headersHelper`).
 - **Codex and opencode** have no header command: their entry starts `local-delegate desktop-bridge`, the same stdio bridge as Claude Desktop, which reads the token and talks to the daemon. Timeouts and `omit_tools_from` are kept.
 
-**The entries you already had fix themselves.** At startup, the daemon looks in Claude Code, Codex and opencode for the `local-delegate` entry that points to it without a credential, and gives it one; what it changes is in its log. It does not touch an entry with another address or one with a credential of its own (another variable, a written token, another program), nor an opencode file with comments: that one is reported. `local-delegate update` does the same and corrects the path if the executable moved. Open clients see it when they restart.
+**The entries you already had fix themselves.** At startup, the daemon looks in Claude Code, Codex and opencode for the `local-delegate` entry that points to it without a credential, and gives it one; what it changes is in its log (`daemon-errors.log`). It does not touch an entry with another address or one with a credential of its own (another variable, a written token, another program), nor an opencode file with comments: that one is reported. `local-delegate update` does the same and corrects the path if the executable moved. Open clients see it when they restart.
 
 When **reinstalling**, no flag is needed: each client keeps the credential it had. `--web-token-env` moves all of them to the store, and `--no-web-token-env` removes the credential on purpose. If `local-delegate` runs from `uvx` or from a clone, its path does not last and it is not written in any entry: install it with `uv tool install`.
 
@@ -196,7 +199,7 @@ The token lives in the system credential store, without new dependencies and wit
 
 On a Linux without `secret-tool`, or whose keyring does not answer, it goes in `~/.config/local-delegate/port-token`, a file only your user can read; when it exists it wins over the store for everyone. With `LOCAL_DELEGATE_CREDENTIAL_STORE=file` (containers and tests) it is the only place, inside the data folder, and neither the store nor the configuration of any client is touched.
 
-If the store is there but does not answer (a locked Keychain), no other token is generated: there may already be one. On Windows and macOS the daemon tries for a few seconds and, if nothing changes, it does not listen and says so.
+If the store is there but does not answer (a locked Keychain), it is not written to: there may already be a token inside. On Linux one is made in the file, which wins. On Windows and macOS the daemon tries for a few seconds and, if nothing changes, it does not listen and says so.
 
 What `install --web-token-env` does, in this order:
 
@@ -229,7 +232,7 @@ If the name does not match, `update` fails to find the service and falls back (t
 
 ### The `service` command
 
-There is no need to write the templates by hand: `local-delegate service install` registers the daemon upon login using the names from the table, `service status` indicates if it is registered (exit code 0 or 1), and `service uninstall` removes it. On Windows, it creates the task using the environment's `pythonw.exe`, direct and without a window, with `InteractiveToken` (never S4U or "run whether user is logged on or not"): the port token and backend key are read from the Credential Manager, and that only works with the user's session open. On macOS, it writes the LaunchAgent, and on Linux, the `systemd --user` unit. It is idempotent: repeating `install` replaces what was registered, and `local-delegate update` finds it using the same names. The following sections explain what the command does internally, for those who prefer to register it manually.
+There is no need to write the templates by hand: `local-delegate service install` registers the daemon upon login using the names from the table, `service status` tells whether it is registered (exit code 0 or 1) and whether the daemon answers, and `service uninstall` removes it. On Windows, it creates the task using the environment's `pythonw.exe`, direct and without a window, with `InteractiveToken` (never S4U or "run whether user is logged on or not"): the port token and backend key are read from the Credential Manager, and that only works with the user's session open. On macOS, it writes the LaunchAgent, and on Linux, the `systemd --user` unit. It is idempotent: repeating `install` replaces what was registered, and `local-delegate update` finds it using the same names. The following sections explain what the command does internally, for those who prefer to register it manually.
 
 `service stop` really stops the daemon, service and process, and checks that its port went quiet;
 `service start` starts it through the same mechanism (or detached when there is no service) and waits

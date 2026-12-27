@@ -50,18 +50,6 @@ class Wizard:
 
         return bool(self._until(question, understand))
 
-    def _pick(self, question: str, options: list[tuple[object, str]]) -> object:
-        for number, (_value, text) in enumerate(options, 1):
-            self.say(f"  {number}. {text}")
-
-        def understand(text: str) -> tuple | None:
-            if not text:
-                return (options[0][0],)
-            valid = text.isdecimal() and 1 <= int(text) <= len(options)
-            return (options[int(text) - 1][0],) if valid else None
-
-        return self._until(question, understand)[0]  # type: ignore[index]
-
     # --- The questions ----------------------------------------------------------------------------
     def _clients(self, found: dict) -> tuple[str, ...]:
         present = [client["id"] for client in found["clients"] if client["present"]]
@@ -84,34 +72,43 @@ class Wizard:
     def _backend(self, found: dict) -> dict:
         backend, advice = found["backend"], found["machine"]["recommendation"]
         options: list[tuple[object, str]] = []
-        if backend["elsewhere"]:
+        if backend["elsewhere"] or backend["remote"]:
             options.append(("keep", t("setup.wizard.backend.elsewhere", url=backend["url"])))
         elif backend["answers"]:
             options.append(("keep", t("setup.wizard.backend.answers", url=backend["url"])))
-        if advice["kind"] == setup.KIND_LOCAL and not backend["answers"]:
+        used = backend["answers"] or backend["remote"]
+        if advice["kind"] == setup.KIND_LOCAL and not used:
             options.append(("local", t("setup.wizard.backend.local", tier=advice["tier"])))
-        options.append(("remote", t("setup.wizard.backend.remote")))
-        options.append(("provider", t("setup.wizard.backend.provider")))
+        # `custom` needs an address and the names of its models: that is `install --provider`.
+        options += [
+            (("provider", name), t("setup.wizard.backend.provider", name=name))
+            for name in found["providers"]
+            if name != "custom"
+        ]
         if options[0][0] != "keep":
             options.append(("keep", t("setup.wizard.backend.later", url=backend["url"])))
         self.say("")
         self.say(t("setup.wizard.backend"))
-        kind = self._pick(t("setup.wizard.pick"), options)
-        if kind == "remote":
+        for number, (_value, text) in enumerate(options, 1):
+            self.say(f"  {number}. {text}")
+        self.say(f"  {t('setup.wizard.backend.remote')}")
 
-            def understand(text: str) -> str | None:
-                try:
-                    return setup.normalize_join_url(text)
-                except setup.SetupError as exc:
-                    self.say(str(exc))
+        def understand(text: str) -> dict | None:
+            if text.isdecimal() or not text:
+                number = int(text or 1)
+                if not 1 <= number <= len(options):
                     return None
+                kind = options[number - 1][0]
+                if isinstance(kind, tuple):
+                    return {"backend": kind[0], "provider": kind[1]}
+                return {"backend": kind}
+            try:
+                return {"backend": "remote", "url": setup.normalize_join_url(text)}
+            except setup.SetupError as exc:
+                self.say(str(exc))
+                return None
 
-            return {"backend": kind, "url": self._until(t("setup.wizard.url"), understand)}
-        if kind == "provider":
-            # `custom` needs an address and the names of its models: that is `install --provider`.
-            names = [(name, name) for name in found["providers"] if name != "custom"]
-            return {"backend": kind, "provider": self._pick(t("setup.wizard.pick"), names)}
-        return {"backend": kind}
+        return self._until(t("setup.wizard.where"), understand)  # type: ignore[return-value]
 
     def _service(self, found: dict, backend: dict) -> bool:
         if backend["backend"] in ("remote", "provider"):

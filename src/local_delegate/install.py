@@ -1610,13 +1610,35 @@ def existing_header(home: Path, target: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+_REFERENCE_VALUE_RE = re.compile(r"^(?:\$\{[^}]+\}|\{env:[^}]+\})$")
+_CREDENTIAL_NAMES = ("_TOKEN", "_KEY", "_SECRET", "_PASSWORD")
+
+
+def is_literal_credential(name: str, value: object) -> bool:
+    """Whether a variable of an entry holds a secret written as it is: a credential by its name, or
+    an address with the user and the password inside."""
+    if not isinstance(value, str) or not value or _REFERENCE_VALUE_RE.match(value):
+        return False
+    if name.upper().endswith(_CREDENTIAL_NAMES):
+        return True
+    return "://" in value and "@" in value.split("://", 1)[1].split("/", 1)[0]
+
+
+def _entry_variables(entry: dict) -> dict:
+    found = entry.get("env") or entry.get("environment")
+    return found if isinstance(found, dict) else {}
+
+
 def has_literal_token(entry: dict) -> bool:
-    """True when ``entry`` carries an ``Authorization`` value that is not a variable reference.
+    """True when ``entry`` carries an ``Authorization`` value, or a credential among its variables,
+    that is not a variable reference.
 
     A literal token must never travel on a command line (``claude mcp add-json``, ``opencode mcp
     add --header``): other users' ``ps`` and the shell history would see it. Such an entry is
     written to the client's file instead.
     """
+    if any(is_literal_credential(k, v) for k, v in _entry_variables(entry).items()):
+        return True
     value = (entry.get("headers") or {}).get("Authorization")
     return isinstance(value, str) and bool(value) and _REFERENCE_RE.match(value) is None
 
@@ -1828,6 +1850,13 @@ def _without_secrets(entry: dict) -> dict:
 
     Se escribe tal cual en disco —ya estaba ahí—, pero la pantalla no es sitio para un secreto.
     """
+    for key in ("env", "environment"):
+        if entry.get(key):
+            shown = {
+                k: f"<{t('install.mcp.token_hidden')}>" if is_literal_credential(k, v) else v
+                for k, v in entry[key].items()
+            }
+            entry = {**entry, key: shown}
     value = (entry.get("headers") or {}).get("Authorization")
     if not value or _REFERENCE_RE.match(value):
         return entry

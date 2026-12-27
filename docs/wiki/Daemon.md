@@ -29,8 +29,12 @@ cada parte: [Ahorro y métricas](Savings-and-metrics.md#la-web).
 ## Arranque
 
 ```powershell
-uvx local-delegate-mcp serve
+uv tool install local-delegate-mcp
+local-delegate serve
 ```
+
+Con `uvx` o `pip` también arranca, pero su ruta no dura: el daemon no puede dar la credencial del puerto a
+los clientes, y lo dice en su log.
 
 Defaults:
 
@@ -59,7 +63,7 @@ $env:LOCAL_DELEGATE_AUTOSTART='1'
 $env:LLAMASWAP_EXE='D:\ruta\llama-swap.exe'
 $env:LLAMASWAP_CONFIG='D:\ruta\config.yaml'
 $env:LLAMASWAP_WATCH_CONFIG='1'
-uvx local-delegate-mcp serve
+local-delegate serve
 ```
 
 ## Clientes
@@ -133,7 +137,7 @@ lo arranca el daemon, pon `LLAMASWAP_WATCH_CONFIG=1` en su lanzador (como en el 
 
 ## El `Host` de cada petición
 
-Sin token, el puerto está abierto a todo lo que corre en la máquina, **y también a cualquier web
+El token no es la única puerta. Sin mirar el `Host`, el puerto estaría abierto **a cualquier web
 que visites**: con *DNS rebinding*, una página hace que su propio nombre resuelva a `127.0.0.1` y
 el navegador la trata como si fuera del mismo origen que el panel. Así leía `/api/events`,
 `/api/status`, `/api/system` y `/api/hooks`, y usaba `POST /api/hook/classify` para saber si existe
@@ -199,7 +203,7 @@ $env:LOCAL_DELEGATE_WEB_TOKEN = '<un secreto largo y aleatorio>'
 **Todo** el puerto lo exige: el endpoint MCP, el dashboard y `/api/*`. También la
 web que levanta un proceso `stdio` cuando el daemon no está corriendo y el 9393 queda libre: sirve el
 mismo panel en el mismo puerto y con el mismo token. El mod, el CLI y `doctor` lo toman solos, y no
-saben qué Se acepta de tres formas, porque hay tres clases de cliente:
+les importa qué proceso tiene el puerto. Se acepta de tres formas, porque hay tres clases de cliente:
 
 | Cómo llega | Quién la usa |
 | --- | --- |
@@ -211,6 +215,7 @@ Para abrir el panel en el navegador, `local-delegate panel`: entra ya con la ses
 que veas el token. Deja en la carpeta de datos una página que solo puedes leer tú y que manda al
 daemon un código por POST; el código vale una vez y durante un minuto, y ni él ni el token aparecen
 en ninguna URL. Con `LOCAL_DELEGATE_WEB_SESSION_DAYS=0` no hay sesión que abrir, y lo dice.
+Un navegador instalado con snap puede no tener permiso para leer esa carpeta: ahí, escribe el token a mano.
 
 También se puede escribir el token a mano. En el navegador, el usuario da igual —solo se compara la contraseña— y basta con pegar el token
 donde pide la clave: el 401 lleva `WWW-Authenticate`, así que el diálogo sale sin más.
@@ -261,7 +266,7 @@ local-delegate install --mcp-mode http
 
 **Las entradas que ya tenías se arreglan solas.** Al arrancar, el daemon busca en Claude Code, Codex y
 opencode la entrada `local-delegate` que apunta a él sin credencial, y le pone la suya; lo que cambia
-queda en su log. No toca una entrada con otra dirección ni una con credencial propia (otra
+queda en su log (`daemon-errors.log`). No toca una entrada con otra dirección ni una con credencial propia (otra
 variable, un token escrito, otro programa), ni un fichero de opencode con comentarios: ese lo dice.
 `local-delegate update` hace lo mismo y corrige la ruta si el ejecutable se movió. Los clientes
 abiertos lo ven al reiniciarse.
@@ -287,8 +292,8 @@ solo puede leer tu usuario; si existe, manda sobre el almacén para todos. Con
 `LOCAL_DELEGATE_CREDENTIAL_STORE=file` (contenedores y pruebas) es el único sitio, dentro de la carpeta de
 datos, y no se toca ni el almacén ni la configuración de ningún cliente.
 
-Si el almacén existe pero no responde (el Llavero bloqueado), no se genera otro token: podría haber
-uno ya. En Windows y macOS el daemon lo reintenta unos segundos y, si sigue igual, no escucha y lo dice.
+Si el almacén existe pero no responde (el Llavero bloqueado), no se escribe en él: podría haber
+un token ya. En Linux se genera uno en el fichero, que manda. En Windows y macOS el daemon lo reintenta unos segundos y, si sigue igual, no escucha y lo dice.
 
 Qué hace `install --web-token-env`, en este orden:
 
@@ -339,7 +344,7 @@ daemonice a sí mismo.
 
 No hace falta escribir las plantillas a mano: `local-delegate service install` registra el daemon
 al iniciar sesión con los nombres de la tabla, `service status` dice si está registrado (salida 0
-o 1) y `service uninstall` lo quita. En Windows crea la tarea con el `pythonw.exe` del entorno,
+o 1) y si el daemon responde y `service uninstall` lo quita. En Windows crea la tarea con el `pythonw.exe` del entorno,
 directo y sin ventana, con `InteractiveToken` (nunca S4U ni «ejecutar aunque el usuario no haya
 iniciado sesión»): el token del puerto y la clave del backend se leen del Administrador de
 credenciales, y eso solo funciona con la sesión del usuario abierta. En macOS escribe el LaunchAgent

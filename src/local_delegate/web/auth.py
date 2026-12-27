@@ -57,7 +57,7 @@ from typing import Any
 
 import anyio.to_thread
 
-from .. import config, extensions, i18n
+from .. import config, extensions, i18n, port_identity
 
 _REALM = 'Basic realm="local-delegate", charset="UTF-8"'
 
@@ -90,11 +90,8 @@ TURN_ROUTES: frozenset[tuple[str, str]] = frozenset(
 
 #: The identity proof the mod asks for before it sends the token anywhere (REQ-017). Exact method
 #: and path: it answers with an HMAC of the caller's nonce, never with the token, so it needs no token.
-IDENTITY_PATH = "/api/identity"
+IDENTITY_PATH = port_identity.PATH
 IDENTITY_ROUTE = ("GET", IDENTITY_PATH)
-_IDENTITY_DOMAIN = "ld-identity|v1|"
-#: The nonce is lower-case hex, 16 to 64 characters (the mod sends 32): nothing else is signed.
-_NONCE = re.compile(r"[0-9a-f]{16,64}")
 
 
 #: Where `local-delegate panel` signs the browser in: a POST with a code that works once.
@@ -184,10 +181,7 @@ def identity_proof(token: str, nonce: object) -> str | None:
     `Authorization` to its requests. The domain prefix keeps this MAC from being a valid session
     signature (`_sign` signs `ld-session|v1|...`) or anything else keyed with the token.
     """
-    if not token or not isinstance(nonce, str) or not _NONCE.fullmatch(nonce):
-        return None
-    message = f"{_IDENTITY_DOMAIN}{nonce}".encode("ascii")
-    return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
+    return port_identity.proof(token, nonce)
 
 
 def same_secret(presented: str, expected: str) -> bool:

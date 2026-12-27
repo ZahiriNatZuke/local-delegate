@@ -34,7 +34,7 @@ from pathlib import Path
 from xml.parsers.expat import ExpatError
 from xml.sax.saxutils import escape
 
-from . import checks, config, update
+from . import config, update
 from .i18n import t
 
 Runner = Callable[[list[str]], subprocess.CompletedProcess]
@@ -396,11 +396,14 @@ def status(
     platform = platform or sys.platform
     n = names(env)
     what = _what(platform, n)
-    host, port = checks.daemon_host_port()
-    answer = (opts or update.Options(home=home or Path.home())).daemon_status(host, port)
+    host, port = update.checks.daemon_host_port()
+    opts = opts or update.Options(home=home or Path.home())
+    answer = opts.daemon_status(host, port)
     if answer:
         version, pid = answer.get("version"), answer.get("pid")
         running = t("cli.service.status.up", version=version, pid=pid)
+    elif update.port_asks_token(host, port):
+        running = t("cli.service.status.locked", port=port)
     else:
         running = t("cli.service.status.down", port=port)
     if _installed(runner, platform, n, home or Path.home()):

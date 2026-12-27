@@ -51,7 +51,7 @@ from types import ModuleType
 
 from filelock import FileLock, Timeout
 
-from . import config, credential_store, keychain, port_token_file
+from . import config, credential_store, keychain, port_identity, port_token_file
 
 TOKEN_VARIABLE = "LOCAL_DELEGATE_WEB_TOKEN"
 API_KEY_VARIABLE = "LOCAL_DELEGATE_API_KEY"
@@ -274,7 +274,9 @@ def migrate_from_registry(name: str, *, remove: bool) -> str:
     if not credential_store.available():
         return STORE_UNAVAILABLE
     service = KEYCHAIN_SERVICES[name]
-    existing = credential_store.read(service)
+    existing, state = credential_store.lookup(service)
+    if state == credential_store.UNREADABLE:
+        return STORE_UNREADABLE  # what it holds is unknown: writing could replace it
     if existing is not None:
         if not hmac.compare_digest(existing.encode("utf-8"), value.encode("utf-8")):
             return STORE_CONFLICT
@@ -305,6 +307,8 @@ def header_helper_output() -> str | None:
 
 #: The store is there but does not answer (locked, no session): what it holds is unknown.
 STORE_UNREADABLE = "unreadable"
+#: The daemon that is running has another token, which this process cannot see.
+STORE_OTHER_DAEMON = "other_daemon"
 #: Outcomes of `ensure_port_token` with a token to demand.
 READY = (STORE_PRESENT, STORE_GENERATED)
 _LOOKUP_TRIES = 10
@@ -335,11 +339,12 @@ def _lookup_port_token() -> tuple[str | None, str]:
     return found
 
 
-def _keep_port_token(value: str) -> str | None:
+def _keep_port_token(value: str, state: str) -> str | None:
     """Keeps the port token in the store, or in the file where the store does not work.
-    ``None`` when it reads back the same, or the failure."""
+    ``None`` when it reads back the same, or the failure. ``state`` is what the store answered: one
+    that did not say what it holds is not written, because it may open just now with a token inside."""
     failure: str | None = STORE_UNAVAILABLE
-    if credential_store.available():
+    if credential_store.available() and state != credential_store.UNREADABLE:
         failure = _store_verified(KEYCHAIN_SERVICES[TOKEN_VARIABLE], value)
     if failure and _falls_back_to_file():
         try:
@@ -373,9 +378,16 @@ def ensure_port_token() -> str:
             return STORE_PRESENT
         if state == credential_store.UNREADABLE and not _falls_back_to_file():
             return STORE_UNREADABLE
-        return _keep_port_token(secrets.token_urlsafe(TOKEN_BYTES)) or STORE_GENERATED
+        return _keep_port_token(secrets.token_urlsafe(TOKEN_BYTES), state) or STORE_GENERATED
     finally:
         lock.release()
+
+
+def _listener_has_another() -> bool:
+    """Whether the daemon that is running has a token this process cannot see, as when it lives only
+    in the environment of its service. A new one would leave the clients out of the port."""
+    url = config.http_base(config.reachable_host(config.WEB_HOST), config.WEB_PORT)
+    return port_identity.identify(url, [daemon_token()])[0] == port_identity.OTHER
 
 
 def share_port_token() -> str:
@@ -384,6 +396,8 @@ def share_port_token() -> str:
     Returns `STORE_PRESENT`, `STORE_GENERATED`, `STORE_COPIED`, or why the store does not end with
     that token: `STORE_CONFLICT` when it, or the registry, holds another one (nothing is replaced).
     """
+    if _listener_has_another():
+        return STORE_OTHER_DAEMON
     outcome = ensure_port_token()
     if outcome not in READY:
         return outcome
@@ -391,14 +405,14 @@ def share_port_token() -> str:
     registry = keychain.usable(read_user_environment(TOKEN_VARIABLE))
     if registry and registry != token:
         return STORE_CONFLICT
-    value = port_token_file.read()
+    value, state = port_token_file.read(), credential_store.ABSENT
     if not value:
         value, state = _lookup_port_token()
         if state == credential_store.UNREADABLE and not _falls_back_to_file():
             return STORE_UNREADABLE
     if value:
         return outcome if value == token else STORE_CONFLICT
-    return _keep_port_token(token) or STORE_COPIED
+    return _keep_port_token(token, state) or STORE_COPIED
 
 
 def ensure_web_token(*, remove_plaintext: bool) -> str:
@@ -419,7 +433,8 @@ def ensure_web_token(*, remove_plaintext: bool) -> str:
         return STORE_PRESENT
     from_environment = environment_value(TOKEN_VARIABLE)
     if not from_environment:
-        return ensure_port_token()
-    if _lookup_port_token()[1] == credential_store.UNREADABLE and not _falls_back_to_file():
+        return STORE_OTHER_DAEMON if _listener_has_another() else ensure_port_token()
+    state = _lookup_port_token()[1]
+    if state == credential_store.UNREADABLE and not _falls_back_to_file():
         return STORE_UNREADABLE
-    return _keep_port_token(from_environment) or STORE_COPIED
+    return _keep_port_token(from_environment, state) or STORE_COPIED

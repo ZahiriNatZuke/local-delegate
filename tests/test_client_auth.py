@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import tomllib
 from pathlib import Path
 
@@ -237,6 +238,7 @@ def test_what_the_client_wrote_meanwhile_is_kept(home, target, executable, monke
         ("http://127.0.0.1:9393/mcp", "0.0.0.0", True),
         ("http://[::1]:9393/mcp", "0.0.0.0", False),
         ("http://[::1]:9393/mcp", "::", True),
+        ("http://127.0.0.1:9393/mcp", "::", False),  # nobody answers there by IPv4
         ("http://[::1]:9393/mcp", "::1", True),
         ("http://127.0.0.1:9393/mcp", "::1", False),
         ("http://192.0.2.7:9393/mcp", "192.0.2.7", True),
@@ -297,12 +299,32 @@ def test_with_another_token_in_the_store_nothing_is_touched(
     assert caplog.records and "of-the-service" not in caplog.text
 
 
-def test_from_a_checkout_nothing_is_written(started, home, monkeypatch):
+def test_what_was_written_reaches_the_log_of_the_daemon(
+    started, home, credential_store_memory, caplog
+):
+    """The file only keeps warnings and up."""
+    credential_store_memory.values[SERVICE] = "the-token"
+    path = _write(home, "claude", _bare("claude"))
+    started()
+    said = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert any(str(path) in line for line in said)
+
+
+def test_a_file_that_makes_no_sense_is_named(started, home, caplog):
+    path = home / ".codex" / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("[broken", encoding="utf-8")
+    started()
+    assert str(path) in caplog.text and path.read_text("utf-8") == "[broken"
+
+
+def test_from_a_checkout_nothing_is_written(started, home, monkeypatch, caplog):
     monkeypatch.setattr(install, "desktop_unstable_reason", lambda _opts: "editable")
     path = _write(home, "claude", _bare("claude"))
     before = path.read_bytes()
     started()
     assert path.read_bytes() == before
+    assert "Claude Code" in caplog.text and "uv tool install" in caplog.text
 
 
 # --- `update` ---------------------------------------------------------------------------------------

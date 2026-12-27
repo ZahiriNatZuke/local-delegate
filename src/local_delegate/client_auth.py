@@ -73,7 +73,10 @@ def is_this_daemon(url: object, host: str, port: int) -> bool:
         return False
     if not address.is_loopback:
         return False
-    return host == "localhost" or host == "::" or (host == "0.0.0.0" and address.version == 4)
+    # A wildcard answers only in its own family (`config.reachable_host`).
+    if wildcard:
+        return address.version == (6 if host == "::" else 4)
+    return host == "localhost"
 
 
 def _credential(client: str, entry: dict) -> str | None:
@@ -227,6 +230,22 @@ def _entry(client: str, path: Path) -> dict | None:
         return None
 
 
+def unreadable(home: Path) -> list[Path]:
+    """The configuration files that are there and make no sense, so nobody can tell what they need."""
+    found = []
+    for client in CLIENTS:
+        for path in _files(home, client):
+            try:
+                text = path.read_text("utf-8-sig")
+                if client == "codex":
+                    tomllib.loads(text)
+                elif text.strip():
+                    json.loads(install.strip_jsonc(text))
+            except (OSError, ValueError):
+                found.append(path)
+    return found
+
+
 def pending(home: Path, target: Target) -> list[tuple[str, Path]]:
     """`(client, file)` of the entries that have to change. It only reads."""
     return [
@@ -262,8 +281,12 @@ def target_for(home: Path, host: str, port: int, **flags: bool) -> Target | None
     return Target(host, port, executable, **flags)
 
 
+def client_name(client: str) -> str:
+    return t(f"install.credential.client.{client}")
+
+
 def describe(outcome: Outcome) -> str:
-    name = t(f"install.credential.client.{outcome.client}")
+    name = client_name(outcome.client)
     if outcome.blocked:
         return t(
             "install.client_auth.blocked", client=name, path=outcome.path, reason=outcome.blocked

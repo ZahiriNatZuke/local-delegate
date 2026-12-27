@@ -62,7 +62,7 @@ def test_ctrl_c_in_the_daemon_neither(monkeypatch):
     """El camino que ya estaba bien. Se prueba igual para que no se caiga sin que nadie lo note."""
     monkeypatch.setattr(daemon, "_port_available", lambda host, port: True)
     monkeypatch.setattr(daemon.autostart, "ensure_backend", lambda wait=0: None)
-    monkeypatch.setattr(daemon, "build_app", lambda host, port: object())
+    monkeypatch.setattr(daemon, "build_app", lambda *_a: object())
     monkeypatch.setattr(daemon.uvicorn, "Config", lambda *a, **kw: None)
 
     class _ServerThatReceivesCtrlC:
@@ -85,7 +85,7 @@ def test_both_paths_treat_ctrl_c_the_same(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(daemon.config, "LOG_DIR", tmp_path)
     monkeypatch.setattr(daemon, "_port_available", lambda host, port: True)
     monkeypatch.setattr(daemon.autostart, "ensure_backend", lambda wait=0: None)
-    monkeypatch.setattr(daemon, "build_app", lambda host, port: object())
+    monkeypatch.setattr(daemon, "build_app", lambda *_a: object())
     monkeypatch.setattr(daemon.uvicorn, "Config", lambda *a, **kw: None)
 
     class _Server:

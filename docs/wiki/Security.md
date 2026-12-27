@@ -102,8 +102,8 @@ eventos de cada llamada (`extensions.py`): instala solo las que sean de confianz
   (`resources/hooks/path_rules.py`, `path_guard.py`). Puedes añadir rutas con
   `LOCAL_DELEGATE_DENY_PATHS` y limitar las tools a unas carpetas con `LOCAL_DELEGATE_ALLOWED_DIRS`.
 - **El puerto del daemon y del panel.** Escucha en `127.0.0.1` por defecto, rechaza peticiones con un
-  `Host` u `Origin` ajenos (`web/host_guard.py`) y, con `LOCAL_DELEGATE_WEB_TOKEN`, exige el token
-  (`web/auth.py`). Ver [Daemon](Daemon.md).
+  `Host` u `Origin` ajenos (`web/host_guard.py`) y exige siempre el token (`web/auth.py`). La CLI, el
+  puente y los hooks no se lo mandan a nadie que no demuestre tenerlo ya (`port_identity.py`). Ver [Daemon](Daemon.md).
 - **La clave del backend.** No se envía a un host distinto del configurado (`keychain.py`,
   `providers.py:SameOriginRedirect`).
 
@@ -118,6 +118,8 @@ alcanzar un servicio local y errores de configuración habituales.
   fichero que tu usuario pueda leer y que no esté en la lista protegida.
 - El puerto exige siempre un token, pero un programa que corre con tu usuario puede leerlo del almacén
   del sistema, igual que lo leen tus clientes.
+- Claude Code manda él mismo la cabecera que le da `local-delegate token --header`, sin comprobar antes
+  quién ocupa el puerto: con el daemon parado, otro usuario de la máquina que lo tomara la recibiría.
 - Con el puerto publicado y `LOCAL_DELEGATE_ALLOWED_DIRS` vacío, quien tenga el token lee con las
   tools cualquier fichero que no esté en la lista protegida: `doctor` lo avisa.
 - Servir a mano la aplicación del panel con `uvicorn` no está soportado: no monta la puerta del

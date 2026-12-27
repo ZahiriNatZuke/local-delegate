@@ -96,7 +96,8 @@ in case you prefer to load it yourself. See [Shell autocompletion](./docs/wiki/I
 If you use **several sessions or several clients** on the same machine, a single daemon is recommended:
 
 ```powershell
-uvx local-delegate-mcp serve
+uv tool install local-delegate-mcp
+local-delegate serve
 ```
 
 The daemon serves MCP at `http://127.0.0.1:9393/mcp` and the dashboard at
