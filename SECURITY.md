@@ -38,11 +38,12 @@ keeping in mind when reporting or deploying:
   the mechanism that saves context. If the MCP is reachable by something you do not control, that is
   arbitrary file reading with the user's permissions. Limit the allowed roots with
   `LOCAL_DELEGATE_ALLOWED_DIRS`.
-- **Listening ports.** The dashboard and the daemon listen on `127.0.0.1` by default, **without
-  authentication**: any program on your machine can use the port. Beyond loopback
+- **Listening ports.** The dashboard and the daemon listen on `127.0.0.1` by default and **always
+  require a token**: when there is none, the daemon generates it and keeps it in the credential store of
+  the system. A program that runs as your user can read it there, like your clients do. Beyond loopback
   (`LOCAL_DELEGATE_WEB_HOST=0.0.0.0` or another interface) they **refuse to listen without a port
   token**: the daemon says so and exits with status 78, and the dashboard of the stdio mode does not start.
-  There is no switch to turn this off. With a token, what is published on the network is a panel
+  There is no switch to turn this off. What is published on the network is a panel
   with your activity, the paths of the delegated files and the tools that read files: limit them
   with `LOCAL_DELEGATE_ALLOWED_DIRS` (`local-delegate doctor` warns when it is empty). Serving the
   panel application by hand with `uvicorn` is not supported: it mounts no port gate. Beyond
@@ -53,29 +54,28 @@ keeping in mind when reporting or deploying:
   **And `127.0.0.1` is not a guarantee either:** any proxy you put in front publishes it just the
   same without touching that variable — a tunnel, an nginx, a VPN port forward. The port exposes the
   panel **and** the MCP endpoint, and that endpoint runs inside the daemon, that is, **with the
-  backend credential already loaded**: whoever reaches it can delegate without having any key.
+  backend credential already loaded**: whoever gets in can delegate without having any other key.
 
   **The SDK's anti-DNS-rebinding protection does not help here**, and it is worth saying because it
   is misleading: it rejects with `421` a request whose `Host` is not loopback, but that only stops a
   tricked browser. It is bypassed by sending `Host: 127.0.0.1:9393` by hand — verified.
 
-  **How to close it:** set `LOCAL_DELEGATE_WEB_TOKEN` in the daemon's environment. With that
-  variable, the whole port requires the token — the MCP endpoint, the dashboard and `/api/*` — via
-  `Authorization: Bearer <token>` or via `Basic` (any user, the token as the password, which is what
-  lets you open the panel from a browser). Without the variable nothing changes on loopback,
-  so default installations do not break; beyond loopback nothing listens without it. See [Daemon](docs/wiki/Daemon.en.md#port-authentication).
+  **What closes it is the token.** The whole port requires it — the MCP endpoint, the dashboard and
+  `/api/*` — via `Authorization: Bearer <token>` or via `Basic` (any user, the token as the
+  password). `local-delegate panel` opens the panel with a code that works once and for one minute, so
+  the token is neither typed nor shown. See [Daemon](docs/wiki/Daemon.en.md#port-authentication).
 
-  After signing in once with Basic, the browser receives a **session cookie** and does not ask for
+  After signing in once, the browser receives a **session cookie** and does not ask for
   the token again for a year. There is no server-side state: the cookie carries its expiry signed
   with HMAC-SHA256 using the token as the key, so it cannot be forged or extended without knowing it,
   and **rotating the token invalidates all live sessions**. It is `HttpOnly` and `SameSite=Lax` —
-  which here stands in for a CSRF token — and only whoever authenticates with Basic receives it,
+  which here stands in for a CSRF token — and only a browser that signs in receives it,
   never an MCP client. It exists for security rather than convenience: a protection that asks for the
   secret several times a day ends up being turned off.
 
-  The token **is not written to any configuration file**: `local-delegate install --mcp-mode http
-  --web-token-env` leaves the clients referencing the environment variable
-  (`${LOCAL_DELEGATE_WEB_TOKEN}` in Claude Code, `bearer_token_env_var` in Codex).
+  The token **is not written to any configuration file**: Claude Code runs `local-delegate token
+  --header`, and Codex, opencode and Claude Desktop start `local-delegate desktop-bridge`; both read it
+  from the store.
 - **Remote backend.** `LOCAL_DELEGATE_BASE_URL` can point to another machine; the delegated content
   travels there. Use HTTPS and a private network (see
   [Remote backend](docs/wiki/Remote-backend.en.md)), never a port open to the internet.
