@@ -215,8 +215,13 @@ def _split_host_port(url: str) -> tuple[str, str]:
     return host, port
 
 
+def is_ipv6_host(host: str) -> bool:
+    """`::`, `::1`, `[::]`… The daemon does not listen on IPv6 yet (`daemon._unsupported_host`)."""
+    return ":" in host
+
+
 def web_host_open_without_token(token: str) -> bool:
-    """REQ-062: the panel listens beyond loopback and nothing asks for a token."""
+    """REQ-062: the port is set beyond loopback and there is no token, so nothing listens there."""
     return not _is_loopback_host(WEB_HOST) and not token
 
 
@@ -872,9 +877,10 @@ REASONING_CONTEXT_MARGIN = 2
 # Its old name is retired with no effect since 0.38.0; `doctor` and `local_status` warn about it.
 COST_FALLBACK = _env("LOCAL_DELEGATE_COST_FALLBACK", "")
 
-# Token del puerto del daemon. Vacío = sin autenticación, que es el comportamiento histórico y
-# sigue siendo el default: exigirlo siempre rompería toda instalación existente el día que se
-# actualiza. Con un valor, TODO el puerto lo exige — el endpoint MCP, el dashboard y `/api/*`.
+# Token del puerto del daemon. Vacío = sin autenticación en loopback, que es el comportamiento
+# histórico y sigue siendo el default: exigirlo siempre rompería toda instalación existente el día
+# que se actualiza. Fuera de loopback, sin token no se escucha (`web/auth.refuses_to_listen`).
+# Con un valor, TODO el puerto lo exige — el endpoint MCP, el dashboard y `/api/*`.
 #
 # Por qué hace falta, medido y no supuesto: un proxy inverso delante del daemon (`tailscale
 # serve`, nginx, ngrok, un port-forward) alcanza el puerto desde la propia máquina, así que ni la

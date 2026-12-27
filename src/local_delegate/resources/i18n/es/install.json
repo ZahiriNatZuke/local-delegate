@@ -138,6 +138,7 @@
   "install.update.backend_up": "    backend arriba de nuevo.",
   "install.update.command_failed": "    aviso: `{command}` falló ({detail})",
   "install.update.daemon_down": "ERROR: el daemon no volvió a responder dentro del margen de espera.",
+  "install.update.daemon_refused": "Causa probable: LOCAL_DELEGATE_WEB_HOST es {host}, fuera de loopback, y no hay token del puerto; desde esta versión el daemon se niega a escuchar así. Define LOCAL_DELEGATE_WEB_TOKEN (local-delegate install --web-token-env lo guarda en el almacén) o vuelve a LOCAL_DELEGATE_WEB_HOST=127.0.0.1, y repite «local-delegate update».",
   "install.update.daemon_up": "    daemon {version} arriba · pid {pid}",
   "install.update.dry_run": "--dry-run: no se escribió nada ni se reinició ningún servicio.",
   "install.update.editable": "Instalación EDITABLE: el código se sirve de {path}",

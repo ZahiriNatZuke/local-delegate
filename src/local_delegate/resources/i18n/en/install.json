@@ -138,6 +138,7 @@
   "install.update.backend_up": "    backend up again.",
   "install.update.command_failed": "    warning: `{command}` failed ({detail})",
   "install.update.daemon_down": "ERROR: the daemon did not respond again within the waiting time.",
+  "install.update.daemon_refused": "Likely cause: LOCAL_DELEGATE_WEB_HOST is {host}, beyond loopback, and there is no port token; from this version on the daemon refuses to listen like this. Set LOCAL_DELEGATE_WEB_TOKEN (local-delegate install --web-token-env stores it) or go back to LOCAL_DELEGATE_WEB_HOST=127.0.0.1, then run \"local-delegate update\" again.",
   "install.update.daemon_up": "    daemon {version} up · pid {pid}",
   "install.update.dry_run": "--dry-run: nothing was written and no service was restarted.",
   "install.update.editable": "EDITABLE install: the code is served from {path}",

@@ -164,6 +164,21 @@ def test_the_401_invites_the_browser_to_ask(client):
     assert response.headers["www-authenticate"].startswith("Basic realm=")
 
 
+@pytest.mark.parametrize(
+    ("lang", "text"), [("en", "the port token is missing"), ("es", "falta el token del puerto")]
+)
+def test_the_401_speaks_the_language_in_use(monkeypatch, lang, text):
+    """The body was a fixed Spanish sentence: with the program in English the 401 answered in
+    Spanish."""
+    from local_delegate import i18n
+
+    monkeypatch.setenv("LOCAL_DELEGATE_LANG", lang)
+    i18n.reset()
+    response = _app().get("/")
+    assert response.status_code == 401
+    assert text in response.text
+
+
 def test_the_rejection_does_not_leak_the_token(client):
     """Un mensaje de error que se chive del secreto sería peor que no tener puerta."""
     response = client.get("/mcp", headers={"Authorization": "Bearer lo-que-sea"})

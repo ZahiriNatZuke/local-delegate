@@ -585,6 +585,30 @@ def test_the_failing_mechanism_falls_back_and_relaunches(tmp_path, monkeypatch):
     assert launched, "tras fallar el mecanismo registrado hay que relanzar por el fallback"
 
 
+@pytest.mark.parametrize(
+    ("host", "token", "told"),
+    [("0.0.0.0", "", True), ("0.0.0.0", "abc", False), ("127.0.0.1", "", False)],
+)
+def test_a_daemon_that_does_not_come_back_beyond_loopback_is_told_why(
+    tmp_path, monkeypatch, host, token, told
+):
+    """Since the daemon refuses to listen beyond loopback without a port token, an install that
+    published on the network without one loses its daemon on update: the cause has to be said."""
+    from local_delegate import token_source
+
+    monkeypatch.setattr(update.sys, "platform", "linux")
+    monkeypatch.setattr(update, "_port_owners", lambda opts, port: [])
+    monkeypatch.setattr(update.config, "WEB_HOST", host)
+    monkeypatch.setattr(token_source, "daemon_token", lambda: token)
+    lines: list[str] = []
+
+    assert (
+        update.restart_daemon(opts_for(tmp_path, runner=fake_run(returncode=1)), out=lines.append)
+        == 1
+    )
+    assert any("LOCAL_DELEGATE_WEB_TOKEN" in line for line in lines) is told
+
+
 def test_the_pid_that_survives_the_service_stop_gets_the_signal(tmp_path, monkeypatch):
     """Parar el SERVICIO no siempre para el PROCESO, y se descubrió ejecutándolo en Windows.
 

@@ -315,7 +315,7 @@ def test_mcp_on_loopback_accepts_localhost_and_rejects_foreign_hosts():
 
 
 def test_mcp_published_on_the_lan_does_not_reject_by_host():
-    """`LOCAL_DELEGATE_WEB_HOST=0.0.0.0` publica en la red local, y el proyecto lo permite.
+    """`LOCAL_DELEGATE_WEB_HOST=0.0.0.0` publica en la red local (con token del puerto).
 
     La protección del SDK solo se auto-activa con loopback; si se activara aquí, el daemon
     respondería 421 a todo cliente que llegara por la IP de la LAN.
@@ -500,18 +500,17 @@ def test_serve_without_stdout_supports_pythonw(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("host", "token", "gate", "starts"),
     [
-        ("0.0.0.0", "", True, False),  # an extension asks for the gate and nothing opens it
+        ("0.0.0.0", "", True, False),
+        ("0.0.0.0", "", False, False),  # no extension has to ask: beyond this machine, a token
+        ("192.168.1.5", "", False, False),
         ("0.0.0.0", "secret", True, True),
+        ("0.0.0.0", "secret", False, True),
         ("127.0.0.1", "", True, True),
-        (
-            "0.0.0.0",
-            "",
-            False,
-            True,
-        ),  # control: without such an extension the network stays allowed
+        ("127.0.0.1", "", False, True),  # control: the default install is untouched
+        ("localhost", "", False, True),
     ],
 )
-def test_serve_refuses_an_open_port_when_an_extension_asks_for_the_gate(
+def test_serve_refuses_to_listen_beyond_loopback_without_a_token(
     tmp_path, monkeypatch, capsys, host, token, gate, starts
 ):
     class FakeUvicornServer:
@@ -544,7 +543,7 @@ def test_the_refusal_to_listen_reaches_the_error_log(tmp_path, monkeypatch, caps
     """Under `pythonw` there is no console: the file is the only place left."""
 
     class Loaded:
-        gate_required = True
+        gate_required = False
 
     monkeypatch.setattr(config, "LOG_DIR", tmp_path)
     monkeypatch.setattr(daemon, "_port_available", lambda _host, _port: True)
@@ -559,6 +558,40 @@ def test_the_refusal_to_listen_reaches_the_error_log(tmp_path, monkeypatch, caps
     # the foreground would say it twice.
     assert capsys.readouterr().out.count("LOCAL_DELEGATE_WEB_TOKEN") == 1
     assert "LOCAL_DELEGATE_WEB_TOKEN" not in caplog.text
+
+
+@pytest.mark.parametrize("token", ["", "secret"])
+@pytest.mark.parametrize("host", ["::", "::1"])
+def test_an_ipv6_host_is_refused_as_what_it_is(tmp_path, monkeypatch, capsys, host, token):
+    """The port probe and the URLs the daemon hands out only speak IPv4: every IPv6 host ended in
+    "port busy", with a token or without one. The port check is the real one here."""
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: token)
+
+    assert daemon.serve(host, 19393) == 1
+    out = capsys.readouterr().out
+    assert "IPv6" in out and "LOCAL_DELEGATE_WEB_HOST" in out
+    assert "19393" not in out  # not "port busy"
+    assert "IPv6" in (tmp_path / daemon.ERROR_LOG_NAME).read_text(encoding="utf-8")
+    assert not (tmp_path / "daemon.json").exists()
+
+
+def test_a_daemon_that_will_not_listen_relieves_nobody(tmp_path, monkeypatch, capsys):
+    """With the lock held by a daemon whose listener is dead, the refusal comes before the relief:
+    stopping another daemon to then not listen would leave the machine with none."""
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "")
+    monkeypatch.setattr(daemon, "query_daemon", lambda _host, _port, timeout=1.0: None)
+    relieved = []
+    monkeypatch.setattr(daemon, "stale_registration", lambda: relieved.append("asked") or None)
+    monkeypatch.setattr(daemon, "_relieve", lambda *args: relieved.append("relieved") or True)
+
+    lock = FileLock(str(tmp_path / "daemon.lock"))
+    with lock.acquire(timeout=0):
+        assert daemon.serve("0.0.0.0", 19393) == 1
+
+    assert relieved == []
+    assert "LOCAL_DELEGATE_WEB_TOKEN" in capsys.readouterr().out
 
 
 def test_cli_serve_dispatches_daemon(monkeypatch):

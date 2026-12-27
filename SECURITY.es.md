@@ -40,8 +40,13 @@ conviene tener presentes al reportar o al desplegar:
   eso es lectura arbitraria de archivos con los permisos del usuario. Limita las raíces
   permitidas con `LOCAL_DELEGATE_ALLOWED_DIRS`.
 - **Puertos de escucha.** El dashboard y el daemon escuchan en `127.0.0.1` por defecto, **sin
-  autenticación**. Cambiar `LOCAL_DELEGATE_WEB_HOST` a `0.0.0.0` publica en la red local un panel
-  con tu actividad y las rutas de los archivos delegados.
+  autenticación**: cualquier programa de tu máquina puede usar el puerto. Fuera de loopback
+  (`LOCAL_DELEGATE_WEB_HOST=0.0.0.0` u otra interfaz) **se niegan a escuchar sin token del
+  puerto**: el daemon lo dice y sale con 1, y el dashboard del modo stdio no arranca. No hay opción
+  para saltárselo. Con token, lo que se publica en la red es un panel con tu actividad, las rutas de
+  los archivos delegados y las tools que leen ficheros: limítalas con
+  `LOCAL_DELEGATE_ALLOWED_DIRS` (`local-delegate doctor` avisa si está vacía). Servir a mano la
+  aplicación del panel con `uvicorn` no está soportado: no monta la puerta del puerto.
 
   **Y `127.0.0.1` no basta como garantía:** cualquier proxy que pongas delante lo publica igual sin
   tocar esa variable — un túnel, un nginx, un reenvío de puerto de una VPN. El puerto expone el
@@ -55,8 +60,8 @@ conviene tener presentes al reportar o al desplegar:
   **Cómo se cierra:** define `LOCAL_DELEGATE_WEB_TOKEN` en el entorno del daemon. Con esa variable,
   todo el puerto exige el token —el endpoint MCP, el dashboard y `/api/*`— por `Authorization:
   Bearer <token>` o por `Basic` (cualquier usuario, el token como contraseña, que es lo que permite
-  abrir el panel desde un navegador). Sin la variable no cambia nada, para no romper instalaciones
-  existentes. Ver [Daemon](docs/wiki/Daemon.md#autenticación-del-puerto).
+  abrir el panel desde un navegador). Sin la variable no cambia nada en loopback, para no romper
+  las instalaciones por defecto; fuera de loopback, sin ella no se escucha. Ver [Daemon](docs/wiki/Daemon.md#autenticación-del-puerto).
 
   Tras entrar una vez con Basic, el navegador recibe una **cookie de sesión** y no vuelve a pedir el
   token durante un año. No hay estado en el servidor: la cookie lleva su caducidad firmada con

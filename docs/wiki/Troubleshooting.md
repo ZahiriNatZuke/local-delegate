@@ -28,7 +28,8 @@ activa por su cuenta la protección contra *DNS rebinding* cuando el host es de 
 **solo admite** `127.0.0.1:*`, `localhost:*` y `[::1]:*`: cualquier cliente que llegue por la IP de
 la LAN recibe 421.
 
-Se corrigió pasándole el host configurado, así que con `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` la
+Se corrigió pasándole el host configurado, así que con `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` (que
+desde la 0.59.0 exige `LOCAL_DELEGATE_WEB_TOKEN`: sin token el daemon no arranca) la
 protección no se activa y la LAN funciona. Si lo ves igualmente, comprueba que el cliente manda el
 header `Host` que esperas y que el daemon corre una versión **0.13.0 o posterior**.
 

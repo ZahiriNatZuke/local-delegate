@@ -583,6 +583,10 @@ def _default_bridge_token() -> str:
     return token_source.web_token()
 
 
+def _default_daemon_token() -> str:
+    return token_source.daemon_token()
+
+
 def _default_plaintext_web_token() -> str | None:
     """REQ-030: is the port token in plain text in `HKCU\\Environment`? Never the value.
 
@@ -689,6 +693,9 @@ class Context:
     # The token the Desktop bridge would read (user variable in the registry, then the process).
     # Never printed: it only goes to `daemon_accepts_token`.
     bridge_token: Callable[[], str] = field(default_factory=lambda f=_default_bridge_token: f)
+    # The token a daemon started from this environment would read (process, then the store): what
+    # decides whether it listens beyond loopback. Never printed.
+    daemon_token: Callable[[], str] = field(default_factory=lambda f=_default_daemon_token: f)
     # REQ-030: whether the port token sits in plain text in the registry. Reads the registry and
     # the credential store, never the network; the suite gives both an empty fake.
     plaintext_web_token: Callable[[], str | None] = field(
@@ -4000,15 +4007,45 @@ def _invalid_probe_timeouts(ctx: Context) -> list[tuple[str, str]]:
     return found
 
 
+def _listening_hosts(ctx: Context) -> list[str]:
+    """Where the port listens, as far as this environment can tell: the configured host and the one
+    the registered daemon wrote down (`serve --host` does not go through the variable)."""
+    hosts = [config.WEB_HOST]
+    try:
+        state = json.loads(
+            ((ctx.log_dir or config.LOG_DIR) / "daemon.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return hosts
+    registered = state.get("host") if isinstance(state, dict) else None
+    if isinstance(registered, str) and registered and registered not in hosts:
+        hosts.append(registered)
+    return hosts
+
+
 def _probe_config_warnings(ctx: Context) -> Result:
-    """REQ-062, REQ-063 (T53): a panel open beyond loopback without a token, and numeric variables
-    written badly that silently fell back to their default. Warns, never blocks; never prints a
-    value whose variable name says it may be a secret. Also an unusable probe deadline (REQ-006)."""
+    """REQ-062, REQ-063 (T53): a port that does not listen (beyond loopback without a token), one
+    that listens beyond loopback with no allowed folders, and numeric variables written badly that
+    silently fell back to their default. An error only when the daemon would not start; never prints
+    a value whose variable name says it may be a secret. Also an unusable probe deadline (REQ-006)."""
     notes: list[str] = []
     hints: list[str] = []
-    if config.web_host_open_without_token(ctx.bridge_token()):
-        notes.append(i18n.t("doctor.probe.config_warnings.host", host=config.WEB_HOST))
-        hints.append(i18n.t("doctor.hint.config_warnings.host"))
+    refused = False
+    open_hosts = [host for host in _listening_hosts(ctx) if not config._is_loopback_host(host)]
+    if config.web_host_open_without_token(ctx.daemon_token()):
+        # A token that only the registry holds: this process is older than it, a new one reads it.
+        stale = bool(ctx.bridge_token())
+        suffix = "host_stale" if stale else "host"
+        notes.append(i18n.t(f"doctor.probe.config_warnings.{suffix}", host=config.WEB_HOST))
+        hints.append(i18n.t(f"doctor.hint.config_warnings.{suffix}"))
+        refused = not stale
+    elif open_hosts and not config.ALLOWED_DIRS:
+        notes.append(i18n.t("doctor.probe.config_warnings.no_allowed_dirs", host=open_hosts[0]))
+        hints.append(i18n.t("doctor.hint.config_warnings.no_allowed_dirs"))
+    if config.is_ipv6_host(config.WEB_HOST):
+        notes.append(i18n.t("doctor.probe.config_warnings.ipv6", host=config.WEB_HOST))
+        hints.append(i18n.t("doctor.hint.config_warnings.ipv6"))
+        refused = True
     for item in config.ignored_variables():
         key = "written" if item.written is not None else "hidden"
         notes.append(
@@ -4044,7 +4081,7 @@ def _probe_config_warnings(ctx: Context) -> Result:
         return Result(OK, i18n.t("doctor.probe.config_warnings.ok"))
     if config.ignored_variables():
         hints.append(i18n.t("doctor.hint.config_warnings.number"))
-    return Result(WARN, "; ".join(notes), "; ".join(hints))
+    return Result(MISSING if refused else WARN, "; ".join(notes), "; ".join(hints))
 
 
 # --- El registro --------------------------------------------------------------

@@ -1300,6 +1300,16 @@ def _wait_after_launch(
     return wait_until_up(opts, other_than=previous_pid)
 
 
+def _daemon_would_refuse() -> bool:
+    """Beyond loopback with no port token in this environment: the daemon refuses to listen."""
+    from . import token_source
+
+    try:
+        return config.web_host_open_without_token(token_source.daemon_token())
+    except Exception:
+        return False
+
+
 def restart_daemon(opts: Options, out=print) -> int:
     """Reinicia (o levanta) el daemon y **verifica** que quedó arriba. Devuelve fallos."""
     host, port = checks.daemon_host_port()
@@ -1326,6 +1336,9 @@ def restart_daemon(opts: Options, out=print) -> int:
     status = _wait_after_launch(opts, loaded_agent, names, previous_pid, out)
     if status is None:
         out(t("install.update.daemon_down"))
+        if _daemon_would_refuse():
+            # Said after the fact and as "likely": the service may read a token this shell lacks.
+            out(t("install.update.daemon_refused", host=config.WEB_HOST))
         return 1
     out(t("install.update.daemon_up", version=status.get("version"), pid=status.get("pid")))
     # REQ-013: el backend es un proceso aparte y no se ha tocado.

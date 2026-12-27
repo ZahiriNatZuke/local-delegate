@@ -125,7 +125,7 @@ An **empty** `LOCAL_DELEGATE_WEB_HOST` (or containing only spaces) counts as not
 
 With `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` and an empty variable, nothing is checked —there is no way to know which IP the LAN will arrive through—; with names in the variable, the list is applied. `*` disables it entirely.
 
-If an installed extension requires authentication (or failed to load) and there is no port token, the daemon **does not start** beyond loopback: it says so (also in the daemon's error log) and exits with 1; the web of the stdio mode does not open the port either. Without such an extension, publishing on the local network without a token stays allowed, with its warning in `doctor` and `local_status`.
+Beyond loopback and with no port token, the daemon **does not start**, with or without extensions: it says so (also in the daemon's error log) and exits with 1, without relieving another daemon; the web of the stdio mode does not open the port either, and `doctor` and `local_status` report it. There is no switch to turn this off: to publish on the local network, set `LOCAL_DELEGATE_WEB_TOKEN`. With a token, `doctor` warns when `LOCAL_DELEGATE_ALLOWED_DIRS` is empty, because whoever has the token reads through the tools any file that is not on the protected list. The development entry point (`python -m local_delegate.web.metrics`) only listens on loopback, and serving the panel application by hand with `uvicorn` is not supported: neither mounts the port gate.
 
 This **is not access control**: a client that is not a browser can send any `Host` it wants. For that, there is the token, below.
 

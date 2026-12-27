@@ -116,8 +116,12 @@ local service and common configuration mistakes.
   with another program.
 - With `LOCAL_DELEGATE_ALLOWED_DIRS` empty (the default), the tools can read any file your user can
   read that is not on the protected list.
-- Without `LOCAL_DELEGATE_WEB_TOKEN`, any process on your machine can use the local port. If you
-  expose it (another interface, a proxy, a tunnel), set the token.
+- Without `LOCAL_DELEGATE_WEB_TOKEN`, any process on your machine can use the local port. On
+  another interface the daemon and the panel refuse to listen without a token; behind a proxy or a
+  tunnel the program cannot tell, so set the token yourself.
+- With the port published and `LOCAL_DELEGATE_ALLOWED_DIRS` empty, whoever has the token reads
+  through the tools any file that is not on the protected list: `doctor` warns about it.
+- Serving the panel application by hand with `uvicorn` is not supported: it mounts no port gate.
 - The protected list applies to the `local-delegate` tools, not to the client's own tools.
 - Hiding values that look like secrets in the answers is best effort and does not affect what is
   sent to the backend (`secrets_mask.py`).

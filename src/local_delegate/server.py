@@ -12418,15 +12418,25 @@ def _describe_switch() -> str:
 
 
 def _describe_config_warnings() -> list[str]:
-    """REQ-062, REQ-063: panel open beyond loopback without a token, and numeric variables that
-    were written badly and fell back to their default. Warns only; never prints a secret's value."""
+    """REQ-062, REQ-063: a port that does not listen (beyond loopback without a token), and numeric
+    variables that were written badly and fell back to their default. Never prints a secret's value.
+
+    The token is the one the daemon reads; one that only the registry holds means this process is
+    older than the token, which is said apart."""
     lines: list[str] = []
     try:
-        token = token_source.web_token()
+        token = token_source.daemon_token()
     except Exception:
         token = config.WEB_TOKEN
-    if config.web_host_open_without_token(token) and not extensions.load().gate_required:
-        lines.append(i18n.t("mcp.status.warn.host", host=config.WEB_HOST))
+    if config.web_host_open_without_token(token):
+        try:
+            stale = bool(token_source.web_token())
+        except Exception:
+            stale = False
+        key = "mcp.status.warn.host_stale" if stale else "mcp.status.warn.host"
+        lines.append(i18n.t(key, host=config.WEB_HOST))
+    if config.is_ipv6_host(config.WEB_HOST):
+        lines.append(i18n.t("mcp.status.warn.ipv6", host=config.WEB_HOST))
     for item in config.ignored_variables():
         key = "written" if item.written is not None else "hidden"
         lines.append(

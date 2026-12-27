@@ -169,10 +169,14 @@ Con `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` y la variable vacía no se comprueba nada 
 saber por qué IP llegará la LAN—; con nombres en la variable, se aplica la lista. `*` la desactiva
 del todo.
 
-Si una extensión instalada exige autenticación (o no cargó) y no hay token del puerto, el daemon
-**no arranca** fuera de loopback: lo dice (también en el log de errores del daemon) y sale con 1; la web
-del modo stdio tampoco abre el puerto. Sin una extensión así, publicar en la red
-local sin token sigue permitido, con su aviso en `doctor` y en `local_status`.
+Fuera de loopback y sin token del puerto, el daemon **no arranca**, haya extensiones o no: lo dice
+(también en el log de errores del daemon) y sale con 1, sin relevar a otro daemon; la web del modo
+stdio tampoco abre el puerto, y `doctor` y `local_status` lo avisan. No hay opción para saltárselo:
+quien publique en la red local pone `LOCAL_DELEGATE_WEB_TOKEN`. Con token, `doctor` avisa si
+`LOCAL_DELEGATE_ALLOWED_DIRS` está vacía, porque quien tenga el token lee con las tools cualquier
+fichero que no esté en la lista protegida. La entrada de desarrollo
+(`python -m local_delegate.web.metrics`) solo escucha en loopback, y servir a mano la aplicación del
+panel con `uvicorn` no está soportado: ninguna de las dos monta la puerta del puerto.
 
 Esto **no es control de acceso**: un cliente que no sea un navegador manda el `Host` que quiera.
 Para eso está el token, abajo.

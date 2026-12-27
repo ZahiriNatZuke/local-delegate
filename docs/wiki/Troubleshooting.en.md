@@ -21,7 +21,8 @@ Only with the `mcp` SDK 2.x, and only if you published the daemon outside of loo
 automatically enables *DNS rebinding* protection when the host is loopback, and then
 **it only accepts** `127.0.0.1:*`, `localhost:*`, and `[::1]:*`: any client arriving via the LAN IP receives a 421.
 
-This was fixed by passing the configured host, so with `LOCAL_DELEGATE_WEB_HOST=0.0.0.0`, the
+This was fixed by passing the configured host, so with `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` (which
+since 0.59.0 requires `LOCAL_DELEGATE_WEB_TOKEN`: without a token the daemon does not start), the
 protection is not activated and the LAN works. If you still see it, check that the client sends the
 `Host` header you expect and that the daemon is running version **0.13.0 or later**.
 
