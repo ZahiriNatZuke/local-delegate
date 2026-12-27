@@ -19,7 +19,7 @@ from conftest import (
 from local_delegate import (
     checks,
     claude_plugin,
-    daemon,
+    daemon_client,
     doctor,
     install,
     install_state,
@@ -192,7 +192,9 @@ def _stub_environment(
     # Por defecto, «no hay daemon a quien preguntar por el backend», que es lo que deja mandar al
     # `backend_probe` doblado justo debajo. Sin esto la suite **sale a la red de verdad**: verde en
     # CI, donde no hay daemon, y otra cosa en la máquina de quien desarrolla, donde sí lo hay.
-    monkeypatch.setattr(daemon, "query_backend", lambda host, port, timeout=1.0: backend_via_daemon)
+    monkeypatch.setattr(
+        daemon_client, "query_backend", lambda host, port, timeout=1.0: backend_via_daemon
+    )
     version = probes.RECOMMENDED_VERSIONS["llama-swap"] if swap == "ok" else swap
     monkeypatch.setattr(probes, "detect_llamaswap_version", lambda: version)
     monkeypatch.setattr(
@@ -214,7 +216,7 @@ def _stub_environment(
     # que es el escenario donde el modo de la entrada MCP no cambia nada.
     monkeypatch.setattr(probes, "backend_requires_key", lambda: (needs_key, ""))
     monkeypatch.setattr(
-        daemon,
+        daemon_client,
         "query_daemon",
         lambda host, port, timeout=1.0: (
             {
@@ -232,11 +234,13 @@ def _stub_environment(
     # arriba: sin doblarlo, cualquier test que ponga `_port_taken` en True le preguntaría al puerto
     # REAL de la máquina si exige token.
     monkeypatch.setattr(
-        daemon, "daemon_requires_token", lambda host, port, timeout=1.0: daemon_needs_token
+        daemon_client, "daemon_requires_token", lambda host, port, timeout=1.0: daemon_needs_token
     )
     # Y el que prueba el token de Claude Desktop: solo se llama si hay fichero de ese cliente en
     # el HOME, pero un colaborador de red sin doblar es cómo la suite acaba saliendo a la red.
-    monkeypatch.setattr(daemon, "daemon_accepts_token", lambda host, port, token, timeout=1.0: True)
+    monkeypatch.setattr(
+        daemon_client, "daemon_accepts_token", lambda host, port, token, timeout=1.0: True
+    )
     monkeypatch.setattr(checks, "_port_taken", lambda host, port: False)
     monkeypatch.setattr(checks.shutil, "which", lambda name: "/usr/local/bin/local-delegate")
     # `run_doctor` arma el `Context` por dentro, así que aquí no hay kwarg que doblar. Y doblar

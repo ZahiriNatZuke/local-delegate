@@ -193,22 +193,21 @@ class Check:
 
 
 # --- Colaboradores por defecto -----------------------------------------------
-# El import de `daemon` es diferido a propósito: arrastra uvicorn y el SDK MCP, que el
-# diagnóstico no necesita cargar. Las sondas de versiones y del backend vienen de `probes`, un
+# `daemon_client` y no `daemon`, que arrastra uvicorn y el SDK MCP: el diagnóstico no los carga. Las sondas de versiones y del backend vienen de `probes`, un
 # módulo hoja que no importa ni este ni `doctor`: cuando vivían en `doctor`, los dos módulos se
 # importaban entre sí. Llamarlas como atributo del módulo (`probes.X()`) y no con `from ...
 # import` es lo que permite a los tests doblarlas con monkeypatch sin inyectar nada.
 def _default_daemon_status(host: str, port: int) -> dict | None:
-    from . import daemon
+    from . import daemon_client
 
-    return daemon.query_daemon(host, port, timeout=1.0)
+    return daemon_client.query_daemon(host, port, timeout=1.0)
 
 
 def _default_daemon_registration() -> dict | None:
     """The daemon in ``daemon.json`` if its process lives. See ``daemon.registered_process``."""
-    from . import daemon
+    from . import daemon_client
 
-    return daemon.registered_process()
+    return daemon_client.registered_process()
 
 
 #: Scripts a service definition (Windows task, LaunchAgent, systemd unit) may start the daemon with.
@@ -344,16 +343,16 @@ def _default_launcher_sources(home: Path) -> list[tuple[str, str]]:
 
 def _default_daemon_needs_token(host: str, port: int) -> bool | None:
     """¿El puerto lo sirve un daemon nuestro protegido? Ver ``daemon.daemon_requires_token``."""
-    from . import daemon
+    from . import daemon_client
 
-    return daemon.daemon_requires_token(host, port, timeout=1.0)
+    return daemon_client.daemon_requires_token(host, port, timeout=1.0)
 
 
 def _default_daemon_accepts_token(host: str, port: int, token: str) -> bool | None:
     """¿Entra ese token al puerto? Ver ``daemon.daemon_accepts_token``."""
-    from . import daemon
+    from . import daemon_client
 
-    return daemon.daemon_accepts_token(host, port, token, timeout=1.0)
+    return daemon_client.daemon_accepts_token(host, port, token, timeout=1.0)
 
 
 def _llamaswap_daemon_destination() -> tuple[str, int, dict[str, str]]:
@@ -416,7 +415,7 @@ def _default_backend_models() -> failures.BackendView:
     """
     import httpx2
 
-    from . import daemon
+    from . import daemon_client
 
     host, port = daemon_host_port()
     # 1 s para conectar con el daemon, que está en esta máquina; para leer, MÁS que el techo de un
@@ -425,7 +424,7 @@ def _default_backend_models() -> failures.BackendView:
     timeout = httpx2.Timeout(
         config.PROBE_CONNECT_TIMEOUT + config.PROBE_READ_TIMEOUT + 1, connect=1.0
     )
-    seen = daemon.query_backend(host, port, timeout=timeout)
+    seen = daemon_client.query_backend(host, port, timeout=timeout)
     if seen is not None:
         if seen.get("available"):
             # `models` of `/api/backend` is the list of `/v1/models` (`[{id, status}]`), and
@@ -2182,6 +2181,14 @@ def _probe_desktop_auth(ctx: Context) -> Result:
         connection = _desktop_connection_result(ctx, entry, path)
     if connection.status == WARN:
         return connection  # already broken: that comes first
+    exposed = desktop_config.exposed_backups(path)
+    if exposed:
+        names = ", ".join(str(copy) for copy in exposed)
+        return Result(
+            WARN,
+            i18n.t("doctor.probe.desktop_auth.exposed_copy", paths=names),
+            i18n.t("doctor.probe.desktop_auth.exposed_copy_fix", paths=names),
+        )
     if report.literal_token:
         if (
             sys.platform not in install.DESKTOP_PLATFORMS
@@ -2622,10 +2629,9 @@ def _stale_affinity_cells(photo) -> tuple[list[str], int]:
 
     Con el GGUF medido, avisan también otro modelo en el rol por variable (la celda se comparó
     contra otro) y cualquier diferencia de la huella (`-ncmoe`, contexto, tamaño, prompt).
-    Import diferido: `server` trae el SDK de MCP.
     """
+    from . import backend_view, matrix, prompt_builders
     from . import config as configuration
-    from . import matrix, server
 
     roles = configuration.models_by_role()
     language = i18n.response_language().value
@@ -2634,8 +2640,8 @@ def _stale_affinity_cells(photo) -> tuple[list[str], int]:
     for cell in matrix.CELLS:
         if not matrix.applies_to_language(cell, language):
             continue  # its prompt is the one of another language: no base to lose here
-        model_cfg = server._model_config(photo, cell.alternative)
-        prompt = server._affinity_prompt(cell.tool)
+        model_cfg = backend_view._model_config(photo, cell.alternative)
+        prompt = prompt_builders._affinity_prompt(cell.tool)
         if model_cfg is None or prompt is None:
             continue
         current = matrix.current_footprint(model_cfg, prompt)
@@ -2678,9 +2684,9 @@ def _with_stale_affinity(result: Result, photo) -> Result:
 
 def _no_turn_is_fine(reason: str) -> bool:
     """Motivos de «sin turno» que no son una avería: el daemon va sin turno, como antes."""
-    from . import server, topology
+    from . import backend_view, topology
 
-    return reason in (topology.NO_CONFIG, topology.MATRIX, server.NO_TURN_REMOTE_BACKEND)
+    return reason in (topology.NO_CONFIG, topology.MATRIX, backend_view.NO_TURN_REMOTE_BACKEND)
 
 
 def _probe_topology(ctx: Context) -> Result:
@@ -2690,8 +2696,7 @@ def _probe_topology(ctx: Context) -> Result:
     `LLAMASWAP_CONFIG` y su backend). Si no, se lee la config de este shell (`--config` o
     `LLAMASWAP_CONFIG`) con el lector de topología, y el detalle lo dice. Sin config, con backend
     remoto o con `matrix` no hay nada roto y es `unknown`; una config que no se puede leer o que
-    `load.go` rechazaría es `warn`. Import diferido de `server`: el resto del diagnóstico no lo
-    necesita.
+    `load.go` rechazaría es `warn`.
 
     Encima va el turno remoto (PC+Mac, REQ-027; ver `_with_remote_turn`): en la máquina sin
     backend propio, si el daemon de la otra le da turno; en la del backend, si su endpoint tiene
@@ -2759,7 +2764,7 @@ def _local_turn(ctx: Context, status, why: str) -> tuple[Result, Path | None]:
 
     `status, why` es lo que contestó `ctx.llamaswap_daemon()`, preguntado una sola vez.
     """
-    from . import server, topology
+    from . import backend_view, topology
 
     if status is not None and status.turn_active is not None:
         config_path = Path(status.config_path) if status.config_path else ctx.config_path
@@ -2781,13 +2786,13 @@ def _local_turn(ctx: Context, status, why: str) -> tuple[Result, Path | None]:
     source = i18n.t(
         "doctor.probe.topology.source", why=why or i18n.t("doctor.probe.topology.daemon_silent")
     )
-    if not server._backend_on_loopback():
+    if not backend_view._backend_on_loopback():
         return (
             Result(
                 UNKNOWN,
                 i18n.t(
                     "doctor.probe.topology.none_remote",
-                    reason=server.NO_TURN_REMOTE_BACKEND,
+                    reason=backend_view.NO_TURN_REMOTE_BACKEND,
                     host=config.backend_host(),
                     source=source,
                 ),
@@ -2816,7 +2821,7 @@ def _local_turn(ctx: Context, status, why: str) -> tuple[Result, Path | None]:
             source=source,
         )
         return Result(UNKNOWN if _no_turn_is_fine(photo.reason) else WARN, text), ctx.config_path
-    clashes = server._clashes_by_groups(photo)
+    clashes = backend_view._clashes_by_groups(photo)
     return (
         Result(OK, i18n.t("doctor.probe.topology.active", clashes=clashes, source=source)),
         ctx.config_path,
@@ -2858,9 +2863,9 @@ def _with_remote_turn(
     Las dos preguntas son un `release` de un arrendamiento que nadie tiene (`remote_turn.probe`):
     no ocupan turno ni tocan ningún fichero.
     """
-    from . import remote_turn, server
+    from . import backend_view, remote_turn
 
-    remote_backend = not server._backend_on_loopback()
+    remote_backend = not backend_view._backend_on_loopback()
     if remote_backend or (remote_turn.explicit_url() and result.status != OK):
         return _client_remote_turn(ctx, result, remote_backend=remote_backend)
     if result.status == OK and not daemon_silent:

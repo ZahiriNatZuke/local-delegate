@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "slug": "token-ipv6-setup-0-60-0",
+  "title": "0.60.0: token también en loopback, IPv6, arranque rápido, instalación interactiva y los dos fallos de la Mac",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "implementing",
+  "createdAt": "2026-12-27T14:15:49.067Z",
+  "updatedAt": "2026-12-27T14:23:45.753Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-27T14:23:05.009Z",
+      "evidence": "spec.md con 17 requisitos verificables y research.md con medidas; encargo del dueño del 2026-12-27; casos límite corregidos tras la revisión",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-27T14:23:05.457Z",
+      "evidence": "Revisión adversarial con contexto limpio en dos pasadas: 7 bloqueos en la primera y 2 en la segunda, todos incorporados a plan.md; el revisor dijo que con esos cambios no ve otros",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-27T14:15:49.067Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-27T14:17:43.510Z",
+      "reason": "Investigación y especificación escritas"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-27T14:17:43.737Z",
+      "reason": "Investigación y especificación escritas"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-27T14:23:05.009Z",
+      "evidence": "spec.md con 17 requisitos verificables y research.md con medidas; encargo del dueño del 2026-12-27; casos límite corregidos tras la revisión",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-27T14:23:05.240Z",
+      "reason": "Especificación aprobada"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-27T14:23:05.457Z",
+      "evidence": "Revisión adversarial con contexto limpio en dos pasadas: 7 bloqueos en la primera y 2 en la segunda, todos incorporados a plan.md; el revisor dijo que con esos cambios no ve otros",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-27T14:23:45.525Z",
+      "reason": "Revisión adversarial hecha en dos pasadas"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-27T14:23:45.753Z",
+      "reason": "Plan aprobado"
+    }
+  ]
+}

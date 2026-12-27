@@ -28,6 +28,7 @@ from conftest import (
 from local_delegate import (
     checks,
     claude_plugin,
+    daemon_client,
     i18n,
     install,
     install_state,
@@ -1109,9 +1110,8 @@ def test_remote_doctor_does_not_say_to_start_llama_swap(tmp_path, monkeypatch):
 
 def _ctx_with_daemon(tmp_path, monkeypatch, seen):
     """`service.backend` con el colaborador REAL, y el daemon contestando `visto`."""
-    from local_delegate import daemon
 
-    monkeypatch.setattr(daemon, "query_backend", lambda host, port, timeout=1.0: seen)
+    monkeypatch.setattr(daemon_client, "query_backend", lambda host, port, timeout=1.0: seen)
     return make_ctx(make_home(tmp_path), backend_models=checks._default_backend_models)
 
 
@@ -1187,14 +1187,13 @@ def test_doctor_with_old_daemon_uses_todays_text(tmp_path, monkeypatch):
 
 def test_doctor_waits_for_the_daemon_longer_than_its_probe(monkeypatch):
     """La causa que ve el daemon tiene que llegar también en sus fallos lentos (VPN, Windows)."""
-    from local_delegate import daemon
 
     timeouts = []
 
     def _records(host, port, timeout=1.0):
         timeouts.append(timeout)
 
-    monkeypatch.setattr(daemon, "query_backend", _records)
+    monkeypatch.setattr(daemon_client, "query_backend", _records)
     monkeypatch.setattr(probes, "backend_probe", lambda: BackendView(True, "", None, "direct"))
 
     checks._default_backend_models()

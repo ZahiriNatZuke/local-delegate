@@ -25,7 +25,7 @@ import base64
 import pytest
 from test_structured_summary import _call_summary, _prompt_list
 
-from local_delegate import config, i18n, sections, server
+from local_delegate import config, i18n, prompt_builders, sections, server
 
 OUTPUT = "LOCAL_DELEGATE_OUTPUT_LANGUAGE"
 _PNG = base64.b64decode(
@@ -92,7 +92,7 @@ def _assert_lint_labels(system: str, name: str) -> None:
 
 def _clause(tool: str) -> str:
     if tool == "local_lint_summary":
-        return server._lint_language_clause()
+        return prompt_builders._lint_language_clause()
     return server._written_language_clause()
 
 

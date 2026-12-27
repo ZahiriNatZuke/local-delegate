@@ -20,7 +20,7 @@ from __future__ import annotations
 import codecs
 import sys
 
-from . import autostart, config, i18n, server
+from . import i18n
 
 
 def _interactive_terminal_warning() -> None:
@@ -87,7 +87,7 @@ def main() -> None:
     """
     if sys.argv[1:2] == ["hook"]:
         # `python -m local_delegate hook <nombre>`: el mismo despacho que `local_delegate.main`, que
-        # sale siempre con 0. Aquí ya se pagó el import del servidor; el plugin no entra por aquí.
+        # sale siempre con 0. El plugin no entra por aquí.
         from .hook import run_hook
 
         run_hook(sys.argv[2:])
@@ -101,6 +101,9 @@ def main() -> None:
         sys.exit(cli.run(sys.argv[1:]))
 
     _interactive_terminal_warning()
+    # Here and not at the top: a subcommand answers without paying for the server and the MCP SDK.
+    from . import autostart, config, server
+
     # Auto-arranque del backend solo si el usuario lo pidió explícitamente (opt-in).
     if config.AUTOSTART:
         autostart.ensure_backend(wait=0)

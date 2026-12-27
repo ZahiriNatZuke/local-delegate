@@ -23,6 +23,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -162,6 +163,25 @@ def _free_foreign_backup(path: Path) -> Path:
     return candidate
 
 
+def _write_private(path: Path, data: bytes, mode: int = 0o600) -> None:
+    """Replaces ``path`` in one step. The file is born as 0600 (`mkstemp`) and ``mode`` is set before
+    it takes its name: it may hold tokens, ours or of other MCP servers (#827)."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        if sys.platform != "win32":
+            os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            # An antivirus may hold it: raising here would hide the real error.
+            pass
+        raise
+
+
 def _backup(path: Path) -> Path:
     """Copia el fichero actual a `<nombre>.local-delegate.bak`, rotando las anteriores."""
     rotated = _backup_names(path)
@@ -169,23 +189,19 @@ def _backup(path: Path) -> Path:
     for older, newer in zip(reversed(rotated[1:]), reversed(rotated[:-1]), strict=True):
         if newer.exists():
             newer.replace(older)
-    first.write_bytes(path.read_bytes())
+    _write_private(first, path.read_bytes())
     return first
 
 
 def _save(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        tmp.replace(path)
-    finally:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            # Si `replace` funcionó ya no existe; si no, un antivirus puede tenerlo abierto, y
-            # lanzar aquí taparía el error real del `try`.
-            pass
+        mode = path.stat().st_mode & 0o777
+    except OSError:
+        mode = 0o600
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    # `os.linesep`, as `write_text` did: the file keeps the line ending of its system.
+    _write_private(path, text.replace("\n", os.linesep).encode("utf-8"), mode)
 
 
 def write_entry(
@@ -213,7 +229,7 @@ def write_entry(
     backup = _backup(path)
     if foreign:
         backup = _free_foreign_backup(path)
-        backup.write_bytes(path.read_bytes())
+        _write_private(backup, path.read_bytes())
     servers = dict(servers)
     servers[ENTRY_KEY] = wanted
     data["mcpServers"] = servers
@@ -243,6 +259,21 @@ def _strings(value: object):
     elif isinstance(value, list):
         for item in value:
             yield from _strings(item)
+
+
+def exposed_backups(path: Path) -> list[Path]:
+    """The copies that hold a literal token and that other users of the machine can read (POSIX)."""
+    if sys.platform == "win32":
+        return []
+    found = []
+    for copy in backups(path):
+        try:
+            readable = copy.stat().st_mode & 0o077
+        except OSError:
+            continue
+        if readable and check_entry(copy, None).literal_token:
+            found.append(copy)
+    return found
 
 
 def check_entry(path: Path, token: str | None) -> EntryReport:

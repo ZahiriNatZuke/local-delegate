@@ -785,6 +785,8 @@
   "cli.service.uninstall.kept": "Service {name} is still registered: it was not removed because the daemon is still running. Close it and run «local-delegate service uninstall» again.",
   "cli.service.status.installed": "Service {name} is registered.",
   "cli.service.status.absent": "Service {name} is not registered.",
+  "cli.service.status.up": "The daemon answers: {version} · pid {pid}.",
+  "cli.service.status.down": "No daemon answers on port {port}.",
   "cli.service.stop.stopping": "Stopping the daemon (pid {pid}) through {mechanism}…",
   "cli.service.stop.stopped": "    daemon stopped.",
   "cli.service.stop.already_stopped": "    the daemon was already stopped.",

@@ -21,7 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 from panel_fake import APP_JS, install_fake_panel
 
-from local_delegate import config, daemon, install
+from local_delegate import config, daemon, daemon_client, install
 from local_delegate.web import auth, host_guard, metrics
 
 TOKEN = "stdio-port-token"
@@ -152,7 +152,7 @@ def test_real_stdio_web_lets_its_clients_in_with_the_token(monkeypatch):
             mod = client.get(f"{base}/api/hooks", headers={"Authorization": f"Bearer {TOKEN}"})
             assert mod.status_code == 200
         # `doctor` reconoce el puerto como nuestro y protegido, igual que con el daemon.
-        assert daemon.daemon_requires_token("127.0.0.1", port) is True
+        assert daemon_client.daemon_requires_token("127.0.0.1", port) is True
     finally:
         servers[0].should_exit = True
         thread.join(timeout=10)

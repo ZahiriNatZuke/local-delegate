@@ -785,6 +785,8 @@
   "cli.service.uninstall.kept": "El servicio {name} sigue registrado: no se quitó porque el daemon sigue en marcha. Ciérralo y repite «local-delegate service uninstall».",
   "cli.service.status.installed": "El servicio {name} está registrado.",
   "cli.service.status.absent": "El servicio {name} no está registrado.",
+  "cli.service.status.up": "El daemon responde: {version} · pid {pid}.",
+  "cli.service.status.down": "Ningún daemon responde en el puerto {port}.",
   "cli.service.stop.stopping": "Parando el daemon (pid {pid}) por {mechanism}…",
   "cli.service.stop.stopped": "    daemon parado.",
   "cli.service.stop.already_stopped": "    el daemon ya estaba parado.",

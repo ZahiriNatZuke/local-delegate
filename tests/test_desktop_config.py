@@ -6,6 +6,7 @@ Todo sobre ficheros temporales: la suite nunca toca el `claude_desktop_config.js
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -372,3 +373,61 @@ def test_macos_same_entry_is_a_no_op_and_remove_keeps_the_rest(tmp_path):
     _write(path, data)
     desktop_config.remove_entry(path)
     assert _read(path)["mcpServers"] == {"other": {"command": "x"}}
+
+
+# --- #827: the file and its copies may hold tokens ------------------------------------------------
+
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
+
+
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+_FOREIGN = {"command": "npx", "args": ["x"], "env": {"AUTH_HEADER": f"Bearer {SENTINEL}"}}
+
+
+@posix_only
+@pytest.mark.parametrize("mode", [0o600, 0o644])
+def test_the_file_keeps_its_mode_and_the_copies_are_private(cfg, mode):
+    _write(cfg, {"mcpServers": {"local-delegate": _FOREIGN}})
+    cfg.chmod(mode)
+
+    desktop_config.write_entry(cfg, EXE, replace_foreign=True)
+
+    assert _mode(cfg) == mode
+    copies = desktop_config.backups(cfg)
+    assert len(copies) == 2
+    assert [_mode(copy) for copy in copies] == [0o600, 0o600]
+    assert desktop_config.exposed_backups(cfg) == []
+
+
+@posix_only
+def test_a_new_file_is_private(tmp_path):
+    path = tmp_path / "Claude" / desktop_config.FILE_NAME
+    desktop_config.write_entry(path, EXE)
+    assert _mode(path) == 0o600
+
+
+@posix_only
+def test_only_a_readable_copy_with_a_token_is_exposed(cfg):
+    _write(cfg, {"mcpServers": {"local-delegate": _FOREIGN}})
+    desktop_config.write_entry(cfg, EXE, replace_foreign=True)
+    _first, second = desktop_config.backups(cfg)
+    second.chmod(0o644)
+    assert desktop_config.exposed_backups(cfg) == [second]
+    _write(second, {"mcpServers": {}})
+    assert desktop_config.exposed_backups(cfg) == []
+
+
+def test_a_failed_write_leaves_no_temporary_behind(cfg, monkeypatch):
+    _write(cfg, {"mcpServers": {}})
+    before = cfg.read_bytes()
+    monkeypatch.setattr(desktop_config.os, "replace", _raise_os_error)
+    with pytest.raises(OSError):
+        desktop_config.write_entry(cfg, EXE)
+    assert cfg.read_bytes() == before
+    assert [p.name for p in cfg.parent.iterdir()] == [cfg.name]
+
+
+def _raise_os_error(*_args):
+    raise OSError("no")

@@ -1167,9 +1167,15 @@ def _serve_argv() -> list[str]:
 
 
 def wait_until_up(
-    opts: Options, *, other_than: int | None = None, timeout: float = 20.0
+    opts: Options,
+    *,
+    other_than: int | None = None,
+    timeout: float = 20.0,
+    gave_up: Callable[[], bool] | None = None,
 ) -> dict | None:
     """Espera a que ``/api/daemon`` responda. Con ``other_than`` exige que el pid sea distinto.
+
+    ``gave_up`` ends the wait early: nobody is starting any more.
 
     El reloj y el ``sleep`` son inyectables porque si no los tests esperarían de verdad.
     """
@@ -1179,7 +1185,7 @@ def wait_until_up(
         status = opts.daemon_status(host, port)
         if status and (other_than is None or status.get("pid") != other_than):
             return status
-        if opts.clock() >= deadline:
+        if opts.clock() >= deadline or (gave_up is not None and gave_up()):
             return None
         opts.sleep(0.5)
 
@@ -1289,15 +1295,33 @@ def _wait_after_launch(
     opts: Options, loaded_agent: bool, names: ServiceNames, previous_pid: int | None, out
 ) -> dict | None:
     """`wait_until_up`, giving up on a LaunchAgent that loads but never serves."""
-    status = wait_until_up(opts, other_than=previous_pid)
+    refused = (lambda: _agent_refused(opts, names)) if loaded_agent else None
+    status = wait_until_up(opts, other_than=previous_pid, gave_up=refused)
     if status is not None or not loaded_agent:
         return status
     if opts.daemon_status(*checks.daemon_host_port()) is not None:
+        return None
+    if _agent_refused(opts, names):
+        # Reinstalling would write the same configuration, and a `serve` started from here would run
+        # with this shell's environment, not the service's: the caller says why instead (#826).
         return None
     out(t("install.update.launch_agent_dead", name=names.label))
     opts.runner(["launchctl", "bootout", _launch_target(names.label)])
     _spawn_detached(opts, _serve_argv())
     return wait_until_up(opts, other_than=previous_pid)
+
+
+_LAST_EXIT = re.compile(r"last exit code = (\d+)")
+
+
+def _agent_refused(opts: Options, names: ServiceNames) -> bool:
+    """Did the agent stop on its own with a clean exit? Under launchd that is how a daemon ends when
+    it refuses its configuration (`config.config_refusal_exit_status`)."""
+    done = opts.runner(["launchctl", "print", _launch_target(names.label)])
+    if done.returncode != 0 or "state = running" in (done.stdout or ""):
+        return False
+    found = _LAST_EXIT.search(done.stdout or "")
+    return found is not None and int(found.group(1)) in (0, config.EXIT_CONFIG)
 
 
 #: `daemon.ERROR_LOG_NAME`, without importing the daemon and all it loads.
@@ -1347,6 +1371,14 @@ def _refusal_cause(since: float) -> str | None:
     )
 
 
+def _say_not_up(message: str, since: float, out) -> None:
+    """The cause first, when it is known: the generic advice after it (#826)."""
+    cause = _refusal_cause(since)
+    if cause:
+        out(cause)
+    out(message)
+
+
 def restart_daemon(opts: Options, out=print) -> int:
     """Reinicia (o levanta) el daemon y **verifica** que quedó arriba. Devuelve fallos."""
     host, port = checks.daemon_host_port()
@@ -1373,10 +1405,7 @@ def restart_daemon(opts: Options, out=print) -> int:
 
     status = _wait_after_launch(opts, loaded_agent, names, previous_pid, out)
     if status is None:
-        out(t("install.update.daemon_down"))
-        cause = _refusal_cause(launched_at)
-        if cause:
-            out(cause)
+        _say_not_up(t("install.update.daemon_down"), launched_at, out)
         return 1
     out(t("install.update.daemon_up", version=status.get("version"), pid=status.get("pid")))
     # REQ-013: el backend es un proceso aparte y no se ha tocado.
@@ -1465,10 +1494,7 @@ def start_daemon(opts: Options, names: ServiceNames | None = None, out=print) ->
     loaded_agent = _launch_daemon(opts, mechanism, names, None, out)
     status = _wait_after_launch(opts, loaded_agent, names, None, out)
     if status is None:
-        out(t("cli.service.start.failed", port=port))
-        cause = _refusal_cause(launched_at)
-        if cause:
-            out(cause)
+        _say_not_up(t("cli.service.start.failed", port=port), launched_at, out)
         return 1
     out(t("install.update.daemon_up", version=status.get("version"), pid=status.get("pid")))
     return 0
