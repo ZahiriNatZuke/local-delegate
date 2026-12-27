@@ -3,7 +3,7 @@
 @import "@local-delegate/ui/base.css";
 @import "@local-delegate/ui/units.css";
 
-/* Sheets already kept off the cloud, 0 to 133. An integer, so they leave one whole unit at a time. */
+/* Sheets already kept out of the context, 0 to 133. An integer, so they leave one whole unit at a time. */
 @property --kept { syntax: "<integer>"; inherits: true; initial-value: 0; }
 /* Fraction of a ledger row already drawn. */
 @property --drawn { syntax: "<number>"; inherits: true; initial-value: 1; }

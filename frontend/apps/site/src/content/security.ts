@@ -94,7 +94,7 @@ export const es: SecurityCopy = {
     },
     provider: {
       title: "Proveedor del modelo de tu cliente",
-      text: "Recibe tu conversación. La respuesta del modelo local entra en ella.",
+      text: "Recibe tu conversación. La respuesta del modelo delegado entra en ella.",
       crosses: "Sube: la respuesta",
     },
     remote: {
@@ -194,7 +194,7 @@ export const en: SecurityCopy = {
     },
     provider: {
       title: "Your client's model provider",
-      text: "It receives your conversation. The local model's answer is part of it.",
+      text: "It receives your conversation. The delegated model's answer is part of it.",
       crosses: "Goes up: the answer",
     },
     remote: {

@@ -341,11 +341,11 @@ def test_the_page_points_to_the_favicon_as_a_file_not_inline(page):
     assert "data:image/svg+xml" not in page, "el icono volvió a estar incrustado en el HTML"
 
 
-def test_the_headline_does_not_highlight_the_cloud_with_the_local_colours(page):
+def test_the_headline_does_not_highlight_the_quota_with_the_local_colours(page):
     """El verde y el amarillo de esta paleta significan una cosa sola: tu máquina y lo que devuelve.
 
-    El titular dice «lo mecánico no tiene por qué ir a la nube»; pintar «la nube» con uno de ellos
-    la señalaría como el camino bueno, justo lo contrario de lo que dice la frase.
+    El titular dice «lo mecánico no tiene por qué gastar tu cuota»; pintar «tu cuota» con uno de
+    ellos la señalaría como la vía local, cuando es justo lo que se gasta por la otra.
     """
     styles = (SOURCE / "styles" / "site.css").read_text(encoding="utf-8")
     rule = re.search(r"\.hero h1 \.hl\s*\{([^}]*)\}", styles)
@@ -356,8 +356,8 @@ def test_the_headline_does_not_highlight_the_cloud_with_the_local_colours(page):
     spanish = re.search(r"<h1[^>]*>(.*?)</h1>", page, re.DOTALL)
     assert spanish
     for lang, headline, expected in (
-        ("es", spanish.group(1), "la nube"),
-        ("en", _english(page)["hero_h1"], "the cloud"),
+        ("es", spanish.group(1), "tu\u00a0cuota"),
+        ("en", _english(page)["hero_h1"], "your\u00a0quota"),
     ):
         highlighted = re.search(r'<span class="hl">(.*?)</span>', headline)
         assert highlighted, f"el titular de '{lang}' no resalta nada"

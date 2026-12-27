@@ -4,7 +4,7 @@
 
 # local-delegate
 
-**Delega los pasos mecánicos de tu agente de código a modelos de tu propia GPU y guarda la cuota de tu suscripción para lo difícil.**
+**Delega los pasos mecánicos de tu agente de código a un modelo en tu máquina, o en un proveedor que pagas tú, y guarda la cuota de tu asistente para lo difícil.**
 Un servidor MCP (`stdio` o daemon HTTP compartido) que es cliente **genérico** de cualquier
 endpoint OpenAI-compatible — llama-swap, Ollama, LM Studio, vLLM.
 
@@ -292,7 +292,7 @@ cámbialos por los de tu backend.
 | `LOCAL_DELEGATE_ALLOWED_DIRS` | *(vacío = sin restricción adicional)* | Raíces permitidas para `path` y `target`, separadas por `;`. Las rutas protegidas (credenciales, arranque automático, configuración que ejecuta código) se rechazan siempre, con o sin esta variable: ver [Configuración](docs/wiki/Configuration.md#rutas-protegidas-siempre-activas) |
 | `LOCAL_DELEGATE_DENY_PATHS` | *(vacío)* | Rutas extra, separadas por `;`, que las tools no leen ni escriben; se suman a la lista protegida |
 | `LOCAL_DELEGATE_WEB` | `1` | Web embebida del modo `stdio` (`0` para desactivarla). Desde la 0.42.0 pide el token de `LOCAL_DELEGATE_WEB_TOKEN` si está puesto, igual que el daemon |
-| `LOCAL_DELEGATE_WEB_HOST` / `_PORT` | `127.0.0.1` / `9393` | Host/puerto de la web o del daemon. Vacía cuenta como no puesta |
+| `LOCAL_DELEGATE_WEB_HOST` / `_PORT` | `127.0.0.1` / `9393` | Host/puerto de la web o del daemon. Vacía cuenta como no puesta. Fuera de loopback exige `LOCAL_DELEGATE_WEB_TOKEN`: sin él no se escucha |
 | `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS` | *(vacío)* | Nombres extra que el puerto admite en la cabecera `Host`, separados por comas (p. ej. el de `tailscale serve`). Por defecto solo loopback y `WEB_HOST`, contra el DNS rebinding (desde la 0.42.0: sin ella, entrar por otro nombre da 421); `*` desactiva la comprobación |
 | `LOCAL_DELEGATE_AUTOSTART` | `0` | Auto-arranque de llama-swap (opt-in) |
 | `LLAMASWAP_EXE` / `LLAMASWAP_CONFIG` / `LLAMASWAP_LISTEN` | — | Solo si `AUTOSTART=1`; `LLAMASWAP_CONFIG` además activa el turno y la afinidad del daemon (con el extra `[llamaswap]`). `LLAMASWAP_EXE` tiene que ser una ruta **absoluta** a un fichero que exista (si no, avisa y no arranca); sin ella, `llama-swap` se busca solo en las carpetas absolutas del `PATH`, nunca en la carpeta actual (desde la 0.44.0) |
