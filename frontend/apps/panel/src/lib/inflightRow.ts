@@ -1,7 +1,7 @@
 // One call in progress, as data: what its row says, chip by chip. The section only draws it.
 import type { InflightCall } from "../api/inflight.ts";
 import { turnWords } from "./backendState.ts";
-import { fmtSec, int } from "./format.ts";
+import { fmtRunning, int } from "./format.ts";
 import { T } from "./i18n.ts";
 import { labelFor, shortTool } from "./labels.ts";
 
@@ -15,8 +15,8 @@ export interface InflightRow {
   model: string;
   title: string;
   chips: Chip[];
-  /** Pieces of the document: how many are done of how many, to draw one sheet each. */
-  pieces: { done: number; total: number } | null;
+  /** Pieces of the document: how many are done, how many in work and how many in all, one sheet each. */
+  pieces: { done: number; active: number; total: number } | null;
   meta: string;
 }
 
@@ -27,8 +27,8 @@ const positive = (value: unknown): value is number => Number.isFinite(value) && 
 
 function pieceChip(call: InflightCall, queued: boolean): Chip | null {
   const { chunks, phase } = call;
-  const waited = queued && Number.isFinite(call.wait_s) && call.wait_s! >= 0 ? Math.round(call.wait_s!) : null;
-  const waitText = waited === null ? "" : waited < 60 ? `${waited} s` : fmtSec(waited * 1000);
+  const waited = queued && Number.isFinite(call.wait_s) && call.wait_s! >= 0 ? call.wait_s! : null;
+  const waitText = waited === null ? "" : fmtRunning(waited);
   // A piece split again says how far its split has got.
   if (chunks && positive(call.part) && positive(call.parts)) {
     const words = { chunk: call.chunk || 1, chunks, part: call.part, parts: call.parts };
@@ -43,7 +43,7 @@ function pieceChip(call: InflightCall, queued: boolean): Chip | null {
     const why = [];
     if (chunks && phase !== "reduce")
       why.push(T("backend.chunk_waiting_title", { done: Math.max(0, words.n - 1), total: chunks, n: words.n }));
-    if (waitText) why.push(T("backend.waited_title", { wait: waitText, total: fmtSec((call.elapsed_s || 0) * 1000) }));
+    if (waitText) why.push(T("backend.waited_title", { wait: waitText, total: fmtRunning(call.elapsed_s || 0) }));
     return { text: waitText ? `${label} · ${waitText}` : label, title: why.join(". "), kind: "piece" };
   }
   if (!chunks) return null;
@@ -84,6 +84,8 @@ export function inflightRow(call: InflightCall, index = 0): InflightRow {
 
   const total = Number(call.chunks) || 0;
   const done = call.phase === "reduce" ? total : Math.min(total, Math.max(0, (Number(call.chunk) || 1) - 1));
+  // Only a call the backend is answering has a piece in work: one that waits has none.
+  const active = group === "running" && done < total ? 1 : 0;
   return {
     id: String(call.id ?? `${call.tool}:${call.model}:${index}`),
     group,
@@ -92,7 +94,7 @@ export function inflightRow(call: InflightCall, index = 0): InflightRow {
     model: String(call.model ?? ""),
     title,
     chips,
-    pieces: total > 1 ? { done, total } : null,
-    meta: `${fmtSec((call.elapsed_s || 0) * 1000)} · ${int(call.chars_in || 0)} ${T("unit.chars_short")}`,
+    pieces: total > 1 ? { done, active, total } : null,
+    meta: `${fmtRunning(call.elapsed_s || 0)} · ${int(call.chars_in || 0)} ${T("unit.chars_short")}`,
   };
 }

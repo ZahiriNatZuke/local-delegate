@@ -146,10 +146,11 @@ def web_token() -> str:
     token en ningún sitio (daemon sin token, o variable sin poner).
     """
     if sys.platform == "win32":
+        # `usable`: a `${VAR}` that nobody expanded is not a token, here either.
         return (
             keychain.read(keychain.WEB_TOKEN_SERVICE)
-            or read_user_environment(TOKEN_VARIABLE)
-            or config.WEB_TOKEN
+            or keychain.usable(read_user_environment(TOKEN_VARIABLE))
+            or keychain.usable(config.WEB_TOKEN)
         )
     return daemon_token()
 

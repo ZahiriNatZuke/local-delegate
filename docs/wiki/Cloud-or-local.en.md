@@ -112,7 +112,7 @@ This is verified with `tests/test_backend_key_host.py` (two servers on loopback,
 ## Costs and how to view them in the dashboard
 
 - **Actual backend spend**: the dashboard has a "Backend Spend" section. When the provider reports the cost in the response (`usage.cost`, OpenRouter), that figure always prevails. The section explains how it is calculated in its info dialog.
-- **API price equivalent**: the dashboard's savings card measures what it would have cost you at API price for what Claude did not read. It is an estimate and is calculated using `cloud-prices.json`. It is not what you pay the provider, and the dashboard separates it from the actual spend.
+- **Claude API-price equivalent**: the dashboard's savings card measures what it would have cost you at API price for what Claude did not read. It is an estimate and is calculated using `cloud-prices.json`. It is not what you pay the provider, and the dashboard separates it from the actual spend.
 - **Local model**: backend spend is zero. The token card counts what the local model consumed, not what Claude consumed.
 - Prices change. Before comparing two options, check the provider's current rate and the `cloud-prices.json` data; do not take a fixed figure from this page.
 

@@ -8,7 +8,7 @@ const KNOWN: Record<string, readonly string[]> = {
   hookReason: ["suggested", "bounded", "code", "small", "foreign_mcp", "backend_missing",
     "model_cooled", "large_prose", "not_prose", "not_a_dump", "no_file", "block_off", "unrecorded",
     "step_aside", "mcp_absent", "backend_down", "protected_path", "dump_hint"],
-  client: ["claude-code", "claude-desktop", "claude-ai", "codex", "codex-mcp-client", "unknown"],
+  client: ["claude-code", "claude-desktop", "claude-ai", "codex", "codex-mcp-client", "opencode", "unknown"],
   effort: ["low", "medium", "high", "xhigh", "max", "no_data"],
   thread: ["main", "subagent"],
   origin: ["local", "remote", "unknown"],

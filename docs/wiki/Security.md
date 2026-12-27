@@ -116,8 +116,13 @@ alcanzar un servicio local y errores de configuración habituales.
   barreras con otro programa.
 - Con `LOCAL_DELEGATE_ALLOWED_DIRS` vacío (el valor por defecto), las tools pueden leer cualquier
   fichero que tu usuario pueda leer y que no esté en la lista protegida.
-- Sin `LOCAL_DELEGATE_WEB_TOKEN`, cualquier proceso de tu máquina puede usar el puerto local. Si lo
-  publicas (otra interfaz, un proxy, un túnel), define el token.
+- Sin `LOCAL_DELEGATE_WEB_TOKEN`, cualquier proceso de tu máquina puede usar el puerto local. En
+  otra interfaz el daemon y el panel se niegan a escuchar sin token; detrás de un proxy o un túnel
+  el programa no puede saberlo, así que define el token tú.
+- Con el puerto publicado y `LOCAL_DELEGATE_ALLOWED_DIRS` vacío, quien tenga el token lee con las
+  tools cualquier fichero que no esté en la lista protegida: `doctor` lo avisa.
+- Servir a mano la aplicación del panel con `uvicorn` no está soportado: no monta la puerta del
+  puerto.
 - La lista protegida se aplica a las tools de `local-delegate`, no a las herramientas propias del
   cliente.
 - La ocultación de valores que parecen secretos en las respuestas es de mejor esfuerzo y no afecta a
@@ -234,10 +239,12 @@ La política completa está en
 ## Cómo verificar una versión
 
 Desde la 0.58.0, `publish.yml` publica en cada versión un SBOM CycloneDX 1.5 de las dependencias de
-ejecución (adjunto a la GitHub Release como `local-delegate-mcp-X.Y.Z.cdx.json`) y dos attestations
-firmadas sobre el wheel y el sdist: la procedencia del build y el SBOM.
+ejecución (adjunto a la GitHub Release como `local-delegate-mcp-X.Y.Z.cdx.json`) y attestations
+firmadas sobre el wheel y el sdist: la procedencia del build y el SBOM. Desde la 0.59.0 hay además un
+SBOM del panel web que viaja en la rueda (`local-delegate-mcp-panel-X.Y.Z.cdx.json`), también firmado:
+sus paquetes de npm, Chart.js y la tipografía.
 
-Descarga el fichero de PyPI y compruébalo con la CLI de GitHub:
+Descarga el fichero de PyPI (los de la GitHub Release son los mismos solo desde la 0.59.0) y compruébalo con la CLI de GitHub:
 
 ```bash
 gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNatZuke/local-delegate

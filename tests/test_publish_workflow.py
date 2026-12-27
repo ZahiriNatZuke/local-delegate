@@ -99,6 +99,37 @@ def test_the_files_sent_to_pypi_are_the_ones_signed(workflow):
     assert sbom["with"]["sbom-path"].endswith(".cdx.json")
 
 
+def test_the_panel_has_its_own_sbom_signed_and_out_of_the_job_with_the_pypi_token(workflow):
+    job = workflow["jobs"]["panel-sbom"]
+    assert job["permissions"] == {"contents": "read"}
+    # No version reaches PyPI without the list of its panel.
+    assert "panel-sbom" in workflow["jobs"]["pypi"]["needs"]
+    command = job["steps"][_index(job["steps"], name="SBOM (CycloneDX) of the web panel")]["run"]
+    assert "set -euo pipefail" in command
+    written = "sbom/local-delegate-mcp-panel-${VERSION}.cdx.json"
+    assert f'--out "{written}"' in command
+    upload = job["steps"][_index(job["steps"], uses="actions/upload-artifact")]["with"]
+    assert upload["if-no-files-found"] == "error" and upload["path"] == "sbom/"
+
+    steps = _steps(workflow, "attest")
+    downloads = [s["with"] for s in steps if "download-artifact@" in str(s.get("uses", ""))]
+    assert {"name": upload["name"], "path": "sbom/"} in downloads
+    signed = steps[_index(steps, name="Attestation del SBOM del panel")]
+    assert signed["uses"].startswith("actions/attest@")
+    assert signed["with"]["subject-path"] == "dist/*"
+    assert signed["with"]["sbom-path"].startswith("sbom/local-delegate-mcp-panel-")
+
+
+def test_the_release_ends_with_the_signed_files(workflow):
+    """`release.py` creates it empty: a local build has other hashes and no signature."""
+    steps = _steps(workflow, "attest")
+    release = _index(steps, name="Adjuntar los ficheros firmados y los SBOM a la GitHub Release")
+    assert release == len(steps) - 1  # after every signature
+    command = steps[release]["run"]
+    for piece in ("dist/*.whl", "dist/*.tar.gz", "--clobber", "-panel-${VERSION}.cdx.json"):
+        assert piece in command
+
+
 def test_signing_actions_are_pinned_by_commit(workflow):
     seen = set()
     for job in workflow["jobs"].values():
@@ -128,6 +159,8 @@ def test_nothing_in_the_attest_job_fails_silently(workflow):
     for step in job["steps"]:
         assert "continue-on-error" not in step, step.get("name")
         assert "|| true" not in step.get("run", ""), step.get("name")
-    release = job["steps"][_index(job["steps"], name="Adjuntar el SBOM a la GitHub Release")]
+    release = job["steps"][
+        _index(job["steps"], name="Adjuntar los ficheros firmados y los SBOM a la GitHub Release")
+    ]
     assert "set -euo pipefail" in release["run"]
     assert "gh release upload" in release["run"]

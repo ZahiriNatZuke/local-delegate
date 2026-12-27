@@ -502,7 +502,7 @@ class PortToken:
             return
 
         # Lo que hace que el navegador pregunte en vez de enseñar un 401 pelado.
-        body = b"local-delegate: falta el token del puerto o no es correcto\n"
+        body = f"local-delegate: {i18n.t('panel.token.missing')}\n".encode()
         await _plain_answer(send, 401, body, (b"www-authenticate", _REALM.encode("ascii")))
 
     async def _serve(self, identity: extensions.Identity, scope, receive, send) -> None:
@@ -529,13 +529,10 @@ class PortToken:
 
 
 def refuses_to_listen(host: str, token: str) -> bool:
-    """An extension asks for the gate of the port and there is no token to open it with: beyond this
-    machine nothing listens. Without an extension that asks for it, publishing on the local network
-    without a token stays allowed, with its warning. Ask it after `protect`, which may mark an
-    extension broken and so raise the gate."""
-    if config._is_loopback_host(host) or token:
-        return False
-    return extensions.load().gate_required
+    """Beyond this machine nothing listens without a port token: whoever reaches the port runs the
+    tools with the backend credential and reads files through them. It does not take an extension
+    to ask for it, and there is no switch to turn it off. Loopback stays open without a token."""
+    return not config.listens_on_loopback(host) and not token
 
 
 def protect(app, token: str, duration: int = DEFAULT_DURATION):

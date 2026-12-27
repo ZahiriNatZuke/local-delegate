@@ -215,9 +215,61 @@ def _split_host_port(url: str) -> tuple[str, str]:
     return host, port
 
 
+#: Exit status of a daemon that will not listen until its configuration changes (`EX_CONFIG` of
+#: sysexits): its own code, so that a service manager can tell it from a crash and leave it stopped.
+EXIT_CONFIG = 78
+#: Written by the LaunchAgent into the daemon's environment. launchd cannot spare one exit status:
+#: it starts the job again after any failure, so under it that refusal ends as a clean exit.
+SUPERVISOR_VARIABLE = "LOCAL_DELEGATE_SUPERVISOR"
+SUPERVISOR_LAUNCHD = "launchd"
+SUPERVISOR = _env(SUPERVISOR_VARIABLE, "")
+
+
+#: `EX_TEMPFAIL` of sysexits: nothing is wrong, try again later.
+EXIT_TRY_LATER = 75
+
+
+def _under_launchd() -> bool:
+    return SUPERVISOR.strip() == SUPERVISOR_LAUNCHD
+
+
+def config_refusal_exit_status() -> int:
+    """What a daemon that refuses its configuration exits with, under the manager that runs it."""
+    return 0 if _under_launchd() else EXIT_CONFIG
+
+
+def already_running_exit_status() -> int:
+    """What `serve` exits with when another daemon already answers. A clean exit everywhere but
+    under launchd, which would then leave the service down for good once that other daemon (one
+    started by hand, or by `update`) is gone: there it asks to be tried again."""
+    return EXIT_TRY_LATER if _under_launchd() else 0
+
+
+def is_ipv6_host(host: str) -> bool:
+    """`::`, `::1`, `[::]`, `::ffff:127.0.0.1`… The daemon does not listen on IPv6 yet
+    (`daemon._unsupported_host`). Not `127.0.0.1:9393`: a port typed into the host is another
+    mistake."""
+    try:
+        return ipaddress.ip_address(host.strip().strip("[]")).version == 6
+    except ValueError:
+        return False
+
+
+def listens_on_loopback(host: str) -> bool:
+    """Is `host` a place to listen that stays on this machine? `localhost` or a literal loopback
+    address, nothing else: another name (`localhost.localdomain`, an alias) is whatever the
+    resolver says it is, and a resolver can be made to answer with the address of the network."""
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def web_host_open_without_token(token: str) -> bool:
-    """REQ-062: the panel listens beyond loopback and nothing asks for a token."""
-    return not _is_loopback_host(WEB_HOST) and not token
+    """REQ-062: the port is set beyond loopback and there is no token, so nothing listens there."""
+    return not listens_on_loopback(WEB_HOST) and not token
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -872,9 +924,10 @@ REASONING_CONTEXT_MARGIN = 2
 # Its old name is retired with no effect since 0.38.0; `doctor` and `local_status` warn about it.
 COST_FALLBACK = _env("LOCAL_DELEGATE_COST_FALLBACK", "")
 
-# Token del puerto del daemon. Vacío = sin autenticación, que es el comportamiento histórico y
-# sigue siendo el default: exigirlo siempre rompería toda instalación existente el día que se
-# actualiza. Con un valor, TODO el puerto lo exige — el endpoint MCP, el dashboard y `/api/*`.
+# Token del puerto del daemon. Vacío = sin autenticación en loopback, que es el comportamiento
+# histórico y sigue siendo el default: exigirlo siempre rompería toda instalación existente el día
+# que se actualiza. Fuera de loopback, sin token no se escucha (`web/auth.refuses_to_listen`).
+# Con un valor, TODO el puerto lo exige — el endpoint MCP, el dashboard y `/api/*`.
 #
 # Por qué hace falta, medido y no supuesto: un proxy inverso delante del daemon (`tailscale
 # serve`, nginx, ngrok, un port-forward) alcanza el puerto desde la propia máquina, así que ni la

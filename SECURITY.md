@@ -26,6 +26,9 @@ Expected response: an acknowledgement within a few days and an initial assessmen
 be reproduced. This project is maintained by one person in their spare time; there is no SLA and no
 bounty program.
 
+What the maintainer does in an incident is in the
+[incident response plan](docs/trust/incident-response.md). Its times are targets, not commitments.
+
 ## Attack surface to keep in mind
 
 `local-delegate` runs on your machine and is not an exposed service, but there are three things worth
@@ -36,8 +39,16 @@ keeping in mind when reporting or deploying:
   arbitrary file reading with the user's permissions. Limit the allowed roots with
   `LOCAL_DELEGATE_ALLOWED_DIRS`.
 - **Listening ports.** The dashboard and the daemon listen on `127.0.0.1` by default, **without
-  authentication**. Changing `LOCAL_DELEGATE_WEB_HOST` to `0.0.0.0` publishes on the local network a
-  panel with your activity and the paths of the delegated files.
+  authentication**: any program on your machine can use the port. Beyond loopback
+  (`LOCAL_DELEGATE_WEB_HOST=0.0.0.0` or another interface) they **refuse to listen without a port
+  token**: the daemon says so and exits with status 78, and the dashboard of the stdio mode does not start.
+  There is no switch to turn this off. With a token, what is published on the network is a panel
+  with your activity, the paths of the delegated files and the tools that read files: limit them
+  with `LOCAL_DELEGATE_ALLOWED_DIRS` (`local-delegate doctor` warns when it is empty). Serving the
+  panel application by hand with `uvicorn` is not supported: it mounts no port gate. Beyond
+  loopback the port speaks plain HTTP, so the token and the session cookie travel in clear: put a
+  TLS proxy or a private network (a VPN) in front. The refusal acts when a process starts: a daemon
+  of an earlier version keeps listening until it is restarted (`local-delegate update` does it).
 
   **And `127.0.0.1` is not a guarantee either:** any proxy you put in front publishes it just the
   same without touching that variable — a tunnel, an nginx, a VPN port forward. The port exposes the
@@ -51,8 +62,8 @@ keeping in mind when reporting or deploying:
   **How to close it:** set `LOCAL_DELEGATE_WEB_TOKEN` in the daemon's environment. With that
   variable, the whole port requires the token — the MCP endpoint, the dashboard and `/api/*` — via
   `Authorization: Bearer <token>` or via `Basic` (any user, the token as the password, which is what
-  lets you open the panel from a browser). Without the variable nothing changes, so existing
-  installations do not break. See [Daemon](docs/wiki/Daemon.en.md#port-authentication).
+  lets you open the panel from a browser). Without the variable nothing changes on loopback,
+  so default installations do not break; beyond loopback nothing listens without it. See [Daemon](docs/wiki/Daemon.en.md#port-authentication).
 
   After signing in once with Basic, the browser receives a **session cookie** and does not ask for
   the token again for a year. There is no server-side state: the cookie carries its expiry signed

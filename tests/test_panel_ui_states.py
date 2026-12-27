@@ -176,6 +176,7 @@ def test_a_hidden_page_stops_the_fast_poll_and_asks_on_return(panel: Panel):
 _ANIMATIONS = """() => document.getAnimations().map(a => ({
   loops: a.effect.getComputedTiming().iterations === Infinity,
   duration: a.effect.getComputedTiming().duration,
+  piece: a.effect.target.matches('.sheets .active'),
 }))"""
 
 
@@ -186,12 +187,13 @@ def _a_new_call_arrives(panel: Panel, page) -> None:
 
 
 def test_nothing_moves_in_a_loop(panel: Panel):
+    """The only loop is the piece in work, and only while there is one (test_panel_ui_now)."""
     write_log([row(5)])
     page = panel.open()
     _a_new_call_arrives(panel, page)
-    assert not [a for a in page.evaluate(_ANIMATIONS) if a["loops"]]
+    assert [a["piece"] for a in page.evaluate(_ANIMATIONS) if a["loops"]] == [True]
     looping = page.evaluate(
-        "[...document.querySelectorAll('*')].filter("
+        "[...document.querySelectorAll('*:not(.sheets .active)')].filter("
         "e => getComputedStyle(e).animationIterationCount.includes('infinite')).length"
     )
     assert looping == 0

@@ -10,6 +10,7 @@ import type { Status } from "../api/status.ts";
 import type { System } from "../api/system.ts";
 import type { BackendView } from "./backendState.ts";
 import type { Activity } from "./live.ts";
+import { createCallClock } from "./ticker.ts";
 
 export type Resource = "inflight" | "backend" | "backendStats" | "status" | "system" | "stats" | "events" | "hooks";
 
@@ -19,6 +20,8 @@ export const daemonLost = () => [state.errors.backend, state.errors.inflight].ev
 export const state = {
   inflight: null as Inflight | null,
   activity: null as Activity | null,
+  /** Counts the seconds of `inflight` between two answers. */
+  callClock: createCallClock(),
   backend: null as Backend | null,
   view: null as BackendView | null,
   backendStats: null as BackendStats | null,

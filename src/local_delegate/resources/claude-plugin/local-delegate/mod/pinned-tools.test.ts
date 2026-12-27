@@ -6,6 +6,8 @@ import { register } from './pinned-tools.js'
 
 const LD_BIN = 'C:/tools/local-delegate/python.exe'
 const PROVIDER = { plugin: 'mcp:local-delegate', tier: 'user' } as const
+// The list is empty by default: the cases that exercise pinning set it by hand.
+const PINNED = ['local_summarize', 'local_extract', 'local_lint_summary', 'local_commit_msg']
 
 function describeAs(name: string) {
   return { tool: name, description: `${name} does things`, isDeferred: true, provider: PROVIDER } as const
@@ -19,9 +21,17 @@ function engineDefers(on: On) {
   }))
 }
 
-test('the four default tools are pinned, the rest stay deferred', { options: { ld_bin: LD_BIN } }, async ($, on) => {
+test('by default nothing is pinned', { options: { ld_bin: LD_BIN } }, async ($, on) => {
   engineDefers(on)
-  for (const name of ['local_summarize', 'local_extract', 'local_lint_summary', 'local_commit_msg']) {
+  for (const name of PINNED) {
+    const described = await $.tool.describe(describeAs(`mcp__local-delegate__${name}`))
+    expect(described.isDeferred).toBe(true)
+  }
+})
+
+test('the listed tools are pinned, the rest stay deferred', { options: { ld_bin: LD_BIN, pinned_tools: PINNED } }, async ($, on) => {
+  engineDefers(on)
+  for (const name of PINNED) {
     const described = await $.tool.describe(describeAs(`mcp__local-delegate__${name}`))
     expect(described.isDeferred).toBe(false)
     expect(described.description).toBe(`mcp__local-delegate__${name} does things`)
@@ -59,7 +69,7 @@ const SWITCH_FILE = 'C:/Users/u/AppData/Local/local-delegate/delegation-off.json
 
 async function describeByHand(files: Map<string, string>, name: string) {
   const hooks: any[] = []
-  register((event: string, matcher: any, hook: any) => hooks.push({ event, matcher, hook }), {})
+  register((event: string, matcher: any, hook: any) => hooks.push({ event, matcher, hook }), { pinned_tools: PINNED })
   const entry = hooks.find(h => h.event === 'tool.describe')
   const $ = {
     session: { cwd: async () => 'C:/work' },

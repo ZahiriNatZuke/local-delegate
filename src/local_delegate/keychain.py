@@ -43,8 +43,11 @@ TIMEOUT_SECONDS = 3.0
 SOURCE_ENVIRONMENT = "environment"
 SOURCE_KEYCHAIN = "keychain"
 
+#: A reference to a variable that nobody expanded: `${VAR}`, `{env:VAR}`, and the shell's own `$VAR`
+#: and `%VAR%`. Taken as a credential it would be a text anybody can guess.
 _UNEXPANDED_REFERENCE = re.compile(
-    r"^\s*(?:\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}|\{env:[A-Za-z_][A-Za-z0-9_]*\})\s*$"
+    r"^\s*(?:\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}|\{env:[A-Za-z_][A-Za-z0-9_]*\}"
+    r"|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)\s*$"
 )
 
 # Servicio → valor (o `None`, «no hay»). Una consulta por proceso: un MCP stdio pide la cabecera
@@ -59,7 +62,8 @@ def is_macos() -> bool:
 
 
 def usable(raw: str | None) -> str:
-    """`raw` si sirve como credencial; cadena vacía si está en blanco o es `${VAR}` sin expandir."""
+    """`raw` si sirve como credencial; cadena vacía si está en blanco o es una referencia a una
+    variable sin expandir (`${VAR}`, `{env:VAR}`, `$VAR`, `%VAR%`)."""
     if not raw or not raw.strip() or _UNEXPANDED_REFERENCE.match(raw):
         return ""
     return raw

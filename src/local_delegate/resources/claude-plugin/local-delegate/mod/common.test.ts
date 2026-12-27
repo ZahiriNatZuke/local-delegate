@@ -258,7 +258,8 @@ test('the heartbeat is written per session, with the pieces and never the token'
   expect(written.includes('/claude-plugin/')).toBe(false)
   const beat = JSON.parse(writes[0].text)
   expect(beat.session_id).toBe('sess-1')
-  expect(beat.pieces['pinned-tools']).toBe('on')
+  // Nothing saved: the list is empty by default, so the piece says it is off.
+  expect(beat.pieces['pinned-tools']).toBe('off')
   // F2-commands' piece loads beside it, and its start ran inside its own `try`.
   expect(beat.pieces.commands).toBe('on')
   expect(beat.dialog).toBe(false)

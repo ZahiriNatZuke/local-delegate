@@ -84,3 +84,53 @@ def test_the_charts_are_painted_again_with_the_theme(panel: Panel):
     page.locator("#theme").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     assert page.evaluate(colour) != before
+
+
+_INK = """() => [...document.querySelectorAll('#charts canvas, #trend canvas')].map((canvas) => {
+  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  return data.some((value, i) => i % 4 === 3 && value > 0);
+})"""
+
+
+def test_the_charts_stay_after_a_hover_and_a_change_of_range(panel: Panel):
+    """A bar under the mouse animates its colour; an error there left every later chart blank."""
+    write_log(_rows()[:60])
+    page = panel.open()
+    for chart, preset in (("chart-tools", "7"), ("chart-net", "all"), ("chart-models", "7")):
+        canvas = page.locator(f"#{chart}")
+        canvas.scroll_into_view_if_needed()
+        box = canvas.bounding_box()
+        for step in range(1, 12):  # across the bars, so one of them is under the mouse
+            page.mouse.move(box["x"] + box["width"] * step / 12, box["y"] + box["height"] * 0.4)
+            page.wait_for_timeout(30)
+        page.locator("#range").select_option(preset)
+        ready(page)
+        page.wait_for_timeout(400)  # past the animation
+        assert all(page.evaluate(_INK)), f"blank after {chart} and {preset}"
+    assert panel.errors == []
+
+
+def test_the_charts_come_back_after_the_browser_empties_them(panel: Panel):
+    """A reset of the graphics card gives the canvases back blank, and the data has not changed."""
+    write_log(_rows()[:60])
+    page = panel.open(motion="reduce")
+    page.locator("#range").select_option("7")  # the running total needs more than one day
+    page.wait_for_function(f"() => ({_INK})().every(Boolean)")
+    assert len(page.evaluate(_INK)) == 5
+    page.evaluate(
+        """() => {
+          for (const canvas of document.querySelectorAll('#charts canvas, #trend canvas')) {
+            canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+          }
+        }"""
+    )
+    assert not any(page.evaluate(_INK))  # control: they are blank, as the browser leaves them
+    page.evaluate(
+        """() => {
+          for (const canvas of document.querySelectorAll('#charts canvas, #trend canvas')) {
+            canvas.dispatchEvent(new Event('contextrestored'));
+          }
+        }"""
+    )
+    page.wait_for_function(f"() => ({_INK})().every(Boolean)")
+    assert panel.errors == []

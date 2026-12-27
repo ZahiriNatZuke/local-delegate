@@ -516,7 +516,7 @@ def test_serve_refuses_after_an_extension_breaks_while_mounting(
     monkeypatch.setattr(daemon.uvicorn, "Server", Server)
     install_extensions(odd=lambda r: r.add_web_router(_UnmountableRouter()))
     try:
-        assert daemon.serve(host, 19393) == (0 if starts else 1)
+        assert daemon.serve(host, 19393) == (0 if starts else config.EXIT_CONFIG)
     finally:
         turn_api.disable()
     assert bool(ran) is starts

@@ -208,6 +208,21 @@ local / leer entero» y que el resumen llegue como resultado, que `Edit` se rech
 y se acepte tras un `Read` con `offset`/`limit`, y que la guarda siga activa tras `--resume` en
 una sesión de terminal.
 
+## Tools fijas (`pinned_tools`)
+
+Las tools de un MCP esperan detrás de ToolSearch hasta que el modelo las pide. El mod puede dejar en
+el prompt las de local-delegate que pongas en la opción `pinned_tools`, con nombres cortos
+(`local_summarize`) o completos; cada una ocupa unos 500 tokens. **Viene vacía**: en la
+[medición de control](Savings-and-metrics.md#medición-de-control-de-una-instalación-limpia) se
+delegó igual con las cuatro que traía y sin ninguna.
+
+- Para fijarlas: el menú de configuración del plugin (`/plugin configure local-delegate@local-delegate`)
+  o `pluginConfigs."local-delegate@local-delegate".options.pinned_tools` en `settings.json`, por
+  ejemplo `["local_summarize", "local_extract", "local_lint_summary", "local_commit_msg"]` (las que
+  traía hasta la 0.58.2).
+- Al actualizar desde la 0.58.2 o anterior: `install` y `update` no escriben esta opción. Si nunca se
+  guardó, pasa a estar vacía; si hay una lista guardada, se conserva tal cual.
+
 ## Claude Desktop (`install --desktop`, Windows y macOS)
 
 El chat de Claude Desktop no pasa su entorno a los MCP ni expande `${VAR}`, así que no se le

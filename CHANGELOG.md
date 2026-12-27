@@ -6,6 +6,120 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-27
+
+### Añadido
+
+- **SBOM del panel web en cada versión**: la rueda lleva el panel construido, y sus paquetes de npm,
+  Chart.js y la tipografía no salían en ninguna lista. Ahora van en
+  `local-delegate-mcp-panel-X.Y.Z.cdx.json`, firmado y adjunto a la GitHub Release.
+
+- **Plan de respuesta ante incidentes** (`docs/trust/incident-response.md`): qué se hace si se publica una
+  versión maliciosa, se filtra una cuenta o alguien avisa de una vulnerabilidad. Sus plazos son
+  objetivos, y no lo ha revisado nadie externo.
+
+### Corregido
+
+- **Los segundos del panel avanzan de uno en uno.** El tiempo de una delegación en curso o en espera
+  solo cambiaba con cada respuesta del daemon (dos segundos más lo que tardara), y saltaba de dos en
+  dos o de tres en tres. El panel cuenta ahora con su propio reloj entre respuestas, y «hace 8 s» ya
+  no puede retroceder.
+- **El panel marca el trozo que se está procesando.** Con «Trozo 2/3» salía un icono lleno y dos vacíos,
+  como si el segundo no hubiera empezado. Ahora los hechos van llenos, el que se procesa a medias y
+  latiendo, y los que faltan vacíos; una delegación en espera no tiene ninguno latiendo.
+- **Los gráficos del panel ya no se quedan en blanco al cambiar de rango, de proyecto o «Pruebas».**
+  Pasar el ratón por una barra hacía fallar su animación, y desde ahí ningún gráfico volvía a pintarse
+  hasta recargar. También se pintan de nuevo si el navegador los vacía al reiniciarse la tarjeta gráfica.
+- **El wheel y el sdist de la GitHub Release son los firmados.** Hasta la 0.58.2 eran otra
+  construcción, hecha en local, y `gh attestation verify` fallaba con ellos; los de PyPI siempre
+  estuvieron bien.
+- El cuestionario de seguridad (`docs/trust/vsaq.md`) se contrastó respuesta a respuesta con el código:
+  dice las conexiones salientes, lo que se guarda del error de un backend, qué ficheros no se borran
+  solos y qué no cubren la firma ni el análisis estático.
+
+- **El 401 del puerto habla el idioma en uso.** Con el programa en inglés, la respuesta a una petición
+  sin token seguía en español.
+- **Con un host IPv6 (`::`, `::1`) se dice lo que pasa.** `local-delegate serve` contestaba «puerto
+  ocupado» y el panel del modo stdio no arrancaba sin decir nada: el daemon todavía no escucha en IPv6.
+  Ahora lo dicen `serve`, `doctor` y `local_status`, con qué poner.
+- **Un resumen largo en prosa ya no se eterniza dividiendo trozos** (#825). Sin el resumen por
+  secciones (`LOCAL_DELEGATE_STRUCTURED_SUMMARY`, apagado por defecto), `local_summarize` pedía a cada
+  trozo todas las palabras de `max_words`, y otra vez a cada parte cuando dividía un trozo cortado:
+  dividir no acortaba nada. Un Markdown de 76 KB con `max_words=600` tardó 228, 321 y 442 s en tres
+  corridas, con hasta dos divisiones; ahora cada trozo pide su parte según su tamaño y tardó 134, 153 y
+  168 s, sin dividir. El resumen final puede seguir cortándose si el modelo escribe mucho más de lo
+  pedido, como antes. `local_status` dice qué camino de resumen usa el proceso.
+- **Las delegaciones de OpenCode ya no se valoran a precio de la API de Claude.** Solo se apartaban las
+  de Codex; las de OpenCode entraban en el equivalente en dólares con el modelo de respaldo de Claude.
+  Siguen contando como uso.
+
+### Cambiado
+
+- La rueda deja de llevar las piezas sueltas del mod y sus tests (unos 350 KB): solo se usa el
+  `register.js` que sale de ellas. El sdist las conserva.
+- **El mod del plugin de Claude Code ya no deja ninguna tool fija por defecto.** La opción
+  `pinned_tools` viene vacía: en una medición de control de 60 corridas, sin las cuatro tools fijas el
+  modelo delegó y acertó lo mismo que con ellas (con esas, el coste fue menor: 2,08 frente a 2,56 USD,
+  algo que la regla fijada antes de medir no mira). Si nunca guardaste la opción, al actualizar pasa a
+  estar vacía; si guardaste una lista, se conserva. El método y sus límites, en
+  [Ahorro y métricas](docs/wiki/Savings-and-metrics.md#medición-de-control-de-una-instalación-limpia).
+
+- **Eslogan nuevo: «Lo mecánico no tiene por qué gastar tu cuota».** El anterior («…ir a la nube») dejaba
+  fuera a quien delega en un modelo de un proveedor que paga aparte. El sitio, su imagen para compartir,
+  la primera frase de los README y la descripción del paquete dicen ahora «un modelo en tu máquina, o en
+  un proveedor que pagas tú». El sitio también dice lo que dio la medición de control, que antes daba
+  por pendiente.
+- **El panel deja de atribuir a Claude lo que vale para cualquier cliente.** Con Codex u OpenCode decía
+  «No viajó a Claude» y «Devuelto a Claude»; ahora dice «tu asistente». Las cifras que sí son de Claude
+  lo dicen: «Equivalente a precio de la API de Claude», «Cuota de la suscripción de Claude», y que los
+  tokens se estiman con las densidades de Claude sea cual sea el cliente. OpenCode sale con su nombre en
+  «Quién delegó».
+- **Plan ante incidentes** (`docs/trust/incident-response.md`): la versión libre no promete aviso
+  directo; a los clientes de pago de la edición para equipos, 72 horas por contrato; los plazos quedan
+  aceptados como objetivos, y que nadie sustituye al mantenedor queda escrito como carencia.
+- **Solo el administrador del repositorio crea, mueve o borra etiquetas `v*`**, que son las que publican
+  (ruleset `protect-release-tags`). La aprobación manual para publicar en PyPI sigue sin ponerse.
+
+### Eliminado
+
+- **El panel lateral del mod en Claude Desktop.** Repetía lo que dice la banda de encima del prompt y se
+  abría en cada sesión. La banda sigue igual, y delegar se apaga y se enciende con
+  `local-delegate off` y `local-delegate on`.
+
+### Seguridad
+
+- **El daemon y el panel se niegan a escuchar fuera de la máquina sin token del puerto.** Con
+  `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` (u otra interfaz que no sea de loopback) y sin
+  `LOCAL_DELEGATE_WEB_TOKEN`, `local-delegate serve` sale con el código 78 y dice qué poner, y el
+  panel del modo stdio no arranca. Hasta ahora eso solo pasaba si una extensión pedía autenticación; sin ella, el
+  puerto quedaba en la red sin credencial, con las tools que leen ficheros detrás. No hay opción para
+  saltárselo. **Cambio incompatible** si publicabas el puerto en la red local sin token: define
+  `LOCAL_DELEGATE_WEB_TOKEN` (`local-delegate install --web-token-env` lo guarda en el almacén del
+  sistema) o vuelve a `LOCAL_DELEGATE_WEB_HOST=127.0.0.1`. La instalación por defecto, en loopback, no
+  cambia. Si el daemon no vuelve tras `local-delegate update` o `local-delegate service start` por
+  este motivo, lo dicen. El servicio instalado no lo vuelve a arrancar mientras se niegue: la unidad
+  de systemd aparta ese código (`RestartPreventExitStatus=78`) y el LaunchAgent pasa a
+  `KeepAlive` con `SuccessfulExit` en falso y le dice al daemon quién lo lanza, para que termine
+  bien tras dejar el motivo en su log. Un servicio instalado antes de esta versión todavía lo
+  relanza: `doctor` lo dice y `local-delegate service install` renueva la definición. Cuando la
+  causa no está a la vista de la terminal (el host solo en el entorno del servicio), `update` y
+  `service start` enseñan lo último que el daemon dejó en su log de errores
+  ([Solución de problemas](docs/wiki/Troubleshooting.md#el-daemon-no-arranca-tras-actualizar-a-la-0590-o-posterior)).
+  Para escuchar sin token solo valen `localhost` y una dirección de loopback literal: otro nombre,
+  como `localhost.localdomain`, depende de lo que conteste el resolvedor.
+- **`python -m local_delegate.web.metrics` solo escucha en loopback.** Esa entrada de desarrollo no
+  monta la puerta del puerto: con token puesto servía el panel fuera de la máquina sin pedirlo.
+- **`doctor` y `local_status` dicen que el puerto no se sirve** (fuera de loopback sin token), como
+  error y no como aviso, también con extensiones instaladas; y distinguen el caso de un token guardado
+  que el proceso todavía no tiene.
+- **`doctor` avisa si el puerto escucha fuera de loopback, con token, y `LOCAL_DELEGATE_ALLOWED_DIRS`
+  está vacía**: quien tenga el token lee con las tools cualquier fichero que no esté en la lista
+  protegida. También avisa de un token de menos de 16 caracteres y de un daemon registrado fuera de
+  loopback cuando el entorno no tiene token (un daemon anterior sigue abierto hasta reiniciarlo).
+- **Una referencia a una variable sin expandir no vale como token**: `$LOCAL_DELEGATE_WEB_TOKEN` y
+  `%LOCAL_DELEGATE_WEB_TOKEN%` se descartan igual que `${…}` y `{env:…}`; tomadas como token
+  serían un texto que cualquiera adivina.
+
 ## [0.58.2] - 2026-12-26
 
 ### Corregido

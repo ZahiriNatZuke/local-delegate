@@ -1,7 +1,7 @@
 {
   "name": "local-delegate",
   "short_name": "local-delegate",
-  "description": "Servidor MCP que delega los pasos mecánicos a un modelo local para conservar la cuota de tu suscripción.",
+  "description": "Servidor MCP que delega los pasos mecánicos a un modelo, local o de un proveedor que pagas, para guardar la cuota de tu asistente.",
   "lang": "es",
   "start_url": ".",
   "scope": ".",

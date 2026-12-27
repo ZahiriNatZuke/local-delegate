@@ -26,8 +26,10 @@ test("in progress: the phase of a chunked call and its sheets", () => {
   const split = chip({ chunks: 4, chunk: 3, phase: "retry", part: 2, parts: 3 })!;
   assert.equal(split.text, "Trozo 3/4 · dividido en 3 · parte 2");
   assert.ok(split.title!.startsWith("La respuesta del trozo 3 no cupo y se dividió en 3 partes"));
-  assert.deepEqual(inflightRow(call({ chunks: 3, chunk: 2 })).pieces, { done: 1, total: 3 });
-  assert.deepEqual(inflightRow(call({ chunks: 3, chunk: 3, phase: "reduce" })).pieces, { done: 3, total: 3 });
+  assert.deepEqual(inflightRow(call({ chunks: 3, chunk: 2 })).pieces, { done: 1, active: 1, total: 3 });
+  assert.deepEqual(inflightRow(call({ chunks: 3, chunk: 3, phase: "reduce" })).pieces, { done: 3, active: 0, total: 3 });
+  for (const waiting of ["waiting_backend", "queued"])
+    assert.deepEqual(inflightRow(call({ chunks: 3, chunk: 2, state: waiting })).pieces, { done: 1, active: 0, total: 3 });
   assert.equal(inflightRow(call()).pieces, null);
 });
 
@@ -74,7 +76,7 @@ test("the detail says where each parameter came from", () => {
 test("in progress: origin, machine and background job", () => {
   const row = inflightRow(call({ backend: "remote", host: "mac", job: "j-1" }));
   assert.deepEqual(row.chips.map((c) => c.text), ["Remoto", "mac", "trabajo"]);
-  assert.deepEqual([row.tool, row.toolTitle, row.meta], ["summarize", "local_summarize", "1,0 s · 1.234 car."]);
+  assert.deepEqual([row.tool, row.toolTitle, row.meta], ["summarize", "local_summarize", "1 s · 1.234 car."]);
 });
 
 test("activity marks", () => {

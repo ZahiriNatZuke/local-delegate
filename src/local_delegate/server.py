@@ -120,8 +120,8 @@ def _machine(value: float, decimals: int | None = 0) -> str:
 #: fuera del catálogo: no dependen de `LOCAL_DELEGATE_LANG` (los ve el cliente MCP, que además
 #: los cachea por sesión).
 SERVER_DESCRIPTION = (
-    "Delegates mechanical text and image tasks to a local model through an "
-    "OpenAI-compatible endpoint, to save subscription quota."
+    "Delegates mechanical text and image tasks to a model, local or paid, through an "
+    "OpenAI-compatible endpoint, to save your agent's quota."
 )
 TOOL_TITLES: dict[str, str] = {
     "local_summarize": "Summarize text or file",
@@ -9327,6 +9327,11 @@ def _listed(items: list[str]) -> str:
 #: then 464, 564, 664). 3 is the factor the structured summary already uses.
 SUMMARY_TOKENS_PER_WORD = 3
 SUMMARY_TOKENS_BASE = 64
+#: #825: what a piece of the flat map is asked for, over its share of `max_words` by size: the
+#: reduce needs more material than the final summary has. A choice, not a measured value.
+SUMMARY_MAP_WORDS_MARGIN = 1.5
+#: #825: the least a piece of the flat map is asked for.
+SUMMARY_MAP_MIN_WORDS = 80
 #: #580, reopened in 0.49.0: on a big input the model writes far more than the words asked for, and
 #: 3w+64 still cut it (5 of 5 calls over a 23 409-char Markdown on the Mac, at exactly 514). The
 #: answers grow with the input: in the usage log the median output of the `stop` answers of
@@ -9633,6 +9638,15 @@ def local_summarize(
         noticed = _with_focus_warning(_with_notice(literal_notice(text, truncated), over), missing)
         return _with_table_role_notice(noticed, table_format)
 
+    def _piece_words(piece: str) -> int:
+        """#825: the words one piece of the map is asked for: its share of `max_words` by size, with
+        a margin. Every piece used to be asked for all of `max_words`, and so was each part of a
+        piece split because its output was cut: splitting did not make the output any shorter.
+        A part is asked for less than its piece, except at the floor: with few words asked for
+        and several pieces, a piece and its parts are all asked for the floor."""
+        share = math.ceil(SUMMARY_MAP_WORDS_MARGIN * max_words * len(piece) / max(1, len(content)))
+        return min(max_words, max(SUMMARY_MAP_MIN_WORDS, share))
+
     if len(content) > config.max_chars_for_role(role):
         # No cabe: se resume por partes y luego se resumen los resúmenes. Antes esto se
         # truncaba, o sea que se resumía el principio y el resto se ignoraba.
@@ -9656,6 +9670,15 @@ def local_summarize(
             user_for=lambda piece: _build_with_note(piece.strip()),
             # #580: the same margin as the single call, in the map, the regroup and the reduce.
             max_tokens_for=_summary_max_tokens,
+            # #825: each piece, and each part of a split piece, is asked for its share of the
+            # words. The cap stays where it was: lowering it with the words cut outputs again.
+            words_for=_piece_words,
+            system_for=lambda piece: (
+                _guard("un resumen en prosa clara", _piece_words(piece)) + diff_note + extra
+            ),
+            tokens_for=lambda _piece, _words: _summary_max_tokens(
+                max(SUMMARY_MAP_MIN_WORDS, max_words)
+            ),
         )
         return _with_citations(_with_input_encoding_notice(mapped), content, cite_path)
 
@@ -12417,16 +12440,32 @@ def _describe_switch() -> str:
     return i18n.t("mcp.status.switch.on")
 
 
+def _describe_summary_path() -> str:
+    """#825: the two summary paths behave differently, and nothing said which one a process uses."""
+    key = "mcp.status.summary.sections" if config.STRUCTURED_SUMMARY else "mcp.status.summary.flat"
+    return i18n.t(key)
+
+
 def _describe_config_warnings() -> list[str]:
-    """REQ-062, REQ-063: panel open beyond loopback without a token, and numeric variables that
-    were written badly and fell back to their default. Warns only; never prints a secret's value."""
+    """REQ-062, REQ-063: a port that does not listen (beyond loopback without a token), and numeric
+    variables that were written badly and fell back to their default. Never prints a secret's value.
+
+    The token is the one the daemon reads; one that only the registry holds means this process is
+    older than the token, which is said apart."""
     lines: list[str] = []
     try:
-        token = token_source.web_token()
+        token = token_source.daemon_token()
     except Exception:
         token = config.WEB_TOKEN
-    if config.web_host_open_without_token(token) and not extensions.load().gate_required:
-        lines.append(i18n.t("mcp.status.warn.host", host=config.WEB_HOST))
+    if config.web_host_open_without_token(token):
+        try:
+            stale = bool(token_source.web_token())
+        except Exception:
+            stale = False
+        key = "mcp.status.warn.host_stale" if stale else "mcp.status.warn.host"
+        lines.append(i18n.t(key, host=config.WEB_HOST))
+    if config.is_ipv6_host(config.WEB_HOST):
+        lines.append(i18n.t("mcp.status.warn.ipv6", host=config.WEB_HOST))
     for item in config.ignored_variables():
         key = "written" if item.written is not None else "hidden"
         lines.append(
@@ -12747,6 +12786,7 @@ def local_status() -> str:
     lines.extend(_describe_cooldown())
     lines.extend(_describe_backend_breaker())
     lines.append(_describe_switch())
+    lines.append(_describe_summary_path())
     lines.extend(_describe_config_warnings())
     lines.extend(_describe_extensions())
 

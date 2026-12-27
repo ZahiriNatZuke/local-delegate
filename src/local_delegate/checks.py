@@ -583,6 +583,10 @@ def _default_bridge_token() -> str:
     return token_source.web_token()
 
 
+def _default_daemon_token() -> str:
+    return token_source.daemon_token()
+
+
 def _default_plaintext_web_token() -> str | None:
     """REQ-030: is the port token in plain text in `HKCU\\Environment`? Never the value.
 
@@ -689,6 +693,9 @@ class Context:
     # The token the Desktop bridge would read (user variable in the registry, then the process).
     # Never printed: it only goes to `daemon_accepts_token`.
     bridge_token: Callable[[], str] = field(default_factory=lambda f=_default_bridge_token: f)
+    # The token a daemon started from this environment would read (process, then the store): what
+    # decides whether it listens beyond loopback. Never printed.
+    daemon_token: Callable[[], str] = field(default_factory=lambda f=_default_daemon_token: f)
     # REQ-030: whether the port token sits in plain text in the registry. Reads the registry and
     # the credential store, never the network; the suite gives both an empty fake.
     plaintext_web_token: Callable[[], str | None] = field(
@@ -4000,15 +4007,88 @@ def _invalid_probe_timeouts(ctx: Context) -> list[tuple[str, str]]:
     return found
 
 
+#: A port token shorter than this gets a warning once the port is beyond loopback.
+MIN_PORT_TOKEN_CHARS = 16
+
+
+def _registered_host(ctx: Context) -> str | None:
+    """The host the registered daemon wrote down, if its process still lives: `serve --host` does
+    not go through the variable, and a `daemon.json` left behind by a dead process says nothing."""
+    registration = ctx.daemon_registration()
+    host = registration.get("host") if isinstance(registration, dict) else None
+    return host if isinstance(host, str) and host else None
+
+
+def _port_notes(ctx: Context) -> tuple[list[tuple[str, str]], bool]:
+    """`([(key, host)], refused)`: what is wrong with where the port listens, as far as THIS
+    environment can tell, and whether a daemon started from it would not start at all.
+
+    Each key has its text in `doctor.probe.config_warnings.<key>` and
+    `doctor.hint.config_warnings.<key>`."""
+    configured = config.WEB_HOST
+    if config.is_ipv6_host(configured):
+        return [("ipv6", configured)], True
+    token = ctx.daemon_token()
+    registered = _registered_host(ctx)
+    found: list[tuple[str, str]] = []
+    refused = False
+    if config.web_host_open_without_token(token):
+        if ctx.bridge_token():
+            # Only the registry holds it: this process is older than the token, a new one reads it.
+            found.append(("host_stale", configured))
+        elif ctx.daemon_status(*daemon_host_port()) is not None:
+            # A daemon answers: its own environment has the token, or it is older than the
+            # refusal and still listens without one. Not an error of the daemon that runs.
+            found.append(("host_running", configured))
+        else:
+            found.append(("host", configured))
+            refused = True
+        return found, refused
+    open_hosts = [
+        host for host in (configured, registered) if host and not config.listens_on_loopback(host)
+    ]
+    if not open_hosts:
+        return found, refused
+    if not token:
+        # Only the registered daemon is beyond loopback (`serve --host`), and no token is in sight.
+        found.append(("registered_open", open_hosts[0]))
+        return found, refused
+    if len(token) < MIN_PORT_TOKEN_CHARS:
+        found.append(("weak_token", open_hosts[0]))
+    if not config.ALLOWED_DIRS:
+        found.append(("no_allowed_dirs", open_hosts[0]))
+    return found, refused
+
+
+def _service_that_restarts_a_refusal(ctx: Context) -> str | None:
+    """Where the installed service is defined, if it would start a refusing daemon again with no
+    end (a LaunchAgent or a unit older than the refusal's own exit status); None otherwise."""
+    from . import service
+
+    # The definition comes first; the scripts it starts follow it.
+    for where, text in ctx.launcher_sources(ctx.home)[:1]:
+        if service.restarts_a_refusal(text, sys.platform):
+            return where
+    return None
+
+
 def _probe_config_warnings(ctx: Context) -> Result:
-    """REQ-062, REQ-063 (T53): a panel open beyond loopback without a token, and numeric variables
-    written badly that silently fell back to their default. Warns, never blocks; never prints a
-    value whose variable name says it may be a secret. Also an unusable probe deadline (REQ-006)."""
+    """REQ-062, REQ-063 (T53): a port that does not listen (beyond loopback without a token, or on
+    IPv6), one that listens beyond loopback with a short token or no allowed folders, and numeric
+    variables written badly that silently fell back to their default. An error only when the daemon
+    would not start; never prints a value whose variable name says it may be a secret. Also an
+    unusable probe deadline (REQ-006)."""
     notes: list[str] = []
     hints: list[str] = []
-    if config.web_host_open_without_token(ctx.bridge_token()):
-        notes.append(i18n.t("doctor.probe.config_warnings.host", host=config.WEB_HOST))
-        hints.append(i18n.t("doctor.hint.config_warnings.host"))
+    port_notes, refused = _port_notes(ctx)
+    for key, host in port_notes:
+        notes.append(
+            i18n.t(f"doctor.probe.config_warnings.{key}", host=host, chars=MIN_PORT_TOKEN_CHARS)
+        )
+        hints.append(i18n.t(f"doctor.hint.config_warnings.{key}"))
+    if refused and (definition := _service_that_restarts_a_refusal(ctx)):
+        notes.append(i18n.t("doctor.probe.config_warnings.service_restarts", path=definition))
+        hints.append(i18n.t("doctor.hint.config_warnings.service_restarts"))
     for item in config.ignored_variables():
         key = "written" if item.written is not None else "hidden"
         notes.append(
@@ -4044,7 +4124,7 @@ def _probe_config_warnings(ctx: Context) -> Result:
         return Result(OK, i18n.t("doctor.probe.config_warnings.ok"))
     if config.ignored_variables():
         hints.append(i18n.t("doctor.hint.config_warnings.number"))
-    return Result(WARN, "; ".join(notes), "; ".join(hints))
+    return Result(MISSING if refused else WARN, "; ".join(notes), "; ".join(hints))
 
 
 # --- El registro --------------------------------------------------------------

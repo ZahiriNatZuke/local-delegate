@@ -1899,6 +1899,15 @@ def run_in_thread(host: str | None = None, port: int | None = None):
     host = host or config.WEB_HOST
     port = port or config.WEB_PORT
     try:
+        # The same refusals as the daemon, and before the port is looked at: with an IPv6 host the
+        # probe below raised and the web did not start, unsaid.
+        if config.is_ipv6_host(host):
+            logger.warning(i18n.t("cli.daemon.ipv6_unsupported", host=host))
+            return None
+        token = token_source.daemon_token()
+        if auth.refuses_to_listen(host, token):
+            logger.warning(i18n.t("cli.daemon.refuse_open_host", host=host))
+            return None
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             if s.connect_ex((host, port)) == 0:
                 return None  # ya hay algo escuchando: no montamos una segunda web
@@ -1911,12 +1920,7 @@ def run_in_thread(host: str | None = None, port: int | None = None):
         # y `/api/*` sin credencial aunque `LOCAL_DELEGATE_WEB_TOKEN` estuviera puesta. Sus clientes
         # (el mod, el CLI, `doctor`, el navegador) ya mandan ese token: no saben qué proceso tiene
         # el puerto.
-        token = token_source.daemon_token()
         guarded = host_guard.protect(auth.protect(app, token, config.WEB_SESSION_SECONDS), host)
-        # The same refusal as the daemon, after `protect` has mounted the routes of extensions.
-        if auth.refuses_to_listen(host, token):
-            logger.warning(i18n.t("cli.daemon.refuse_open_host", host=host))
-            return None
         cfg = uvicorn.Config(guarded, host=host, port=port, log_level="warning", access_log=False)
         server = uvicorn.Server(cfg)
         server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
@@ -1930,8 +1934,9 @@ def run_in_thread(host: str | None = None, port: int | None = None):
 if __name__ == "__main__":
     _port = int(os.environ.get("PORT") or os.environ.get("METRICS_PORT") or str(config.WEB_PORT))
     _reload = os.environ.get("METRICS_RELOAD") == "1"
-    if config.web_host_open_without_token(token_source.daemon_token()):
-        # REQ-062: this entry point is for development; beyond loopback it needs a token.
+    if not config.listens_on_loopback(config.WEB_HOST):
+        # This entry point is for development and mounts no port gate, so a token would not be
+        # asked for: beyond loopback it does not listen, with a token or without one.
         raise SystemExit(i18n.t("panel.dev.refuse_open_host", host=config.WEB_HOST))
     if extensions.load().gate_required:
         # REQ-017 a: this entry point has no gate, and an extension asks for one.

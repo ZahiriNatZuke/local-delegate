@@ -50,7 +50,8 @@ to meet its obligations on security, breach notification and impact assessments.
 
 ## 7. Personal data breaches
 
-The Processor notifies the Controller without undue delay, and within `[Number]` hours, after becoming
+The Processor notifies the Controller without undue delay, and within `[Number]` hours (the maintainer's
+intended term for paying customers is 72), after becoming
 aware of a breach affecting data processed under this agreement, with the information available.
 
 ## 8. Return and deletion

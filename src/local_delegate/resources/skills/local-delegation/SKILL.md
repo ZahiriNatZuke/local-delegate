@@ -5,8 +5,9 @@ description: Regla y catálogo para delegar pasos mecánicos (resumir, clasifica
 
 # Delegación a modelos locales (MCP `local-delegate`)
 
-Tienes un servidor MCP (`local-delegate`) que expone modelos corriendo en una GPU propia
-(vía llama-swap, Ollama, LM Studio o vLLM) como herramientas **texto/imagen→texto**. Delegar
+Tienes un servidor MCP (`local-delegate`) que expone modelos de un endpoint compatible con OpenAI
+(locales en una GPU propia vía llama-swap, Ollama, LM Studio o vLLM, o de pago) como herramientas
+**texto/imagen→texto**. Delegar
 a ellas **conserva cuota de la suscripción**: la generación verbosa y los inputs grandes (o
 una imagen entera) se quedan fuera de tu contexto.
 

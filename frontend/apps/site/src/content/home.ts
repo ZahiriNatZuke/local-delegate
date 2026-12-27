@@ -12,7 +12,7 @@ const price = { model: PRICED_MODEL.name, input, date: table.consulted, cost: 6.
 const repo = "https://github.com/ZahiriNatZuke/local-delegate";
 
 export const es = {
-  title: "local-delegate — delega lo mecánico a un modelo local",
+  title: "local-delegate — delega lo mecánico y guarda tu cuota",
   skip: "Saltar al contenido",
   nav_install: "Instalar",
   nav_figures: "Cifras",
@@ -20,8 +20,8 @@ export const es = {
   nav_security: '<a class="block py-2 no-underline hover:underline hover:decoration-2" href="seguridad.html">Seguridad</a>',
   foot_security: '<a class="inline-block py-2" href="seguridad.html">Seguridad</a>',
 
-  hero_h1: 'Lo mecánico no tiene por\u00a0qué\u00a0ir a <span class="hl">la nube</span>',
-  hero_prop: "Delega los pasos mecánicos de tu agente de código a modelos de tu propia GPU y guarda la cuota de tu suscripción para lo difícil.",
+  hero_h1: 'Lo mecánico no tiene por\u00a0qué gastar <span class="hl">tu\u00a0cuota</span>',
+  hero_prop: "Delega los pasos mecánicos de tu agente de código a un modelo en tu máquina, o en un proveedor que pagas tú, y guarda la cuota de tu asistente para lo difícil.",
   hero_facts: "Servidor MCP, versión __LD_VERSION__, licencia MIT. Funciona con <span class='whitespace-nowrap'>llama-swap</span>, Ollama, LM Studio, vLLM y cualquier endpoint compatible con OpenAI.",
   copy: "Copiar",
   copied: "Copiado",
@@ -30,18 +30,18 @@ export const es = {
   copy_failed: "No se pudo copiar. El comando queda seleccionado.",
 
   up_n: "40 000 tokens",
-  up_k: "Sin el desvío, a la nube",
+  up_k: "Sin el desvío, de tu cuota",
   unit: "Cada hoja son 300 tokens de un fichero que tu agente quiere resumir.",
-  tally: "hojas que no suben",
-  down_k: "Con el desvío, en tu máquina",
-  down_p: "El fichero lo lee el servidor MCP, ahí mismo. Al agente solo le vuelve el resumen.",
+  tally: "hojas fuera de tu contexto",
+  down_k: "Con el desvío, al modelo que elijas",
+  down_p: "El servidor MCP lee el fichero en tu máquina y lo pasa al modelo: uno local, o de un proveedor que pagas tú. Al agente solo le vuelve el resumen.",
   same: "Tu agente recibe el resumen que pidió. Lo que cambia es que <strong>el fichero nunca entra en tu ventana</strong>: ni la ocupa ni gasta tu cuota.",
 
   rule_h2: "Una frase decide la vía",
   rule_p: "No es una heurística que tengas que recordar tú: viaja instalada. <code>local-delegate install</code> deja la regla en la memoria global de tu cliente y una skill que la desarrolla, así que el agente toma el desvío solo.",
   rule_up_k: "Lo hace el modelo grande",
   rule_up: "Necesita criterio, arquitectura o hilar varias fuentes.",
-  rule_down_k: "Se delega a tu máquina",
+  rule_down_k: "Se delega a tu modelo",
   rule_down: "Cabe en una sola frase, con un formato de salida explícito.",
 
   tools_h2: "Once tools locales",
@@ -67,7 +67,7 @@ export const es = {
   step_3: "Cuando algo no cuadre, que te lo diga el producto y no tú.",
   doctor: "[ OK ] daemon: local-delegate __LD_VERSION__\n[ OK ] backend: /models responde\nResultado: todo a punto.",
 
-  receipt_h2: "Un mes de trabajo que no subió",
+  receipt_h2: "Un mes de trabajo que no entró en tu contexto",
   receipt_unit: "Cada hoja son 60 000 tokens. Es volumen de ejemplo, un mes de uso intenso, no una medición.",
   r_1: "150 resúmenes de fichero",
   n_1: "4,50 M",
@@ -81,9 +81,9 @@ export const es = {
   n_5: "0,06 M",
   n_total: "6,42 M tok",
   n_usd: `≈ ${price.cost.toFixed(0)} USD`,
-  r_total_k: "contexto conservado, que habría ido a la nube",
+  r_total_k: "contexto conservado, que habría gastado tu cuota",
   r_usd_k: `a ${price.input} USD por millón, precio de entrada de ${price.model} (tabla de precios del <span class='whitespace-nowrap'>${price.date}</span>)`,
-  receipt_p: "Lo que se ahorra no es solo dinero: es <strong>contexto</strong>. Cada resumen que no sube deja sitio en la ventana para lo que sí necesita al modelo grande.",
+  receipt_p: "Lo que se ahorra no es solo dinero: es <strong>contexto</strong>. Cada fichero que no entra deja sitio en la ventana para lo que sí necesita al modelo grande.",
   receipt_foot: "No hay tarifa inflada: son los mismos tokens por tarea, contados a más tareas. Con suscripción, lo que se conserva es cuota. Las cifras tuyas las mide el panel con lo que devuelve tu backend.",
 
   proof_h2: "Qué se ha medido y cómo",
@@ -99,16 +99,16 @@ export const es = {
   p2_how: `Medido el 2026-11-29 con llama.cpp b12845. Es unas 4 veces más lento al explicar (~38 s frente a ~9 s). Fuente: entrada del cambio del rol <code>code</code> en el <a href="${repo}/blob/main/CHANGELOG.md">CHANGELOG.md</a>.`,
   p3_what: "El contexto conservado que ves en tu panel",
   p3_how: `Caracteres leídos por el servidor (<code>source=path</code>, llamadas correctas) menos lo que se devolvió, pasados a tokens de Claude con una tabla de densidad por tokenizador y tipo de contenido. Método: sección de la métrica de ahorro del <a href="${repo}#readme">README</a>.`,
-  p_note: "Todavía no publicamos un «X % menos de cuota»: la medición de control con una instalación limpia está pendiente y, hasta que se haga, no hay una cifra honesta que dar.",
+  p_note: `No publicamos un «X % menos de cuota». El 2026-12-26 medimos una instalación limpia (Claude Opus, 15 tareas, una corrida por tarea): sin pedírselo, el modelo delegó en las 15 y acertó 9 sin que nada del fichero entrara en su contexto. Frente a no tener local-delegate, con 4 tools fijas en el prompt, como venía entonces, el coste bajó un 36 % y los tokens totales, contando la caché, subieron un 27 %; sin fijar ninguna, como viene hoy, el coste bajó un 21 %. Es un banco de pruebas, no tu uso diario. <a href="${repo}/blob/main/docs/wiki/Savings-and-metrics.md#medición-de-control-de-una-instalación-limpia">Método y límites</a>.`,
 
-  closing: "Un cliente genérico de cualquier endpoint compatible con OpenAI, para que lo mecánico se quede en casa.",
+  closing: "Un cliente genérico de cualquier endpoint compatible con OpenAI, local o de pago, para que lo mecánico no gaste tu cuota.",
   cta_gh: "Ver en GitHub",
 };
 
 export type Key = keyof typeof es;
 
 export const en: Record<Key, string> = {
-  title: "local-delegate — delegate the mechanical to a local model",
+  title: "local-delegate — delegate the mechanical, keep your quota",
   skip: "Skip to content",
   nav_install: "Install",
   nav_figures: "Figures",
@@ -116,8 +116,8 @@ export const en: Record<Key, string> = {
   nav_security: '<a class="block py-2 no-underline hover:underline hover:decoration-2" href="security.html">Security</a>',
   foot_security: '<a class="inline-block py-2" href="security.html">Security</a>',
 
-  hero_h1: 'Mechanical work doesn\u2019t have to go to <span class="hl">the cloud</span>',
-  hero_prop: "Delegate the mechanical steps of your coding agent to models on your own GPU, and keep your subscription quota for the hard parts.",
+  hero_h1: 'Mechanical work doesn\u2019t have to use up <span class="hl">your\u00a0quota</span>',
+  hero_prop: "Delegate the mechanical steps of your coding agent to a model on your machine, or at a provider you pay for, and keep your assistant’s quota for the hard parts.",
   hero_facts: "MCP server, version __LD_VERSION__, MIT license. Works with <span class='whitespace-nowrap'>llama-swap</span>, Ollama, LM Studio, vLLM and any OpenAI-compatible endpoint.",
   copy: "Copy",
   copied: "Copied",
@@ -126,18 +126,18 @@ export const en: Record<Key, string> = {
   copy_failed: "Could not copy. The command is selected.",
 
   up_n: "40,000 tokens",
-  up_k: "Without the detour, to the cloud",
+  up_k: "Without the detour, from your quota",
   unit: "Each sheet is 300 tokens of a file your agent wants summarized.",
-  tally: "sheets that do not go up",
-  down_k: "With the detour, on your machine",
-  down_p: "The MCP server reads the file right there. All the agent gets back is the summary.",
+  tally: "sheets kept out of your context",
+  down_k: "With the detour, to the model you choose",
+  down_p: "The MCP server reads the file on your machine and hands it to the model: a local one, or one at a provider you pay for. All the agent gets back is the summary.",
   same: "Your agent gets the summary it asked for. What changes is that <strong>the file never enters your window</strong>: it takes up no room and uses none of your quota.",
 
   rule_h2: "One sentence decides the route",
   rule_p: "It is not a heuristic you have to remember: it ships installed. <code>local-delegate install</code> writes the rule into your client's global memory, plus a skill that expands on it, so the agent takes the detour on its own.",
   rule_up_k: "The big model does it",
   rule_up: "It needs judgment, architecture or threading several sources.",
-  rule_down_k: "Delegated to your machine",
+  rule_down_k: "Delegated to your model",
   rule_down: "It fits in a single sentence, with an explicit output format.",
 
   tools_h2: "Eleven local tools",
@@ -163,7 +163,7 @@ export const en: Record<Key, string> = {
   step_3: "When something is off, let the product tell you, not the other way round.",
   doctor: "[ OK ] daemon: local-delegate __LD_VERSION__\n[ OK ] backend: /models responds\nResult: all set.",
 
-  receipt_h2: "One month of work that never went up",
+  receipt_h2: "One month of work that never entered your context",
   receipt_unit: "Each sheet is 60,000 tokens. It is example volume for a month of heavy use, not a measurement.",
   r_1: "150 file summaries",
   n_1: "4.50 M",
@@ -177,9 +177,9 @@ export const en: Record<Key, string> = {
   n_5: "0.06 M",
   n_total: "6.42 M tok",
   n_usd: `≈ ${price.cost.toFixed(0)} USD`,
-  r_total_k: "context preserved, which would have gone to the cloud",
+  r_total_k: "context preserved, which would have used up your quota",
   r_usd_k: `at ${price.input} USD per million, the input price of ${price.model} (price table of <span class='whitespace-nowrap'>${price.date}</span>)`,
-  receipt_p: "What you save is not only money: it is <strong>context</strong>. Every summary that does not go up leaves room in the window for what genuinely needs the big model.",
+  receipt_p: "What you save is not only money: it is <strong>context</strong>. Every file that stays out leaves room in the window for what genuinely needs the big model.",
   receipt_foot: "No inflated rate: the same tokens per task, counted over more tasks. On a subscription, what you preserve is quota. Your own numbers are measured by the dashboard from what your backend returns.",
 
   proof_h2: "What was measured and how",
@@ -195,8 +195,8 @@ export const en: Record<Key, string> = {
   p2_how: `Measured on 2026-11-29 with llama.cpp b12845. It is about 4 times slower when explaining (~38 s against ~9 s). Source: the entry for the <code>code</code> role change in the <a href="${repo}/blob/main/CHANGELOG.md">CHANGELOG.md</a>.`,
   p3_what: "The preserved context you see on your dashboard",
   p3_how: `Characters read by the server (<code>source=path</code>, successful calls) minus what was returned, converted to Claude tokens with a density table per tokenizer and content type. Method: the savings metric section of the <a href="${repo}#readme">README</a>.`,
-  p_note: "We do not publish an “X % less quota” figure yet: the control measurement with a clean install is pending, and until it runs there is no honest number to give.",
+  p_note: `We do not publish an “X % less quota” figure. On 2026-12-26 we measured a clean install (Claude Opus, 15 tasks, one run per task): unprompted, the model delegated in all 15 and got 9 right without any of the file entering its context. Against not having local-delegate, with 4 tools pinned in the prompt, the default at the time, cost went down 36% and total tokens, cache included, went up 27%; with none pinned, today’s default, cost went down 21%. It is a test bench, not your daily use. <a href="${repo}/blob/main/docs/wiki/Savings-and-metrics.en.md#control-measurement-of-a-clean-install">Method and limits</a>.`,
 
-  closing: "A generic client for any OpenAI-compatible endpoint, so the mechanical work stays home.",
+  closing: "A generic client for any OpenAI-compatible endpoint, local or paid, so the mechanical work does not use up your quota.",
   cta_gh: "View on GitHub",
 };

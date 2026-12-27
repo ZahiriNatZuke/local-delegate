@@ -585,6 +585,83 @@ def test_the_failing_mechanism_falls_back_and_relaunches(tmp_path, monkeypatch):
     assert launched, "tras fallar el mecanismo registrado hay que relanzar por el fallback"
 
 
+@pytest.mark.parametrize(
+    ("host", "token", "stored", "said"),
+    [
+        ("0.0.0.0", "", "", "LOCAL_DELEGATE_WEB_TOKEN"),
+        ("0.0.0.0", "", "kept", "terminal"),  # stored, but this shell is older than the token
+        ("::1", "abc", "abc", "IPv6"),
+        ("0.0.0.0", "abc", "abc", ""),
+        ("127.0.0.1", "", "", ""),
+    ],
+)
+@pytest.mark.parametrize("order", ["restart", "start"])
+def test_a_daemon_that_does_not_come_up_beyond_loopback_is_told_why(
+    tmp_path, monkeypatch, order, host, token, stored, said
+):
+    """Since the daemon refuses to listen beyond loopback without a port token, an install that
+    published on the network without one loses its daemon on update: the cause has to be said,
+    by `update` and by `service start` alike."""
+    from local_delegate import token_source
+
+    monkeypatch.setattr(update.sys, "platform", "linux")
+    monkeypatch.setattr(update, "_port_owners", lambda opts, port: [])
+    monkeypatch.setattr(update.config, "WEB_HOST", host)
+    monkeypatch.setattr(update.config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(token_source, "daemon_token", lambda: token)
+    monkeypatch.setattr(token_source, "web_token", lambda: stored)
+    monkeypatch.setenv("LOCAL_DELEGATE_LANG", "es")
+    update.i18n.reset()
+    lines: list[str] = []
+    run = update.restart_daemon if order == "restart" else update.start_daemon
+
+    assert run(opts_for(tmp_path, runner=fake_run(returncode=1)), out=lines.append) == 1
+    causes = [line for line in lines if "LOCAL_DELEGATE_WEB_HOST" in line]
+    assert len(causes) == (1 if said else 0), lines
+    assert said in " ".join(causes)
+
+
+@pytest.mark.parametrize(
+    ("age", "said"),
+    [
+        (0, True),  # written by the daemon that has just refused
+        (3600, False),  # control: left by an earlier run, it is not the cause of this one
+        (None, False),  # control: no error log at all
+    ],
+)
+@pytest.mark.parametrize("order", ["restart", "start"])
+def test_a_cause_this_shell_cannot_see_is_read_from_the_error_log(
+    tmp_path, monkeypatch, order, age, said
+):
+    """The host that refuses may live only in the environment of the service: here everything
+    looks like loopback, and the reason is in what the daemon wrote before leaving."""
+    import os
+    import time
+
+    from local_delegate import daemon, token_source
+
+    assert update._DAEMON_ERROR_LOG == daemon.ERROR_LOG_NAME
+    monkeypatch.setattr(update.sys, "platform", "linux")
+    monkeypatch.setattr(update, "_port_owners", lambda opts, port: [])
+    monkeypatch.setattr(update.config, "WEB_HOST", "127.0.0.1")
+    monkeypatch.setattr(update.config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(token_source, "daemon_token", lambda: "")
+    monkeypatch.setattr(token_source, "web_token", lambda: "")
+    log = tmp_path / daemon.ERROR_LOG_NAME
+    if age is not None:
+        log.write_text("an older line\nthe daemon says why it left\n\n", encoding="utf-8")
+        stamp = time.time() - age
+        os.utime(log, (stamp, stamp))
+    lines: list[str] = []
+    run = update.restart_daemon if order == "restart" else update.start_daemon
+
+    assert run(opts_for(tmp_path, runner=fake_run(returncode=1)), out=lines.append) == 1
+    told = [line for line in lines if "the daemon says why it left" in line]
+    assert len(told) == (1 if said else 0), lines
+    assert not any("an older line" in line for line in lines)
+    assert all(str(log) in line for line in told)
+
+
 def test_the_pid_that_survives_the_service_stop_gets_the_signal(tmp_path, monkeypatch):
     """Parar el SERVICIO no siempre para el PROCESO, y se descubrió ejecutándolo en Windows.
 

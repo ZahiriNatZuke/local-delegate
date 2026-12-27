@@ -2,6 +2,7 @@ import type { Inflight } from "../api/inflight.ts";
 import { backendBadge, type BackendView } from "./backendState.ts";
 import { fmtLocalTs, plural } from "./format.ts";
 import { T } from "./i18n.ts";
+import { steady } from "./ticker.ts";
 
 /** Minutes without activity before the panel says it is at rest. */
 export const IDLE_MINUTES = 30;
@@ -13,12 +14,14 @@ export interface Activity {
   skewMs: number;
 }
 
-export function readActivity(data: Inflight, now = Date.now()): Activity {
+/** `before` is the last reading: its clock difference stays while the new one agrees, or "8 s ago" would
+    go back to 7 with every slower answer. */
+export function readActivity(data: Inflight, now = Date.now(), before: Activity | null = null): Activity {
   const server = Date.parse(data.now);
   return {
     running: data.inflight?.length ?? 0,
     lastEventTs: data.last_event_ts ?? null,
-    skewMs: Number.isFinite(server) ? now - server : 0,
+    skewMs: Number.isFinite(server) ? steady(before?.skewMs, now - server) : 0,
   };
 }
 
@@ -56,4 +59,4 @@ export function headBadge(lost: boolean, view: BackendView | null, activity: Act
 
 /** Whole seconds since an instant of the server's clock. */
 export const secondsSince = (ts: string, skewMs: number, now = Date.now()) =>
-  Math.max(0, Math.round((now - skewMs - Date.parse(ts)) / 1000));
+  Math.max(0, Math.floor((now - skewMs - Date.parse(ts)) / 1000));

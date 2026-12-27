@@ -21,12 +21,34 @@ Only with the `mcp` SDK 2.x, and only if you published the daemon outside of loo
 automatically enables *DNS rebinding* protection when the host is loopback, and then
 **it only accepts** `127.0.0.1:*`, `localhost:*`, and `[::1]:*`: any client arriving via the LAN IP receives a 421.
 
-This was fixed by passing the configured host, so with `LOCAL_DELEGATE_WEB_HOST=0.0.0.0`, the
+This was fixed by passing the configured host, so with `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` (which
+since 0.59.0 requires `LOCAL_DELEGATE_WEB_TOKEN`: without a token the daemon does not start), the
 protection is not activated and the LAN works. If you still see it, check that the client sends the
 `Host` header you expect and that the daemon is running version **0.13.0 or later**.
 
 From `panel-host-check`, the check covers **the entire port** (including the panel and `/api/*`), and the
 body says `Invalid Host header`. If you are connecting via a proxy (`tailscale serve`) or via a non-loopback name, add it to `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS`. See [Daemon](Daemon.en.md#the-host-of-each-request).
+
+## The daemon does not start after updating to 0.59.0 or later
+
+Since 0.59.0 the daemon **refuses to listen beyond loopback without a port token**. If you had
+`LOCAL_DELEGATE_WEB_HOST=0.0.0.0` (or another interface) without `LOCAL_DELEGATE_WEB_TOKEN`, after
+updating the daemon exits with status 78 and says so on the console and in `daemon-errors.log` (in
+the data folder); `local-delegate update`, `local-delegate service start` and `local-delegate doctor` give
+the cause.
+
+Two ways out: set the token (`local-delegate install --web-token-env` generates it and stores it in
+the system store) or go back to `LOCAL_DELEGATE_WEB_HOST=127.0.0.1`; then run `local-delegate update`.
+
+With the service installed, the service manager **does not start it again** while it refuses: the
+systemd unit spares that status (`RestartPreventExitStatus=78`) and, run by launchd, the daemon ends
+well after leaving the reason in its log. A service installed **before 0.59.0** still starts it
+again and again (launchd without end, systemd up to its start limit): `local-delegate doctor` says
+so and `local-delegate service install` renews the definition. If you wrote yours by hand, copy the
+new lines from [Daemon](Daemon.en.md#macos-launchagent).
+
+The same happens with an IPv6 address (`::`, `::1`): the daemon does not listen on IPv6 yet, and it
+says so.
 
 ## The panel page answers 503: "not built"
 

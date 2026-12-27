@@ -4,8 +4,9 @@
 // An MCP tool waits behind ToolSearch until the model asks for it by name, and the measurements
 // say it rarely does. `tool.describe` answering `isDeferred: false` puts the schema of each
 // pinned tool in the prompt's own list (~500 tokens each). The list is the `pinned_tools` option:
-// the four of the spec by default, and an empty list turns the piece off. Only
-// `mcp__local-delegate__*` tools are accepted: this piece never moves another server's tools.
+// empty by default (the control measurement found no gain from pinning, REQ-011), and an empty
+// list turns the piece off. Only `mcp__local-delegate__*` tools are accepted: this piece never
+// moves another server's tools.
 //
 // With delegation switched off (REQ-027: `local-delegate off`, or `/mcp` disabling our server in the
 // project), it pins nothing: the engine's own placement goes through untouched (T92, H4).
@@ -19,7 +20,7 @@ import { delegationOff } from './common.js'
 
 export const PINNED_SWITCH = 'pinned_tools'
 export const PINNED_TOOL_PREFIX = 'mcp__local-delegate__'
-export const DEFAULT_PINNED = ['local_summarize', 'local_extract', 'local_lint_summary', 'local_commit_msg']
+export const DEFAULT_PINNED = []
 
 const PINNED_SHORT_NAME = /^local_[a-z0-9_]+$/
 const PINNED_FULL_NAME = /^mcp__local-delegate__local_[a-z0-9_]+$/

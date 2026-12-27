@@ -116,8 +116,12 @@ local service and common configuration mistakes.
   with another program.
 - With `LOCAL_DELEGATE_ALLOWED_DIRS` empty (the default), the tools can read any file your user can
   read that is not on the protected list.
-- Without `LOCAL_DELEGATE_WEB_TOKEN`, any process on your machine can use the local port. If you
-  expose it (another interface, a proxy, a tunnel), set the token.
+- Without `LOCAL_DELEGATE_WEB_TOKEN`, any process on your machine can use the local port. On
+  another interface the daemon and the panel refuse to listen without a token; behind a proxy or a
+  tunnel the program cannot tell, so set the token yourself.
+- With the port published and `LOCAL_DELEGATE_ALLOWED_DIRS` empty, whoever has the token reads
+  through the tools any file that is not on the protected list: `doctor` warns about it.
+- Serving the panel application by hand with `uvicorn` is not supported: it mounts no port gate.
 - The protected list applies to the `local-delegate` tools, not to the client's own tools.
 - Hiding values that look like secrets in the answers is best effort and does not affect what is
   sent to the backend (`secrets_mask.py`).
@@ -231,10 +235,12 @@ The full policy is in
 ## How to verify a release
 
 Since 0.58.0, `publish.yml` publishes with each release a CycloneDX 1.5 SBOM of the runtime
-dependencies (attached to the GitHub Release as `local-delegate-mcp-X.Y.Z.cdx.json`) and two signed
-attestations over the wheel and the sdist: build provenance and the SBOM.
+dependencies (attached to the GitHub Release as `local-delegate-mcp-X.Y.Z.cdx.json`) and signed
+attestations over the wheel and the sdist: build provenance and the SBOM. From 0.59.0 there is also an
+SBOM of the web panel that travels inside the wheel (`local-delegate-mcp-panel-X.Y.Z.cdx.json`), signed
+too: its npm packages, Chart.js and the font.
 
-Download the file from PyPI and check it with the GitHub CLI:
+Download the file from PyPI (those of the GitHub Release are the same only from 0.59.0) and check it with the GitHub CLI:
 
 ```bash
 gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNatZuke/local-delegate

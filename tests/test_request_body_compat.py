@@ -111,15 +111,41 @@ def test_body_matches_main(captured):
 _CHANGED_MAX_TOKENS = {name: {364: 514} for name in ("simple", "map_chunk", "reduce", "fallback")}
 
 
+#: Word limits changed on purpose after the base commit, by path. #825: each piece of the prose
+#: map step gets its share of the words asked for (1.5 * 150 / 4 pieces = 57, raised to the floor
+#: of 80) instead of all 150. The four calls of this path are map pieces: the reduce step, which
+#: keeps the 150, is the path `reduce`.
+_CHANGED_WORD_LIMITS = {"map_chunk": (150, 80)}
+
+
+def _with_word_limit(messages: list, was: int, now: int) -> list:
+    """The frozen messages with the word limit of the system prompt changed."""
+    old, new = f"Máximo {was} palabras", f"Máximo {now} palabras"
+    changed = []
+    for message in messages:
+        fields = dict(message)
+        if fields.get("role") == "system":
+            assert old in fields["content"], "la fixture ya no dice el límite declarado"
+            message = [
+                [key, value.replace(old, new) if key == "content" else value]
+                for key, value in message
+            ]
+        changed.append(message)
+    return changed
+
+
 def _declared(name: str, body: list) -> list:
     """The frozen body with the declared changes of that path applied."""
     changes = _CHANGED_MAX_TOKENS.get(name, {})
-    return [
-        type(pair)((pair[0], changes[pair[1]]))
-        if pair[0] == "max_tokens" and pair[1] in changes
-        else pair
-        for pair in body
-    ]
+    words = _CHANGED_WORD_LIMITS.get(name)
+    declared = []
+    for pair in body:
+        if pair[0] == "max_tokens" and pair[1] in changes:
+            pair = type(pair)((pair[0], changes[pair[1]]))
+        elif pair[0] == "messages" and words:
+            pair = type(pair)((pair[0], _with_word_limit(pair[1], *words)))
+        declared.append(pair)
+    return declared
 
 
 #: Keys added to the usage event after the base commit, on purpose and additive: a reader of the

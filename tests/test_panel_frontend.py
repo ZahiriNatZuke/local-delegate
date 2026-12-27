@@ -713,7 +713,8 @@ def test_the_page_obeys_its_content_policy():
 
 def test_nothing_moves_by_itself_and_whoever_asks_gets_stillness():
     styles = _built(".css")
-    assert "infinite" not in styles
+    # One exception, asked for by the owner: the piece of a document in work beats while it lasts.
+    assert re.findall(r"([^{}]+)\{[^{}]*infinite", styles) == [".sheets .active"]
     assert "prefers-reduced-motion:reduce" in styles.replace(" ", "")
 
 

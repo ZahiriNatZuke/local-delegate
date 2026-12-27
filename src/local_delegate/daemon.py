@@ -615,7 +615,7 @@ def build_app(
     # DNS rebinding y rechaza con 421 cualquier petición cuyo header `Host` no sea
     # `127.0.0.1`/`localhost`/`[::1]`. Pasarle el host configurado es lo que hace lo correcto en los
     # dos casos: en el normal (loopback) la protección queda puesta gratis, y con
-    # `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` —publicar en la red local, que el proyecto permite— no se
+    # `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` —publicar en la red local, que exige token del puerto— no se
     # activa y el daemon sigue respondiendo a quien llegue por la IP de la LAN. Sin esto, ese
     # segundo escenario se rompía en silencio al migrar.
     #
@@ -687,20 +687,36 @@ def serve(host: str | None = None, port: int | None = None, log_level: str = "wa
         return _serve(host, port, log_level, error_log)
 
 
-def _refuses_to_listen(host: str) -> bool:
-    """`auth.refuses_to_listen`, said on the console and in the error log: `pythonw` has no console."""
-    if not auth.refuses_to_listen(host, token_source.daemon_token()):
-        return False
-    message = i18n.t("cli.daemon.refuse_open_host", host=host)
+def _say_refusal(message: str) -> None:
+    """On the console and in the error log: `pythonw` has no console."""
     _console_print(message)
     # To the file only: through the logger it would also reach the console, a second time.
     record = _log.makeRecord(_log.name, logging.ERROR, __file__, 0, message, None, None)
     for handler in _log.handlers:
         handler.handle(record)
+
+
+def _refuses_to_listen(host: str) -> bool:
+    """`auth.refuses_to_listen`, said on the console and in the error log."""
+    if not auth.refuses_to_listen(host, token_source.daemon_token()):
+        return False
+    _say_refusal(i18n.t("cli.daemon.refuse_open_host", host=host))
+    return True
+
+
+def _unsupported_host(host: str) -> bool:
+    """An IPv6 host: the port probe and the URLs the daemon hands out only speak IPv4, so it never
+    got to listen there and said "port busy". Said as what it is."""
+    if not config.is_ipv6_host(host):
+        return False
+    _say_refusal(i18n.t("cli.daemon.ipv6_unsupported", host=host))
     return True
 
 
 def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | None) -> int:
+    if _unsupported_host(host):
+        return config.config_refusal_exit_status()
+
     lock = FileLock(str(_lock_path()))
 
     try:
@@ -710,7 +726,11 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
         if current:
             _console_print(i18n.t("cli.daemon.already_running", pid=current["pid"]))
             _console_print(current["mcp_url"])
-            return 0
+            return config.already_running_exit_status()
+        # Before anything about another daemon: one that will not listen has nothing to say about
+        # who holds the lock, and must not stop it either.
+        if _refuses_to_listen(host):
+            return config.config_refusal_exit_status()
         other = registered_daemon()
         if other:
             _console_print(
@@ -737,15 +757,16 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
         )
 
     try:
+        # Before the port is looked at: the reason not to listen is not that the port is busy.
+        if _refuses_to_listen(host):
+            return config.config_refusal_exit_status()
+
         if not _port_available(host, port):
             current = query_daemon(host, port)
             if current:
                 _console_print(i18n.t("cli.daemon.already_running", pid=current["pid"]))
-                return 0
+                return config.already_running_exit_status()
             _console_print(i18n.t("cli.daemon.port_busy", host=host, port=port))
-            return 1
-
-        if _refuses_to_listen(host):
             return 1
 
         if config.AUTOSTART:
@@ -755,9 +776,6 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
         server.inflight_snapshot()
         # #576: a client that resets before being accepted must not take the listener down.
         app = _AcceptResetGuard(build_app(host, port))
-        # Again: mounting its routes is what finds some extensions broken, which raises the gate.
-        if _refuses_to_listen(host):
-            return 1
 
         payload = _daemon_payload(host, port)
         payload["started_at"] = int(time.time())

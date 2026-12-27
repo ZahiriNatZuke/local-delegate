@@ -77,10 +77,15 @@ Desde la 0.58.0, `publish.yml` deja la prueba de qué se publicó y de dónde sa
 - **SBOM CycloneDX 1.5** de las dependencias de ejecución, generado desde `uv.lock` con
   `uv export --format cyclonedx1.5 --frozen --no-dev` (sin dependencias nuevas del proyecto). Va
   adjunto a la GitHub Release como `local-delegate-mcp-X.Y.Z.cdx.json`.
-- **Dos attestations firmadas** con la identidad OIDC del workflow, sobre el wheel y el sdist:
-  la procedencia del build y el propio SBOM.
+- **SBOM CycloneDX 1.5 del panel web** que viaja en la rueda (desde la 0.59.0), hecho con
+  `scripts/panel_sbom.py`: los paquetes de npm con los que se construye, sacados de
+  `frontend/pnpm-lock.yaml` sin instalar nada, más Chart.js y la tipografía Jost, que van copiados en
+  el repo. Va adjunto como `local-delegate-mcp-panel-X.Y.Z.cdx.json`.
+- **Attestations firmadas** con la identidad OIDC del workflow, sobre el wheel y el sdist: la
+  procedencia del build y cada SBOM.
 
-Para comprobar un fichero descargado de PyPI (o de `dist/`):
+Para comprobar un fichero descargado de PyPI o, desde la 0.59.0, de la GitHub Release (en la serie
+0.58 el wheel y el sdist de la Release son otra construcción, hecha en local y sin firmar):
 
 ```bash
 gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNatZuke/local-delegate
@@ -89,7 +94,9 @@ gh attestation verify local_delegate_mcp-X.Y.Z-py3-none-any.whl --repo ZahiriNat
 ```
 
 El job que ejecuta el build (`pypi`) solo puede leer el repo: firmar y escribir en la Release es cosa
-del job `attest`, que recibe los mismos ficheros que se subieron a PyPI. Si `attest` falla, la versión
+del job `attest`, que recibe los mismos ficheros que se subieron a PyPI y los adjunta a la
+Release, que nace vacía: hasta que `attest` termina no tiene ficheros. pnpm corre aparte, en `panel-sbom`, sin acceso al token de PyPI, y
+PyPI espera a que termine. Si `attest` falla, la versión
 ya está en PyPI y el job se relanza solo; `tests/test_publish_workflow.py` vigila que esos pasos sigan
 en el workflow, con las acciones fijadas por commit.
 
@@ -114,11 +121,11 @@ en el workflow, con las acciones fijadas por commit.
 ## `scripts/release.py`
 
 Un solo comando para todo el release: construye, crea la **GitHub Release** con las notas sacadas
-de la sección `## [X.Y.Z]` del `CHANGELOG.md`, le adjunta wheel y sdist, y crea el tag — que es lo
-que dispara `publish.yml` → PyPI → registro MCP.
+de la sección `## [X.Y.Z]` del `CHANGELOG.md` y crea el tag — que es lo que dispara `publish.yml` →
+PyPI → registro MCP. El wheel y el sdist los adjunta `publish.yml`, ya firmados.
 
-Existe porque el tag a mano dejaba fuera dos pasos que había que recordar cada vez: adjuntar los
-artefactos y crear la Release, **que `publish.yml` no crea**.
+Existe porque el tag a mano dejaba fuera un paso que había que recordar cada vez: crear la Release,
+**que `publish.yml` no crea**.
 
 Aborta antes de tocar nada remoto si: la versión no tiene forma `X.Y.Z`; `pyproject.toml` o
 cualquiera de las dos de `server.json` no la declaran; no estás en `main`; `main` local y

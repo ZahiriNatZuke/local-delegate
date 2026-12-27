@@ -1,7 +1,7 @@
 [project]
 name = "local-delegate-mcp"
-version = "0.58.2"
-description = "Delegate mechanical text tasks to a local OpenAI-compatible LLM endpoint to conserve Claude subscription quota."
+version = "0.59.0"
+description = "Delegate mechanical text tasks to an OpenAI-compatible LLM endpoint, local or paid, to save your assistant's quota."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -94,6 +94,9 @@ packages = ["src/local_delegate"]
 # `hatch_build.py` en cada build de la rueda desde `mod/*.js`. `artifacts` lo mete en la rueda
 # aunque el `.gitignore` lo deje fuera de la selección de ficheros.
 artifacts = ["src/local_delegate/resources/claude-plugin/local-delegate/register.js"]
+# Las piezas de las que sale, con sus tests, no las lee nadie en ejecución: la rueda llevaría el mod
+# dos veces. El sdist sí las trae, porque de ahí se construye.
+exclude = ["/src/local_delegate/resources/claude-plugin/local-delegate/mod"]
 
 # Genera `register.js` en todo build de la rueda (`uv build`, `uv tool install .`, `pip install .`,
 # la rueda construida desde el sdist y el editable de `uv sync`). SDD claude-plugin-and-mods.
