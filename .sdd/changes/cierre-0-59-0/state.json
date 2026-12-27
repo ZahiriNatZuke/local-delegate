@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "slug": "cierre-0-59-0",
+  "title": "Cierre de la 0.59.0: puerto sin token, textos y pendientes",
+  "mode": "standard",
+  "traceability": "strict",
+  "status": "implementing",
+  "createdAt": "2026-12-27T01:52:28.134Z",
+  "updatedAt": "2026-12-27T02:04:15.910Z",
+  "gates": {
+    "spec": {
+      "status": "approved",
+      "updatedAt": "2026-12-27T01:57:41.384Z",
+      "evidence": "spec.md con 16 requisitos verificables; decisiones del dueño del 2026-12-26 en brief.md; research.md con la reproducción ejecutada",
+      "actor": "user"
+    },
+    "plan": {
+      "status": "approved",
+      "updatedAt": "2026-12-27T02:04:15.657Z",
+      "evidence": "Revisión adversarial con contexto limpio en dos pasadas: 3 bloqueos en la primera (entrada de desarrollo, carpeta del SDD, ciclo publicar/avisos) y 1 en la segunda (ciclo T12/T13), todos corregidos en plan.md y spec.md; el revisor dijo que corregido eso no queda bloqueo",
+      "actor": "user"
+    },
+    "quality": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "conformance": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    },
+    "memory": {
+      "status": "pending",
+      "updatedAt": null,
+      "evidence": null,
+      "actor": null
+    }
+  },
+  "history": [
+    {
+      "type": "transition",
+      "from": null,
+      "to": "understanding",
+      "at": "2026-12-27T01:52:28.134Z",
+      "reason": "SDD change created"
+    },
+    {
+      "type": "transition",
+      "from": "understanding",
+      "to": "researching",
+      "at": "2026-12-27T01:57:40.887Z",
+      "reason": "Petición registrada y decisiones del dueño recibidas"
+    },
+    {
+      "type": "transition",
+      "from": "researching",
+      "to": "specifying",
+      "at": "2026-12-27T01:57:41.135Z",
+      "reason": "research.md escrito con evidencia de código y de la reproducción en vivo"
+    },
+    {
+      "type": "gate",
+      "gate": "spec",
+      "status": "approved",
+      "at": "2026-12-27T01:57:41.384Z",
+      "evidence": "spec.md con 16 requisitos verificables; decisiones del dueño del 2026-12-26 en brief.md; research.md con la reproducción ejecutada",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "specifying",
+      "to": "planning",
+      "at": "2026-12-27T01:57:41.615Z",
+      "reason": "spec aprobada"
+    },
+    {
+      "type": "transition",
+      "from": "planning",
+      "to": "plan-review",
+      "at": "2026-12-27T02:03:13.988Z",
+      "reason": "plan.md revisado tras la primera revisión adversarial"
+    },
+    {
+      "type": "gate",
+      "gate": "plan",
+      "status": "approved",
+      "at": "2026-12-27T02:04:15.657Z",
+      "evidence": "Revisión adversarial con contexto limpio en dos pasadas: 3 bloqueos en la primera (entrada de desarrollo, carpeta del SDD, ciclo publicar/avisos) y 1 en la segunda (ciclo T12/T13), todos corregidos en plan.md y spec.md; el revisor dijo que corregido eso no queda bloqueo",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "plan-review",
+      "to": "implementing",
+      "at": "2026-12-27T02:04:15.910Z",
+      "reason": "plan aprobado"
+    }
+  ]
+}
