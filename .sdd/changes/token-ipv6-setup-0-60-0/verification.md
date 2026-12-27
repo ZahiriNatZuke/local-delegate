@@ -52,4 +52,4 @@ Without a declaration, list what was run. Never invent a command. -->
 
 - Sin probar en una Mac real: solo el CI de macOS y tests.
 - opencode no está instalado en esta PC: se probó la orden de su entrada.
-- `doctor` conserva un aviso ajeno a este cambio: la afinidad de modelos, pendiente de volver a medir.
+- `doctor` termina sin avisos en esta PC. Volver a medir la afinidad sigue en su tarjeta.

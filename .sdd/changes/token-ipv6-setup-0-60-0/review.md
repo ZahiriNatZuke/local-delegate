@@ -9,7 +9,7 @@ for example "Judges: result-reviewer-1, result-reviewer-2". -->
 
 - Level: deep
 - Judges: result-reviewer-1, result-reviewer-2
-- Security reviewer: personal-security-reviewer
+- Security reviewer: yes
 - Verdict: conforms after the fixes (los dos jueces y la revisión de seguridad pidieron cambios; se hicieron y se probaron en la sesión principal, sin una tercera vuelta)
 
 ## Specification comparison

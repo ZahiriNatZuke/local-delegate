@@ -4,9 +4,9 @@
   "title": "0.60.0: token también en loopback, IPv6, arranque rápido, instalación interactiva y los dos fallos de la Mac",
   "mode": "standard",
   "traceability": "strict",
-  "status": "implementing",
+  "status": "closing",
   "createdAt": "2026-12-27T14:15:49.067Z",
-  "updatedAt": "2026-12-27T14:23:45.753Z",
+  "updatedAt": "2026-12-27T16:24:04.544Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -21,16 +21,16 @@
       "actor": "user"
     },
     "quality": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-27T16:23:38.644Z",
+      "evidence": "suite completa, ruff y prueba real en esta PC; verification.md",
+      "actor": "user"
     },
     "conformance": {
-      "status": "pending",
-      "updatedAt": null,
-      "evidence": null,
-      "actor": null
+      "status": "approved",
+      "updatedAt": "2026-12-27T16:24:04.330Z",
+      "evidence": "review.md: dos jueces y revisión de seguridad, hallazgos corregidos",
+      "actor": "user"
     },
     "memory": {
       "status": "pending",
@@ -97,6 +97,43 @@
       "to": "implementing",
       "at": "2026-12-27T14:23:45.753Z",
       "reason": "Plan aprobado"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-27T16:23:38.411Z",
+      "reason": "tareas hechas"
+    },
+    {
+      "type": "gate",
+      "gate": "quality",
+      "status": "approved",
+      "at": "2026-12-27T16:23:38.644Z",
+      "evidence": "suite completa, ruff y prueba real en esta PC; verification.md",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "verifying",
+      "to": "result-review",
+      "at": "2026-12-27T16:23:38.863Z",
+      "reason": "evidencia escrita"
+    },
+    {
+      "type": "gate",
+      "gate": "conformance",
+      "status": "approved",
+      "at": "2026-12-27T16:24:04.330Z",
+      "evidence": "review.md: dos jueces y revisión de seguridad, hallazgos corregidos",
+      "actor": "user"
+    },
+    {
+      "type": "transition",
+      "from": "result-review",
+      "to": "closing",
+      "at": "2026-12-27T16:24:04.544Z",
+      "reason": "listo para mezclar"
     }
   ]
 }
