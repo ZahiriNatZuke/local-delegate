@@ -6,6 +6,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-27
+
 ### Añadido
 
 - **SBOM del panel web en cada versión**: la rueda lleva el panel construido, y sus paquetes de npm,

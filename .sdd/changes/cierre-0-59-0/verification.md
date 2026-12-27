@@ -26,7 +26,7 @@
 | REQ-013 | `gh api repos/ZahiriNatZuke/local-delegate/rulesets/30598721` | pass | `enforcement: active`, `refs/tags/v*`, reglas `creation`, `update`, `deletion`, `current_user_can_bypass: always` |
 | REQ-014 | TBD | TBD | TBD |
 | REQ-015 | Dos jueces del resultado con contexto limpio (2026-12-27), revisor de seguridad y revisor de regresiones (2026-12-26); suite completa después de aplicar sus hallazgos | pass | `review.md`: sin bloqueos, 12 mejoras de los jueces aplicadas. Suite completa tras aplicarlas: 11 819 pasan, 35 saltados y 1 falla (una palabra de un test nuevo sin clasificar en el léxico del detector de nombres), corregida y repetidos sus tests; la corrida completa en verde es la de REQ-016 |
-| REQ-016 | TBD | TBD | TBD |
+| REQ-016 | `scripts/bump_version.py 0.59.0` (con capturas del README regeneradas), `bump_version.py --check`, `uv lock --check`, sección `[0.59.0]` del CHANGELOG, y después suite completa, `ruff check` y `ruff format --check` | pass | Todos los ficheros declaran 0.59.0; el lock solo cambia la línea de versión del paquete; 11 983 pasan, 34 saltados, 0 fallan; `ruff` limpio |
 | REQ-017 | TBD | TBD | TBD |
 | REQ-018 | TBD | TBD | TBD |
 | REQ-019 | TBD | TBD | TBD |

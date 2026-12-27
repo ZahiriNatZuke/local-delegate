@@ -78,7 +78,7 @@ mensajes de commit y en el cuerpo del PR el identificador, el autor o la prueba 
   - Files or modules: `review.md` y lo que pidan los hallazgos
   - Verification: dos jueces, seguridad y regresiones sin hallazgos bloqueantes
   - Depends on: T1, T2, T3, T4, T5, T6, T7, T8, T9
-- [ ] T11 — Versión 0.59.0 (REQ-016)
+- [x] T11 — Versión 0.59.0 (REQ-016)
   - Files or modules: `scripts/bump_version.py`, `CHANGELOG.md`, `README*.md`, `docs/wiki/`
   - Verification: suite completa y `ruff` después de subir la versión
   - Depends on: T10

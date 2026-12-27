@@ -1,6 +1,6 @@
 [project]
 name = "local-delegate-mcp"
-version = "0.58.2"
+version = "0.59.0"
 description = "Delegate mechanical text tasks to an OpenAI-compatible LLM endpoint, local or paid, to save your assistant's quota."
 readme = "README.md"
 requires-python = ">=3.11"
