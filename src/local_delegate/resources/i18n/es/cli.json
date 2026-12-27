@@ -813,6 +813,7 @@
   "cli.help.install.model": "con --provider: id del modelo del rol {role} (por defecto, el del perfil)",
   "cli.help.setup": "asistente de instalación: detecta el equipo y propone el perfil; con --local descarga y configura todo en local",
   "cli.help.setup.detect": "solo lectura: muestra GPU, VRAM, RAM, sistema, backends y puertos, y propone un perfil; no cambia nada",
+  "cli.help.setup.engine": "para programas: los cuatro pasos de la instalación en JSON. `plan` lee por la entrada las elecciones y `apply` el plan; por la salida va un objeto por línea",
   "cli.help.setup.json": "con --detect: salida en JSON",
   "cli.help.setup.local": "camino todo local: descarga fijada y verificada de llama.cpp, llama-swap y los modelos, y deja el servicio listo",
   "cli.help.setup.dir": "con --local: carpeta de trabajo (por defecto, la carpeta de datos del programa)",

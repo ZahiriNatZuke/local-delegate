@@ -325,6 +325,23 @@ def _default_runner(argv: list[str]) -> int:
     return subprocess.run(autostart.resolve_argv(argv), check=False).returncode
 
 
+def quiet_runner(argv: list[str]) -> int:
+    """Like the default one, with what the program prints sent to wherever `print` goes now: whoever
+    asked for data on the standard output gets nothing else there."""
+    done = subprocess.run(
+        autostart.resolve_argv(argv),
+        check=False,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    print(done.stdout, end="")
+    return done.returncode
+
+
 @dataclass
 class LocalOptions:
     directory: Path
@@ -338,6 +355,9 @@ class LocalOptions:
     hw: hardware.Hardware | None = None
     say: Callable[[str], None] = print
     steps_done: list[str] = field(default_factory=list)
+    #: Stop once the backend is ready to run: the clients and the service are somebody else's part
+    #: (`setup_engine`).
+    only_models: bool = False
 
 
 def _load_state(directory: Path) -> set[str]:
@@ -575,6 +595,8 @@ def run_local(opts: LocalOptions) -> int:
         ("doctor", command([*cli, "doctor"], "doctor")),
         ("call", real_call),
     ]
+    if opts.only_models:
+        steps = steps[: [name for name, _ in steps].index("init-llamaswap") + 1]
 
     for name, action in steps:
         if name in done:
@@ -841,15 +863,40 @@ def pair_check(base_url: str, key: str, opener: Opener | None = None) -> None:
         ) from None
 
 
+def pair(opts: JoinOptions) -> str:
+    """Checks the key against the other machine and keeps it in the system store, bound to its host.
+    Returns what was done; raises `SetupError`."""
+    from . import credential_store, keychain
+
+    store = opts.store or credential_store
+    base = normalize_join_url(opts.url)
+    key = _read_join_key(opts)
+    opts.say(t("setup.join.checking", url=base))
+    pair_check(base, key, opts.opener)
+    # T91, H1: the key is bound to this backend's host and the old one without a host is
+    # retired, so no later `--provider` or `BASE_URL` change can send it somewhere else.
+    service = keychain.api_key_service(base) or keychain.API_KEY_SERVICE
+    try:
+        store.write(service, key)
+        keychain.forget(service)
+        if store.read(service) != key:
+            raise SetupError(t("setup.join.error.store_verify"))
+    except credential_store.CredentialStoreError:
+        raise SetupError(t("setup.join.error.store_write")) from None
+    done = t("setup.join.stored", service=service)
+    if keychain.retire_unbound_key(store):
+        done += "\n" + t("install.provider.key_unbound_retired")
+    return done
+
+
 def run_join(opts: JoinOptions) -> int:
     """`setup --join <url>`: verify the key over TLS, keep it in the system store, run `install`.
 
     The key is typed (or read from the environment variable NAMED by `--key-env`), so it is never
     in the command line; it is only ever sent in an `Authorization` header to an https URL.
     """
-    from . import credential_store, keychain
+    from . import keychain
 
-    store = opts.store or credential_store
     try:
         base = normalize_join_url(opts.url)
     except SetupError as exc:
@@ -873,22 +920,7 @@ def run_join(opts: JoinOptions) -> int:
         opts.say(t("setup.join.planned"))
         return 0
     try:
-        key = _read_join_key(opts)
-        opts.say(t("setup.join.checking", url=base))
-        pair_check(base, key, opts.opener)
-        # T91, H1: the key is bound to this backend's host and the old one without a host is
-        # retired, so no later `--provider` or `BASE_URL` change can send it somewhere else.
-        service = keychain.api_key_service(base) or keychain.API_KEY_SERVICE
-        try:
-            store.write(service, key)
-            keychain.forget(service)
-            if store.read(service) != key:
-                raise SetupError(t("setup.join.error.store_verify"))
-        except credential_store.CredentialStoreError:
-            raise SetupError(t("setup.join.error.store_write")) from None
-        opts.say(t("setup.join.stored", service=service))
-        if keychain.retire_unbound_key(store):
-            opts.say(t("install.provider.key_unbound_retired"))
+        opts.say(pair(opts))
         if opts.runner(cli) != 0:
             raise SetupError(t("setup.error.step_failed", step="install"))
     except SetupError as exc:

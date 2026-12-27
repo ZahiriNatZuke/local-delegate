@@ -31,6 +31,12 @@
       "reason": "esquema de autenticación HTTP (RFC 6750) con el token"
     },
     {
+      "file": "src/local_delegate/setup_wizard.py",
+      "text": "sí",
+      "kind": "machine_name",
+      "reason": "respuesta aceptada en una pregunta de sí o no, en los dos idiomas a la vez"
+    },
+    {
       "file": "src/local_delegate/config.py",
       "text": "Authorization",
       "kind": "machine_name",

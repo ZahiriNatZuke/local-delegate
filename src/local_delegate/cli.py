@@ -231,6 +231,14 @@ def _has_terminal() -> bool:
         return False
 
 
+def _talks_to_a_person() -> bool:
+    """A terminal at both ends: somebody reads the questions and somebody answers them."""
+    try:
+        return _has_terminal() and sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
 def _choose_agents(args: argparse.Namespace, home: Path) -> frozenset[str]:
     """Subagent files (``name.md``) the user picked (REQ-025); only those are written.
 
@@ -679,6 +687,15 @@ def cmd_setup(args: argparse.Namespace) -> int:
     from . import config
     from . import setup as setup_mod
 
+    if args.engine:
+        from . import setup_engine
+
+        return setup_engine.run(args.engine, sys.stdin, sys.stdout, sys.stderr)
+    others = (args.detect, args.json, args.local, args.dir, args.tier, args.dry_run, args.serve)
+    if not any((*others, args.join, args.domain, args.key_env)) and _talks_to_a_person():
+        from . import setup_wizard
+
+        return setup_wizard.Wizard().run()
     if args.serve and args.join:
         print(t("cli.setup.exclusive"), file=sys.stderr)
         return 2
@@ -2205,6 +2222,12 @@ def _add_install_parsers(sub) -> None:
 
     setup_parser = sub.add_parser("setup", help=t("cli.help.setup"))
     setup_parser.add_argument("--detect", action="store_true", help=t("cli.help.setup.detect"))
+    setup_parser.add_argument(
+        "--engine",
+        choices=("detect", "plan", "apply", "verify"),
+        default=None,
+        help=t("cli.help.setup.engine"),
+    )
     setup_parser.add_argument("--json", action="store_true", help=t("cli.help.setup.json"))
     setup_parser.add_argument("--local", action="store_true", help=t("cli.help.setup.local"))
     setup_parser.add_argument("--dir", default=None, help=t("cli.help.setup.dir"))

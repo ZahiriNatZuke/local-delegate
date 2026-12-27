@@ -813,6 +813,7 @@
   "cli.help.install.model": "with --provider: model id for the {role} role (default: the profile's)",
   "cli.help.setup": "setup wizard: detects the machine and proposes the profile; with --local it downloads and configures everything locally",
   "cli.help.setup.detect": "read-only: shows GPU, VRAM, RAM, system, backends and ports, and proposes a profile; changes nothing",
+  "cli.help.setup.engine": "for programs: the four steps of the setup as JSON. `plan` reads the choices from the input and `apply` the plan; one object per line in the output",
   "cli.help.setup.json": "with --detect: JSON output",
   "cli.help.setup.local": "all-local path: pinned, verified download of llama.cpp, llama-swap and the models, and leaves the service ready",
   "cli.help.setup.dir": "with --local: working folder (default: the data folder of the program)",
