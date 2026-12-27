@@ -1494,7 +1494,7 @@ def daemon_mcp_url() -> str:
     # Vacía cuenta como no puesta, igual que en `config._env`: `http://:9393/mcp` no es una URL.
     port = os.environ.get("LOCAL_DELEGATE_WEB_PORT", "").strip() or "9393"
     host = os.environ.get("LOCAL_DELEGATE_WEB_HOST", "").strip() or "127.0.0.1"
-    return f"http://{host}:{port}/mcp"
+    return f"{config.http_base(host, int(port) if port.isdigit() else 9393)}/mcp"
 
 
 def uvx_command(version: str | None) -> list[str]:
@@ -1633,10 +1633,9 @@ def _with_header(entry: dict, header: str | None) -> dict:
 # cuya salida estándar es un objeto JSON de cabeceras (el mismo formato que ya usa
 # `~/.claude/bin/mcp-secret-header.ps1` en esta máquina). Con él la cabecera sale del almacén del
 # sistema y la variable en claro deja de hacer falta. Codex (`bearer_token_env_var`,
-# `env_http_headers`) y opencode (`headers` con `{env:VAR}`) solo saben leer del entorno: para
-# ellos la variable se queda mientras estén registrados.
+# `env_http_headers`) y opencode (`headers` con `{env:VAR}`) solo saben leer del entorno: ellos van
+# por el puente stdio (`bridge_client_entry`).
 HEADER_HELPER_ARGS = ("token", "--header")
-HEADER_HELPER_CLIENTS = ("claude",)
 
 
 def header_helper_command(executable: Path | str, platform: str | None = None) -> str | None:
@@ -1834,6 +1833,71 @@ def _without_secrets(entry: dict) -> dict:
         return entry
     hidden = f"Bearer <{t('install.mcp.token_hidden')}>"
     return {**entry, "headers": {"Authorization": hidden}}
+
+
+# --- The stdio bridge for Codex and opencode ------------------------------------
+# Neither has a header command: both read the token from their environment, which forces a plain-text
+# user variable. The bridge of Claude Desktop (`desktop-bridge`) reads it from the store by itself.
+_DEFAULT_MCP_URL = "http://127.0.0.1:9393/mcp"
+
+
+def codex_mcp_installed(home: Path) -> dict | None:
+    """The entry of Codex as data, or ``None`` when it is not there or is not valid TOML."""
+    section = _CODEX_SECTION_RE.search(_read_text(home / ".codex" / "config.toml"))
+    try:
+        data = tomllib.loads(section.group(0)) if section else {}
+    except tomllib.TOMLDecodeError:
+        return None
+    entry = data.get("mcp_servers", {}).get(SERVER_NAME)
+    return entry if isinstance(entry, dict) else None
+
+
+def bridge_client_entry(target: str, executable: Path | str) -> dict:
+    """The entry that starts the bridge, in the shape of ``target`` (`codex` or `opencode`)."""
+    from . import desktop_config
+
+    url = daemon_mcp_url()
+    argv = desktop_config.bridge_argv(executable, None if url == _DEFAULT_MCP_URL else url)
+    if target == "opencode":
+        return {"type": "local", "command": argv}
+    return {"type": "stdio", "command": argv[0], "args": argv[1:]}
+
+
+def _client_bridge(opts: Options, target: str, kept: str | None) -> tuple[dict | None, str]:
+    """``(bridge entry, note of the plan)`` for ``target`` in `http` mode, or no entry.
+
+    A credential the entry already had stays unless `--web-token-env` asks. Without a stable
+    executable an installed bridge stays as it was, and a new one is not written.
+    """
+    from . import desktop_config
+
+    if opts.web_token_env is False or (kept and opts.web_token_env is None):
+        return None, ""
+    reason = desktop_unstable_reason(opts)
+    if reason is None:
+        return bridge_client_entry(target, desktop_executable(opts)), t("install.mcp.bridge")
+    installed = (codex_mcp_installed if target == "codex" else opencode_mcp_installed)(opts.home)
+    command = desktop_config.bridge_command(installed)
+    if command:
+        return bridge_client_entry(target, command), t("install.mcp.bridge")
+    client = t(f"install.credential.client.{target}")
+    return None, t(
+        "install.mcp.bridge_unavailable", reason=reason, client=client, variable=WEB_TOKEN_VAR
+    )
+
+
+def _with_port_token(opts: Options, register: Callable[[], str]) -> Callable[[], str]:
+    """``register`` for an entry that takes the token from the store: first the token has to be
+    there, or the entry is left as it was and it is said."""
+
+    def _run() -> str:
+        if _touches_credentials(opts.home):
+            outcome = _sibling("token_source").share_port_token()
+            if outcome in _UNSHARED_TOKEN:
+                raise RuntimeError(_credential_text(outcome))
+        return register()
+
+    return _run
 
 
 def codex_mcp_block(entry: dict, timeouts: dict | None = None) -> str:
@@ -3433,12 +3497,18 @@ def plan_install(opts: Options) -> list[Action]:
                 helper, helper_note = _claude_header_helper(opts)
                 claude_entry = _with_header_helper(claude_entry, helper)
                 claude_detail += helper_note
+
+            def _run_claude(entry=claude_entry) -> str:
+                return _register_claude_mcp(opts, entry)
+
+            if is_header_helper(claude_entry.get("headersHelper")):
+                _run_claude = _with_port_token(opts, _run_claude)
             actions.append(
                 Action(
                     "mcp",
                     "claude",
                     claude_detail,
-                    lambda entry=claude_entry: _register_claude_mcp(opts, entry),
+                    _run_claude,
                     literal=json.dumps(_without_secrets(claude_entry), ensure_ascii=False),
                 )
             )
@@ -3447,14 +3517,22 @@ def plan_install(opts: Options) -> list[Action]:
             kept = _kept("codex")
             timeouts = existing_timeouts(opts.home, "codex")
             exposure = codex_exposure(opts.home, opts.codex_direct_tools)
-            codex_block = codex_mcp_block(_with_header(entry, kept), {**timeouts, **exposure})
-            codex_detail = _detail(kept, timeouts)
+            bridge, bridge_note = (
+                _client_bridge(opts, "codex", kept) if opts.mcp_mode == "http" else (None, "")
+            )
+            codex_block = codex_mcp_block(
+                bridge or _with_header(entry, kept), {**timeouts, **exposure}
+            )
+            codex_detail = _detail(kept, timeouts) + bridge_note
             if exposure and codex_tools_direct(codex_block):
                 codex_detail += t("install.mcp.codex_direct_tools")
 
             def _run_codex(path=config_path, block=codex_block) -> str:
                 _write_text(path, upsert_codex_mcp(_read_text_for_rewrite(path), block))
                 return t("install.mcp.codex_updated", server=SERVER_NAME)
+
+            if bridge:
+                _run_codex = _with_port_token(opts, _run_codex)
 
             actions.append(
                 Action(
@@ -3468,26 +3546,42 @@ def plan_install(opts: Options) -> list[Action]:
         if "opencode" in opts.targets:
             kept = _kept("opencode")
             timeouts = existing_timeouts(opts.home, "opencode")
-            oc_entry = {
-                **_with_header(
-                    opencode_mcp_entry(
-                        opts.mcp_mode,
-                        opts.base_url,
-                        opts.api_key_env,
-                        opts.pin_version,
-                        requested,
-                        opts.extra_env or None,
+            bridge, bridge_note = (
+                _client_bridge(opts, "opencode", kept) if opts.mcp_mode == "http" else (None, "")
+            )
+            oc_entry = (
+                {
+                    **bridge,
+                    **timeouts,
+                }
+                if bridge
+                else {
+                    **_with_header(
+                        opencode_mcp_entry(
+                            opts.mcp_mode,
+                            opts.base_url,
+                            opts.api_key_env,
+                            opts.pin_version,
+                            requested,
+                            opts.extra_env or None,
+                        ),
+                        kept,
                     ),
-                    kept,
-                ),
-                **timeouts,
-            }
+                    **timeouts,
+                }
+            )
+
+            def _run_opencode(entry=oc_entry) -> str:
+                return _register_opencode_mcp(opts, entry)
+
+            if bridge:
+                _run_opencode = _with_port_token(opts, _run_opencode)
             actions.append(
                 Action(
                     "mcp",
                     "opencode",
-                    _detail(kept, timeouts),
-                    lambda entry=oc_entry: _register_opencode_mcp(opts, entry),
+                    _detail(kept, timeouts) + bridge_note,
+                    _run_opencode,
                     literal=json.dumps(
                         {SERVER_NAME: _without_secrets(oc_entry)}, ensure_ascii=False
                     ),
@@ -3513,13 +3607,16 @@ def _claude_header_helper(opts: Options) -> tuple[str | None, str]:
     - `--web-token-env`: el helper del `local-delegate` que corre, si es un entorno estable (la
       misma regla que la entrada de Desktop: ni la caché de `uvx` ni un checkout). Si no lo es,
       se queda la cabecera con la variable y la nota lo dice.
-    - Sin flag: se conserva el helper que ya tuviera la entrada, como se conserva la cabecera.
+    - Sin flag: se conserva el helper que ya tuviera la entrada, como se conserva la cabecera; sin
+      ninguno de los dos, como `--web-token-env`: el puerto siempre pide token.
     - `--no-web-token-env`: nada.
     """
-    if opts.web_token_env is None:
-        return existing_header_helper(opts.home), ""
     if opts.web_token_env is False:
         return None, ""
+    if opts.web_token_env is None:
+        helper = existing_header_helper(opts.home)
+        if helper or existing_header(opts.home, "claude"):
+            return helper, ""
     reason = desktop_unstable_reason(opts)
     command = None if reason else header_helper_command(desktop_executable(opts), opts.platform)
     if command is None:
@@ -3549,26 +3646,48 @@ def clients_reading_variable(home: Path, variable: str) -> list[str]:
     return readers
 
 
-def variable_reader_reasons(readers: list[str], prefix: str) -> str:
-    """Why each client in ``readers`` still needs the variable (T84), for `install` and `doctor`.
+def desktop_reads_variable(path: Path, variable: str) -> bool:
+    """Whether our entry of Claude Desktop refers to ``variable`` and does not define it itself."""
+    from . import desktop_config
 
-    Clients with no header command keep it for good; Claude Code only until it switches to the
-    helper. ``prefix`` picks the catalogue (`install.credential` or `doctor.probe.daemon_auth`).
-    """
-    stuck = [client for client in readers if client not in HEADER_HELPER_CLIENTS]
-    text = ""
-    if stuck:
-        names = ", ".join(t(f"install.credential.client.{client}") for client in stuck)
-        key = "no_helper" if prefix == "install.credential" else "plaintext_no_helper"
-        text += t(f"{prefix}.{key}", clients=names)
-    if any(client in HEADER_HELPER_CLIENTS for client in readers):
-        key = "claude_can_switch" if prefix == "install.credential" else "plaintext_claude_helper"
-        text += t(f"{prefix}.{key}")
-    return text
+    entry = (_read_json(path).get("mcpServers") or {}).get(SERVER_NAME)
+    if not isinstance(entry, dict) or variable in (entry.get("env") or {}):
+        return False
+    return any(f"${{{variable}}}" in text for text in desktop_config._strings(entry))
+
+
+def variable_reader_reasons(readers: list[str], prefix: str) -> str:
+    """What each client in ``readers`` can do instead of reading the variable, for `install` and
+    `doctor`. ``prefix`` picks the catalogue (`install.credential` or `doctor.probe.daemon_auth`)."""
+    if not readers:
+        return ""
+    names = ", ".join(t(f"install.credential.client.{client}") for client in readers)
+    key = "can_switch" if prefix == "install.credential" else "plaintext_can_switch"
+    return t(f"{prefix}.{key}", clients=names)
 
 
 # Outcomes of `token_source.ensure_web_token` that mean the token is NOT safely in the store.
-_CREDENTIAL_FAILURES = ("write_failed", "verify_failed")
+_CREDENTIAL_FAILURES = ("write_failed", "verify_failed", "unreadable")
+# Those that leave whoever reads the store without the token the port demands.
+_UNSHARED_TOKEN = (*_CREDENTIAL_FAILURES, "unavailable", "conflict")
+
+
+def _credential_store_text() -> str:
+    from . import credential_store, port_token_file
+
+    name = credential_store.backend_name() or ("file" if port_token_file.supported() else "none")
+    return t(f"install.credential.store.{name}")
+
+
+def _credential_text(outcome: str) -> str:
+    from . import keychain
+
+    return t(
+        f"install.credential.{outcome}",
+        service=keychain.WEB_TOKEN_SERVICE,
+        store=_credential_store_text(),
+        variable=WEB_TOKEN_VAR,
+    )
 
 
 def _credential_action(opts: Options) -> Action:
@@ -3577,20 +3696,14 @@ def _credential_action(opts: Options) -> Action:
     What is in plain text in `HKCU\\Environment` is copied and verified; the variable is deleted
     only when no client reads it in its header. The token itself is never printed.
     """
-    from . import credential_store, keychain, token_source
+    from . import keychain, token_source
 
     service = keychain.WEB_TOKEN_SERVICE
-    store_name = credential_store.backend_name() or "none"
 
     def _run() -> str:
         readers = clients_reading_variable(opts.home, WEB_TOKEN_VAR)
         outcome = token_source.ensure_web_token(remove_plaintext=not readers)
-        text = t(
-            f"install.credential.{outcome}",
-            service=service,
-            store=t(f"install.credential.store.{store_name}"),
-            variable=WEB_TOKEN_VAR,
-        )
+        text = _credential_text(outcome)
         if outcome in _CREDENTIAL_FAILURES:
             raise RuntimeError(text)
         if readers and outcome != "unavailable":
@@ -3603,7 +3716,7 @@ def _credential_action(opts: Options) -> Action:
 
     detail = t(
         "install.credential.plan",
-        store=t(f"install.credential.store.{store_name}"),
+        store=_credential_store_text(),
         service=service,
     )
     return Action("credential", service, detail, _run)

@@ -30,6 +30,12 @@ _SRC = str(Path(daemon.__file__).resolve().parents[1])
 #: Bound on how long a child may take to do what the test expects. Without the fix, the daemon of
 #: the first tests never exits: the bound is what turns that hang into a failure.
 _CAP_S = 40.0
+PORT_TOKEN = "port-token-of-the-child"
+
+
+@pytest.fixture(autouse=True)
+def _same_token(monkeypatch):
+    monkeypatch.setattr(config, "WEB_TOKEN", PORT_TOKEN)
 
 
 def _free_port() -> int:
@@ -56,7 +62,7 @@ def _environment(home: Path, log_dir: Path) -> dict:
             "LOCAL_DELEGATE_LANG": "es",
             "LOCAL_DELEGATE_LOG_DIR": str(log_dir),
             "LOCAL_DELEGATE_LOG": str(log_dir / "usage.jsonl"),
-            "LOCAL_DELEGATE_WEB_TOKEN": "",
+            "LOCAL_DELEGATE_WEB_TOKEN": PORT_TOKEN,
             # A backend nobody answers: the daemon starts without one, and nothing goes out.
             "LOCAL_DELEGATE_BASE_URL": "http://127.0.0.1:9/v1",
         }

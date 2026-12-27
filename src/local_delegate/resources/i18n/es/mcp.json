@@ -344,7 +344,7 @@
   "mcp.status.summary.flat": "Resumen de documentos con secciones: en prosa (LOCAL_DELEGATE_STRUCTURED_SUMMARY=1 lo hace por secciones)",
   "mcp.status.warn.host": "Aviso: LOCAL_DELEGATE_WEB_HOST es {host}, fuera de loopback, y no hay token del puerto: el daemon y el panel se niegan a escuchar así; pon LOCAL_DELEGATE_WEB_TOKEN o vuelve a 127.0.0.1",
   "mcp.status.warn.host_stale": "Aviso: LOCAL_DELEGATE_WEB_HOST es {host}, fuera de loopback, y el token del puerto está guardado pero este proceso no lo tiene: el panel no se sirve desde aquí; reinicia el cliente para que lo herede",
-  "mcp.status.warn.ipv6": "Aviso: LOCAL_DELEGATE_WEB_HOST es {host}, una dirección IPv6, y el daemon todavía no escucha en IPv6: ni el daemon ni el panel arrancan así; usa una dirección IPv4",
+  "mcp.status.warn.backend_open": "Aviso: {detail}",
   "mcp.status.warn.number_written": "Aviso: {name}={written} no es un número ({expected}); se usa {used}",
   "mcp.status.warn.number_hidden": "Aviso: {name} no es un número ({expected}); se usa {used}",
   "mcp.citations.header": "Datos con su línea:",

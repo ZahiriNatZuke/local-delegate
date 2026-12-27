@@ -28,9 +28,9 @@ import os
 import plistlib
 import re
 import shutil
-import socket
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -94,6 +94,7 @@ SHELL_COMPLETION_INSTALL_HINT = "local-delegate install --shell-completion"
 SHELL_COMPLETION_UPDATE_HINT = "local-delegate update"
 #: `update` rewrites our Codex hooks (`update.REPAIRS`, #669).
 CODEX_HOOKS_UPDATE_HINT = "local-delegate update"
+CLIENTS_UPDATE_HINT = "local-delegate update"
 
 
 # Las pistas con prosa salen del catálogo al llamarlas: el idioma se resuelve en ejecución.
@@ -605,9 +606,7 @@ def _default_stored_web_token() -> bool:
 def _port_taken(host: str, port: int) -> bool:
     """True si alguien escucha en el puerto (sea o no nuestro daemon)."""
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            sock.settimeout(1.0)
-            return sock.connect_ex((host, port)) == 0
+        return config.port_answers(host, port, timeout=1.0)
     except OSError:
         return False
 
@@ -1404,14 +1403,37 @@ def _probe_memory(ctx: Context) -> Result:
 # El modo de una entrada MCP se deriva en UN solo sitio por cliente: lo miran el probe de la
 # entrada y el de la credencial, y dos definiciones de «esta entrada es stdio» son exactamente la
 # clase de verdad repartida que ya costó caro en este repo.
+#: Mode of an entry that starts our stdio bridge: it talks to the daemon, like `http`.
+BRIDGE = "bridge"
+_DAEMON_MODES = ("http", BRIDGE)
+
+
 def _entry_mode(entry: dict) -> str:
     """Modo de la entrada de Claude Code. Sin ``type`` es stdio, que es el default histórico."""
-    return str(entry.get("type") or "stdio")
+    return BRIDGE if desktop_config.is_bridge_entry(entry) else str(entry.get("type") or "stdio")
 
 
 def _codex_mode(section: str) -> str:
     """Modo del bloque de Codex: el TOML no lleva ``type``, lo delata tener ``url``."""
+    if _codex_bridge(section):
+        return BRIDGE
     return "http" if _CODEX_URL_RE.search(section) else "stdio"
+
+
+def _codex_bridge(section: str) -> str | None:
+    """The executable of the bridge that the block of Codex starts, or ``None``."""
+    try:
+        servers = tomllib.loads(section).get("mcp_servers", {})
+    except tomllib.TOMLDecodeError:
+        return None
+    return desktop_config.bridge_command(servers.get(install.SERVER_NAME))
+
+
+def _opencode_mode(entry: dict) -> str:
+    """`remote` is what opencode calls `http`, and `local` what it calls `stdio`."""
+    if desktop_config.is_bridge_entry(entry):
+        return BRIDGE
+    return "http" if entry.get("type") == "remote" else "stdio"
 
 
 def _claude_mcp_entry(ctx: Context) -> dict | None:
@@ -1879,19 +1901,14 @@ def _probe_mcp_credential(ctx: Context) -> Result:
         entries.append((_client_name("codex"), _codex_mode(section)))
     oc_entry, _path, _reason = _opencode_mcp_entry(ctx)
     if oc_entry is not None:
-        # `remote` es el `http` de opencode y `local` su `stdio`: se normaliza aquí para que la
-        # comparación de abajo —«¿habla por el daemon?»— siga siendo una sola, en vez de tener que
-        # conocer el vocabulario de cada cliente.
-        entries.append(
-            (_client_name("opencode"), "http" if oc_entry.get("type") == "remote" else "stdio")
-        )
+        entries.append((_client_name("opencode"), _opencode_mode(oc_entry)))
     if not entries:
         return Result(UNKNOWN, i18n.t("doctor.probe.credential.no_entries"))
 
     # `--api-key-env` no salva a una entrada stdio aquí: reenvía `${LOCAL_DELEGATE_API_KEY}`, que
     # sale del mismo entorno que acabamos de ver vacío. Por eso el único arreglo que se ofrece es
     # el daemon, que tiene el secreto por otra vía.
-    blind = [client for client, mode in entries if mode != "http"]
+    blind = [client for client, mode in entries if mode not in _DAEMON_MODES]
     if not blind:
         return Result(OK, i18n.t("doctor.probe.credential.via_daemon"))
     key = (
@@ -1910,14 +1927,13 @@ def _probe_mcp_credential(ctx: Context) -> Result:
 
 # --- Probes de servicios y backend --------------------------------------------
 def daemon_host_port() -> tuple[str, int]:
-    """Dónde preguntar por el daemon: con 0.0.0.0 configurado se pregunta por loopback.
+    """Dónde preguntar por el daemon: con 0.0.0.0 o `::` configurado se pregunta por loopback.
 
     Pública porque ``update`` necesita saber a dónde preguntar para reiniciarlo, y esa
     respuesta debe salir del mismo sitio que la del diagnóstico: dos derivaciones del host
     y el puerto es exactamente la clase de verdad duplicada que ya costó caro en este repo.
     """
-    host = config.WEB_HOST
-    return ("127.0.0.1" if host in ("0.0.0.0", "::", "") else host), config.WEB_PORT
+    return config.reachable_host(config.WEB_HOST), config.WEB_PORT
 
 
 def _entry_auth(client: str, mode: str, credential: str | None) -> tuple:
@@ -1993,6 +2009,36 @@ def _daemon_auth_verdict(ctx: Context) -> Result:
 
     entries: list[tuple] = []
     entry = _claude_mcp_entry(ctx)
+    section = _codex_mcp_section(ctx)
+    oc_entry, _path, _reason = _opencode_mcp_entry(ctx)
+    bridges = {
+        _client_name("claude"): desktop_config.bridge_command(entry),
+        _client_name("codex"): _codex_bridge(section or ""),
+        _client_name("opencode"): desktop_config.bridge_command(oc_entry),
+    }
+    bridges = {client: command for client, command in bridges.items() if command}
+    for client, command in bridges.items():
+        if not Path(command).is_file():
+            return Result(
+                WARN,
+                i18n.t("doctor.probe.daemon_auth.bridge_missing", client=client, command=command),
+                CLIENTS_UPDATE_HINT,
+            )
+        entries.append((client, "ok"))
+    if bridges and not ctx.bridge_token():
+        clients = f" {i18n.t('doctor.and')} ".join(bridges)
+        return Result(
+            WARN,
+            i18n.t("doctor.probe.daemon_auth.store_without_token", clients=clients),
+            i18n.t("doctor.hint.helper_without_token"),
+        )
+    if bridges and ctx.daemon_accepts_token(host, port, ctx.bridge_token()) is False:
+        clients = f" {i18n.t('doctor.and')} ".join(bridges)
+        return Result(
+            WARN,
+            i18n.t("doctor.probe.daemon_auth.store_rejected", clients=clients),
+            daemon_token_hint(),
+        )
     if entry is not None:
         helper = entry.get("headersHelper") if _entry_mode(entry) == "http" else None
         if install.is_header_helper(helper):
@@ -2014,18 +2060,15 @@ def _daemon_auth_verdict(ctx: Context) -> Result:
         else:
             header = (entry.get("headers") or {}).get("Authorization")
             entries.append(_entry_auth(_client_name("claude"), _entry_mode(entry), header))
-    section = _codex_mcp_section(ctx)
     if section is not None:
         var = install.codex_bearer_variable(section)
         # Codex referencia la variable por nombre, sin `${...}`: se envuelve para que la
         # comprobación de «¿está en el entorno?» sea una sola para los tres clientes.
         token = "${" + var + "}" if var else None
         entries.append(_entry_auth(_client_name("codex"), _codex_mode(section), token))
-    oc_entry, _path, _reason = _opencode_mcp_entry(ctx)
     if oc_entry is not None:
         header = (oc_entry.get("headers") or {}).get("Authorization")
-        mode = "http" if oc_entry.get("type") == "remote" else "stdio"
-        entries.append(_entry_auth(_client_name("opencode"), mode, header))
+        entries.append(_entry_auth(_client_name("opencode"), _opencode_mode(oc_entry), header))
 
     if not entries:
         return Result(UNKNOWN, i18n.t("doctor.probe.daemon_auth.no_entries"))
@@ -2917,9 +2960,7 @@ def _client_remote_turn(ctx: Context, result: Result, *, remote_backend: bool) -
 
 def _local_daemon_url() -> str:
     host, port, _headers = _llamaswap_daemon_destination()
-    if ":" in host:
-        host = f"[{host}]"
-    return f"http://{host}:{port}/"
+    return f"{config.http_base(host, port)}/"
 
 
 def _server_remote_turn(ctx: Context, result: Result, config_path: Path | None) -> Result:
@@ -4031,8 +4072,6 @@ def _port_notes(ctx: Context) -> tuple[list[tuple[str, str]], bool]:
     Each key has its text in `doctor.probe.config_warnings.<key>` and
     `doctor.hint.config_warnings.<key>`."""
     configured = config.WEB_HOST
-    if config.is_ipv6_host(configured):
-        return [("ipv6", configured)], True
     token = ctx.daemon_token()
     registered = _registered_host(ctx)
     found: list[tuple[str, str]] = []
@@ -4077,9 +4116,15 @@ def _service_that_restarts_a_refusal(ctx: Context) -> str | None:
     return None
 
 
+def _exposed_backend() -> str | None:
+    from . import autostart
+
+    return autostart.exposed_backend()
+
+
 def _probe_config_warnings(ctx: Context) -> Result:
-    """REQ-062, REQ-063 (T53): a port that does not listen (beyond loopback without a token, or on
-    IPv6), one that listens beyond loopback with a short token or no allowed folders, and numeric
+    """REQ-062, REQ-063 (T53): a port that does not listen (beyond loopback without a token), a
+    llama-swap open to the network without a key, a port that listens beyond loopback with a short token or no allowed folders, and numeric
     variables written badly that silently fell back to their default. An error only when the daemon
     would not start; never prints a value whose variable name says it may be a secret. Also an
     unusable probe deadline (REQ-006)."""
@@ -4094,6 +4139,10 @@ def _probe_config_warnings(ctx: Context) -> Result:
     if refused and (definition := _service_that_restarts_a_refusal(ctx)):
         notes.append(i18n.t("doctor.probe.config_warnings.service_restarts", path=definition))
         hints.append(i18n.t("doctor.hint.config_warnings.service_restarts"))
+    exposed = _exposed_backend()
+    if exposed:
+        notes.append(exposed)
+        hints.append(i18n.t("doctor.hint.config_warnings.backend_open"))
     for item in config.ignored_variables():
         key = "written" if item.written is not None else "hidden"
         notes.append(

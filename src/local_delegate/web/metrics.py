@@ -45,7 +45,6 @@ import json
 import logging
 import os
 import re
-import socket
 import sys
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta, timezone
@@ -1896,21 +1895,24 @@ def run_in_thread(host: str | None = None, port: int | None = None):
     """
     import threading
 
-    host = host or config.WEB_HOST
+    host = config.bare_host(host or config.WEB_HOST)
     port = port or config.WEB_PORT
     try:
-        # The same refusals as the daemon, and before the port is looked at: with an IPv6 host the
-        # probe below raised and the web did not start, unsaid.
-        if config.is_ipv6_host(host):
-            logger.warning(i18n.t("cli.daemon.ipv6_unsupported", host=host))
-            return None
+        # The same refusal as the daemon, and before the port is looked at.
         token = token_source.daemon_token()
         if auth.refuses_to_listen(host, token):
             logger.warning(i18n.t("cli.daemon.refuse_open_host", host=host))
             return None
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            if s.connect_ex((host, port)) == 0:
-                return None  # ya hay algo escuchando: no montamos una segunda web
+        if config.port_answers(host, port):
+            return None  # ya hay algo escuchando: no montamos una segunda web
+        if not token:
+            # On loopback, as the daemon: the port always demands a token, made here if missing.
+            outcome = token_source.ensure_port_token()
+            token = token_source.daemon_token()
+            if outcome not in token_source.READY or not token:
+                reason = i18n.t(f"cli.daemon.no_token.{outcome}")
+                logger.warning(i18n.t("cli.daemon.no_token", reason=reason))
+                return None
         # La misma guarda del `Host` que el daemon (`web/host_guard.py`): la web del modo stdio
         # sirve el mismo panel en el mismo puerto y el DNS rebinding la alcanza igual.
         from . import host_guard
@@ -1941,7 +1943,9 @@ if __name__ == "__main__":
     if extensions.load().gate_required:
         # REQ-017 a: this entry point has no gate, and an extension asks for one.
         raise SystemExit(i18n.t("extensions.http.dev_refused"))
-    print(f"local-delegate metrics -> http://{config.WEB_HOST}:{_port}  (reload={_reload})")
+    print(
+        f"local-delegate metrics -> {config.http_base(config.WEB_HOST, _port)}  (reload={_reload})"
+    )
     if _reload:
         uvicorn.run(
             "local_delegate.web.metrics:app",

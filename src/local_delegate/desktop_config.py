@@ -94,20 +94,46 @@ def config_path(
     return Path(os.environ.get("APPDATA", "")) / "Claude" / FILE_NAME
 
 
+def bridge_argv(executable: Path | str, url: str | None = None) -> list[str]:
+    """What starts the bridge; ``url`` only when it is not the one the bridge finds by itself."""
+    return [str(executable), BRIDGE_SUBCOMMAND, *(["--url", url] if url else [])]
+
+
 def bridge_entry(executable: Path | str) -> dict:
     """La entrada del puente: ruta absoluta del ejecutable y el subcomando; sin `env` ni token."""
-    return {"command": str(executable), "args": [BRIDGE_SUBCOMMAND]}
+    command, *args = bridge_argv(executable)
+    return {"command": command, "args": args}
+
+
+def _entry_argv(entry: object) -> list[str]:
+    """The command line of an entry: `command` and `args` (Claude, Codex) or one list (opencode)."""
+    if not isinstance(entry, dict):
+        return []
+    command, args = entry.get("command"), entry.get("args") or []
+    argv = command if isinstance(command, list) else [command, *args] if type(args) is list else []
+    return argv if all(isinstance(part, str) for part in argv) else []
+
+
+def bridge_command(entry: object) -> str | None:
+    """The executable of a bridge entry of any client, or ``None`` when the entry is not one."""
+    argv = _entry_argv(entry)
+    if argv[1:2] != [BRIDGE_SUBCOMMAND] or (len(argv) != 2 and argv[2:3] != ["--url"]):
+        return None
+    if len(argv) not in (2, 4):
+        return None
+    name = argv[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return argv[0] if name in (EXECUTABLE_NAME, f"{EXECUTABLE_NAME}.exe") else None
+
+
+def bridge_url(entry: object) -> str | None:
+    """The `--url` of a bridge entry, or ``None`` when it has none."""
+    argv = _entry_argv(entry)
+    return argv[3] if bridge_command(entry) and len(argv) == 4 else None
 
 
 def is_bridge_entry(entry: object) -> bool:
     """¿Es una entrada del puente, aunque apunte a otra ruta del ejecutable (versión anterior)?"""
-    if not isinstance(entry, dict):
-        return False
-    command = entry.get("command")
-    if not isinstance(command, str) or entry.get("args") != [BRIDGE_SUBCOMMAND]:
-        return False
-    name = command.replace("\\", "/").rsplit("/", 1)[-1].lower()
-    return name in (EXECUTABLE_NAME, f"{EXECUTABLE_NAME}.exe")
+    return bridge_command(entry) is not None
 
 
 def _load(path: Path) -> dict | None:

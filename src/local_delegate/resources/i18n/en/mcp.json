@@ -344,7 +344,7 @@
   "mcp.status.summary.flat": "Summary of documents with sections: in prose (LOCAL_DELEGATE_STRUCTURED_SUMMARY=1 does it by sections)",
   "mcp.status.warn.host": "Warning: LOCAL_DELEGATE_WEB_HOST is {host}, beyond loopback, and there is no port token: the daemon and the dashboard refuse to listen like this; set LOCAL_DELEGATE_WEB_TOKEN or go back to 127.0.0.1",
   "mcp.status.warn.host_stale": "Warning: LOCAL_DELEGATE_WEB_HOST is {host}, beyond loopback, and the port token is stored but this process does not have it: the dashboard is not served from here; restart the client so that it inherits it",
-  "mcp.status.warn.ipv6": "Warning: LOCAL_DELEGATE_WEB_HOST is {host}, an IPv6 address, and the daemon does not listen on IPv6 yet: neither the daemon nor the dashboard start like this; use an IPv4 address",
+  "mcp.status.warn.backend_open": "Warning: {detail}",
   "mcp.status.warn.number_written": "Warning: {name}={written} is not a number ({expected}); {used} is used",
   "mcp.status.warn.number_hidden": "Warning: {name} is not a number ({expected}); {used} is used",
   "mcp.citations.header": "Data with their line:",

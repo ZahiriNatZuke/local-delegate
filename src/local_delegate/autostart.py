@@ -138,6 +138,33 @@ def _find_exe() -> str | None:
     return which_absolute("llama-swap")
 
 
+def _backend_asks_for_a_key() -> bool | None:
+    """Does the llama-swap config have `apiKeys`? ``None`` when it cannot be read from here."""
+    path = config.llamaswap_config_path()
+    if not path or not Path(path).is_file():
+        return None
+    try:
+        from . import llamaswap_config
+
+        keys = llamaswap_config.load_config(Path(path)).get("apiKeys")
+    except Exception:  # no PyYAML, or a file it cannot parse: the text of the error may hold a key
+        return None
+    return isinstance(keys, list) and any(str(key or "").strip() for key in keys)
+
+
+def exposed_backend() -> str | None:
+    """What to say when the llama-swap that local-delegate starts would listen beyond this machine
+    and does not ask for a key, or it cannot be told; ``None`` when there is nothing to say."""
+    host = config.llamaswap_listen_host()
+    if config.listens_on_loopback(host):
+        return None
+    asks = _backend_asks_for_a_key()
+    if asks:
+        return None
+    key = "common.autostart.open_unknown" if asks is None else "common.autostart.open"
+    return i18n.t(key, listen=config.llamaswap_listen())
+
+
 def ensure_backend(wait: float = 0.0) -> bool:
     """Si el backend no responde, intenta arrancar llama-swap como proceso independiente.
 
@@ -152,6 +179,9 @@ def ensure_backend(wait: float = 0.0) -> bool:
         print(problem, file=sys.stderr)
     exe = _find_exe()
     if exe:
+        exposed = exposed_backend()
+        if exposed:
+            print(exposed, file=sys.stderr)
         listen = config.llamaswap_listen()
         cfg = config.llamaswap_config_path()
         args = [exe]

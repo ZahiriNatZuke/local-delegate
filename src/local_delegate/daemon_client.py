@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx2
 
-from . import config, processes
+from . import config, processes, token_source
 
 MCP_PATH = "/mcp"
 DAEMON_STATUS_PATH = "/api/daemon"
@@ -25,7 +25,7 @@ def _state_path() -> Path:
 
 def _probe_host(host: str) -> str:
     """Where to connect to reach a daemon listening on ``host`` (a wildcard is not an address)."""
-    return {"0.0.0.0": "127.0.0.1", "::": "::1", "": "127.0.0.1"}.get(host, host)
+    return config.reachable_host(host)
 
 
 def _read_registration() -> dict | None:
@@ -104,12 +104,29 @@ def registered_process() -> dict | None:
     return data
 
 
+def _is_our_401(response: httpx2.Response) -> bool:
+    return response.status_code == 401 and "local-delegate" in response.headers.get(
+        "www-authenticate", ""
+    )
+
+
+def _get_with_token(client: httpx2.Client, url: str) -> httpx2.Response:
+    """GET with the port token; after a 401 of ours, once more with the one that is stored now. This
+    process may be older than the token (`update` talks to the daemon before and after it starts)."""
+    headers = config.web_auth_headers()
+    response = client.get(url, headers=headers)
+    if not _is_our_401(response):
+        return response
+    token = token_source.refreshed_token(headers.get("Authorization", "").removeprefix("Bearer "))
+    return client.get(url, headers={"Authorization": f"Bearer {token}"}) if token else response
+
+
 def query_daemon(host: str, port: int, timeout: float = 1.0) -> dict | None:
     """Devuelve el estado del daemon si el puerto pertenece a local-delegate."""
     try:
         with httpx2.Client(timeout=timeout, trust_env=False) as client:
-            response = client.get(
-                f"http://{host}:{port}{DAEMON_STATUS_PATH}", headers=config.web_auth_headers()
+            response = _get_with_token(
+                client, f"{config.http_base(host, port)}{DAEMON_STATUS_PATH}"
             )
             response.raise_for_status()
             data = response.json()
@@ -141,12 +158,10 @@ def daemon_requires_token(host: str, port: int, timeout: float = 1.0) -> bool | 
     """
     try:
         with httpx2.Client(timeout=timeout, trust_env=False) as client:
-            response = client.get(f"http://{host}:{port}{DAEMON_STATUS_PATH}")
+            response = client.get(f"{config.http_base(host, port)}{DAEMON_STATUS_PATH}")
     except httpx2.HTTPError:
         return None
-    if response.status_code != 401:
-        return False
-    return "local-delegate" in response.headers.get("www-authenticate", "")
+    return _is_our_401(response)
 
 
 def daemon_accepts_token(host: str, port: int, token: str, timeout: float = 1.0) -> bool | None:
@@ -160,7 +175,7 @@ def daemon_accepts_token(host: str, port: int, token: str, timeout: float = 1.0)
     try:
         with httpx2.Client(timeout=timeout, trust_env=False) as client:
             response = client.get(
-                f"http://{host}:{port}{DAEMON_STATUS_PATH}",
+                f"{config.http_base(host, port)}{DAEMON_STATUS_PATH}",
                 headers={"Authorization": f"Bearer {token}"},
             )
     except httpx2.HTTPError:
@@ -185,8 +200,8 @@ def query_backend(host: str, port: int, timeout: float | httpx2.Timeout = 1.0) -
     """
     try:
         with httpx2.Client(timeout=timeout, trust_env=False) as client:
-            response = client.get(
-                f"http://{host}:{port}{BACKEND_STATUS_PATH}", headers=config.web_auth_headers()
+            response = _get_with_token(
+                client, f"{config.http_base(host, port)}{BACKEND_STATUS_PATH}"
             )
             response.raise_for_status()
             data = response.json()

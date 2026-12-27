@@ -84,11 +84,7 @@ def daemon_url() -> str:
     host, port = state.get("host"), state.get("port")
     if not isinstance(host, str) or not isinstance(port, int) or isinstance(port, bool):
         host, port = config.WEB_HOST, config.WEB_PORT
-    if host in ("0.0.0.0", "::", ""):
-        host = "127.0.0.1"
-    if ":" in host:
-        host = f"[{host}]"
-    return f"http://{host}:{port}{MCP_PATH}"
+    return f"{config.http_base(host, port)}{MCP_PATH}"
 
 
 class Bridge:
@@ -120,7 +116,12 @@ class Bridge:
             # Sin proveedor se busca `token_source.web_token` al llamar, no al construir: así la
             # fuente es siempre la vigente (y la suite puede sustituirla).
             provider = self._provider or token_source.web_token
-            self._cached_token = (provider() or "").strip()
+            token = (provider() or "").strip()
+            if refresh and self._provider is None and token == (self._cached_token or ""):
+                # The usual source still gives the rejected one: a variable this process was born
+                # with, or what it read before the daemon made the token.
+                token = token_source.refreshed_token(token) or token
+            self._cached_token = token
         return self._cached_token
 
     def _headers(self, *, with_session: bool) -> dict[str, str]:

@@ -109,11 +109,13 @@ def test_stdio_web_keeps_the_host_guard_outside_the_token(monkeypatch):
         assert client.get("/api/status", headers=headers).status_code == 421
 
 
-def test_stdio_web_without_a_token_stays_open_as_before(monkeypatch):
+def test_stdio_web_without_a_token_makes_one_and_demands_it(monkeypatch, credential_store_memory):
     monkeypatch.setattr(config, "WEB_TOKEN", "")
     monkeypatch.setattr(config, "WEB_ALLOWED_HOSTS", [])
     with TestClient(_stdio_app(monkeypatch), base_url=LOCAL) as client:
-        assert client.get("/api/status").status_code == 200
+        assert client.get("/api/status").status_code == 401
+        headers = config.web_auth_headers()
+        assert client.get("/api/status", headers=headers).status_code == 200
 
 
 def _free_port() -> int:

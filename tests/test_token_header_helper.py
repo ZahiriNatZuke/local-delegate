@@ -178,14 +178,29 @@ def test_stdio_entry_gets_no_helper(tmp_path):
     assert "headersHelper" not in _claude_entry(home)
 
 
-def test_codex_and_opencode_keep_reading_the_variable(tmp_path):
-    """Sin helper en esos clientes, la variable sigue siendo de ellos (y el plan lo dice)."""
+def _codex_with_the_variable(tmp_path):
+    """Claude Code by the helper and Codex still with the variable, as 0.59 left them."""
+    home = make_home(tmp_path, codex=True, opencode=False, complete=False)
+    assert _run(install.plan_install(_opts(home, tmp_path, web_token_env=True))) == 0
+    entry = f'[mcp_servers.{install.SERVER_NAME}]\nurl = "http://127.0.0.1:9393/mcp"\n'
+    entry += f'bearer_token_env_var = "{VARIABLE}"'
+    config_path = home / ".codex" / "config.toml"
+    config_path.write_text(install.upsert_codex_mcp("", entry), encoding="utf-8")
+    return home
+
+
+def test_codex_and_opencode_stop_reading_the_variable(tmp_path):
+    """They have no header command: they go through the bridge, which reads the store."""
     home = make_home(tmp_path, codex=True, opencode=True, complete=False)
     opts = _opts(home, tmp_path, web_token_env=True, targets={"claude", "codex", "opencode"})
 
     assert _run(install.plan_install(opts)) == 0
 
-    assert sorted(install.clients_reading_variable(home, VARIABLE)) == ["codex", "opencode"]
+    assert install.clients_reading_variable(home, VARIABLE) == []
+    argv = [str(tmp_path / "bin" / "local-delegate.exe"), "desktop-bridge"]
+    codex = install.codex_mcp_installed(home)
+    assert [codex["command"], *codex["args"]] == argv
+    assert install.opencode_mcp_installed(home) == {"type": "local", "command": argv}
 
 
 # --- La migración: la variable solo se borra si nadie la lee ------------------------------------
@@ -246,16 +261,14 @@ def test_migration_keeps_the_variable_while_codex_reads_it_and_says_why(
     tmp_path, user_env, credential_store_memory
 ):
     user_env["values"][VARIABLE] = FAKE_TOKEN
-    home = make_home(tmp_path, codex=True, opencode=False, complete=False)
-    opts = _opts(home, tmp_path, web_token_env=True, targets={"claude", "codex"})
-    assert _run(install.plan_install(opts)) == 0
+    home = _codex_with_the_variable(tmp_path)
 
     message = install._credential_action(types.SimpleNamespace(home=home)).run()
 
     assert user_env["deleted"] == []
     assert user_env["values"][VARIABLE] == FAKE_TOKEN
     assert credential_store_memory.values[SERVICE] == FAKE_TOKEN  # copiado igualmente
-    assert "Codex" in message and "headersHelper" in message
+    assert "Codex" in message and "install --web-token-env" in message
     assert FAKE_TOKEN not in message
 
 
@@ -304,9 +317,7 @@ def test_doctor_stops_warning_about_plaintext_once_it_is_gone(tmp_path):
 
 def test_doctor_names_why_the_variable_must_stay(tmp_path, monkeypatch):
     monkeypatch.setenv(VARIABLE, FAKE_TOKEN)
-    home = make_home(tmp_path, codex=True, opencode=False, complete=False)
-    opts = _opts(home, tmp_path, web_token_env=True, targets={"claude", "codex"})
-    assert _run(install.plan_install(opts)) == 0
+    home = _codex_with_the_variable(tmp_path)
 
     result = _daemon_auth(
         _ctx(home, stored_web_token=lambda: True, plaintext_web_token=lambda: "stored")
@@ -314,5 +325,5 @@ def test_doctor_names_why_the_variable_must_stay(tmp_path, monkeypatch):
 
     assert result.status == checks.WARN
     assert "HKCU" in result.detail
-    assert "Codex" in result.detail and "headersHelper" in result.detail
+    assert "Codex" in result.detail and "local-delegate update" in result.detail
     assert FAKE_TOKEN not in result.detail + (result.fix_hint or "")

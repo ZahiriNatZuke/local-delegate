@@ -45,6 +45,7 @@ from . import (
     checks_extensions,
     checks_plugin,
     claude_plugin,
+    client_auth,
     completion,
     config,
     deprecations,
@@ -56,6 +57,7 @@ from . import (
     plugin_migration,
     policy_install,
     shell_profiles,
+    token_source,
 )
 from .i18n import t
 
@@ -328,6 +330,11 @@ def _present_targets(home: Path) -> set[str]:
     return install.present_targets(home)
 
 
+def _talks_to_the_daemon(detail: str) -> bool:
+    """The entry goes to the daemon's port: `http`, `remote` (what opencode calls it) or our bridge."""
+    return any(mode in detail for mode in ("http", "remote", checks.BRIDGE))
+
+
 def _infer_mcp_mode(results: list[tuple[checks.Check, checks.Result]]) -> str:
     """Modo de la entrada MCP que hay que escribir cuando falta en un cliente.
 
@@ -340,8 +347,7 @@ def _infer_mcp_mode(results: list[tuple[checks.Check, checks.Result]]) -> str:
         if (
             check.id in _CHECKS_MCP
             and result.status == checks.OK
-            # `remote` es como opencode llama a lo que los otros dos llaman `http`.
-            and ("http" in result.detail or "remote" in result.detail)
+            and _talks_to_the_daemon(result.detail)
         ):
             return "http"
     for check, result in results:
@@ -704,6 +710,55 @@ def plan_desktop_bridge(opts: Options) -> list[install.Action]:
     if current == desktop_config.bridge_entry(executable):
         return []
     return [install._desktop_action(install_opts)]
+
+
+def plan_client_auth(opts: Options) -> list[install.Action]:
+    """REQ-008: the entries that have no way into the port get one, those that start our executable
+    follow it when it moves and, on Windows, those that read the plain-text variable stop doing it.
+    The variable goes last, and only when nobody reads it and the store gives the same token."""
+    host, port = config.WEB_HOST, config.WEB_PORT
+    windows = sys.platform == "win32"
+    target = client_auth.target_for(opts.home, host, port, leave_variable=windows, follow=True)
+    if target is None:
+        return []
+    real = not opts.simulated_home
+    actions = []
+    for client, path in client_auth.pending(opts.home, target):
+
+        def _run(client=client, path=path) -> str:
+            if real:
+                outcome = token_source.share_port_token()
+                if outcome in install._UNSHARED_TOKEN:
+                    raise RuntimeError(install._credential_text(outcome))
+            done = client_auth.switch(client, path, target)
+            if done is None:
+                return t("install.update.nothing_to_repair")
+            if done.blocked:
+                raise RuntimeError(client_auth.describe(done))
+            return client_auth.describe(done)
+
+        actions.append(
+            install.Action("client-auth", path, t("install.update.client_auth_plan"), _run)
+        )
+    variable = token_source.TOKEN_VARIABLE
+    if real and windows and token_source.registry_has(variable):
+
+        def _remove() -> str:
+            readers = install.clients_reading_variable(opts.home, variable)
+            names = [t(f"install.credential.client.{client}") for client in readers]
+            desktop = install.desktop_config_path(install_options(opts))
+            if install.desktop_reads_variable(desktop, variable):
+                names.append(t("install.credential.client.desktop"))
+            if names:
+                clients = ", ".join(names)
+                return t("install.update.variable_kept", variable=variable, clients=clients)
+            return install._credential_text(
+                token_source.migrate_from_registry(variable, remove=True)
+            )
+
+        plan = t("install.update.variable_plan", variable=variable)
+        actions.append(install.Action("credential", variable, plan, _remove))
+    return actions
 
 
 #: El check cuya pista pide «renombra» los nombres viejos (REQ-012).
@@ -1358,8 +1413,6 @@ def _refusal_cause(since: float) -> str | None:
 
     host = config.WEB_HOST
     try:
-        if config.is_ipv6_host(host):
-            return t("cli.daemon.ipv6_unsupported", host=host)
         if not config.web_host_open_without_token(token_source.daemon_token()):
             return _error_log_says(since)
         stale = bool(token_source.web_token())
@@ -1647,6 +1700,7 @@ def run_update(opts: Options, out=print) -> int:
     actions.extend(repairs)
     actions.extend(plan_completion_refresh(opts))
     actions.extend(plan_desktop_bridge(opts))
+    actions.extend(plan_client_auth(opts))
 
     out("")
     # La preferencia va aparte: guardarla no es reparar el andamiaje.
@@ -1720,7 +1774,7 @@ def _daemon_applies(results: list[tuple[checks.Check, checks.Result]]) -> bool:
         if (
             check.id in _CHECKS_MCP
             and result.status == checks.OK
-            and ("http" in result.detail or "remote" in result.detail)
+            and _talks_to_the_daemon(result.detail)
         ):
             return True
     return False

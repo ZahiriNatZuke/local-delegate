@@ -11949,9 +11949,7 @@ def local_describe_image(
 
 def _port_listening(host: str, port: int) -> bool:
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.settimeout(0.5)
-            return s.connect_ex((host, port)) == 0
+        return config.port_answers(host, port, timeout=0.5)
     except OSError:
         return False
 
@@ -12240,8 +12238,9 @@ def _describe_config_warnings() -> list[str]:
             stale = False
         key = "mcp.status.warn.host_stale" if stale else "mcp.status.warn.host"
         lines.append(i18n.t(key, host=config.WEB_HOST))
-    if config.is_ipv6_host(config.WEB_HOST):
-        lines.append(i18n.t("mcp.status.warn.ipv6", host=config.WEB_HOST))
+    exposed = autostart.exposed_backend()
+    if exposed:
+        lines.append(i18n.t("mcp.status.warn.backend_open", detail=exposed))
     for item in config.ignored_variables():
         key = "written" if item.written is not None else "hidden"
         lines.append(

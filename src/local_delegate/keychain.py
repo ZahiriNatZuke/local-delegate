@@ -101,10 +101,22 @@ def read(service: str) -> str | None:
     macOS: el Llavero por `security`. Windows y Linux: `credential_store` (Administrador de
     credenciales, `secret-tool`); sin almacén, `None`.
     """
+    file = importlib.import_module(f"{__package__}.port_token_file")
+    if service == WEB_TOKEN_SERVICE:
+        # The file wins when it exists, on every system and for everybody (see its module).
+        value = file.read()
+        if value:
+            return value
+    if file.only_file():
+        return None
     with _LOCK:
-        if service not in _CACHE:
-            _CACHE[service] = _query(service) if is_macos() else _store_read(service)
-        return _CACHE[service]
+        if service in _CACHE:
+            return _CACHE[service]
+        value = _query(service) if is_macos() else _store_read(service)
+        # The daemon may create the port token at any moment: that it is missing is not remembered.
+        if value or service != WEB_TOKEN_SERVICE:
+            _CACHE[service] = value
+        return value
 
 
 def _store_read(service: str) -> str | None:

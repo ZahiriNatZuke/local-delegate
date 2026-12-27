@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ctypes
 import getpass
+import os
 import shutil
 import subprocess
 import sys
@@ -48,6 +49,16 @@ ERROR_UNSAFE_VALUE = "unsafe_value"
 ERROR_EMPTY = "empty_secret"
 ERROR_NO_STORE = "no_store"
 ERROR_SYSTEM = "system_error"
+
+
+MODE_VARIABLE = "LOCAL_DELEGATE_CREDENTIAL_STORE"
+MODE_FILE = "file"
+
+
+def only_file() -> bool:
+    """Is this process told to leave the system store alone? For containers and tests: the port token
+    lives in the data folder (`port_token_file`) and there is no store for anything else."""
+    return os.environ.get(MODE_VARIABLE, "").strip().lower() == MODE_FILE
 
 
 class CredentialStoreError(Exception):
@@ -219,6 +230,16 @@ def _decode_windows_blob(raw: bytes) -> str | None:
 
 
 # --- Programas externos (Linux y macOS) ---------------------------------------------------------
+def _bus_environment() -> dict[str, str] | None:
+    """The environment with the address of the user's bus, or ``None`` to inherit it as it is. Codex
+    starts its servers with a handful of variables, and without the address there is no keyring."""
+    name = "DBUS_SESSION_BUS_ADDRESS"
+    if sys.platform in ("win32", "darwin") or os.environ.get(name):
+        return None
+    bus = f"/run/user/{os.getuid()}/bus"
+    return {**os.environ, name: f"unix:path={bus}"} if os.path.exists(bus) else None
+
+
 def _run(argv: list[str], stdin: str | None = None) -> subprocess.CompletedProcess | None:
     """Corre ``argv`` con tope de tiempo. ``None`` si no arranca o no termina a tiempo."""
     try:
@@ -232,6 +253,7 @@ def _run(argv: list[str], stdin: str | None = None) -> subprocess.CompletedProce
             errors="replace",
             timeout=TIMEOUT_SECONDS,
             check=False,
+            env=_bus_environment(),
         )
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
@@ -253,6 +275,9 @@ class SecretTool:
         if done is None:
             raise CredentialStoreError(ERROR_NO_ANSWER, service)
         if done.returncode != 0:
+            # `lookup` says nothing when the item is not there; a locked or missing keyring does.
+            if done.stderr.strip():
+                raise CredentialStoreError(ERROR_READ, service)
             return None
         return done.stdout.strip() or None
 
@@ -270,6 +295,11 @@ class SecretTool:
         return done.returncode == 0
 
 
+#: Exit status of `security` for `errSecItemNotFound`. Any other failure (a locked Keychain, no way
+#: to ask for the password) does not mean that the item is missing.
+_SECURITY_NOT_FOUND = 44
+
+
 class MacKeychain:
     """El Llavero de macOS por `/usr/bin/security`."""
 
@@ -284,6 +314,8 @@ class MacKeychain:
         if done is None:
             raise CredentialStoreError(ERROR_NO_ANSWER, service)
         if done.returncode != 0:
+            if done.returncode != _SECURITY_NOT_FOUND:
+                raise CredentialStoreError(ERROR_READ, service, done.returncode)
             return None
         return done.stdout.strip() or None
 
@@ -318,6 +350,8 @@ def backend():
     `secret-tool`, o un sistema que no es ninguno de los tres)."""
     if _override is not None:
         return _override
+    if only_file():
+        return None
     if sys.platform == "win32":
         return WindowsCredentialManager()
     if sys.platform == "darwin":
@@ -345,6 +379,23 @@ def read(service: str) -> str | None:
         return store.read(service)
     except (CredentialStoreError, OSError):
         return None
+
+
+#: What `lookup` found out.
+FOUND, ABSENT, UNREADABLE = "found", "absent", "unreadable"
+
+
+def lookup(service: str) -> tuple[str | None, str]:
+    """`(secret, state)`, telling «it is not there» from «the store did not say». Whoever would
+    write a new value needs to know: a locked store must not end in a replaced secret."""
+    store = backend()
+    if store is None:
+        return None, ABSENT
+    try:
+        value = store.read(service)
+    except (CredentialStoreError, OSError):
+        return None, UNREADABLE
+    return (value, FOUND) if value else (None, ABSENT)
 
 
 def write(service: str, value: str) -> None:

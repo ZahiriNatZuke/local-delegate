@@ -415,6 +415,8 @@ def test_a_token_in_the_registry_is_migrated(user_env, credential_store_memory):
 def test_no_store_means_no_generated_token(monkeypatch):
     monkeypatch.setattr(credential_store, "backend", lambda: None)
     monkeypatch.setattr(config, "WEB_TOKEN", "")
+    # Linux keeps it in a file instead (`test_port_token.py`).
+    monkeypatch.setattr(token_source, "_falls_back_to_file", lambda: False)
 
     assert token_source.ensure_web_token(remove_plaintext=True) == token_source.STORE_UNAVAILABLE
 

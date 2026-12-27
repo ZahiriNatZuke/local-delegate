@@ -353,9 +353,10 @@ def serve(request, monkeypatch):
 CORE_PATHS = ("/", "/api/status", "/api/stats", "/api/events")
 
 
-def test_without_extensions_the_open_port_stays_open(install_extensions, serve):
+def test_without_extensions_only_the_port_token_is_asked(install_extensions, serve):
     install_extensions()
     client = serve()
+    client.headers.update(config.web_auth_headers())
     assert client.get("/api/status").status_code == 200
 
 
@@ -555,6 +556,7 @@ def test_routes_without_a_gate_are_served_as_the_open_port_is(install_extensions
 
     install_extensions(routes=register)
     client = serve()
+    client.headers.update(config.web_auth_headers())
     assert client.get("/extra").json() == {"extra": True}
     assert client.get("/api/status").status_code == 200
 

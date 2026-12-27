@@ -19,6 +19,18 @@
       "reason": "etiqueta XML de la tarea programada de Windows, que se lee de `schtasks /XML`"
     },
     {
+      "file": "src/local_delegate/daemon_client.py",
+      "text": "Authorization",
+      "kind": "machine_name",
+      "reason": "nombre de cabecera HTTP"
+    },
+    {
+      "file": "src/local_delegate/daemon_client.py",
+      "text": "Bearer {}",
+      "kind": "machine_name",
+      "reason": "esquema de autenticación HTTP (RFC 6750) con el token"
+    },
+    {
       "file": "src/local_delegate/config.py",
       "text": "Authorization",
       "kind": "machine_name",

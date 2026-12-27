@@ -19,6 +19,8 @@ _LOCAL = "http://127.0.0.1:19393"
 
 
 class _FakeResponse:
+    status_code = 200
+
     def __init__(self, payload):
         self._payload = payload
 
@@ -558,22 +560,6 @@ def test_the_refusal_to_listen_reaches_the_error_log(tmp_path, monkeypatch, caps
     # the foreground would say it twice.
     assert capsys.readouterr().out.count("LOCAL_DELEGATE_WEB_TOKEN") == 1
     assert "LOCAL_DELEGATE_WEB_TOKEN" not in caplog.text
-
-
-@pytest.mark.parametrize("token", ["", "secret"])
-@pytest.mark.parametrize("host", ["::", "::1"])
-def test_an_ipv6_host_is_refused_as_what_it_is(tmp_path, monkeypatch, capsys, host, token):
-    """The port probe and the URLs the daemon hands out only speak IPv4: every IPv6 host ended in
-    "port busy", with a token or without one. The port check is the real one here."""
-    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
-    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: token)
-
-    assert daemon.serve(host, 19393) == config.EXIT_CONFIG
-    out = capsys.readouterr().out
-    assert "IPv6" in out and "LOCAL_DELEGATE_WEB_HOST" in out
-    assert "19393" not in out  # not "port busy"
-    assert "IPv6" in (tmp_path / daemon.ERROR_LOG_NAME).read_text(encoding="utf-8")
-    assert not (tmp_path / "daemon.json").exists()
 
 
 def test_a_refusal_has_an_exit_status_of_its_own():

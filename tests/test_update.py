@@ -590,7 +590,8 @@ def test_the_failing_mechanism_falls_back_and_relaunches(tmp_path, monkeypatch):
     [
         ("0.0.0.0", "", "", "LOCAL_DELEGATE_WEB_TOKEN"),
         ("0.0.0.0", "", "kept", "terminal"),  # stored, but this shell is older than the token
-        ("::1", "abc", "abc", "IPv6"),
+        ("::", "", "", "LOCAL_DELEGATE_WEB_TOKEN"),
+        ("::1", "", "", ""),
         ("0.0.0.0", "abc", "abc", ""),
         ("127.0.0.1", "", "", ""),
     ],

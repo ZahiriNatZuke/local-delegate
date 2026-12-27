@@ -17,8 +17,9 @@ import os
 import signal
 import socket
 import sys
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import uvicorn
@@ -28,7 +29,16 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
-from . import autostart, cancellation, config, i18n, server, token_source, turn_leases
+from . import (
+    autostart,
+    cancellation,
+    config,
+    i18n,
+    port_token_file,
+    server,
+    token_source,
+    turn_leases,
+)
 from .daemon_client import (
     DAEMON_STATUS_PATH,
     MCP_PATH,
@@ -73,7 +83,8 @@ def _ensure_standard_streams() -> None:
 def _console_print(message: str) -> None:
     """Escribe solo cuando existe consola (``pythonw.exe`` no define stdout)."""
     if sys.stdout is not None:
-        print(message)
+        # A service sends it to a file, and one that is killed loses whatever was not written yet.
+        print(message, flush=True)
 
 
 def _lock_path() -> Path:
@@ -81,7 +92,7 @@ def _lock_path() -> Path:
 
 
 def _daemon_payload(host: str, port: int) -> dict:
-    base = f"http://{host}:{port}"
+    base = config.http_base(host, port)
     return {
         "service": "local-delegate",
         "mode": "daemon",
@@ -416,8 +427,7 @@ def _relieve(stale: dict, lock: FileLock) -> bool:
 
 def _port_available(host: str, port: int) -> bool:
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            return sock.connect_ex((host, port)) != 0
+        return not config.port_answers(host, port)
     except OSError:
         return False
 
@@ -508,7 +518,7 @@ def serve(host: str | None = None, port: int | None = None, log_level: str = "wa
     hablaba del puerto pedido y mandaba a buscar el daemon donde no estaba.
     """
     _ensure_standard_streams()
-    host = host or config.WEB_HOST
+    host = config.bare_host(host or config.WEB_HOST)
     port = port or config.WEB_PORT
     with _error_log() as error_log:
         return _serve(host, port, log_level, error_log)
@@ -531,19 +541,56 @@ def _refuses_to_listen(host: str) -> bool:
     return True
 
 
-def _unsupported_host(host: str) -> bool:
-    """An IPv6 host: the port probe and the URLs the daemon hands out only speak IPv4, so it never
-    got to listen there and said "port busy". Said as what it is."""
-    if not config.is_ipv6_host(host):
+def _lacks_a_token(host: str) -> bool:
+    """On loopback the port demands a token too: made here when there is none. True, and said, when
+    it could not be: then nothing listens, and a service manager may try again later."""
+    if not config.listens_on_loopback(host):
+        return False  # `_refuses_to_listen` already asked for one
+    outcome = token_source.ensure_port_token()
+    if outcome == token_source.STORE_GENERATED:
+        _console_print(i18n.t("cli.daemon.token_generated"))
+    if outcome in token_source.READY:
         return False
-    _say_refusal(i18n.t("cli.daemon.ipv6_unsupported", host=host))
+    _say_refusal(i18n.t("cli.daemon.no_token", reason=i18n.t(f"cli.daemon.no_token.{outcome}")))
     return True
 
 
-def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | None) -> int:
-    if _unsupported_host(host):
-        return config.config_refusal_exit_status()
+def _credential_for_the_clients(host: str, port: int, listening: Callable[[], bool]) -> None:
+    """Once the port is open, the entries that have no way in get one (REQ-006). It says in the log
+    what it changed and what it could not; nothing here stops the daemon."""
+    deadline = time.monotonic() + 30
+    while not listening():
+        if time.monotonic() > deadline:
+            return
+        time.sleep(0.2)
+    try:
+        from . import client_auth
 
+        home = Path.home()
+        target = client_auth.target_for(home, host, port)
+        entries = client_auth.pending(home, target) if target else []
+        if not entries:
+            return
+        outcome = token_source.share_port_token()
+        if outcome not in (*token_source.READY, token_source.STORE_COPIED):
+            _log.warning(
+                i18n.t(
+                    "install.client_auth.token_not_shared",
+                    reason=client_auth.install._credential_text(outcome),
+                )
+            )
+            return
+        for client, path in entries:
+            done = client_auth.switch(client, path, target)
+            if done:
+                _log.log(
+                    logging.WARNING if done.blocked else logging.INFO, client_auth.describe(done)
+                )
+    except Exception:
+        _log.exception("the clients could not be given a credential")
+
+
+def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | None) -> int:
     lock = FileLock(str(_lock_path()))
 
     try:
@@ -596,6 +643,9 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
             _console_print(i18n.t("cli.daemon.port_busy", host=host, port=port))
             return 1
 
+        if _lacks_a_token(host):
+            return config.EXIT_TRY_LATER
+
         if config.AUTOSTART:
             autostart.ensure_backend(wait=0)
 
@@ -630,6 +680,12 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
         # con código 3 a mitad del apagado. Igualarlo a Ctrl+C hace que caiga en el `except` de
         # abajo, que es el camino ya probado. El porqué completo, en `server.prepare_ctrl_break`.
         server.prepare_ctrl_break()
+        if not port_token_file.only_file():  # a container or a test: the clients are not here
+            threading.Thread(
+                target=_credential_for_the_clients,
+                args=(host, port, lambda: uvicorn_server.started),
+                daemon=True,
+            ).start()
         try:
             uvicorn_server.run()
         except KeyboardInterrupt:

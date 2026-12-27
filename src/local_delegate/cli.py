@@ -1333,8 +1333,10 @@ def _daemon_target() -> tuple[str, int, dict[str, str]]:
 
 
 def _daemon_url() -> str:
+    from . import config
+
     host, port, _header = _daemon_target()
-    return f"http://{host}:{port}"
+    return config.http_base(host, port)
 
 
 def _daemon_path(answer=None) -> Path | None:
