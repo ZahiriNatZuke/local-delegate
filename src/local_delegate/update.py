@@ -1300,14 +1300,51 @@ def _wait_after_launch(
     return wait_until_up(opts, other_than=previous_pid)
 
 
-def _daemon_would_refuse() -> bool:
-    """Beyond loopback with no port token in this environment: the daemon refuses to listen."""
+#: `daemon.ERROR_LOG_NAME`, without importing the daemon and all it loads.
+_DAEMON_ERROR_LOG = "daemon-errors.log"
+_ERROR_LOG_TAIL_BYTES = 4096
+_ERROR_LOG_LINE_CHARS = 400
+
+
+def _error_log_says(since: float) -> str | None:
+    """The last thing the daemon wrote to its error log after `since`, as a line to print, or
+    `None`. It is the cause when this shell cannot see it: a host or a token that live only in the
+    environment of the service."""
+    path = config.LOG_DIR / _DAEMON_ERROR_LOG
+    try:
+        # Two seconds of slack: some filesystems round the modification time down.
+        if path.stat().st_mtime < since - 2:
+            return None
+        with path.open("rb") as file:
+            file.seek(max(0, path.stat().st_size - _ERROR_LOG_TAIL_BYTES))
+            tail = file.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    lines = [line.strip() for line in tail.splitlines() if line.strip()]
+    if not lines:
+        return None
+    return t("install.update.daemon_log_says", path=path, line=lines[-1][:_ERROR_LOG_LINE_CHARS])
+
+
+def _refusal_cause(since: float) -> str | None:
+    """Why the daemon did not come up, as a line to print, or `None`: what this environment tells
+    (said as "likely": the service may read a token this shell lacks) or, failing that, what the
+    daemon itself wrote to its error log after `since`."""
     from . import token_source
 
+    host = config.WEB_HOST
     try:
-        return config.web_host_open_without_token(token_source.daemon_token())
+        if config.is_ipv6_host(host):
+            return t("cli.daemon.ipv6_unsupported", host=host)
+        if not config.web_host_open_without_token(token_source.daemon_token()):
+            return _error_log_says(since)
+        stale = bool(token_source.web_token())
     except Exception:
-        return False
+        return None
+    return t(
+        "install.update.daemon_refused_stale" if stale else "install.update.daemon_refused",
+        host=host,
+    )
 
 
 def restart_daemon(opts: Options, out=print) -> int:
@@ -1331,14 +1368,15 @@ def restart_daemon(opts: Options, out=print) -> int:
         _terminate(opts, previous_pid, out)
     else:
         _stop_service(opts, _stop_start_commands(mechanism, names)[0], previous_pid, out)
+    launched_at = time.time()
     loaded_agent = _launch_daemon(opts, mechanism, names, previous_pid, out)
 
     status = _wait_after_launch(opts, loaded_agent, names, previous_pid, out)
     if status is None:
         out(t("install.update.daemon_down"))
-        if _daemon_would_refuse():
-            # Said after the fact and as "likely": the service may read a token this shell lacks.
-            out(t("install.update.daemon_refused", host=config.WEB_HOST))
+        cause = _refusal_cause(launched_at)
+        if cause:
+            out(cause)
         return 1
     out(t("install.update.daemon_up", version=status.get("version"), pid=status.get("pid")))
     # REQ-013: el backend es un proceso aparte y no se ha tocado.
@@ -1423,10 +1461,14 @@ def start_daemon(opts: Options, names: ServiceNames | None = None, out=print) ->
     names = _service_names(names)
     mechanism = detect_mechanism(opts, names)
     out(t("install.update.starting", mechanism=mechanism_label(mechanism, names)))
+    launched_at = time.time()
     loaded_agent = _launch_daemon(opts, mechanism, names, None, out)
     status = _wait_after_launch(opts, loaded_agent, names, None, out)
     if status is None:
         out(t("cli.service.start.failed", port=port))
+        cause = _refusal_cause(launched_at)
+        if cause:
+            out(cause)
         return 1
     out(t("install.update.daemon_up", version=status.get("version"), pid=status.get("pid")))
     return 0

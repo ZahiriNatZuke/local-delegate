@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import re
 import shutil
@@ -188,13 +189,21 @@ def title_coverage(response: str, headings: list[str]) -> float:
 
 #: Variante «con citas»: v0 = sin citas (`LOCAL_DELEGATE_CITATIONS=0`), v1 = con citas.
 CITATION_VARIANTS = ("v0", "v1")
+STRUCTURED_SUMMARY_VARIABLE = "LOCAL_DELEGATE_STRUCTURED_SUMMARY"
 
 
 def citations_env(offer: str, citations: bool) -> dict[str, str]:
-    """Extra env of a run: only the citations variant sets the switch (v0 off, v1 on)."""
+    """Extra env of a run: only the citations variant sets the switch (v0 off, v1 on).
+
+    #825: both arms also get the same summary path, said outright. Left to each process, the bench
+    summarized in prose while the daemon of the machine did it by sections, and the difference
+    read as an effect of the citations."""
     if not citations:
         return {}
-    return {"LOCAL_DELEGATE_CITATIONS": "1" if offer == "v1" else "0"}
+    return {
+        "LOCAL_DELEGATE_CITATIONS": "1" if offer == "v1" else "0",
+        STRUCTURED_SUMMARY_VARIABLE: os.environ.get(STRUCTURED_SUMMARY_VARIABLE) or "0",
+    }
 
 
 def bench_mcp_config(

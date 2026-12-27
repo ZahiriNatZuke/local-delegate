@@ -5,8 +5,9 @@ description: Rule and catalog for delegating mechanical steps (summarize, classi
 
 # Delegation to local models (MCP `local-delegate`)
 
-You have an MCP server (`local-delegate`) that exposes models running on your own GPU
-(through llama-swap, Ollama, LM Studio or vLLM) as **text/image→text** tools. Delegating to
+You have an MCP server (`local-delegate`) that exposes the models of an OpenAI-compatible endpoint
+(local on your own GPU through llama-swap, Ollama, LM Studio or vLLM, or paid) as
+**text/image→text** tools. Delegating to
 them **saves subscription quota**: verbose generation and large inputs (or a whole image)
 stay out of your context.
 

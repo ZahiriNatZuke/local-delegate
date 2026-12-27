@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import getpass
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -30,9 +31,10 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 from xml.sax.saxutils import escape
 
-from . import update
+from . import config, update
 from .i18n import t
 
 Runner = Callable[[list[str]], subprocess.CompletedProcess]
@@ -119,6 +121,9 @@ def render_task_xml(exe: str, workdir: str, user: str, name: str) -> str:
 
 
 def render_plist(label: str, exe: str, log_dir: str) -> str:
+    """The LaunchAgent. launchd starts it again after any failure and cannot spare one exit status,
+    so the daemon is told who runs it: a refusal of its configuration then ends as a clean exit,
+    which `SuccessfulExit` false does not start again. A crash still is."""
     args = "\n".join(f"    <string>{escape(a)}</string>" for a in [exe, *SERVE_ARGS])
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
@@ -133,8 +138,16 @@ def render_plist(label: str, exe: str, log_dir: str) -> str:
   </array>
   <key>RunAtLoad</key>
   <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>{config.SUPERVISOR_VARIABLE}</key>
+    <string>{config.SUPERVISOR_LAUNCHD}</string>
+  </dict>
   <key>KeepAlive</key>
-  <true/>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
   <key>StandardOutPath</key>
   <string>{escape(log_dir)}/local-delegate.log</string>
   <key>StandardErrorPath</key>
@@ -145,6 +158,8 @@ def render_plist(label: str, exe: str, log_dir: str) -> str:
 
 
 def render_unit(exe: str) -> str:
+    """The unit. A daemon that refuses its configuration would refuse it again: that exit status
+    is not a failure to start again from."""
     quoted = " ".join(f'"{a}"' for a in [exe, *SERVE_ARGS])
     return f"""[Unit]
 Description=local-delegate
@@ -152,10 +167,56 @@ Description=local-delegate
 [Service]
 ExecStart={quoted}
 Restart=on-failure
+RestartPreventExitStatus={config.EXIT_CONFIG}
 
 [Install]
 WantedBy=default.target
 """
+
+
+#: The `Restart=` values of systemd that start a unit again after a non-zero exit status.
+_SYSTEMD_RESTARTS_A_FAILURE = ("on-failure", "always")
+
+
+def _plist_restarts_a_refusal(definition: str) -> bool:
+    try:
+        data = plistlib.loads(definition.encode("utf-8"))
+        keep = data.get("KeepAlive")
+        variables = data.get("EnvironmentVariables")
+    except (ValueError, AttributeError, TypeError, ExpatError):
+        return False
+    told = (
+        isinstance(variables, dict)
+        and variables.get(config.SUPERVISOR_VARIABLE) == config.SUPERVISOR_LAUNCHD
+    )
+    if isinstance(keep, dict):
+        # Told who runs it, the daemon exits cleanly; untold, with its own status, a failure.
+        after_success = keep.get("SuccessfulExit")
+        return isinstance(after_success, bool) and after_success is told
+    return keep is True
+
+
+def _unit_restarts_a_refusal(definition: str) -> bool:
+    restart = ""
+    spared: set[str] = set()
+    for line in definition.splitlines():
+        key, _, value = line.strip().partition("=")
+        if key.strip() == "Restart":
+            restart = value.strip()
+        elif key.strip() == "RestartPreventExitStatus":
+            spared.update(value.split())
+    return restart in _SYSTEMD_RESTARTS_A_FAILURE and str(config.EXIT_CONFIG) not in spared
+
+
+def restarts_a_refusal(definition: str, platform: str) -> bool:
+    """True if this LaunchAgent or unit would start again, with no end, a daemon that refuses its
+    configuration: one written before that refusal had an exit status of its own. A scheduled task
+    of Windows starts nothing again."""
+    if platform == "win32":
+        return False
+    if platform == "darwin":
+        return _plist_restarts_a_refusal(definition)
+    return _unit_restarts_a_refusal(definition)
 
 
 def _uid() -> int:

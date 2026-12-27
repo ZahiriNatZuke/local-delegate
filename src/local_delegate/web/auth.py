@@ -532,7 +532,7 @@ def refuses_to_listen(host: str, token: str) -> bool:
     """Beyond this machine nothing listens without a port token: whoever reaches the port runs the
     tools with the backend credential and reads files through them. It does not take an extension
     to ask for it, and there is no switch to turn it off. Loopback stays open without a token."""
-    return not config._is_loopback_host(host) and not token
+    return not config.listens_on_loopback(host) and not token
 
 
 def protect(app, token: str, duration: int = DEFAULT_DURATION):

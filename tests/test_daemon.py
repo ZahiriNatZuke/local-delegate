@@ -534,7 +534,7 @@ def test_serve_refuses_to_listen_beyond_loopback_without_a_token(
     monkeypatch.setattr(daemon.auth.extensions, "load", lambda: Loaded())
     monkeypatch.setattr(daemon, "build_app", lambda *args: built.append(args) or Starlette())
 
-    assert daemon.serve(host, 19393) == (0 if starts else 1)
+    assert daemon.serve(host, 19393) == (0 if starts else config.EXIT_CONFIG)
     assert bool(built) is starts
     assert ("LOCAL_DELEGATE_WEB_TOKEN" in capsys.readouterr().out) is not starts
 
@@ -550,7 +550,7 @@ def test_the_refusal_to_listen_reaches_the_error_log(tmp_path, monkeypatch, caps
     monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "")
     monkeypatch.setattr(daemon.auth.extensions, "load", lambda: Loaded())
 
-    assert daemon.serve("0.0.0.0", 19393) == 1
+    assert daemon.serve("0.0.0.0", 19393) == config.EXIT_CONFIG
     logged = (tmp_path / daemon.ERROR_LOG_NAME).read_text(encoding="utf-8")
     assert "LOCAL_DELEGATE_WEB_TOKEN" in logged
     assert not (tmp_path / "daemon.json").exists()
@@ -568,12 +568,82 @@ def test_an_ipv6_host_is_refused_as_what_it_is(tmp_path, monkeypatch, capsys, ho
     monkeypatch.setattr(config, "LOG_DIR", tmp_path)
     monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: token)
 
-    assert daemon.serve(host, 19393) == 1
+    assert daemon.serve(host, 19393) == config.EXIT_CONFIG
     out = capsys.readouterr().out
     assert "IPv6" in out and "LOCAL_DELEGATE_WEB_HOST" in out
     assert "19393" not in out  # not "port busy"
     assert "IPv6" in (tmp_path / daemon.ERROR_LOG_NAME).read_text(encoding="utf-8")
     assert not (tmp_path / "daemon.json").exists()
+
+
+def test_a_refusal_has_an_exit_status_of_its_own():
+    """Not the 1 of any other failure, nor the status of a listener that died, which a service
+    manager does start again from: `RestartPreventExitStatus` of the unit names this one."""
+    assert config.EXIT_CONFIG == 78
+    assert config.EXIT_CONFIG not in (0, 1, daemon.EXIT_LISTENER_DIED)
+    assert config.config_refusal_exit_status() == config.EXIT_CONFIG
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::"])
+def test_under_launchd_a_refusal_ends_as_a_clean_exit(tmp_path, monkeypatch, capsys, host):
+    """launchd starts a job again after any failure and cannot spare one status: told who runs it
+    (the LaunchAgent writes the variable), the daemon says why and ends with 0."""
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "")
+    monkeypatch.setattr(config, "SUPERVISOR", config.SUPERVISOR_LAUNCHD)
+
+    assert daemon.serve(host, 19393) == 0
+    assert "LOCAL_DELEGATE_WEB_" in capsys.readouterr().out
+    assert "LOCAL_DELEGATE_WEB_" in (tmp_path / daemon.ERROR_LOG_NAME).read_text(encoding="utf-8")
+    assert not (tmp_path / "daemon.json").exists()
+
+
+def test_another_supervisor_keeps_the_status_of_the_refusal(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "")
+    monkeypatch.setattr(config, "SUPERVISOR", "systemd")
+
+    assert daemon.serve("0.0.0.0", 19393) == config.EXIT_CONFIG
+
+
+def test_a_refusal_is_said_before_anything_about_another_daemon(tmp_path, monkeypatch, capsys):
+    """Another daemon holds the lock on another address: `serve` beyond loopback with no token
+    still refuses with its own status and names the variable, not "another daemon" and 1."""
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(daemon.token_source, "daemon_token", lambda: "")
+    monkeypatch.setattr(daemon, "query_daemon", lambda _host, _port, timeout=1.0: None)
+    other = {"host": "127.0.0.1", "port": 9393, "pid": 4321, "mcp_url": "http://127.0.0.1:9393/mcp"}
+    monkeypatch.setattr(daemon, "registered_daemon", lambda: other)
+
+    lock = FileLock(str(tmp_path / "daemon.lock"))
+    with lock.acquire(timeout=0):
+        assert daemon.serve("0.0.0.0", 19393) == config.EXIT_CONFIG
+        out = capsys.readouterr().out
+        assert "LOCAL_DELEGATE_WEB_TOKEN" in out and "4321" not in out
+        # Control: on loopback the other daemon is what is said, with the 1 of before.
+        assert daemon.serve("127.0.0.1", 19393) == 1
+        assert "4321" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("supervisor", "status"), [("launchd", config.EXIT_TRY_LATER), ("", 0)])
+def test_under_launchd_a_daemon_already_running_asks_to_be_tried_again(
+    tmp_path, monkeypatch, supervisor, status
+):
+    """A clean exit is not started again by the LaunchAgent (`SuccessfulExit` false): with a daemon
+    started by hand or by `update` already answering, the service would stay down for good once
+    that one is gone. Under launchd it is not a clean exit; everywhere else it still is."""
+    monkeypatch.setattr(config, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(config, "SUPERVISOR", supervisor)
+    current = {"pid": 4321, "mcp_url": "http://127.0.0.1:19393/mcp"}
+    monkeypatch.setattr(daemon, "query_daemon", lambda _host, _port: current)
+
+    lock = FileLock(str(tmp_path / "daemon.lock"))
+    with lock.acquire(timeout=0):
+        assert daemon.serve("127.0.0.1", 19393) == status
+    # The lock is free and the port is not: the same answer by the other way in.
+    monkeypatch.setattr(daemon, "_port_available", lambda _host, _port: False)
+    assert daemon.serve("127.0.0.1", 19393) == status
+    assert config.EXIT_TRY_LATER not in (0, config.EXIT_CONFIG)
 
 
 def test_a_daemon_that_will_not_listen_relieves_nobody(tmp_path, monkeypatch, capsys):
@@ -588,7 +658,7 @@ def test_a_daemon_that_will_not_listen_relieves_nobody(tmp_path, monkeypatch, ca
 
     lock = FileLock(str(tmp_path / "daemon.lock"))
     with lock.acquire(timeout=0):
-        assert daemon.serve("0.0.0.0", 19393) == 1
+        assert daemon.serve("0.0.0.0", 19393) == config.EXIT_CONFIG
 
     assert relieved == []
     assert "LOCAL_DELEGATE_WEB_TOKEN" in capsys.readouterr().out

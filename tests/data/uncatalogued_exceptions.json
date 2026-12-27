@@ -596,7 +596,7 @@
     },
     {
       "file": "src/local_delegate/server.py",
-      "text": "Delegates mechanical text and image tasks to a local model through an OpenAI-compatible endpoint, to save subscription quota.",
+      "text": "Delegates mechanical text and image tasks to a model, local or paid, through an OpenAI-compatible endpoint, to save your agent's quota.",
       "kind": "verbatim",
       "reason": "título o descripción que ve el cliente MCP: REQ-027 los quiere solo en inglés, literales y fuera del catálogo, sin depender de `LOCAL_DELEGATE_LANG` (el cliente los cachea por sesión)"
     },
@@ -1478,7 +1478,7 @@
     },
     {
       "file": "src/local_delegate/service.py",
-      "text": "[Unit]\nDescription=local-delegate\n\n[Service]\nExecStart={}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n",
+      "text": "[Unit]\nDescription=local-delegate\n\n[Service]\nExecStart={}\nRestart=on-failure\nRestartPreventExitStatus={}\n\n[Install]\nWantedBy=default.target\n",
       "kind": "machine_name",
       "reason": "fichero de unidad de systemd: formato fijo del sistema, no salida para personas"
     },

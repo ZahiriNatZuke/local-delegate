@@ -1934,7 +1934,7 @@ def run_in_thread(host: str | None = None, port: int | None = None):
 if __name__ == "__main__":
     _port = int(os.environ.get("PORT") or os.environ.get("METRICS_PORT") or str(config.WEB_PORT))
     _reload = os.environ.get("METRICS_RELOAD") == "1"
-    if not config._is_loopback_host(config.WEB_HOST):
+    if not config.listens_on_loopback(config.WEB_HOST):
         # This entry point is for development and mounts no port gate, so a token would not be
         # asked for: beyond loopback it does not listen, with a token or without one.
         raise SystemExit(i18n.t("panel.dev.refuse_open_host", host=config.WEB_HOST))

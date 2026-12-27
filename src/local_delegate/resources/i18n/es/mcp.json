@@ -340,6 +340,8 @@
   "mcp.status.switch.on": "Delegación: encendida (local-delegate off la apaga en todos los clientes)",
   "mcp.status.switch.off": "Delegación: APAGADA desde {since} (local-delegate on la enciende); las local_* responden sin delegar",
   "mcp.status.switch.plugin_disabled": "Delegación: apagada en Claude Code porque el plugin está desactivado (/plugin); las local_* responden sin delegar",
+  "mcp.status.summary.sections": "Resumen de documentos con secciones: por secciones (LOCAL_DELEGATE_STRUCTURED_SUMMARY=1)",
+  "mcp.status.summary.flat": "Resumen de documentos con secciones: en prosa (LOCAL_DELEGATE_STRUCTURED_SUMMARY=1 lo hace por secciones)",
   "mcp.status.warn.host": "Aviso: LOCAL_DELEGATE_WEB_HOST es {host}, fuera de loopback, y no hay token del puerto: el daemon y el panel se niegan a escuchar así; pon LOCAL_DELEGATE_WEB_TOKEN o vuelve a 127.0.0.1",
   "mcp.status.warn.host_stale": "Aviso: LOCAL_DELEGATE_WEB_HOST es {host}, fuera de loopback, y el token del puerto está guardado pero este proceso no lo tiene: el panel no se sirve desde aquí; reinicia el cliente para que lo herede",
   "mcp.status.warn.ipv6": "Aviso: LOCAL_DELEGATE_WEB_HOST es {host}, una dirección IPv6, y el daemon todavía no escucha en IPv6: ni el daemon ni el panel arrancan así; usa una dirección IPv4",

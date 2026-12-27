@@ -44,3 +44,19 @@ def test_every_listed_key_still_names_claude(language):
     """A stale entry would let a later text name Claude unnoticed; it also keeps es and en alike."""
     stale = set(ALLOWED) - _naming_claude(language)
     assert not stale, f"{language}: listed but no longer naming Claude: {sorted(stale)}"
+
+
+#: The keys that name Claude only to say whose densities estimate the tokens, and how they say it.
+DENSITY_KEYS = ("panel.kpi.saved.tip", "panel.foot.tokens", "panel.help.body_html")
+DENSITIES = {"es": "densidades de Claude", "en": "Claude's densities"}
+
+
+@pytest.mark.parametrize("key", DENSITY_KEYS)
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_density_key_names_claude_for_its_densities_and_nothing_else(language, key):
+    """Being on the list is not a licence: "never travelled into Claude's context" would pass the
+    two tests above. Every mention of Claude in these three is the one about its densities."""
+    text = json.loads((CATALOGS / language / "panel.json").read_text(encoding="utf-8"))[key]
+    phrase = DENSITIES[language]
+    assert phrase in text, f"{language} {key}: does not say whose densities"
+    assert text.lower().count("claude") == text.count(phrase), f"{language} {key}: {text}"

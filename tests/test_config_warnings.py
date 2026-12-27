@@ -4,7 +4,6 @@ point never listens beyond loopback."""
 
 from __future__ import annotations
 
-import json
 import runpy
 
 import pytest
@@ -21,14 +20,22 @@ def fresh(monkeypatch):
     return monkeypatch
 
 
-def _ctx(tmp_path, token="", stored=None):
+#: A port token long enough not to be warned about.
+TOKEN = "t" * 24
+
+
+def _ctx(tmp_path, token="", stored=None, running=None, registered=None, service_text=None):
     """`token` is what a daemon started here reads; `stored` what the registry holds (the same,
-    unless said)."""
+    unless said); `running` what the daemon answers; `registered` the host in `daemon.json` of a
+    live daemon; `service_text` the definition of the installed service, if there is one."""
     return checks.Context(
         home=tmp_path / "home",
         log_dir=tmp_path / "log",
+        launcher_sources=lambda home: [("the.service", service_text)] if service_text else [],
         daemon_token=lambda: token,
         bridge_token=lambda: token if stored is None else stored,
+        daemon_status=lambda host, port: running,
+        daemon_registration=lambda: {"host": registered, "pid": 1} if registered else None,
     )
 
 
@@ -93,7 +100,7 @@ def test_doctor_hides_a_secret_value(fresh, tmp_path):
 # --- REQ-062: host beyond loopback without a token -----------------------------------------------
 
 
-@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.5", "::", ""])
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.5", ""])
 def test_open_host_without_token_is_an_error(fresh, tmp_path, host):
     """The daemon does not start like this, so it is not a warning any more."""
     fresh.setattr(config, "WEB_HOST", host)
@@ -126,6 +133,31 @@ def test_a_token_this_process_does_not_have_is_said_apart(fresh, tmp_path):
     assert line != server.i18n.t("mcp.status.warn.host", host="0.0.0.0")
 
 
+_UNIT_BEFORE = "[Service]\nExecStart=python -m local_delegate serve\nRestart=on-failure\n"
+_UNIT_NOW = _UNIT_BEFORE + "RestartPreventExitStatus=78\n"
+
+
+@pytest.mark.parametrize(
+    ("host", "unit", "said"),
+    [
+        ("0.0.0.0", _UNIT_BEFORE, True),
+        ("::", _UNIT_BEFORE, True),
+        ("0.0.0.0", _UNIT_NOW, False),
+        ("0.0.0.0", None, False),  # no service installed
+        ("127.0.0.1", _UNIT_BEFORE, False),  # control: nothing refuses, nothing to say
+    ],
+    ids=["open-old", "ipv6-old", "open-current", "open-none", "loopback-old"],
+)
+def test_doctor_says_when_the_service_would_start_a_refusal_again(
+    fresh, tmp_path, monkeypatch, host, unit, said
+):
+    fresh.setattr(config, "WEB_HOST", host)
+    monkeypatch.setattr(checks.sys, "platform", "linux")
+    result = checks._probe_config_warnings(_ctx(tmp_path, service_text=unit))
+    assert ("the.service" in result.detail) is said
+    assert ("service install" in (result.fix_hint or "")) is said
+
+
 @pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
 def test_loopback_without_token_is_fine(fresh, tmp_path, host):
     fresh.setattr(config, "WEB_HOST", host)
@@ -136,10 +168,44 @@ def test_loopback_without_token_is_fine(fresh, tmp_path, host):
 def test_open_host_with_token_and_allowed_folders_is_fine(fresh, tmp_path):
     fresh.setattr(config, "WEB_HOST", "0.0.0.0")
     fresh.setattr(config, "ALLOWED_DIRS", [tmp_path])
-    fresh.setattr(token_source, "web_token", lambda: "abc")
-    fresh.setattr(token_source, "daemon_token", lambda: "abc")
-    assert checks._probe_config_warnings(_ctx(tmp_path, token="abc")).status == checks.OK
+    fresh.setattr(token_source, "web_token", lambda: TOKEN)
+    fresh.setattr(token_source, "daemon_token", lambda: TOKEN)
+    assert checks._probe_config_warnings(_ctx(tmp_path, token=TOKEN)).status == checks.OK
     assert server._describe_config_warnings() == []
+
+
+def test_a_daemon_that_answers_is_not_told_it_refuses(fresh, tmp_path):
+    """The host in this shell and the token only in the service: the daemon runs, and `doctor`
+    looks at this environment. A warning that says so, not an error."""
+    fresh.setattr(config, "WEB_HOST", "0.0.0.0")
+    result = checks._probe_config_warnings(_ctx(tmp_path, running={"pid": 7}))
+    assert result.status == checks.WARN
+    assert "LOCAL_DELEGATE_WEB_TOKEN" in result.fix_hint
+    # Control: nobody answers, so a daemon started from here does refuse.
+    assert checks._probe_config_warnings(_ctx(tmp_path)).status == checks.MISSING
+
+
+def test_a_registered_daemon_beyond_loopback_with_no_token_here_warns(fresh, tmp_path):
+    """`serve --host 0.0.0.0` of a version before the refusal: it still listens, without a token,
+    and with allowed folders set nothing said so."""
+    fresh.setattr(config, "WEB_HOST", "127.0.0.1")
+    fresh.setattr(config, "ALLOWED_DIRS", [tmp_path])
+    result = checks._probe_config_warnings(_ctx(tmp_path, registered="0.0.0.0"))
+    assert result.status == checks.WARN and "0.0.0.0" in result.detail
+    assert "local-delegate update" in result.fix_hint
+    assert checks._probe_config_warnings(_ctx(tmp_path, registered="127.0.0.1")).status == checks.OK
+
+
+def test_a_short_token_beyond_loopback_warns_without_printing_it(fresh, tmp_path):
+    fresh.setattr(config, "WEB_HOST", "0.0.0.0")
+    fresh.setattr(config, "ALLOWED_DIRS", [tmp_path])
+    result = checks._probe_config_warnings(_ctx(tmp_path, token="short-marker"))
+    assert result.status == checks.WARN
+    assert "short-marker" not in result.detail + result.fix_hint
+    assert str(checks.MIN_PORT_TOKEN_CHARS) in result.detail
+    # Control: on loopback the same token is nobody's business.
+    fresh.setattr(config, "WEB_HOST", "127.0.0.1")
+    assert checks._probe_config_warnings(_ctx(tmp_path, token="short-marker")).status == checks.OK
 
 
 # --- Beyond loopback with a token and no allowed folders -----------------------------------------
@@ -148,7 +214,7 @@ def test_open_host_with_token_and_allowed_folders_is_fine(fresh, tmp_path):
 def test_open_host_with_token_and_no_allowed_folders_warns(fresh, tmp_path):
     fresh.setattr(config, "WEB_HOST", "0.0.0.0")
     fresh.setattr(config, "ALLOWED_DIRS", [])
-    result = checks._probe_config_warnings(_ctx(tmp_path, token="abc"))
+    result = checks._probe_config_warnings(_ctx(tmp_path, token=TOKEN))
     assert result.status == checks.WARN
     assert "LOCAL_DELEGATE_ALLOWED_DIRS" in result.detail
     assert "LOCAL_DELEGATE_ALLOWED_DIRS" in result.fix_hint
@@ -157,19 +223,17 @@ def test_open_host_with_token_and_no_allowed_folders_warns(fresh, tmp_path):
 def test_loopback_with_no_allowed_folders_does_not_warn(fresh, tmp_path):
     fresh.setattr(config, "WEB_HOST", "127.0.0.1")
     fresh.setattr(config, "ALLOWED_DIRS", [])
-    assert checks._probe_config_warnings(_ctx(tmp_path, token="abc")).status == checks.OK
+    assert checks._probe_config_warnings(_ctx(tmp_path, token=TOKEN)).status == checks.OK
 
 
 def test_the_host_the_registered_daemon_wrote_down_counts(fresh, tmp_path):
-    """`serve --host 0.0.0.0` does not go through the variable: `daemon.json` says where it is."""
+    """`serve --host 0.0.0.0` does not go through the variable: the registration of the live
+    daemon says where it is. One left behind by a dead process is not a registration."""
     fresh.setattr(config, "WEB_HOST", "127.0.0.1")
     fresh.setattr(config, "ALLOWED_DIRS", [])
-    (tmp_path / "log").mkdir()
-    (tmp_path / "log" / "daemon.json").write_text(json.dumps({"host": "0.0.0.0"}), "utf-8")
-    result = checks._probe_config_warnings(_ctx(tmp_path, token="abc"))
+    result = checks._probe_config_warnings(_ctx(tmp_path, token=TOKEN, registered="0.0.0.0"))
     assert result.status == checks.WARN and "0.0.0.0" in result.detail
-    (tmp_path / "log" / "daemon.json").write_text("not json", "utf-8")
-    assert checks._probe_config_warnings(_ctx(tmp_path, token="abc")).status == checks.OK
+    assert checks._probe_config_warnings(_ctx(tmp_path, token=TOKEN)).status == checks.OK
 
 
 # --- The development entry point -----------------------------------------------------------------
@@ -251,8 +315,87 @@ def test_the_embedded_web_refuses_beyond_loopback_without_a_token(
 def test_an_ipv6_host_is_an_error_in_doctor_and_said_in_status(fresh, tmp_path, host):
     fresh.setattr(config, "WEB_HOST", host)
     fresh.setattr(config, "ALLOWED_DIRS", [tmp_path])
-    fresh.setattr(token_source, "daemon_token", lambda: "abc")
-    result = checks._probe_config_warnings(_ctx(tmp_path, token="abc"))
+    fresh.setattr(token_source, "daemon_token", lambda: TOKEN)
+    result = checks._probe_config_warnings(_ctx(tmp_path, token=TOKEN))
     assert result.status == checks.MISSING and "IPv6" in result.detail
     assert "IPv4" in result.fix_hint
     assert any("IPv6" in line for line in server._describe_config_warnings())
+
+
+# --- What counts as loopback to listen on, and what counts as a token ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("host", "stays"),
+    [
+        ("127.0.0.1", True),
+        ("127.5.5.5", True),
+        ("localhost", True),
+        ("LOCALHOST", True),
+        ("localhost.localdomain", False),  # a name: whatever the resolver says it is
+        ("localhost.", False),
+        ("127.0.0.1.evil", False),
+        ("127.1", False),
+        ("0", False),
+        ("0.0.0.0", False),
+        ("192.168.1.5", False),
+        ("my-pc", False),
+        (" 127.0.0.1", False),
+    ],
+)
+def test_only_localhost_and_a_literal_loopback_address_listen_without_a_token(host, stays):
+    from local_delegate.web import auth
+
+    assert config.listens_on_loopback(host) is stays
+    assert auth.refuses_to_listen(host, "") is not stays
+    assert auth.refuses_to_listen(host, TOKEN) is False
+
+
+@pytest.mark.parametrize(
+    ("host", "ipv6"),
+    [
+        ("::", True),
+        ("::1", True),
+        ("[::]", True),
+        ("::ffff:127.0.0.1", True),
+        ("127.0.0.1:9393", False),  # a port typed into the host is another mistake
+        ("127.0.0.1", False),
+        ("localhost", False),
+        ("", False),
+    ],
+)
+def test_an_ipv6_host_is_told_from_a_port_typed_into_the_host(host, ipv6):
+    assert config.is_ipv6_host(host) is ipv6
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "${LOCAL_DELEGATE_WEB_TOKEN}",
+        "{env:LOCAL_DELEGATE_WEB_TOKEN}",
+        "$LOCAL_DELEGATE_WEB_TOKEN",
+        "%LOCAL_DELEGATE_WEB_TOKEN%",
+        "  ",
+        "",
+    ],
+)
+def test_a_variable_nobody_expanded_is_not_a_token(reference):
+    """Taken as the token it would be a text anybody can guess, and the port would open with it."""
+    from local_delegate import keychain
+
+    assert keychain.usable(reference) == ""
+    assert keychain.usable("a-real-token-0123456789") == "a-real-token-0123456789"
+
+
+def test_the_bridge_token_does_not_take_an_unexpanded_reference(monkeypatch):
+    """`web_token()` returned `${LOCAL_DELEGATE_WEB_TOKEN}` raw as its last resort, so `doctor`
+    said "the token is stored" when there was none anywhere."""
+    from local_delegate import keychain
+
+    monkeypatch.setattr(token_source.sys, "platform", "win32")
+    monkeypatch.setattr(keychain, "read", lambda service: None)
+    monkeypatch.setattr(token_source, "read_user_environment", lambda name: None)
+    monkeypatch.setattr(config, "WEB_TOKEN", "${LOCAL_DELEGATE_WEB_TOKEN}")
+    assert token_source.web_token() == ""
+    monkeypatch.setattr(config, "WEB_TOKEN", "a-real-token-0123456789")
+    assert token_source.web_token() == "a-real-token-0123456789"

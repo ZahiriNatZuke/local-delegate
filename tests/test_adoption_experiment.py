@@ -350,13 +350,23 @@ def test_the_excluded_windows_are_read_from_either_file_and_written_in_the_new_o
 # --- Variante «con citas» y --dry-run --------------------------------------------------------------
 
 
-def test_the_citations_variant_sets_the_switch_per_offer():
-    assert exp.citations_env("v0", True) == {"LOCAL_DELEGATE_CITATIONS": "0"}
-    assert exp.citations_env("v1", True) == {"LOCAL_DELEGATE_CITATIONS": "1"}
+def test_the_citations_variant_sets_the_switch_per_offer(monkeypatch):
+    monkeypatch.delenv(exp.STRUCTURED_SUMMARY_VARIABLE, raising=False)
+    assert exp.citations_env("v0", True) == {
+        "LOCAL_DELEGATE_CITATIONS": "0",
+        exp.STRUCTURED_SUMMARY_VARIABLE: "0",
+    }
+    # #825: both arms summarize the same way, the one the operator's environment says.
+    monkeypatch.setenv(exp.STRUCTURED_SUMMARY_VARIABLE, "1")
+    assert exp.citations_env("v1", True) == {
+        "LOCAL_DELEGATE_CITATIONS": "1",
+        exp.STRUCTURED_SUMMARY_VARIABLE: "1",
+    }
     assert exp.citations_env("v1", False) == {}  # control: without the flag nothing is set
 
 
-def test_the_two_citation_variants_differ_only_in_the_switch(tmp_path):
+def test_the_two_citation_variants_differ_only_in_the_switch(tmp_path, monkeypatch):
+    monkeypatch.delenv(exp.STRUCTURED_SUMMARY_VARIABLE, raising=False)
     configs = [
         json.loads(
             exp.bench_mcp_config(tmp_path / offer, ["launcher", "-x"], offer, True).read_text(
@@ -366,9 +376,10 @@ def test_the_two_citation_variants_differ_only_in_the_switch(tmp_path):
         for offer in ("v0", "v1")
     ]
     switches = [c.pop("env") for c in configs]
+    # #825: the summary path is the same in both, and said outright.
     assert switches == [
-        {"LOCAL_DELEGATE_CITATIONS": "0"},
-        {"LOCAL_DELEGATE_CITATIONS": "1"},
+        {"LOCAL_DELEGATE_CITATIONS": "0", exp.STRUCTURED_SUMMARY_VARIABLE: "0"},
+        {"LOCAL_DELEGATE_CITATIONS": "1", exp.STRUCTURED_SUMMARY_VARIABLE: "0"},
     ]
     assert configs[0] == configs[1] == {"type": "stdio", "command": "launcher", "args": ["-x"]}
 

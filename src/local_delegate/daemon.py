@@ -715,7 +715,7 @@ def _unsupported_host(host: str) -> bool:
 
 def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | None) -> int:
     if _unsupported_host(host):
-        return 1
+        return config.config_refusal_exit_status()
 
     lock = FileLock(str(_lock_path()))
 
@@ -726,7 +726,11 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
         if current:
             _console_print(i18n.t("cli.daemon.already_running", pid=current["pid"]))
             _console_print(current["mcp_url"])
-            return 0
+            return config.already_running_exit_status()
+        # Before anything about another daemon: one that will not listen has nothing to say about
+        # who holds the lock, and must not stop it either.
+        if _refuses_to_listen(host):
+            return config.config_refusal_exit_status()
         other = registered_daemon()
         if other:
             _console_print(
@@ -739,9 +743,6 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
                 )
             )
             _console_print(other["mcp_url"])
-            return 1
-        # Before relieving anybody: a daemon that will not listen must not stop another one.
-        if _refuses_to_listen(host):
             return 1
         # #576: the lock holder is alive but its listener is dead, so it will never answer and
         # never let go of the lock. Relieving it is what lets the standard restart recover.
@@ -758,13 +759,13 @@ def _serve(host: str, port: int, log_level: str, error_log: logging.Handler | No
     try:
         # Before the port is looked at: the reason not to listen is not that the port is busy.
         if _refuses_to_listen(host):
-            return 1
+            return config.config_refusal_exit_status()
 
         if not _port_available(host, port):
             current = query_daemon(host, port)
             if current:
                 _console_print(i18n.t("cli.daemon.already_running", pid=current["pid"]))
-                return 0
+                return config.already_running_exit_status()
             _console_print(i18n.t("cli.daemon.port_busy", host=host, port=port))
             return 1
 

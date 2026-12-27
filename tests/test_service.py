@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import plistlib
 import subprocess
 
 import pytest
 
-from local_delegate import service, update
+from local_delegate import config, service, update
 
 
 class FakeRunner:
@@ -129,6 +130,8 @@ def test_linux_install_writes_the_unit_and_enables_it(tmp_path):
     text = unit.read_text("utf-8")
     assert 'ExecStart="/venv/bin/python" "-m" "local_delegate" "serve"' in text
     assert "WantedBy=default.target" in text
+    assert "Restart=on-failure" in text
+    assert f"RestartPreventExitStatus={config.EXIT_CONFIG}" in text.splitlines()
     assert ["systemctl", "--user", "enable", "--now", update.SYSTEMD_UNIT] in runner.calls
 
 
@@ -143,6 +146,9 @@ def test_macos_install_writes_the_launch_agent_and_bootstraps_it(tmp_path):
     plist = tmp_path / "Library" / "LaunchAgents" / f"{update.LAUNCH_LABEL}.plist"
     text = plist.read_text("utf-8")
     assert f"<string>{update.LAUNCH_LABEL}</string>" in text and "<key>RunAtLoad</key>" in text
+    agent = plistlib.loads(text.encode("utf-8"))
+    assert agent["KeepAlive"] == {"SuccessfulExit": False}
+    assert agent["EnvironmentVariables"] == {config.SUPERVISOR_VARIABLE: config.SUPERVISOR_LAUNCHD}
     assert runner.calls[-1][:2] == ["launchctl", "bootstrap"] and runner.calls[-1][-1] == str(plist)
 
 
@@ -209,3 +215,72 @@ def test_update_detects_what_service_install_registers(tmp_path):
     cat(probe, "linux", service.names({}))
     assert registered == update.SYSTEMD_UNIT
     assert probe.calls == [["systemctl", "--user", "cat", update.SYSTEMD_UNIT]]
+
+
+# --- a daemon that refuses its configuration is not started again ---------------------------------
+
+#: What `service install` wrote before the refusal had an exit status of its own.
+_UNIT_BEFORE = """[Unit]
+Description=local-delegate
+
+[Service]
+ExecStart="/venv/bin/python" "-m" "local_delegate" "serve" "--log-level" "warning"
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+"""
+
+
+def _agent(**keys) -> str:
+    return plistlib.dumps({"Label": "x", "ProgramArguments": ["python"], **keys}).decode("utf-8")
+
+
+_TOLD = {config.SUPERVISOR_VARIABLE: config.SUPERVISOR_LAUNCHD}
+
+
+def test_the_definitions_of_today_do_not_start_a_refusal_again():
+    assert not service.restarts_a_refusal(service.render_unit("/venv/bin/python"), "linux")
+    plist = service.render_plist("com.x", "/venv/bin/python3", "/logs")
+    assert not service.restarts_a_refusal(plist, "darwin")
+
+
+@pytest.mark.parametrize(
+    ("unit", "restarts"),
+    [
+        (_UNIT_BEFORE, True),
+        (_UNIT_BEFORE.replace("on-failure", "always"), True),
+        (_UNIT_BEFORE.replace("Restart=on-failure\n", ""), False),
+        (_UNIT_BEFORE.replace("on-failure", "no"), False),
+        (_UNIT_BEFORE.replace("on-failure", "on-failure\nRestartPreventExitStatus=78"), False),
+        (
+            _UNIT_BEFORE.replace("on-failure", "on-failure\nRestartPreventExitStatus=1 78 SIGKILL"),
+            False,
+        ),
+        (_UNIT_BEFORE.replace("on-failure", "on-failure\nRestartPreventExitStatus=7"), True),
+    ],
+)
+def test_a_unit_older_than_the_refusal_starts_it_again(unit, restarts):
+    assert service.restarts_a_refusal(unit, "linux") is restarts
+
+
+@pytest.mark.parametrize(
+    ("agent", "restarts"),
+    [
+        (_agent(KeepAlive=True), True),  # what `service install` wrote before
+        (_agent(KeepAlive=True, EnvironmentVariables=_TOLD), True),
+        (_agent(KeepAlive=False), False),
+        (_agent(), False),
+        (_agent(KeepAlive={"SuccessfulExit": False}, EnvironmentVariables=_TOLD), False),
+        # Untold, the daemon ends with its own status, which launchd reads as a failure.
+        (_agent(KeepAlive={"SuccessfulExit": False}), True),
+        (_agent(KeepAlive={"SuccessfulExit": True}, EnvironmentVariables=_TOLD), True),
+        ("not a plist", False),
+    ],
+)
+def test_a_launch_agent_older_than_the_refusal_starts_it_again(agent, restarts):
+    assert service.restarts_a_refusal(agent, "darwin") is restarts
+
+
+def test_a_scheduled_task_starts_nothing_again():
+    assert not service.restarts_a_refusal(service.render_task_xml("p", "h", "u", "x"), "win32")

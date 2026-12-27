@@ -340,6 +340,8 @@
   "mcp.status.switch.on": "Delegation: on (local-delegate off switches it off in every client)",
   "mcp.status.switch.off": "Delegation: OFF since {since} (local-delegate on switches it on); the local_* tools answer without delegating",
   "mcp.status.switch.plugin_disabled": "Delegation: off in Claude Code because the plugin is disabled (/plugin); the local_* tools answer without delegating",
+  "mcp.status.summary.sections": "Summary of documents with sections: by sections (LOCAL_DELEGATE_STRUCTURED_SUMMARY=1)",
+  "mcp.status.summary.flat": "Summary of documents with sections: in prose (LOCAL_DELEGATE_STRUCTURED_SUMMARY=1 does it by sections)",
   "mcp.status.warn.host": "Warning: LOCAL_DELEGATE_WEB_HOST is {host}, beyond loopback, and there is no port token: the daemon and the dashboard refuse to listen like this; set LOCAL_DELEGATE_WEB_TOKEN or go back to 127.0.0.1",
   "mcp.status.warn.host_stale": "Warning: LOCAL_DELEGATE_WEB_HOST is {host}, beyond loopback, and the port token is stored but this process does not have it: the dashboard is not served from here; restart the client so that it inherits it",
   "mcp.status.warn.ipv6": "Warning: LOCAL_DELEGATE_WEB_HOST is {host}, an IPv6 address, and the daemon does not listen on IPv6 yet: neither the daemon nor the dashboard start like this; use an IPv4 address",
