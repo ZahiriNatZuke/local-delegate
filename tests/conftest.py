@@ -253,7 +253,7 @@ def real_client_auth():
 
 
 @pytest.fixture(autouse=True)
-def real_credential_store_unreachable(monkeypatch, tmp_path):
+def real_credential_store_unreachable(monkeypatch, tmp_path, real_keychain_unreachable):
     """Ningún test lee ni escribe el almacén real ni el registro real (REQ-030).
 
     En Windows `keychain.read` llega al Administrador de credenciales y `install --web-token-env`
@@ -261,12 +261,22 @@ def real_credential_store_unreachable(monkeypatch, tmp_path):
     Cada test tiene su almacén en memoria (`credential_store_memory`) y un registro vacío; los
     tests del registro ponen su propio `winreg` encima.
     """
-    from local_delegate import credential_store, port_token_file, token_source
+    from local_delegate import credential_store, keychain, port_token_file, token_source
 
     file = tmp_path / "user-config" / port_token_file.FILE_NAME
     monkeypatch.setattr(port_token_file, "path", lambda: file)
     store = MemoryCredentialStore()
     monkeypatch.setattr(credential_store, "_override", store)
+    # On macOS `keychain` reads by `security`: without a double of it, what is written in this store
+    # has to be read back from it, as in the real Keychain.
+    query, unreachable = keychain._query, keychain.SECURITY_COMMAND
+    monkeypatch.setattr(
+        keychain,
+        "_query",
+        lambda service: (
+            store.read(service) if keychain.SECURITY_COMMAND == unreachable else query(service)
+        ),
+    )
     monkeypatch.setattr(token_source, "_winreg", lambda: _EmptyUserEnvironment)
     yield store
 
