@@ -480,7 +480,7 @@ def test_forbidden_phrases(env, tmp_path, monkeypatch):
             assert phrase not in said.lower(), f"«{phrase}» in {name}"
     # The label and the note of REQ-045 are there.
     spanish = json.loads(catalogs["es"])
-    assert spanish["panel.cost.title"] == "Equivalente a precio de API"
+    assert spanish["panel.cost.title"] == "Equivalente a precio de la API de Claude"
     assert "no es dinero que hayas ahorrado: tu suscripción es de tarifa plana" in (
         spanish["panel.cost.line.not_money"].lower()
     )

@@ -47,6 +47,20 @@ NON_CLAUDE_CLIENTS = {
     "local-delegate-codex-read": "not_claude",
 }
 
+#: Marks of a client name that is not Claude either, whatever else the name carries: OpenCode's MCP
+#: client introduces itself by its product name, and a version or a wrapper may come with it.
+NON_CLAUDE_MARKS = ("opencode",)
+
+
+def non_claude_reason(client: str) -> str | None:
+    """`not_claude` for a client known not to be Claude (Codex, OpenCode): its delegations count
+    as use, but they are not valued at Claude's API prices."""
+    reason = NON_CLAUDE_CLIENTS.get(client)
+    if reason is None and any(mark in client.lower() for mark in NON_CLAUDE_MARKS):
+        reason = "not_claude"
+    return reason
+
+
 #: `caller_src` of a Codex row whose hook note was found (#669).
 CODEX_HOOK_SRC = "codex-hook"
 
@@ -765,12 +779,12 @@ def caller_column(row: dict) -> str:
 def exclusion_reason(row: dict, backfill_entry: dict | None = None) -> str | None:
     """El motivo por el que la delegación no se valora (REQ-007), o `None` si cuenta.
 
-    `not_claude` (Codex) o `tests` (`test_reason`). Las de Codex sí cuentan como uso en el
-    panel: solo el coste las deja fuera. REQ-098: `coalesced`, a call that joined an identical
+    `not_claude` (Codex, OpenCode) o `tests` (`test_reason`). Las de esos clientes sí cuentan como
+    uso en el panel: solo el coste las deja fuera. REQ-098: `coalesced`, a call that joined an identical
     one in flight; the row of the shared work is the one valued.
     """
     return (
-        NON_CLAUDE_CLIENTS.get(str(row.get("client") or ""))
+        non_claude_reason(str(row.get("client") or ""))
         or test_reason(row, backfill_entry)
         or (COALESCED if row.get("coalesced") else None)
     )

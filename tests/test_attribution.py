@@ -611,6 +611,15 @@ def test_the_backfill_only_improves(tmp_path):
     assert set(attribution.read_backfill(tmp_path, "202610")) == {"k1", "k2", "k3"}
 
 
+@pytest.mark.parametrize("client", ["opencode", "OpenCode", "opencode/1.18.11"])
+def test_opencode_is_not_valued_at_claude_prices(client):
+    """Only the two Codex clients were set apart: a delegation of OpenCode was valued in dollars
+    with Claude's fallback model. Control: a Claude client and an unknown one still count."""
+    assert attribution.exclusion_reason({"client": client}) == "not_claude"
+    assert attribution.exclusion_reason({"client": "claude-code"}) is None
+    assert attribution.exclusion_reason({"client": "some-other-client"}) is None
+
+
 def test_excluded():
     """REQ-007. Control (b): mutante «sin la rama de `banco`» → la de banco cuenta."""
     assert attribution.exclusion_reason({"client": "codex-mcp-client"}) == "not_claude"
