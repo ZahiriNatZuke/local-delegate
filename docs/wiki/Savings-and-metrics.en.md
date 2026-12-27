@@ -309,7 +309,7 @@ To know which model each delegation requested, two pieces are needed:
 - **at the moment**: the `record_call.py` hook (`anotar_llamada.py` previously; `PreToolUse` on `mcp__local-delegate__.*`, always installed) leaves a note with the `tool_use_id`, the agent, its type, the effort, and the transcript. When writing the log line, the server looks for the note and extracts the model from the transcript's queue (256 KB) indicated, without saving anything else from it;
 - **by backfill**: what could not be attributed at the moment (the history, or a note that arrived late) is attributed later by [`local-delegate recompute-cost`](#local-delegate-recompute-cost), crossing the log with the transcripts: by `tool_use_id` if available, and if not by tool and time, using the `path` as the sole tiebreaker. With the reference data, 96.5% of the lines match without ambiguity.
 
-The **coverage bar** distributes each delegation into a segment, in this order: excluded (`excluded`: clients that are not Claude, such as `codex-mcp-client`, and tests: the `mcp` client from scripts and bank sessions), at the moment (`at_call`), by backfill (`backfilled`), pending (`pending`: without a model, but its transcript may still exist), and assumed (`assumed`: the rest). Excluded ones do not count. Pending and assumed ones are valued with the declared **backup**, **Opus 5.5 in subagent** (the most frequent group measured), and the label names it ("3 of 152 with assumed model: Opus 5.5 in subagent"). This is changed with `LOCAL_DELEGATE_COST_FALLBACK` (see [Configuration](Configuration.en.md#equivalent-cost)). **Without the bar, there is no figure.**
+The **coverage bar** distributes each delegation into a segment, in this order: excluded (`excluded`: clients that are not Claude, such as `codex-mcp-client` or OpenCode's, and tests: the `mcp` client from scripts and bank sessions), at the moment (`at_call`), by backfill (`backfilled`), pending (`pending`: without a model, but its transcript may still exist), and assumed (`assumed`: the rest). Excluded ones do not count. Pending and assumed ones are valued with the declared **backup**, **Opus 5.5 in subagent** (the most frequent group measured), and the label names it ("3 of 152 with assumed model: Opus 5.5 in subagent"). This is changed with `LOCAL_DELEGATE_COST_FALLBACK` (see [Configuration](Configuration.en.md#equivalent-cost)). **Without the bar, there is no figure.**
 
 The **effort** is saved and displayed, but it does not enter the formula: measured, it does not change the input tokens. It can change `N`, and therefore the breakdown also groups by effort.
 
@@ -407,7 +407,7 @@ A live test against the MCP or the daemon writes to the same log as real work. T
 2. it is from a bank (the `recompute-cost` filler marked it as `bank`); or
 3. its `ts` falls within a **test window** from `LOG_DIR/test-windows.json`.
 
-That rule is applied by the entire dashboard, `local_status`, the equivalent cost (which already set aside the first two), `recompute-cost` (the `N` aggregates), and the `scripts/` meters. Codex delegations **still count** as usage; only the cost leaves them out ("it is not Claude").
+That rule is applied by the entire dashboard, `local_status`, the equivalent cost (which already set aside the first two), `recompute-cost` (the `N` aggregates), and the `scripts/` meters. Codex and OpenCode delegations **still count** as usage; only the cost leaves them out ("it is not Claude").
 
 ### Marking a live test
 

@@ -76,7 +76,7 @@ Paths are relative to the repository root. "No" means the control does not exist
 | Supported versions | Latest published version only. | `SECURITY.md` |
 | Guaranteed response or fix times | No. | `SECURITY.md` |
 | Written incident response plan | Yes, a draft. Not reviewed by an external party; no dry run done yet. Its times are targets, accepted as such by the maintainer. | `docs/trust/incident-response.md` |
-| Customer notification of incidents | Free core: no commitment; the plan sets targets for a public notice (GitHub advisory, pinned issue, changelog) and there is no user list for direct notice. Paying customers of the team edition (in development): direct notice within 72 hours, as a term of their contract. | `docs/trust/incident-response.md`, `SECURITY.md` |
+| Customer notification of incidents | Free core: no commitment; the plan sets targets for a public notice (GitHub advisory, pinned issue, changelog) and there is no user list for direct notice. Paying customers of the team edition (in development): direct notice within 72 hours of becoming aware of an incident that affects them, as a term of their contract; not an obligation until a contract with that term is signed. | `docs/trust/incident-response.md`, `SECURITY.md` |
 | Bug bounty | No. | `SECURITY.md` |
 
 ## 7. Continuity
@@ -84,4 +84,5 @@ Paths are relative to the repository root. "No" means the control does not exist
 | Question | Answer | Backing |
 | --- | --- | --- |
 | Backups, disaster recovery | Not applicable: there is no hosted service; everything runs on the user's machine. | `SECURITY.md`, `docs/wiki/Architecture.en.md` |
+| Who stands in for the maintainer? | Nobody: there is a single maintainer and no one covers an absence. A known gap. | `docs/trust/incident-response.md` |
 | What if the project stops? | The source and published versions remain under the MIT license. No support commitment. | `LICENSE`, `SECURITY.md` |

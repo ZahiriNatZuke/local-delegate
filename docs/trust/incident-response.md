@@ -32,8 +32,8 @@ project as malware* on [PyPI](https://pypi.org/project/local-delegate-mcp/); PyP
 
 - **Free core:** no commitment to notify anyone directly. There is no list of users; the notice is public
   (see [Notice](#notice)), with the targets of the table above.
-- **Paying customers of the team edition** (in development): direct notice within 72 hours of confirming an
-  incident that affects them, as a term of their contract. Until a contract with that term is signed, this
+- **Paying customers of the team edition** (in development): direct notice within 72 hours of becoming
+  aware of an incident that affects them, as a term of their contract (the start its template sets). Until a contract with that term is signed, this
   is the intended term and not an obligation.
 
 ## Steps
@@ -139,6 +139,8 @@ yearly with a dry run of Guide 1.
 
 - A `v*` tag publishes with no manual approval: the `pypi` environment has no required reviewer. GitHub
   Releases are not immutable. Since 2026-12-26 a repository rule lets only the repository administrator
-  create, move or delete `v*` tags, so a workflow or a token with write access cannot start a release.
+  create, move or delete `v*` tags. It does not close everything: a credential of the administrator
+  can still create one, and the `pypi` environment is not restricted to `v*` tags, so a branch with
+  a changed workflow may be able to publish without a tag.
 - Nobody stands in when the maintainer is away.
 - No automatic alert for a version published outside the workflow, and no dry run done yet.

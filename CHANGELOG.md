@@ -40,6 +40,13 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 - **Con un host IPv6 (`::`, `::1`) se dice lo que pasa.** `local-delegate serve` contestaba «puerto
   ocupado» y el panel del modo stdio no arrancaba sin decir nada: el daemon todavía no escucha en IPv6.
   Ahora lo dicen `serve`, `doctor` y `local_status`, con qué poner.
+- **Un resumen largo en prosa ya no se eterniza dividiendo trozos** (#825). Sin el resumen por
+  secciones (`LOCAL_DELEGATE_STRUCTURED_SUMMARY`, apagado por defecto), `local_summarize` pedía a cada
+  trozo todas las palabras de `max_words`, y otra vez a cada parte cuando dividía un trozo cortado:
+  dividir no acortaba nada. Un Markdown de 76 KB con `max_words=600` tardó 228, 321 y 442 s en tres
+  corridas, con hasta dos divisiones; ahora cada trozo pide su parte según su tamaño y tardó 134, 153 y
+  168 s, sin dividir. El resumen final puede seguir cortándose si el modelo escribe mucho más de lo
+  pedido, como antes. `local_status` dice qué camino de resumen usa el proceso.
 - **Las delegaciones de OpenCode ya no se valoran a precio de la API de Claude.** Solo se apartaban las
   de Codex; las de OpenCode entraban en el equivalente en dólares con el modelo de respaldo de Claude.
   Siguen contando como uso.
@@ -81,13 +88,23 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 - **El daemon y el panel se niegan a escuchar fuera de la máquina sin token del puerto.** Con
   `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` (u otra interfaz que no sea de loopback) y sin
-  `LOCAL_DELEGATE_WEB_TOKEN`, `local-delegate serve` sale con 1 y dice qué poner, y el panel del modo
-  stdio no arranca. Hasta ahora eso solo pasaba si una extensión pedía autenticación; sin ella, el
+  `LOCAL_DELEGATE_WEB_TOKEN`, `local-delegate serve` sale con el código 78 y dice qué poner, y el
+  panel del modo stdio no arranca. Hasta ahora eso solo pasaba si una extensión pedía autenticación; sin ella, el
   puerto quedaba en la red sin credencial, con las tools que leen ficheros detrás. No hay opción para
   saltárselo. **Cambio incompatible** si publicabas el puerto en la red local sin token: define
   `LOCAL_DELEGATE_WEB_TOKEN` (`local-delegate install --web-token-env` lo guarda en el almacén del
   sistema) o vuelve a `LOCAL_DELEGATE_WEB_HOST=127.0.0.1`. La instalación por defecto, en loopback, no
-  cambia. Si el daemon no vuelve tras `local-delegate update` por este motivo, `update` lo dice.
+  cambia. Si el daemon no vuelve tras `local-delegate update` o `local-delegate service start` por
+  este motivo, lo dicen. El servicio instalado no lo vuelve a arrancar mientras se niegue: la unidad
+  de systemd aparta ese código (`RestartPreventExitStatus=78`) y el LaunchAgent pasa a
+  `KeepAlive` con `SuccessfulExit` en falso y le dice al daemon quién lo lanza, para que termine
+  bien tras dejar el motivo en su log. Un servicio instalado antes de esta versión todavía lo
+  relanza: `doctor` lo dice y `local-delegate service install` renueva la definición. Cuando la
+  causa no está a la vista de la terminal (el host solo en el entorno del servicio), `update` y
+  `service start` enseñan lo último que el daemon dejó en su log de errores
+  ([Solución de problemas](docs/wiki/Troubleshooting.md#el-daemon-no-arranca-tras-actualizar-a-la-0590-o-posterior)).
+  Para escuchar sin token solo valen `localhost` y una dirección de loopback literal: otro nombre,
+  como `localhost.localdomain`, depende de lo que conteste el resolvedor.
 - **`python -m local_delegate.web.metrics` solo escucha en loopback.** Esa entrada de desarrollo no
   monta la puerta del puerto: con token puesto servía el panel fuera de la máquina sin pedirlo.
 - **`doctor` y `local_status` dicen que el puerto no se sirve** (fuera de loopback sin token), como
@@ -95,7 +112,11 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
   que el proceso todavía no tiene.
 - **`doctor` avisa si el puerto escucha fuera de loopback, con token, y `LOCAL_DELEGATE_ALLOWED_DIRS`
   está vacía**: quien tenga el token lee con las tools cualquier fichero que no esté en la lista
-  protegida.
+  protegida. También avisa de un token de menos de 16 caracteres y de un daemon registrado fuera de
+  loopback cuando el entorno no tiene token (un daemon anterior sigue abierto hasta reiniciarlo).
+- **Una referencia a una variable sin expandir no vale como token**: `$LOCAL_DELEGATE_WEB_TOKEN` y
+  `%LOCAL_DELEGATE_WEB_TOKEN%` se descartan igual que `${…}` y `{env:…}`; tomadas como token
+  serían un texto que cualquiera adivina.
 
 ## [0.58.2] - 2026-12-26
 

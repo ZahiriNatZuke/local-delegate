@@ -170,7 +170,8 @@ saber por qué IP llegará la LAN—; con nombres en la variable, se aplica la l
 del todo.
 
 Fuera de loopback y sin token del puerto, el daemon **no arranca**, haya extensiones o no: lo dice
-(también en el log de errores del daemon) y sale con 1, sin relevar a otro daemon; la web del modo
+(también en el log de errores del daemon) y sale con el código 78 (configuración), sin relevar a
+otro daemon y sin que el servicio instalado lo vuelva a arrancar; la web del modo
 stdio tampoco abre el puerto, y `doctor` y `local_status` lo avisan. No hay opción para saltárselo:
 quien publique en la red local pone `LOCAL_DELEGATE_WEB_TOKEN`. Con token, `doctor` avisa si
 `LOCAL_DELEGATE_ALLOWED_DIRS` está vacía, porque quien tenga el token lee con las tools cualquier
@@ -451,8 +452,16 @@ El label **debe** ser `com.local-delegate.daemon`. Guarda esto en
   </array>
   <key>RunAtLoad</key>
   <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>LOCAL_DELEGATE_SUPERVISOR</key>
+    <string>launchd</string>
+  </dict>
   <key>KeepAlive</key>
-  <true/>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
   <key>StandardOutPath</key>
   <string>/tmp/local-delegate.log</string>
   <key>StandardErrorPath</key>
@@ -474,7 +483,15 @@ Para reiniciarlo a mano, el mismo comando que usa `update`:
 launchctl kickstart -k gui/$(id -u)/com.local-delegate.daemon
 ```
 
-`KeepAlive` hace que launchd lo reponga si muere. Si el backend está autenticado, la key no puede
+`KeepAlive` con `SuccessfulExit` en falso hace que launchd lo reponga si muere por un fallo, y no
+si termina bien. launchd no sabe apartar un código de salida, así que `LOCAL_DELEGATE_SUPERVISOR`
+le dice al daemon quién lo lanza: si se niega por su configuración (fuera de loopback sin token
+del puerto, o una dirección IPv6) deja el motivo en su log y termina bien, y launchd no lo
+relanza sin fin. Es lo mismo que escribe `local-delegate service install`. Por lo mismo, si al
+arrancar ya responde otro daemon (uno lanzado a mano o por `update`), bajo launchd no termina bien
+sino pidiendo otro intento (código 75), para que el servicio lo retome cuando ese otro se vaya.
+
+Si el backend está autenticado, la key no puede
 ir en el plist. **Guárdala en el Llavero** y el daemon la lee él mismo cuando la variable no está
 en su entorno (que, lanzado por launchd, no tiene nada de tu `~/.zshrc`). Lo mismo vale para el
 token del puerto:
@@ -505,6 +522,7 @@ Type=simple
 ExecStart=/ruta/al/entorno/bin/python3 -m local_delegate serve --log-level warning
 Restart=on-failure
 RestartSec=5
+RestartPreventExitStatus=78
 
 [Install]
 WantedBy=default.target
@@ -516,6 +534,10 @@ systemctl --user enable --now local-delegate.service
 systemctl --user cat local-delegate.service    # lo que consulta `update`
 systemctl --user restart local-delegate.service
 ```
+
+`RestartPreventExitStatus=78` deja parado al daemon que se niega por su configuración (fuera de
+loopback sin token del puerto, o una dirección IPv6): volvería a negarse en cada arranque. Un
+daemon que muere por otro motivo sí se repone.
 
 Si el daemon tiene que sobrevivir al cierre de sesión, habilita *lingering* para tu usuario con
 `loginctl enable-linger $USER`; sin eso systemd cierra los servicios de usuario al salir.

@@ -229,9 +229,10 @@ momento necesitas la vía de escape: `--admin-bypass`.
 
 El ruleset `protect-release-tags` (activo desde el 2026-12-26) impide **crear, mover y borrar**
 etiquetas `v*` a quien no sea administrador del repositorio. Una etiqueta `v*` es lo que dispara
-`publish.yml`, así que ni un workflow ni un token con permiso de escritura pueden empezar una
-publicación. `scripts/release.py` la crea con la credencial del dueño (`gh release create`), que sí
-puede.
+`publish.yml`, así que quien no es administrador (un colaborador, un workflow con el token del
+repositorio) no puede crearla. `scripts/release.py` la crea con la credencial del dueño
+(`gh release create`), que sí puede. No lo cierra todo: una credencial del propio administrador
+sigue pudiendo, y el entorno `pypi` todavía no está limitado a etiquetas `v*` (abajo).
 
 ```bash
 gh api repos/ZahiriNatZuke/local-delegate/rulesets          # ver su id y que está `active`
@@ -246,8 +247,8 @@ No lo pruebes creando una etiqueta `v*` de verdad: publicaría. La aprobación m
 ### Lo que queda a mano
 
 - **Environment `pypi`**: añade *required reviewers* o restringe el despliegue a tags `v*`, para
-  que un push accidental de tag no publique en PyPI sin confirmación
-  (*Settings → Environments → pypi*).
+  que un push accidental de tag no publique en PyPI sin confirmación y una rama con un workflow
+  cambiado no pueda publicar sin etiqueta (*Settings → Environments → pypi*).
 - **Settings → Actions**: *Workflow permissions* en **read-only** y desmarcar *Allow GitHub
   Actions to create and approve pull requests*.
 

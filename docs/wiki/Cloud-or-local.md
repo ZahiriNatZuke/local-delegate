@@ -116,7 +116,7 @@ proveedor, clave atada, rotación y retiro).
 - **Gasto real del backend de pago**: el panel tiene una sección «Gasto del backend». Cuando el
   proveedor informa el coste en la respuesta (`usage.cost`, OpenRouter), esa cifra manda siempre.
   La sección explica cómo se calcula en su diálogo de información.
-- **Equivalente a precio de API**: la tarjeta de ahorro del panel mide lo que te habría costado a
+- **Equivalente a precio de la API de Claude**: la tarjeta de ahorro del panel mide lo que te habría costado a
   precio de API lo que Claude no leyó. Es una estimación y se calcula con `cloud-prices.json`. No es
   lo que pagas al proveedor, y el panel lo separa del gasto real.
 - **Modelo local**: el gasto del backend es cero. La tarjeta de tokens cuenta lo que consumió el

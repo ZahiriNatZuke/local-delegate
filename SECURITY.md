@@ -41,11 +41,14 @@ keeping in mind when reporting or deploying:
 - **Listening ports.** The dashboard and the daemon listen on `127.0.0.1` by default, **without
   authentication**: any program on your machine can use the port. Beyond loopback
   (`LOCAL_DELEGATE_WEB_HOST=0.0.0.0` or another interface) they **refuse to listen without a port
-  token**: the daemon says so and exits with 1, and the dashboard of the stdio mode does not start.
+  token**: the daemon says so and exits with status 78, and the dashboard of the stdio mode does not start.
   There is no switch to turn this off. With a token, what is published on the network is a panel
   with your activity, the paths of the delegated files and the tools that read files: limit them
   with `LOCAL_DELEGATE_ALLOWED_DIRS` (`local-delegate doctor` warns when it is empty). Serving the
-  panel application by hand with `uvicorn` is not supported: it mounts no port gate.
+  panel application by hand with `uvicorn` is not supported: it mounts no port gate. Beyond
+  loopback the port speaks plain HTTP, so the token and the session cookie travel in clear: put a
+  TLS proxy or a private network (a VPN) in front. The refusal acts when a process starts: a daemon
+  of an earlier version keeps listening until it is restarted (`local-delegate update` does it).
 
   **And `127.0.0.1` is not a guarantee either:** any proxy you put in front publishes it just the
   same without touching that variable — a tunnel, an nginx, a VPN port forward. The port exposes the

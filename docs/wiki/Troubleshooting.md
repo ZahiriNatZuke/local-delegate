@@ -37,6 +37,26 @@ Desde `panel-host-check` la comprobación cubre **todo el puerto** (panel y `/ap
 cuerpo dice `Invalid Host header`. Si llegas por un proxy (`tailscale serve`) o por un nombre que no
 es loopback, añádelo a `LOCAL_DELEGATE_WEB_ALLOWED_HOSTS`. Ver [Daemon](Daemon.md#el-host-de-cada-petición).
 
+## El daemon no arranca tras actualizar a la 0.59.0 o posterior
+
+Desde la 0.59.0 el daemon **se niega a escuchar fuera de loopback sin token del puerto**. Si tenías
+`LOCAL_DELEGATE_WEB_HOST=0.0.0.0` (u otra interfaz) sin `LOCAL_DELEGATE_WEB_TOKEN`, al actualizar el
+daemon sale con el código 78 y lo dice en la consola y en `daemon-errors.log` (en la carpeta de
+datos);
+`local-delegate update`, `local-delegate service start` y `local-delegate doctor` dan la causa.
+
+Dos salidas: define el token (`local-delegate install --web-token-env` lo genera y lo guarda en el
+almacén del sistema) o vuelve a `LOCAL_DELEGATE_WEB_HOST=127.0.0.1`; después, `local-delegate update`.
+
+Con el servicio instalado, el gestor **no lo vuelve a arrancar** mientras se niegue: la unidad de
+systemd aparta ese código (`RestartPreventExitStatus=78`) y, lanzado por launchd, el daemon termina
+bien después de dejar el motivo en su log. Un servicio instalado **antes de la 0.59.0** todavía lo
+relanza una y otra vez (launchd sin parar, systemd hasta su límite de arranques): `local-delegate
+doctor` lo dice y `local-delegate service install` renueva la definición. Si escribiste la tuya a
+mano, copia las líneas nuevas de [Daemon](Daemon.md#macos-launchagent).
+
+Lo mismo pasa con una dirección IPv6 (`::`, `::1`): el daemon todavía no escucha en IPv6 y lo dice.
+
 ## La página del panel responde 503: «no está construido»
 
 La raíz responde así cuando a la salida construida del panel le falta su `index.html` o está a medias

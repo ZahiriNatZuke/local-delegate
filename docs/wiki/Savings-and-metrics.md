@@ -458,7 +458,8 @@ Para saber qué modelo pidió cada delegación hacen falta dos piezas:
   ambigüedad.
 
 La **barra de cobertura** reparte cada delegación en un tramo, en este orden: excluidas (`excluded`: clientes
-que no son Claude, como `codex-mcp-client`, y pruebas: el cliente `mcp` de los scripts y las
+que no son Claude, como `codex-mcp-client` o el de OpenCode, y pruebas: el cliente `mcp` de los
+scripts y las
 sesiones de bancos), al momento (`at_call`), por relleno (`backfilled`), pendientes (`pending`: sin
 modelo, pero su transcript aún puede existir) y supuestas (`assumed`: el resto). Las excluidas no
 suman. Las pendientes y las supuestas se
@@ -638,7 +639,7 @@ Una prueba en vivo contra el MCP o el daemon escribe en el mismo log que el trab
 
 Esa regla la aplican el panel entero, `local_status`, el coste equivalente (que ya apartaba las dos
 primeras), `recompute-cost` (los agregados de `N`) y los medidores de `scripts/`. Las delegaciones
-de Codex **siguen contando** como uso; solo el coste las deja fuera («no es Claude»).
+de Codex y de OpenCode **siguen contando** como uso; solo el coste las deja fuera («no es Claude»).
 
 ### Marcar una prueba en vivo
 

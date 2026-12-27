@@ -42,11 +42,15 @@ conviene tener presentes al reportar o al desplegar:
 - **Puertos de escucha.** El dashboard y el daemon escuchan en `127.0.0.1` por defecto, **sin
   autenticación**: cualquier programa de tu máquina puede usar el puerto. Fuera de loopback
   (`LOCAL_DELEGATE_WEB_HOST=0.0.0.0` u otra interfaz) **se niegan a escuchar sin token del
-  puerto**: el daemon lo dice y sale con 1, y el dashboard del modo stdio no arranca. No hay opción
+  puerto**: el daemon lo dice y sale con el código 78, y el dashboard del modo stdio no arranca. No hay opción
   para saltárselo. Con token, lo que se publica en la red es un panel con tu actividad, las rutas de
   los archivos delegados y las tools que leen ficheros: limítalas con
   `LOCAL_DELEGATE_ALLOWED_DIRS` (`local-delegate doctor` avisa si está vacía). Servir a mano la
-  aplicación del panel con `uvicorn` no está soportado: no monta la puerta del puerto.
+  aplicación del panel con `uvicorn` no está soportado: no monta la puerta del puerto. Fuera de
+  loopback el puerto habla HTTP sin cifrar, así que el token y la cookie de sesión viajan en
+  claro: pon delante un proxy con TLS o una red privada (una VPN). La negativa actúa al arrancar
+  un proceso: un daemon de una versión anterior sigue escuchando hasta que se reinicia
+  (`local-delegate update` lo hace).
 
   **Y `127.0.0.1` no basta como garantía:** cualquier proxy que pongas delante lo publica igual sin
   tocar esa variable — un túnel, un nginx, un reenvío de puerto de una VPN. El puerto expone el

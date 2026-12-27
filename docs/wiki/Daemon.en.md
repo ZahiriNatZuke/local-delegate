@@ -125,7 +125,7 @@ An **empty** `LOCAL_DELEGATE_WEB_HOST` (or containing only spaces) counts as not
 
 With `LOCAL_DELEGATE_WEB_HOST=0.0.0.0` and an empty variable, nothing is checked —there is no way to know which IP the LAN will arrive through—; with names in the variable, the list is applied. `*` disables it entirely.
 
-Beyond loopback and with no port token, the daemon **does not start**, with or without extensions: it says so (also in the daemon's error log) and exits with 1, without relieving another daemon; the web of the stdio mode does not open the port either, and `doctor` and `local_status` report it. There is no switch to turn this off: to publish on the local network, set `LOCAL_DELEGATE_WEB_TOKEN`. With a token, `doctor` warns when `LOCAL_DELEGATE_ALLOWED_DIRS` is empty, because whoever has the token reads through the tools any file that is not on the protected list. The development entry point (`python -m local_delegate.web.metrics`) only listens on loopback, and serving the panel application by hand with `uvicorn` is not supported: neither mounts the port gate.
+Beyond loopback and with no port token, the daemon **does not start**, with or without extensions: it says so (also in the daemon's error log) and exits with status 78 (configuration), without relieving another daemon and without the installed service starting it again; the web of the stdio mode does not open the port either, and `doctor` and `local_status` report it. There is no switch to turn this off: to publish on the local network, set `LOCAL_DELEGATE_WEB_TOKEN`. With a token, `doctor` warns when `LOCAL_DELEGATE_ALLOWED_DIRS` is empty, because whoever has the token reads through the tools any file that is not on the protected list. The development entry point (`python -m local_delegate.web.metrics`) only listens on loopback, and serving the panel application by hand with `uvicorn` is not supported: neither mounts the port gate.
 
 This **is not access control**: a client that is not a browser can send any `Host` it wants. For that, there is the token, below.
 
@@ -319,8 +319,16 @@ The label **must** be `com.local-delegate.daemon`. Save this in
   </array>
   <key>RunAtLoad</key>
   <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>LOCAL_DELEGATE_SUPERVISOR</key>
+    <string>launchd</string>
+  </dict>
   <key>KeepAlive</key>
-  <true/>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
   <key>StandardOutPath</key>
   <string>/tmp/local-delegate.log</string>
   <key>StandardErrorPath</key>
@@ -342,7 +350,16 @@ To restart it manually, use the same command as `update`:
 launchctl kickstart -k gui/$(id -u)/com.local-delegate.daemon
 ```
 
-`KeepAlive` makes launchd replace it if it dies. If the backend is authenticated, the key cannot
+`KeepAlive` with `SuccessfulExit` set to false makes launchd replace it if it dies of a failure,
+and not if it ends well. launchd cannot spare one exit status, so `LOCAL_DELEGATE_SUPERVISOR`
+tells the daemon who runs it: if it refuses its configuration (beyond loopback without a port
+token, or an IPv6 address) it leaves the reason in its log and ends well, and launchd does not
+start it again without end. It is what `local-delegate service install` writes. For the same
+reason, if another daemon already answers at start (one started by hand or by `update`), under
+launchd it does not end well but asks to be tried again (status 75), so that the service takes
+over once that other one is gone.
+
+If the backend is authenticated, the key cannot
 be in the plist. **Save it in the Keychain** and the daemon will read it itself when the variable is not
 in its environment (which, when launched by launchd, contains nothing from your `~/.zshrc`). The same applies to the
 port token:
@@ -373,6 +390,7 @@ Type=simple
 ExecStart=/path/to/env/bin/python3 -m local_delegate serve --log-level warning
 Restart=on-failure
 RestartSec=5
+RestartPreventExitStatus=78
 
 [Install]
 WantedBy=default.target
@@ -384,6 +402,10 @@ systemctl --user enable --now local-delegate.service
 systemctl --user cat local-delegate.service    # what `update` queries
 systemctl --user restart local-delegate.service
 ```
+
+`RestartPreventExitStatus=78` leaves stopped a daemon that refuses its configuration (beyond
+loopback without a port token, or an IPv6 address): it would refuse again on every start. A
+daemon that dies of anything else is still replaced.
 
 If the daemon needs to survive logout, enable *lingering* for your user with
 `loginctl enable-linger $USER`; otherwise systemd closes user services upon logout.
