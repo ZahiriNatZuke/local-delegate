@@ -380,7 +380,8 @@ def test_with_a_daemon_that_has_another_token_no_entry_is_written(
             )
         )
     said: list[str] = []
-    assert install.apply(actions, dry_run=False, out=lambda line: said.append(str(line))) == 2
+    failures = install.apply(actions, dry_run=False, out=lambda line: said.append(str(line)))
+    assert failures == 2
     assert [path.read_bytes() for path in paths] == before
 
 

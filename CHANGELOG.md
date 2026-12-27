@@ -48,6 +48,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Corregido
 
+- **`doctor` ya no avisa de la afinidad de un modelo que ninguna tarea usa.** Era un aviso fijo sobre un
+  modelo de respaldo, sin nada que hacer para quitarlo.
 - **En macOS, `service start` con una configuración que el daemon rechaza dice la causa** (#826), en vez
   de aconsejar reinstalar, y termina con error.
 - **Las copias de la configuración de Claude Desktop quedan solo para tu usuario** (#827): podían llevar

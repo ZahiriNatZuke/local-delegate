@@ -290,6 +290,7 @@ def test_doctor_warns_only_for_the_cell_of_its_language(
         for c in matrix.CELLS
     )
     monkeypatch.setattr(matrix, "CELLS", cells)
+    monkeypatch.setattr(config, "MODEL_LONG", LONG)
     result = checks._probe_residency(checks.Context(home=tmp_path, config_path=affinity))
     if same_language:
         assert result.status == checks.WARN
@@ -423,6 +424,10 @@ def test_changed_footprint_is_not_used_and_doctor_warns(affinity, tmp_path, monk
 
     model = backend.served[0]
     assert model == MECH
+    # As it comes, no role uses the 26B: it is a spare, and there is nothing anybody can do.
+    result = checks._probe_residency(checks.Context(home=tmp_path, config_path=path))
+    assert result.status == checks.OK, result.detail
+    monkeypatch.setattr(config, "MODEL_LONG", LONG)
     result = checks._probe_residency(checks.Context(home=tmp_path, config_path=path))
     assert result.status == checks.WARN
     assert "n_cpu_moe 12 -> 16" in result.detail
@@ -449,11 +454,12 @@ def test_doctor_other_machine_is_ok_and_says_affinity_is_inert(affinity, tmp_pat
     assert "afinidad inerte aquí" in result.detail
 
 
-def test_doctor_warns_with_another_gguf_under_the_id_here(affinity, tmp_path):
+def test_doctor_warns_with_another_gguf_under_the_id_here(affinity, tmp_path, monkeypatch):
     """Otra cuantización del 26B en esta misma máquina, bajo el mismo id: `[WARN]` (REQ-010)."""
     other = tmp_path / "gemma-4-26B-other-quantization.gguf"
     other.write_bytes(b"y" * 40)
     path = _write_config(tmp_path, gguf_26b=other)
+    monkeypatch.setattr(config, "MODEL_LONG", LONG)
     result = checks._probe_residency(checks.Context(home=tmp_path, config_path=path))
     assert result.status == checks.WARN
     assert "otro GGUF bajo el id" in result.detail

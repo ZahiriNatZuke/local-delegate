@@ -2687,7 +2687,8 @@ def _stale_affinity_cells(photo) -> tuple[list[str], int]:
       pero la afinidad queda inerte y el detalle lo dice, sin `[WARN]`.
 
     Con el GGUF medido, avisan también otro modelo en el rol por variable (la celda se comparó
-    contra otro) y cualquier diferencia de la huella (`-ncmoe`, contexto, tamaño, prompt).
+    contra otro) y cualquier diferencia de la huella (`-ncmoe`, contexto, tamaño, prompt). Not for a
+    model that no role uses any more: it is only a spare, and nobody can do anything about it.
     """
     from . import backend_view, matrix, prompt_builders
     from . import config as configuration
@@ -2719,6 +2720,8 @@ def _stale_affinity_cells(photo) -> tuple[list[str], int]:
                 )
             )
         changes += [c for c in matrix.footprint_differences(cell, current) if c != "path"]
+        if changes and cell.alternative not in roles.values():
+            continue  # a spare model: no tool loads it, so there is nothing to win back
         if changes:
             stale.append(f"`{cell.tool}` → `{cell.alternative}` ({', '.join(changes)})")
     return stale, elsewhere
