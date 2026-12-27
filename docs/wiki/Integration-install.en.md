@@ -19,6 +19,28 @@ local-delegate uninstall             # reverts only what it installed
 > "command not found"—so since 0.15.0, `install` warns about this upon finishing and `doctor`
 > reports it as `[MISSING]` along with the command to fix it.
 
+## `setup`: the guided way
+
+`local-delegate setup`, with no options and on a terminal, detects what there is and asks four things at most:
+
+1. which clients to set up (Claude Code, Codex, opencode and the chat of Claude Desktop);
+2. where the models run: the backend you already have, downloading to this PC what suits your graphics card (several gigabytes), another machine of yours or a provider;
+3. whether to start the service when you log in, when it is not there yet;
+4. the summary of everything it is going to do, and yes or no.
+
+Until that last yes it writes nothing. Then it applies the steps and ends with the warnings of `doctor`. Without a terminal it does what it always did: it shows what it detected and ends. `install` and the other options of `setup` stay the same.
+
+For another program, `setup --engine <verb>` does the same in JSON, with one object per line in the output:
+
+| Verb | Input | Output |
+|---|---|---|
+| `detect` | nothing | what there is on the machine and some proposed choices (`suggested`) |
+| `plan` | the choices | the exact steps, with what is written, and a fingerprint of what they start from |
+| `apply` | the plan, as it is | one notice per step (`started`, `done`, `failed`, `skipped`) and `finished` |
+| `verify` | nothing | the diagnosis of `doctor` |
+
+`apply` refuses, with status 3 and without writing anything, if something changed since the plan was made. The key of a provider is never in that data: the **name** of the variable that holds it is given (`key_env`).
+
 ## What it installs
 
 | Component | Destination | Notes |

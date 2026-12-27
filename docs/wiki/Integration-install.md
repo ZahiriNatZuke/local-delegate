@@ -19,6 +19,34 @@ local-delegate uninstall             # revierte solo lo que instaló
 > «command not found»—, así que desde la 0.15.0 el `install` lo avisa al terminar y el `doctor` lo
 > reporta como `[FALT]` con el comando que lo arregla.
 
+## `setup`: el recorrido con preguntas
+
+`local-delegate setup`, sin opciones y en una terminal, detecta lo que hay y pregunta cuatro cosas como
+mucho:
+
+1. qué clientes configurar (Claude Code, Codex, opencode y el chat de Claude Desktop);
+2. dónde corren los modelos: el backend que ya tengas, descargar en esta PC lo recomendado para tu
+   tarjeta (son varios gigas), otra máquina tuya o un proveedor;
+3. si arrancar el servicio al iniciar sesión, cuando no está puesto ya;
+4. el resumen de todo lo que va a hacer, y sí o no.
+
+Hasta ese último sí no escribe nada. Después aplica los pasos y termina con los avisos de `doctor`. Sin
+terminal hace lo de siempre: enseña lo detectado y acaba. `install` y las demás opciones de `setup`
+siguen igual.
+
+Para otro programa, `setup --engine <verbo>` hace lo mismo en JSON, con un objeto por línea en la salida:
+
+| Verbo | Entrada | Salida |
+|---|---|---|
+| `detect` | nada | lo que hay en la máquina y unas elecciones propuestas (`suggested`) |
+| `plan` | las elecciones | los pasos exactos, con lo que se escribe, y una huella de aquello de lo que parten |
+| `apply` | el plan, tal cual | un aviso por paso (`started`, `done`, `failed`, `skipped`) y `finished` |
+| `verify` | nada | el diagnóstico de `doctor` |
+
+`apply` se niega, con el código 3 y sin escribir nada, si algo cambió desde que se hizo el plan. La
+clave de un proveedor nunca va en esos datos: se dice el **nombre** de la variable que la tiene
+(`key_env`).
+
 ## Qué instala
 
 | Componente | Destino | Notas |

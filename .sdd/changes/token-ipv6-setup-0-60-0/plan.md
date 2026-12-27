@@ -91,15 +91,15 @@ Decisiones:
   - Files or modules: `web/auth.py`, `cli.py`
   - Verification: tests
   - Depends on: T6
-- [ ] T11 — Motor JSON (REQ-011)
+- [x] T11 — Motor JSON (REQ-011)
   - Files or modules: `setup_engine.py`, `cli.py`
   - Verification: tests por verbo
   - Depends on: T8
-- [ ] T12 — `setup` que pregunta (REQ-012)
+- [x] T12 — `setup` que pregunta (REQ-012)
   - Files or modules: `setup_wizard.py`, `cli.py`
   - Verification: tests y prueba real con HOME simulado
   - Depends on: T11
-- [ ] T13 — Documentación y versión (REQ-016)
+- [x] T13 — Documentación y versión (REQ-016)
   - Files or modules: `CHANGELOG.md`, `README*.md`, `docs/wiki/`, `docs/trust/`, versión
   - Verification: `bump_version.py --check`, suite
   - Depends on: T12

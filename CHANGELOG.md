@@ -6,6 +6,8 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-27
+
 ### Cambiado
 
 - **Incompatible: el puerto exige un token siempre, también en loopback.** Sin él, cualquier programa
@@ -24,6 +26,10 @@ y el proyecto usa [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Añadido
 
+- **`local-delegate setup` pregunta.** Sin opciones y en una terminal, detecta lo que hay, hace cuatro
+  preguntas como mucho (clientes, dónde corren los modelos, servicio y confirmar el resumen), aplica y
+  termina con el diagnóstico. Sin terminal se comporta como antes. `setup --engine` da lo mismo en
+  JSON para otros programas, y se niega a aplicar un plan si algo cambió desde que se hizo.
 - **`local-delegate panel`** abre el panel en el navegador con la sesión iniciada, sin enseñar el
   token: usa un código que vale una vez y durante un minuto.
 - **El daemon escucha en IPv6** (`LOCAL_DELEGATE_WEB_HOST=::1` o `::`), y el puente, `doctor`, `update` y
