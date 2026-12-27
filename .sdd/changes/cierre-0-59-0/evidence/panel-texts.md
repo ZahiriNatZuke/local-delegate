@@ -14,8 +14,9 @@ Rutas relativas a `src/local_delegate/` salvo que se diga otra cosa. Las claves 
 - **Precio en dólares solo con Claude:** `valuation.py:61-66` y `valuation.py:114-139`. Fuera quedan las
   pruebas y los dos clientes de `attribution.py:44-49` (`codex-mcp-client`, `local-delegate-codex-read`),
   por `attribution.py:765-776`, `cost.py:281-282` y `valuation.py:203-206`.
-- **OpenCode no está en esa lista:** sus delegaciones se valoran a precio de Claude, con el modelo de
-  respaldo. Es comportamiento del código y no se toca en esta tarea.
+- **OpenCode no estaba en esa lista** al empezar la tarea: sus delegaciones se valoraban a precio de
+  Claude, con el modelo de respaldo. Se corrigió en esta misma versión (ver «Después de la entrega»,
+  abajo): hoy se excluye como Codex.
 - **Imágenes sin tokens para nadie:** `cost.py:164-166`, `valuation.py:381-394`.
 
 ## Decisión por clave
@@ -38,7 +39,7 @@ Rutas relativas a `src/local_delegate/` salvo que se diga otra cosa. Las claves 
 | `panel.quota.title` | cambia: ahora nombra a Claude | La cuota solo se calcula para la suscripción de Claude y el título no lo decía. | `web/metrics.py:828`, `web/metrics.py:842-860` |
 | `panel.cost.valued_hint` | conserva | Son tokens de Claude y solo de las delegaciones con precio. | `valuation.py:103-111`, `valuation.py:203-206` |
 | `panel.cost.line.counterfactual` | conserva | La comparación de precio es «Claude lo lee con Read». | `valuation.py:114-139` |
-| `panel.cost.line.coverage` | cambia: «pruebas y Codex» | Es lo que se excluye de verdad; «clientes que no son Claude» daba por excluido a OpenCode. | `attribution.py:44-49`, `attribution.py:765-776` |
+| `panel.cost.line.coverage` | cambia: «pruebas y Codex» (después, «pruebas, Codex y OpenCode») | Es lo que se excluye de verdad; «clientes que no son Claude» daba por excluido a OpenCode. | `attribution.py:44-49`, `attribution.py:765-776` |
 | `panel.help.body_html` | cambia; sigue nombrando a Claude | La ventana de contexto es la del asistente; las densidades son de Claude. | `server.py:2137-2159` |
 
 ## Lista cerrada

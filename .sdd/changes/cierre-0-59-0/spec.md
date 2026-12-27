@@ -9,9 +9,9 @@ del plan ante incidentes aplicadas y sin nada abierto en los tres repositorios.
 ## Requirements
 
 - **REQ-001** — `local-delegate serve` con un host que no es de loopback y sin token del puerto termina con
-  código 1, dice en la consola y en el log de errores qué variable poner, y no abre el puerto ni releva a
+  el código 78 (configuración; 0 si lo lanza launchd, REQ-020), dice en la consola y en el log de errores qué variable poner, y no abre el puerto ni releva a
   otro daemon; da igual que haya extensiones o no. Con un host IPv6 (`::`, `::1`), que el daemon todavía
-  no soporta, sale con 1 diciendo eso mismo y no «puerto ocupado», con token o sin él.
+  no soporta, sale con el mismo código diciendo eso mismo y no «puerto ocupado», con token o sin él.
   - Request: «el daemon y la web del modo stdio se niegan a escuchar fuera de loopback sin token del puerto, siempre»
   - Verify: test `tests/test_daemon.py` (sin extensiones, con `::` y `::1` sin sustituir la comprobación del puerto, y con un daemon colgado que no se releva)
 - **REQ-002** — En modo stdio, con un host que no es de loopback y sin token, la web no arranca y el MCP por
@@ -99,6 +99,12 @@ del plan ante incidentes aplicadas y sin nada abierto en los tres repositorios.
   los tres repositorios.
   - Request: «cero issues, alertas, avisos y PR abiertos en los tres repos»
   - Verify: cmd `gh api repos/<dueño>/<repo>/security-advisories` en los tres
+- **REQ-020** — El servicio que escribe `local-delegate service install` no vuelve a arrancar un daemon que
+  se niega por su configuración: la unidad de systemd aparta el código 78 y el LaunchAgent solo repone
+  tras un fallo, con el daemon terminando bien cuando lo lanza launchd. Un daemon que muere por otro
+  motivo se sigue reponiendo, y `doctor` dice cuándo el servicio instalado es anterior y lo relanzaría.
+  - Request: «El servicio en Mac y en Linux. Creo que habría que trabajar para solucionar eso. Hacer la implementación correcta para cada uno»
+  - Verify: test `tests/test_service.py`, `tests/test_daemon.py`, `tests/test_config_warnings.py`; cmd prueba real con `systemctl --user` en WSL (`evidence/service-refusal-live.md`); manual macOS por el dueño
 
 ## Acceptance scenarios
 
@@ -106,7 +112,7 @@ del plan ante incidentes aplicadas y sin nada abierto en los tres repositorios.
 
 - **Given** `LOCAL_DELEGATE_WEB_HOST=0.0.0.0`, sin token en el entorno ni en el almacén, y sin extensiones
 - **When** se ejecuta `local-delegate serve`
-- **Then** sale con 1, el mensaje nombra `LOCAL_DELEGATE_WEB_TOKEN` y `LOCAL_DELEGATE_WEB_HOST=127.0.0.1`, y
+- **Then** sale con 78, el mensaje nombra `LOCAL_DELEGATE_WEB_TOKEN` y `LOCAL_DELEGATE_WEB_HOST=127.0.0.1`, y
   nada escucha en el puerto
 
 ### Scenario: instalación por defecto

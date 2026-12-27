@@ -47,14 +47,14 @@ mensajes de commit y en el cuerpo del PR el identificador, el autor o la prueba 
     `README.es.md`, `description` de `pyproject.toml`, fichas del plugin y del registro MCP
   - Verification: `tests/test_site.py` y capturas miradas
   - Depends on: none
-- [ ] T6 — Textos del panel que no atribuyen todo a Claude (REQ-010)
+- [x] T6 — Textos del panel que no atribuyen todo a Claude (REQ-010)
   - Files or modules: `src/local_delegate/resources/i18n/{es,en}/panel.json` (todo menos
     `panel.dev.refuse_open_host`), `frontend/apps/panel/**` si un texto cambia de sitio, el panel construido
     en `src/local_delegate/resources/panel/` regenerado con `scripts/build_panel.py`, tests del panel,
     `evidence/panel-texts.md`
   - Verification: test de la lista cerrada, `build_panel.py` sin diferencias pendientes y capturas en claro y en oscuro
   - Depends on: T2 (solo su cambio de la clave `panel.dev.refuse_open_host`)
-- [ ] T7 — Causa y arreglo del issue 825 (REQ-011)
+- [x] T7 — Causa y arreglo del issue 825 (REQ-011)
   - Files or modules: según la causa; el troceo y el reintento de `local_summarize` en `server.py`
   - Verification: corrida en vivo antes y después y test de regresión
   - Depends on: none
@@ -68,7 +68,13 @@ mensajes de commit y en el cuerpo del PR el identificador, el autor o la prueba 
     (con la orden para desactivarla)
   - Verification: `gh api …/rulesets/<id>`; no se prueba con una etiqueta `v*` real porque `publish.yml` se dispararía
   - Depends on: T8
-- [ ] T10 — Revisión final con contexto limpio y arreglo de sus hallazgos (REQ-015)
+- [x] T16 — El servicio no relanza un daemon que se niega por configuración (REQ-020, REQ-001)
+  - Código de salida propio (78) en `config.py` y `daemon.py`; `RestartPreventExitStatus` en la unidad;
+    `KeepAlive` con `SuccessfulExit` en falso y variable del gestor en el LaunchAgent; aviso de `doctor`
+    para definiciones anteriores; documentos y CHANGELOG.
+  - Verify: tests del servicio, del daemon y de los avisos; prueba real en WSL con systemd de usuario.
+    macOS queda para la prueba del dueño (no hay Mac en esta sesión).
+- [x] T10 — Revisión final con contexto limpio y arreglo de sus hallazgos (REQ-015)
   - Files or modules: `review.md` y lo que pidan los hallazgos
   - Verification: dos jueces, seguridad y regresiones sin hallazgos bloqueantes
   - Depends on: T1, T2, T3, T4, T5, T6, T7, T8, T9
@@ -98,7 +104,7 @@ mensajes de commit y en el cuerpo del PR el identificador, el autor o la prueba 
 
 - Unit: `refuses_to_listen` con y sin extensiones; avisos de `local_status` y de `doctor`; la lista cerrada
   de textos del panel; la causa de `update`.
-- Integration: `daemon.serve` con host fuera de loopback y sin token (sale con 1 sin escuchar, también con
+- Integration: `daemon.serve` con host fuera de loopback y sin token (sale con 78 sin escuchar, también con
   `::` y con otro daemon colgado); `run_in_thread` devuelve `None`; la entrada de desarrollo sale.
 - End-to-end or manual: reproducción con el daemon aislado y un backend de eco; capturas del sitio y del
   panel; corrida en vivo del issue 825; instalación de la versión publicada.
