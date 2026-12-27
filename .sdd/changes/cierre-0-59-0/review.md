@@ -9,8 +9,11 @@ for example "Judges: result-reviewer-1, result-reviewer-2". -->
 
 - Level: deep
 - Judges: result-reviewer-port-and-service, result-reviewer-texts-and-trust
-- Security reviewer: security-reviewer (2026-12-26), compatibility by regression-reviewer (2026-12-26)
-- Verdict: sin hallazgos bloqueantes; todas las mejoras señaladas se aplicaron en la misma versión
+- Security reviewer: yes
+- Compatibility: yes (revisor de regresiones, 2026-12-26; el de seguridad, el mismo día)
+- Verdict: conforms-with-notes
+
+Sin hallazgos bloqueantes; todas las mejoras señaladas se aplicaron en la misma versión.
 
 Los cuatro revisores trabajaron con contexto limpio y solo lectura. Los dos jueces del resultado
 (2026-12-27) se repartieron los requisitos: uno REQ-001 a REQ-007 y REQ-020, el otro REQ-008 a REQ-013.

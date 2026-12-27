@@ -4,9 +4,9 @@
   "title": "Cierre de la 0.59.0: puerto sin token, textos y pendientes",
   "mode": "standard",
   "traceability": "strict",
-  "status": "implementing",
+  "status": "verifying",
   "createdAt": "2026-12-27T01:52:28.134Z",
-  "updatedAt": "2026-12-27T02:04:15.910Z",
+  "updatedAt": "2026-12-27T03:32:22.570Z",
   "gates": {
     "spec": {
       "status": "approved",
@@ -97,6 +97,13 @@
       "to": "implementing",
       "at": "2026-12-27T02:04:15.910Z",
       "reason": "plan aprobado"
+    },
+    {
+      "type": "transition",
+      "from": "implementing",
+      "to": "verifying",
+      "at": "2026-12-27T03:32:22.570Z",
+      "reason": "Implementación completa (T1-T11, T16), revisión final sin bloqueos y suite completa en verde tras la subida de versión"
     }
   ]
 }
